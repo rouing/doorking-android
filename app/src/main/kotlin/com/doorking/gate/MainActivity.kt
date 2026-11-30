@@ -120,17 +120,23 @@ class MainActivity : FragmentActivity() {
                     val scope = rememberCoroutineScope()
                     var pendingApprovals by remember { mutableStateOf<List<PendingPasskeyApprovalDto>>(emptyList()) }
                     var approvalToast by remember { mutableStateOf<String?>(null) }
+                    var pendingCrashServerUrl by remember { mutableStateOf<String?>(null) }
+                    var showCrashReportDialog by remember { mutableStateOf(false) }
+                    var sendingCrashReport by remember { mutableStateOf(false) }
+                    var crashReportError by remember { mutableStateOf<String?>(null) }
 
                     // Check for a saved crash trace off the main thread so startup never blocks on disk I/O.
                     LaunchedEffect(Unit) {
                         val previousCrash = withContext(Dispatchers.IO) { CrashStore.read(this@MainActivity) }
                         if (previousCrash != null && !isFinishing && !isDestroyed) {
                             val loaded = container.sessionStorage.awaitLoaded()
-                            CrashStore.showInlineCrashView(
-                                activity = this@MainActivity,
-                                trace = previousCrash,
-                                serverUrl = loaded.serverUrl,
-                            ) { recreate() }
+                            val url = loaded.serverUrl.trim().takeIf { it.isNotBlank() }
+                            if (url != null) {
+                                pendingCrashServerUrl = url
+                                showCrashReportDialog = true
+                            } else {
+                                withContext(Dispatchers.IO) { CrashStore.clear(this@MainActivity) }
+                            }
                         }
                     }
 
@@ -296,6 +302,80 @@ class MainActivity : FragmentActivity() {
                                         },
                                         onDismissLocal = {
                                             pendingApprovals = pendingApprovals.filterNot { it.id == activeApproval.id }
+                                        },
+                                    )
+                                }
+                                if (showCrashReportDialog) {
+                                    AlertDialog(
+                                        onDismissRequest = {
+                                            if (!sendingCrashReport) {
+                                                showCrashReportDialog = false
+                                                crashReportError = null
+                                                scope.launch(Dispatchers.IO) {
+                                                    CrashStore.clear(this@MainActivity)
+                                                }
+                                            }
+                                        },
+                                        title = { Text("Send crash report?") },
+                                        text = {
+                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Text(
+                                                    "DoorKing Gate closed unexpectedly the last time it ran. Would you like to send an anonymous crash report to help fix the issue? Passwords, gate codes, and personal info are removed automatically.",
+                                                )
+                                                val sendErr = crashReportError
+                                                if (sendErr != null) {
+                                                    Text(
+                                                        text = sendErr,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.error,
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        dismissButton = {
+                                            TextButton(
+                                                enabled = !sendingCrashReport,
+                                                onClick = {
+                                                    showCrashReportDialog = false
+                                                    crashReportError = null
+                                                    scope.launch(Dispatchers.IO) {
+                                                        CrashStore.clear(this@MainActivity)
+                                                    }
+                                                },
+                                            ) {
+                                                Text("No")
+                                            }
+                                        },
+                                        confirmButton = {
+                                            Button(
+                                                enabled = !sendingCrashReport,
+                                                onClick = {
+                                                    val targetUrl = pendingCrashServerUrl
+                                                    if (targetUrl.isNullOrBlank()) {
+                                                        showCrashReportDialog = false
+                                                        scope.launch(Dispatchers.IO) {
+                                                            CrashStore.clear(this@MainActivity)
+                                                        }
+                                                        return@Button
+                                                    }
+                                                    sendingCrashReport = true
+                                                    crashReportError = null
+                                                    CrashStore.uploadPendingAsync(this@MainActivity, targetUrl) { status ->
+                                                        runOnUiThread {
+                                                            sendingCrashReport = false
+                                                            if (status.startsWith("Crash report sent")) {
+                                                                showCrashReportDialog = false
+                                                                crashReportError = null
+                                                                approvalToast = "Crash report sent. Thank you!"
+                                                            } else {
+                                                                crashReportError = status
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                            ) {
+                                                Text(if (sendingCrashReport) "Sending…" else "Yes")
+                                            }
                                         },
                                     )
                                 }

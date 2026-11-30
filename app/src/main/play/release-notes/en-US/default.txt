@@ -1,2 +1,1 @@
-• Added a "Send test diagnostic" button under Account Settings → Privacy & diagnostics (when diagnostics are enabled) to verify Firebase Crashlytics and Performance Monitoring end-to-end
-• Added a confirmation-gated fatal test crash trigger (hold the Privacy Policy button for 10 seconds when diagnostics are enabled) to verify Crashlytics fatal crash deobfuscation
+• Replaced the full-screen crash log view with a Material 3 "Send crash report?" confirmation dialog (Yes / No) so you can keep using the app right away and optionally send an anonymized crash report
