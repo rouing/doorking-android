@@ -942,7 +942,9 @@ data class SettingsSaveReply(
 
 @Serializable
 data class InstructionsPdfRequest(
+    val residentName: String? = null,
     val directoryCode: String? = null,
+    val entryCode: String? = null,
     val code: String? = null,
     val adminPhone: String? = null,
 )

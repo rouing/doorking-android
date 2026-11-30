@@ -603,7 +603,9 @@ class StaffGateViewModel(
         val res = api.downloadResidentInstructionsPdf(
             gatePhone,
             InstructionsPdfRequest(
+                residentName = row.name.ifBlank { null },
                 directoryCode = row.directoryCode,
+                entryCode = row.entryCode,
                 adminPhone = _uiState.value.prefs.adminPhone.ifBlank { null },
             ),
         )
