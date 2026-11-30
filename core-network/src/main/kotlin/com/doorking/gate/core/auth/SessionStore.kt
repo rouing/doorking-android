@@ -173,6 +173,7 @@ class EncryptedSessionStore(
             it.remove(KEY_LAST_GATE)
             it.remove(KEY_BIOMETRIC_LOCK)
             it.remove(KEY_BIOMETRIC_KEY_ID)
+            it.remove(KEY_CRASHLYTICS_ENABLED)
             it.remove(KEY_PUSH_OPT_IN)
             it.remove(KEY_FCM_TOKEN_ID)
         }
@@ -182,6 +183,7 @@ class EncryptedSessionStore(
             lastGatePhone = null,
             biometricLockEnabled = false,
             biometricKeyId = null,
+            crashlyticsEnabled = false,
             pushOptIn = false,
             fcmTokenId = null,
             loaded = true,

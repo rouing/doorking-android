@@ -118,8 +118,9 @@ class StaffGateViewModelTest {
         assertEquals(1, previewed.sendPreview?.changes?.size)
 
         vm.toggleRelay(relay = 0, holdOpen = true, holdMinutes = 30)
-        val held = withTimeout(5_000) { vm.uiState.first { it.relays.any { r -> r.relay == 0 && r.code == "1" } } }
+        val held = withTimeout(5_000) { vm.liveState.first { it.relays.any { r -> r.relay == 0 && r.code == "1" } } }
         assertEquals(1, held.relayTimers.size)
+        assertTrue(vm.uiState.value.relays.isEmpty())
     }
 
     @Test
@@ -255,7 +256,8 @@ class StaffGateViewModelTest {
 
         val vm = StaffGateViewModel("2145550100", api, storage, pollIntervalMs = 15L, snapPollIntervalMs = 15L).also { activeViewModels += it }
         vm.setActive(true)
-        withTimeout(5_000) { vm.uiState.first { !it.loading && it.job?.state == "running" } }
+        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+        withTimeout(5_000) { vm.liveState.first { it.job?.state == "running" } }
 
         vm.setActive(false)
         val countWhenPaused = jobCalls.get()
@@ -479,14 +481,15 @@ class StaffGateViewModelTest {
         assertEquals(1, residentsCalls.get())
         assertEquals(1, jobCalls.get())
 
-        // Emit running job update via SSE -> uiState.job updates immediately without polling /job.
+        // Emit running job update via SSE -> liveState.job updates immediately without polling /job or churning uiState.
         sseFlow.tryEmit(
             GateStreamEvent.JobUpdate(
                 JobDto(state = "running", what = "residents", log = listOf("Receive: 55% complete")),
             ),
         )
-        val running = withTimeout(5_000) { vm.uiState.first { it.job?.state == "running" } }
+        val running = withTimeout(5_000) { vm.liveState.first { it.job?.state == "running" } }
         assertEquals("Receive: 55% complete", running.job?.log?.lastOrNull())
+        assertEquals(null, vm.uiState.value.job)
         delay(80L)
         assertEquals(1, jobCalls.get())
 
@@ -562,7 +565,8 @@ class StaffGateViewModelTest {
         ).also { activeViewModels += it }
         vm.setActive(true)
 
-        val completed = withTimeout(5_000) { vm.uiState.first { !it.loading && it.job?.state == "done" } }
+        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+        val completed = withTimeout(5_000) { vm.liveState.first { it.job?.state == "done" } }
         assertEquals("done", completed.job?.state)
         assertTrue(jobCalls.get() >= 3)
     }
@@ -623,7 +627,7 @@ class StaffGateViewModelTest {
         withTimeout(5_000) { vm404.uiState.first { !it.loading } }
         vm404.setActive(true)
 
-        val done = withTimeout(5_000) { vm404.uiState.first { it.job?.state == "done" } }
+        val done = withTimeout(5_000) { vm404.liveState.first { it.job?.state == "done" } }
         assertEquals("done", done.job?.state)
         delay(80L)
         assertEquals(1, sse404Attempts.get())

@@ -23,6 +23,9 @@
     <uses-permission
         android:name="android.permission.ACCESS_ADSERVICES_AD_ID"
         tools:node="remove" />
+    <uses-permission
+        android:name="com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE"
+        tools:node="remove" />
 
     <queries>
         <intent>
@@ -47,7 +50,6 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
-            android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -107,7 +109,16 @@
             android:name="google_analytics_ssaid_collection_enabled"
             android:value="false" />
         <meta-data
+            android:name="google_analytics_default_allow_ad_storage"
+            android:value="false" />
+        <meta-data
+            android:name="google_analytics_default_allow_ad_user_data"
+            android:value="false" />
+        <meta-data
             android:name="google_analytics_default_allow_ad_personalization_signals"
+            android:value="false" />
+        <meta-data
+            android:name="google_analytics_default_allow_analytics_storage"
             android:value="false" />
 
         <provider
@@ -139,6 +150,7 @@
         <receiver
             android:name="androidx.work.impl.background.systemalarm.ConstraintProxy$NetworkStateProxy"
             tools:node="remove" />
+        <!-- Gate cooldowns are 5-60s and expire before a reboot completes, so RECEIVE_BOOT_COMPLETED is intentionally omitted. -->
         <receiver
             android:name="androidx.work.impl.background.systemalarm.RescheduleReceiver"
             tools:node="remove" />

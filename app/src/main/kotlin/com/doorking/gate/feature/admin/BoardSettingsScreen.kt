@@ -468,10 +468,9 @@ fun BoardSettingsScreen(
     val canClear by remember(sectionFields, section, readOnly) {
         computedStateOf {
             if (readOnly || !supportsClear) return@computedStateOf false
-            val editsMap = edits.toMap()
             sectionFields.any { f ->
                 val cleared = clearTarget(f)
-                cleared != null && (editsMap[f.key] ?: f.value) != cleared
+                cleared != null && (edits[f.key] ?: f.value) != cleared
             }
         }
     }
@@ -563,7 +562,7 @@ fun BoardSettingsScreen(
                     BoardSection.Facility -> {
                         if (facilityEnabled) {
                             items(codeFields, key = { it.key }, contentType = { "facility_code" }) { setting ->
-                                val edited = edits[setting.key]
+                                val edited by remember(setting.key) { computedStateOf { edits[setting.key] } }
                                 val dirty = edited != null
                                 val cur = edited ?: setting.value
                                 val pending = setting.value != setting.gate
@@ -620,7 +619,9 @@ fun BoardSettingsScreen(
                         }
                         if (holSwitch != null) {
                             item(key = holSwitch.key, contentType = "holiday_switch") {
-                                val cur = current(holSwitch) == "Yes"
+                                val cur by remember(holSwitch.key, holSwitch.value) {
+                                    computedStateOf { (edits[holSwitch.key] ?: holSwitch.value) == "Yes" }
+                                }
                                 BubbleCard {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -647,7 +648,7 @@ fun BoardSettingsScreen(
                             }
                         }
                         itemsIndexed(holFields, key = { _, setting -> setting.key }, contentType = { _, _ -> "holiday_row" }) { idx, setting ->
-                            val edited = edits[setting.key]
+                            val edited by remember(setting.key) { computedStateOf { edits[setting.key] } }
                             val dirty = edited != null
                             val cur = edited ?: setting.value
                             val pending = setting.value != setting.gate
@@ -678,26 +679,28 @@ fun BoardSettingsScreen(
                     }
 
                     BoardSection.Security -> {
-                        fun activeCountForLevel(lvl: Int, editsMap: Map<String, String>): Int = (1..4).count { tz ->
-                            val b = byKey["sec${lvl}tz${tz}Begin"]?.let { editsMap[it.key] ?: it.value }.orEmpty()
-                            val e = byKey["sec${lvl}tz${tz}End"]?.let { editsMap[it.key] ?: it.value }.orEmpty()
+                        fun activeCountForLevel(lvl: Int): Int = (1..4).count { tz ->
+                            val b = byKey["sec${lvl}tz${tz}Begin"]?.let { edits[it.key] ?: it.value }.orEmpty()
+                            val e = byKey["sec${lvl}tz${tz}End"]?.let { edits[it.key] ?: it.value }.orEmpty()
                             b.isNotBlank() || e.isNotBlank()
                         }
-                        fun levelDisplay(lvl: Int, editsMap: Map<String, String>): String {
-                            val active = activeCountForLevel(lvl, editsMap)
+                        fun levelDisplay(lvl: Int): String {
+                            val active = activeCountForLevel(lvl)
                             val num = lvl.toString().padStart(2, '0')
                             return if (active > 0) "Level $num · $active active" else "Level $num"
                         }
 
                         item(key = "sec-picker", contentType = "security_picker") {
-                            val editsMap = edits.toMap()
+                            val selectedLevelDisplay by remember(securityLevel, byKey) {
+                                computedStateOf { levelDisplay(securityLevel) }
+                            }
                             ExposedDropdownMenuBox(
                                 expanded = securityMenuOpen,
                                 onExpandedChange = { securityMenuOpen = it },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 OutlinedTextField(
-                                    value = levelDisplay(securityLevel, editsMap),
+                                    value = selectedLevelDisplay,
                                     onValueChange = {},
                                     readOnly = true,
                                     label = { Text("Security level") },
@@ -711,8 +714,11 @@ fun BoardSettingsScreen(
                                     onDismissRequest = { securityMenuOpen = false },
                                 ) {
                                     (2..30).forEach { lvl ->
+                                        val itemDisplay by remember(lvl, byKey) {
+                                            computedStateOf { levelDisplay(lvl) }
+                                        }
                                         DropdownMenuItem(
-                                            text = { Text(levelDisplay(lvl, editsMap)) },
+                                            text = { Text(itemDisplay) },
                                             onClick = {
                                                 securityLevel = lvl
                                                 securityMenuOpen = false
@@ -729,10 +735,10 @@ fun BoardSettingsScreen(
                             val relays = byKey["sec${securityLevel}tz${tz}Relays"]
                             if (begin != null && end != null && days != null && relays != null) {
                                 val tzLabel = if (tz == 4 && holOn) "HOL" else "TZ$tz"
-                                val beginEdited = edits[begin.key]
-                                val endEdited = edits[end.key]
-                                val daysEdited = edits[days.key]
-                                val relaysEdited = edits[relays.key]
+                                val beginEdited by remember(begin.key) { computedStateOf { edits[begin.key] } }
+                                val endEdited by remember(end.key) { computedStateOf { edits[end.key] } }
+                                val daysEdited by remember(days.key) { computedStateOf { edits[days.key] } }
+                                val relaysEdited by remember(relays.key) { computedStateOf { edits[relays.key] } }
                                 val beginVal = beginEdited ?: begin.value
                                 val endVal = endEdited ?: end.value
                                 val daysVal = daysEdited ?: days.value
@@ -815,10 +821,9 @@ fun BoardSettingsScreen(
                             val end = byKey["holdOpen${lbl}End"]
                             val days = byKey["holdOpen${lbl}Days"]
                             if (begin != null && end != null && days != null) {
-                                val editsMap = edits.toMap()
-                                val beginVal = editsMap[begin.key] ?: begin.value
-                                val endVal = editsMap[end.key] ?: end.value
-                                val daysVal = editsMap[days.key] ?: days.value
+                                val beginVal by remember(begin.key, begin.value) { computedStateOf { edits[begin.key] ?: begin.value } }
+                                val endVal by remember(end.key, end.value) { computedStateOf { edits[end.key] ?: end.value } }
+                                val daysVal by remember(days.key, days.value) { computedStateOf { edits[days.key] ?: days.value } }
                                 val active = beginVal.isNotBlank() || endVal.isNotBlank()
                                 BubbleCard {
                                     Row(
@@ -868,7 +873,9 @@ fun BoardSettingsScreen(
                                             availableRelays.forEach { r ->
                                                 val rField = byKey["holdOpenRelay$r"]
                                                 if (rField != null) {
-                                                    val on = (editsMap[rField.key] ?: rField.value).getOrNull(rowIndex) == '1'
+                                                    val on by remember(rField.key, rField.value, rowIndex) {
+                                                        computedStateOf { (edits[rField.key] ?: rField.value).getOrNull(rowIndex) == '1' }
+                                                    }
                                                     val rName = relayDisplayName(relayLabels, r)
                                                     FilterChip(
                                                         selected = on,
@@ -902,7 +909,7 @@ fun BoardSettingsScreen(
                                 }
                             },
                         ) { setting ->
-                            val edited = edits[setting.key]
+                            val edited by remember(setting.key) { computedStateOf { edits[setting.key] } }
                             val dirty = edited != null
                             val cur = edited ?: setting.value
                             val pending = setting.value != setting.gate
@@ -995,17 +1002,23 @@ fun BoardSettingsScreen(
                                     "apbScheduleEnabled" -> {
                                         if (cur == "Yes") {
                                             if (schedTimeField != null) {
+                                                val schedTimeVal by remember(schedTimeField.key, schedTimeField.value) {
+                                                    computedStateOf { edits[schedTimeField.key] ?: schedTimeField.value }
+                                                }
                                                 TimePickerField(
                                                     label = "Re-Sync time",
-                                                    value = current(schedTimeField),
+                                                    value = schedTimeVal,
                                                     onValueChange = { edit(schedTimeField, it) },
                                                     enabled = !readOnly,
                                                     modifier = Modifier.fillMaxWidth(),
                                                 )
                                             }
                                             if (schedDaysField != null) {
+                                                val schedDaysVal by remember(schedDaysField.key, schedDaysField.value) {
+                                                    computedStateOf { edits[schedDaysField.key] ?: schedDaysField.value }
+                                                }
                                                 WeekdayToggleRow(
-                                                    bits = current(schedDaysField),
+                                                    bits = schedDaysVal,
                                                     enabled = !readOnly,
                                                     labelPrefix = "Re-Sync",
                                                     onToggle = { d -> edit(schedDaysField, toggleBitString(current(schedDaysField), d, 7)) },
@@ -1079,7 +1092,7 @@ fun BoardSettingsScreen(
                             key = { it.key },
                             contentType = { if (it.editable) "setting_editable" else "setting_readonly" },
                         ) { setting ->
-                            val edited = edits[setting.key]
+                            val edited by remember(setting.key) { computedStateOf { edits[setting.key] } }
                             val dirty = edited != null
                             val cur = edited ?: setting.value
                             val pending = setting.value != setting.gate

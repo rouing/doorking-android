@@ -41,7 +41,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +57,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.doorking.gate.core.auth.BiometricKeyManager
 import com.doorking.gate.core.auth.BiometricUnlockManager
 import com.doorking.gate.core.auth.ThemeMode
@@ -122,34 +122,31 @@ class MainActivity : FragmentActivity() {
                     var approvalToast by remember { mutableStateOf<String?>(null) }
                     var showCrashReportDialog by remember { mutableStateOf(false) }
 
-                    // Check for unsent Crashlytics reports off the main thread so startup never blocks on disk I/O.
+                    // Check for unsent Crashlytics reports off the main thread and defer Play Core
+                    // in-app update controller creation & Binder IPC until session state has loaded.
                     LaunchedEffect(Unit) {
                         val loaded = container.sessionStorage.awaitLoaded()
-                        val firebaseAvailable = FirebaseHelper.isAvailable(this@MainActivity) && !BuildConfig.DEBUG
-                        if (firebaseAvailable && !loaded.crashlyticsEnabled) {
-                            val hasUnsent = FirebaseHelper.hasUnsentCrashlyticsReports(this@MainActivity)
-                            if (hasUnsent && !isFinishing && !isDestroyed) {
-                                showCrashReportDialog = true
+                        launch {
+                            val firebaseAvailable = FirebaseHelper.isAvailable(this@MainActivity) && !BuildConfig.DEBUG
+                            if (firebaseAvailable && !loaded.crashlyticsEnabled) {
+                                val hasUnsent = FirebaseHelper.hasUnsentCrashlyticsReports(this@MainActivity)
+                                if (hasUnsent && !isFinishing && !isDestroyed) {
+                                    showCrashReportDialog = true
+                                } else {
+                                    withContext(Dispatchers.IO) { CrashStore.clear(this@MainActivity) }
+                                }
                             } else {
                                 withContext(Dispatchers.IO) { CrashStore.clear(this@MainActivity) }
                             }
-                        } else {
-                            withContext(Dispatchers.IO) { CrashStore.clear(this@MainActivity) }
                         }
-                    }
-
-                    // Defer Play Core in-app update controller creation & Binder IPC until after first frame.
-                    if (authState.loaded) {
-                        LaunchedEffect(Unit) {
-                            val controller = playUpdateController
-                                ?: PlayInAppUpdateController(this@MainActivity, inAppUpdateLauncher).also {
-                                    playUpdateController = it
-                                }
-                            updateController = controller
-                            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                                controller.onStart()
-                                checkedUpdateInOnStart = true
+                        val controller = playUpdateController
+                            ?: PlayInAppUpdateController(this@MainActivity, inAppUpdateLauncher).also {
+                                playUpdateController = it
                             }
+                        updateController = controller
+                        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                            controller.onStart()
+                            checkedUpdateInOnStart = true
                         }
                     }
 
@@ -158,7 +155,7 @@ class MainActivity : FragmentActivity() {
                         ThemeMode.LIGHT -> false
                         ThemeMode.DARK -> true
                     }
-                    SideEffect(darkTheme) {
+                    LaunchedEffect(darkTheme) {
                         enableEdgeToEdge(
                             statusBarStyle = SystemBarStyle.auto(
                                 lightScrim = Color.TRANSPARENT,
@@ -176,7 +173,7 @@ class MainActivity : FragmentActivity() {
                     // Only mark unlocked once DataStore has loaded; prevents cold-start race where initial
                     // empty StoredAuthState(loaded = false) would prematurely unlock before reading prefs.
                     val hasSession = !authState.sessionToken.isNullOrBlank()
-                    SideEffect(authState.loaded, hasSession, authState.biometricLockEnabled) {
+                    LaunchedEffect(authState.loaded, hasSession, authState.biometricLockEnabled) {
                         if (authState.loaded && (!hasSession || !authState.biometricLockEnabled) && !biometricUnlocked.value) {
                             biometricUnlocked.value = true
                         }
@@ -228,7 +225,7 @@ class MainActivity : FragmentActivity() {
                             }
                         }
                     } else if (pendingApprovals.isNotEmpty()) {
-                        SideEffect(hasSession, locked) {
+                        LaunchedEffect(hasSession, locked) {
                             pendingApprovals = emptyList()
                         }
                     }
@@ -459,16 +456,35 @@ class MainActivity : FragmentActivity() {
                 intent.removeExtra(DoorkingFirebaseMessagingService.EXTRA_PASSKEY_APPROVAL_REQUEST_ID)
             }
             if (APPROVAL_REQUEST_ID_RE.matches(approvalReqId)) {
-                app.container.passkeyApprovalRequests.tryEmit(approvalReqId)
+                val current = app.container.sessionStorage.currentState()
+                if (current.loaded) {
+                    if (!current.sessionToken.isNullOrBlank()) {
+                        app.container.passkeyApprovalRequests.tryEmit(approvalReqId)
+                    }
+                } else {
+                    lifecycleScope.launch {
+                        val loaded = app.container.sessionStorage.awaitLoaded()
+                        if (!loaded.sessionToken.isNullOrBlank()) {
+                            app.container.passkeyApprovalRequests.tryEmit(approvalReqId)
+                        }
+                    }
+                }
             }
         }
+        if (intent.action != Intent.ACTION_VIEW) return
         val uri = runCatching { intent.data }.getOrNull() ?: return
         if (uri.scheme == "doorking" && uri.host == "sso" && uri.path == "/callback") {
             runCatching { intent.data = null }
-            app.container.ssoCallbacks.tryEmit(uri)
+            val current = app.container.sessionStorage.currentState()
+            if (!current.loaded || current.sessionToken.isNullOrBlank()) {
+                app.container.ssoCallbacks.tryEmit(uri)
+            }
         } else if (uri.scheme == "doorking" && uri.host == "invite") {
             runCatching { intent.data = null }
-            app.container.inviteLinks.tryEmit(uri)
+            val path = uri.path.orEmpty()
+            if (path.isEmpty() || path == "/") {
+                app.container.inviteLinks.tryEmit(uri)
+            }
         }
     }
 
@@ -645,7 +661,7 @@ private fun BiometricLockOverlay(
     var promptTrigger by remember { mutableIntStateOf(0) }
     val currentOnUnlocked by rememberUpdatedState(onUnlocked)
 
-    SideEffect(promptTrigger) {
+    LaunchedEffect(promptTrigger) {
         BiometricUnlockManager.authenticate(
             activity = activity,
             onSuccess = { currentOnUnlocked() },

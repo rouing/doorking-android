@@ -1,5 +1,8 @@
 package com.doorking.gate.wear
 
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.auth.StoredAuthState
 import com.doorking.gate.core.auth.ThemeMode
@@ -7,10 +10,25 @@ import com.doorking.gate.core.auth.normalizeServerUrl
 import com.doorking.gate.core.auth.serverOriginOf
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthEventBus
+import com.doorking.gate.wear.ui.WearGateViewModel
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -25,12 +43,34 @@ import org.junit.Test
 
 private class InMemoryWearSnapshotCache : WearSnapshotCache {
     private var snapshot = WearGateSnapshot()
-    override fun read(): WearGateSnapshot = snapshot
+    val readCount = AtomicInteger(0)
+    override fun read(): WearGateSnapshot {
+        readCount.incrementAndGet()
+        return snapshot
+    }
     override fun write(snapshot: WearGateSnapshot) {
         this.snapshot = snapshot
     }
     override fun clear() {
         snapshot = WearGateSnapshot()
+    }
+}
+
+private class FakeWearSessionNotifier : WearSessionNotifier {
+    private val _syncEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    override val syncEvents: SharedFlow<Unit> = _syncEvents.asSharedFlow()
+
+    val widgetRefreshCount = AtomicInteger(0)
+    val sessionNotifyCount = AtomicInteger(0)
+
+    override fun refreshWearWidget() {
+        widgetRefreshCount.incrementAndGet()
+    }
+
+    override fun notifySessionUpdated() {
+        sessionNotifyCount.incrementAndGet()
+        _syncEvents.tryEmit(Unit)
+        refreshWearWidget()
     }
 }
 
@@ -293,6 +333,143 @@ class WearGateRepositoryTest {
         assertNull(storage.state.value.lastGatePhone)
         assertFalse(cache.read().linked)
         assertTrue(cache.read().relays.isEmpty())
+    }
+
+    @Test
+    fun clearCooldownIfMatchingResetsStaleCooldownOnly() = runTest {
+        val cache = InMemoryWearSnapshotCache()
+        cache.write(
+            WearGateSnapshot(
+                linked = true,
+                gatePhone = "2145550100",
+                gateName = "Main Gate",
+                statusText = "Wait 15s",
+                cooldownSeconds = 15,
+            ),
+        )
+        val (repo, _, _) = newRepo(token = null, cache = cache)
+
+        assertFalse(repo.clearCooldownIfMatching("9995550100"))
+        assertEquals(15, cache.read().cooldownSeconds)
+
+        assertTrue(repo.clearCooldownIfMatching("2145550100"))
+        assertEquals(0, cache.read().cooldownSeconds)
+        assertEquals("Ready", cache.read().statusText)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun viewModelConstructorDoesNotReadCacheSynchronously() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val store = ViewModelStore()
+        try {
+            val cache = InMemoryWearSnapshotCache()
+            cache.write(WearGateSnapshot(linked = true, gateName = "Cached Gate"))
+            val (repo, _, _) = newRepo(token = null, cache = cache)
+            val notifier = FakeWearSessionNotifier()
+
+            val vm = createViewModel(store, repo, notifier, dispatcher)
+            assertEquals(0, cache.readCount.get())
+            assertTrue(vm.uiState.value.loading)
+        } finally {
+            store.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun viewModelRefreshUpdatesWidgetWithoutLoopingSyncEvents() = runBlocking {
+        val gatesRequests = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/gates" -> {
+                    gatesRequests.incrementAndGet()
+                    jsonResponse(
+                        """{"gates":[{"phoneNumber":"2145550100","siteName":"Main Gate","role":"resident"}]}""",
+                    )
+                }
+                "/api/portal/gates/2145550100/me" -> jsonResponse(
+                    """
+                    {
+                      "gate":{"phoneNumber":"2145550100","siteName":"Main Gate"},
+                      "units":[{"directoryCode":"101","name":"Resident"}],
+                      "unit":{"directoryCode":"101","name":"Resident","entryCode":"4829"},
+                      "portal":{
+                        "enabled":true,
+                        "buzzEnabled":true,
+                        "buzzRelays":[0],
+                        "buzzRelayLabels":[{"relay":0,"name":"Vehicle Gate"}],
+                        "requirePasskeyForBuzz":false
+                      },
+                      "reroll":{"usedToday":0,"maxPerDay":1,"remainingToday":1}
+                    }
+                    """.trimIndent(),
+                )
+                "/api/portal/gates/2145550100/status" -> jsonResponse(
+                    """{"available":true,"cooldownSeconds":0}""",
+                )
+                "/api/portal/gates/2145550100/activity" -> jsonResponse(
+                    """{"rows":[],"showSnapshots":false}""",
+                )
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val mainDispatcher = UnconfinedTestDispatcher()
+        Dispatchers.setMain(mainDispatcher)
+        val store = ViewModelStore()
+        try {
+            val (repo, _, _) = newRepo(token = "wear_test_token_${"e".repeat(48)}")
+            val notifier = FakeWearSessionNotifier()
+
+            val vm = createViewModel(store, repo, notifier, Dispatchers.IO)
+            withTimeout(5_000L) {
+                vm.uiState.first { !it.loading && it.linked }
+            }
+            delay(150L)
+
+            assertEquals(1, gatesRequests.get())
+            assertEquals(1, notifier.widgetRefreshCount.get())
+            assertEquals(0, notifier.sessionNotifyCount.get())
+            assertEquals("Main Gate", vm.uiState.value.snapshot.gateName)
+
+            // An external session update triggers exactly one refresh and does not loop.
+            notifier.notifySessionUpdated()
+            withTimeout(5_000L) {
+                while (gatesRequests.get() < 2 || vm.uiState.value.loading) {
+                    delay(10L)
+                }
+            }
+            delay(150L)
+
+            assertEquals(2, gatesRequests.get())
+            assertEquals(1, notifier.sessionNotifyCount.get())
+            assertEquals(3, notifier.widgetRefreshCount.get())
+        } finally {
+            store.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
+    private fun createViewModel(
+        store: ViewModelStore,
+        repo: WearGateRepository,
+        notifier: WearSessionNotifier,
+        ioDispatcher: kotlinx.coroutines.CoroutineDispatcher,
+    ): WearGateViewModel {
+        val factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                WearGateViewModel(
+                    repository = repo,
+                    notifier = notifier,
+                    requestPhoneSync = { false },
+                    ioDispatcher = ioDispatcher,
+                ) as T
+        }
+        return ViewModelProvider(store, factory)[WearGateViewModel::class.java]
     }
 
     private fun jsonResponse(body: String): MockResponse =

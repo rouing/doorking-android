@@ -74,6 +74,7 @@ class ResidentPortalViewModel(
     private val _status = MutableStateFlow(PortalStatusReply())
     val status: StateFlow<PortalStatusReply> = _status.asStateFlow()
 
+    private var loadJob: Job? = null
     private var statusSseJob: Job? = null
     private var statusPollJob: Job? = null
     private var cooldownTickJob: Job? = null
@@ -126,7 +127,8 @@ class ResidentPortalViewModel(
     }
 
     fun loadAll(initial: Boolean = false, codeOverride: String? = _uiState.value.selectedUnitCode) {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             val traceCookie = TRACE_COOKIE.incrementAndGet()
             runCatching { Trace.beginAsyncSection("Doorking:PortalLoadAll", traceCookie) }
             val perfTrace = traceStarter("screen_refresh")?.apply {
@@ -261,7 +263,7 @@ class ResidentPortalViewModel(
         val unitCode = _uiState.value.selectedUnitCode
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(rerollBusy = true, error = null, bannerMessage = null)
-            runCatching {
+            runCatchingNonFatal {
                 val res = api.portalRerollCode(gatePhone, PortalCodeRequest(code = unitCode))
                 if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not change code"))
                 res.body() ?: error("Empty response from server")
@@ -345,7 +347,7 @@ class ResidentPortalViewModel(
         val unitCode = _uiState.value.selectedUnitCode
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(error = null, bannerMessage = null)
-            runCatching {
+            runCatchingNonFatal {
                 val res = api.reportSuspiciousActivity(
                     gatePhone,
                     PortalReportRequest(
@@ -385,7 +387,7 @@ class ResidentPortalViewModel(
             } else {
                 emptyMap()
             }
-            runCatching {
+            runCatchingNonFatal {
                 val res = api.createPortalRequest(
                     gatePhone,
                     CreateResidentRequestBody(kind = kind, payload = payload, note = note.trim(), code = unitCode),
@@ -408,14 +410,16 @@ class ResidentPortalViewModel(
 
     suspend fun downloadInstructionsPdfBytes(): Result<Pair<String, ByteArray>> {
         _uiState.value = _uiState.value.copy(pdfBusy = true, error = null)
-        return runCatching {
-            val code = _uiState.value.selectedUnitCode
-            val res = api.downloadPortalInstructionsPdf(gatePhone, PortalCodeRequest(code = code))
-            if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not download PDF"))
-            val bytes = withContext(Dispatchers.IO) { res.body()?.bytes() } ?: error("Empty PDF response")
-            val filename = "ResidentInstructions-${code ?: gatePhone}.pdf"
-            filename to bytes
-        }.also {
+        return try {
+            runCatchingNonFatal {
+                val code = _uiState.value.selectedUnitCode
+                val res = api.downloadPortalInstructionsPdf(gatePhone, PortalCodeRequest(code = code))
+                if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not download PDF"))
+                val bytes = withContext(Dispatchers.IO) { res.body()?.bytes() } ?: error("Empty PDF response")
+                val filename = "ResidentInstructions-${code ?: gatePhone}.pdf"
+                filename to bytes
+            }
+        } finally {
             _uiState.value = _uiState.value.copy(pdfBusy = false)
         }
     }

@@ -3,6 +3,7 @@ package com.doorking.gate.core.wear
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 @Serializable
 data class WearSessionSyncPayload(
@@ -20,6 +21,8 @@ object WearSyncProtocol {
     const val PATH_SESSION_SYNC = "/doorking/session_sync"
     const val PATH_REQUEST_SYNC = "/doorking/request_sync"
     const val PATH_SIGN_OUT = "/doorking/sign_out"
+    const val PATH_DIAGNOSTICS_OPT_IN = "/doorking/diagnostics_opt_in"
+    const val KEY_DIAGNOSTICS_OPT_IN = "diagnosticsOptIn"
 
     private val json: Json = Json {
         ignoreUnknownKeys = true
@@ -35,7 +38,21 @@ object WearSyncProtocol {
         return runCatching {
             val raw = bytes.toString(Charsets.UTF_8)
             val parsed = json.decodeFromString<WearSessionSyncPayload>(raw)
-            if (parsed.serverUrl.isBlank() || parsed.sessionToken.isBlank()) null else parsed
+            val trimmedUrl = parsed.serverUrl.trim()
+            if (!trimmedUrl.startsWith("https://", ignoreCase = true) || trimmedUrl.startsWith("https:///", ignoreCase = true)) {
+                return@runCatching null
+            }
+            val url = trimmedUrl.toHttpUrlOrNull() ?: return@runCatching null
+            if (
+                !url.isHttps ||
+                url.host.isBlank() ||
+                url.username.isNotEmpty() ||
+                url.password.isNotEmpty() ||
+                parsed.sessionToken.isBlank()
+            ) {
+                return@runCatching null
+            }
+            if (trimmedUrl == parsed.serverUrl) parsed else parsed.copy(serverUrl = trimmedUrl)
         }.getOrNull()
     }
 }

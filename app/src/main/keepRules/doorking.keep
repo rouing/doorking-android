@@ -7,10 +7,6 @@
 }
 
 # Glance ActionCallback public no-arg constructors (mandated by glance-appwidget-updates-and-memory)
--keep class com.doorking.gate.widget.* implements androidx.glance.appwidget.action.ActionCallback {
+-keepclassmembers class * implements androidx.glance.appwidget.action.ActionCallback {
     public <init>();
 }
-
-# Keep @Serializable Retrofit DTOs in core.network so R8 Full Mode does not strip Response<T>
-# return types whose .body() is unread (which rewrites Continuation<Response<T>> to Response<Object>).
--keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.**

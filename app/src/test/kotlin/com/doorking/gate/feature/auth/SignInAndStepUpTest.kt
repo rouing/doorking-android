@@ -115,12 +115,59 @@ class SignInAndStepUpTest {
         val validToken = "a".repeat(43)
         val ok = parseInviteDeepLink("https://gate.example.com/", validToken, allowLocalHttp = false)
         assertEquals(ParsedInviteLink("https://gate.example.com", validToken), ok)
+        assertEquals(
+            ParsedInviteLink("https://gate.example.com", validToken),
+            parseInviteDeepLink("https://gate.example.com:443/extra?x=1", validToken, allowLocalHttp = false),
+        )
+        assertEquals(
+            ParsedInviteLink("https://gate.example.com:8443", validToken),
+            parseInviteDeepLink("https://gate.example.com:8443/", validToken, allowLocalHttp = false),
+        )
 
         assertNull(parseInviteDeepLink("http://gate.example.com", validToken, allowLocalHttp = false))
+        assertNull(parseInviteDeepLink("http://gate.example.com", validToken, allowLocalHttp = true))
         assertNull(parseInviteDeepLink("https://user:pass@gate.example.com", validToken, allowLocalHttp = false))
+        assertNull(parseInviteDeepLink("https://user@gate.example.com", validToken, allowLocalHttp = false))
+        assertNull(parseInviteDeepLink("https://:pass@gate.example.com", validToken, allowLocalHttp = false))
+        assertNull(parseInviteDeepLink("https://", validToken, allowLocalHttp = false))
+        assertNull(parseInviteDeepLink("https://bad host.example.com", validToken, allowLocalHttp = false))
+        assertNull(parseInviteDeepLink("ftp://gate.example.com", validToken, allowLocalHttp = false))
+        assertNull(parseInviteDeepLink("file:///etc/passwd", validToken, allowLocalHttp = false))
         assertNull(parseInviteDeepLink("https://gate.example.com", "short", allowLocalHttp = false))
         assertNull(parseInviteDeepLink("javascript:alert(1)", validToken, allowLocalHttp = false))
+        assertNull(parseInviteDeepLink("http://10.0.2.2:8080", validToken, allowLocalHttp = false))
         assertNotNull(parseInviteDeepLink("http://10.0.2.2:8080", validToken, allowLocalHttp = true))
+        assertNotNull(parseInviteDeepLink("http://localhost:3000", validToken, allowLocalHttp = true))
+        assertNotNull(parseInviteDeepLink("http://127.0.0.1:8080", validToken, allowLocalHttp = true))
+    }
+
+    @Test
+    fun resolvePrivacyPolicyUrlFallsBackToDefaultServerWhenBlankOrInvalid() {
+        val defaultServer = "https://default.example.com"
+        assertEquals(
+            "https://custom.example.org/privacy",
+            resolvePrivacyPolicyUrl("https://custom.example.org/", defaultServer, allowLocalHttp = false),
+        )
+        assertEquals(
+            "https://default.example.com/privacy",
+            resolvePrivacyPolicyUrl("", defaultServer, allowLocalHttp = false),
+        )
+        assertEquals(
+            "https://default.example.com/privacy",
+            resolvePrivacyPolicyUrl("   ", defaultServer, allowLocalHttp = false),
+        )
+        assertEquals(
+            "https://default.example.com/privacy",
+            resolvePrivacyPolicyUrl("http://insecure.example.com", defaultServer, allowLocalHttp = false),
+        )
+        assertEquals(
+            "https://default.example.com/privacy",
+            resolvePrivacyPolicyUrl("https://user:pass@gate.example.com", defaultServer, allowLocalHttp = false),
+        )
+        assertEquals(
+            "https://default.example.com/privacy",
+            resolvePrivacyPolicyUrl("not a valid url !!!", defaultServer, allowLocalHttp = false),
+        )
     }
 
     @Test

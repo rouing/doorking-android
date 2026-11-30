@@ -1,6 +1,5 @@
 package com.doorking.gate.wear.ui
 
-import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -11,7 +10,10 @@ import com.doorking.gate.wear.WearGateRepository
 import com.doorking.gate.wear.WearGateSnapshot
 import com.doorking.gate.wear.WearLoadResult
 import com.doorking.gate.wear.WearRelayItem
+import com.doorking.gate.wear.WearSessionNotifier
 import com.doorking.gate.wear.WearSyncClient
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,10 +21,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class WearConfirmationState(
     val success: Boolean,
     val message: String,
+)
+
+/**
+ * Isolated 1 Hz cooldown/status ticker state collected only inside leaf header and relay-button
+ * composables so the Wear root and `NavDisplay` do not recompose every second during cooldowns.
+ */
+data class WearCooldownState(
+    val cooldownSeconds: Int = 0,
+    val statusText: String = "",
 )
 
 data class WearUiState(
@@ -38,39 +50,51 @@ data class WearUiState(
 )
 
 class WearGateViewModel(
-    private val appContext: Context,
     private val repository: WearGateRepository,
-    private val app: WearDoorkingApp,
+    private val notifier: WearSessionNotifier,
+    private val requestPhoneSync: suspend () -> Boolean,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(
-        repository.readCachedSnapshot().let { cached ->
-            WearUiState(
-                loading = true,
-                linked = cached.linked,
-                snapshot = cached,
-            )
-        },
-    )
+    private val _uiState = MutableStateFlow(WearUiState(loading = true))
     val uiState: StateFlow<WearUiState> = _uiState.asStateFlow()
 
+    private val _cooldownState = MutableStateFlow(WearCooldownState())
+    val cooldownState: StateFlow<WearCooldownState> = _cooldownState.asStateFlow()
+
+    private var refreshJob: Job? = null
     private var cooldownJob: Job? = null
 
     init {
-        refresh()
         viewModelScope.launch {
-            app.syncEvents.collect {
+            val cached = withContext(ioDispatcher) { repository.readCachedSnapshot() }
+            if (cached.linked && _uiState.value.loading && !_uiState.value.linked) {
+                _cooldownState.value = WearCooldownState(
+                    cooldownSeconds = cached.cooldownSeconds,
+                    statusText = cached.statusText,
+                )
+                _uiState.value = _uiState.value.copy(
+                    linked = true,
+                    snapshot = cached,
+                )
+            }
+            refresh()
+        }
+        viewModelScope.launch {
+            notifier.syncEvents.collect {
                 refresh()
             }
         }
     }
 
     fun refresh() {
-        viewModelScope.launch {
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
             _uiState.value = _uiState.value.copy(loading = true, error = null)
-            when (val result = repository.loadGateData()) {
+            when (val result = withContext(ioDispatcher) { repository.loadGateData() }) {
                 WearLoadResult.Unlinked -> {
                     cooldownJob?.cancel()
+                    _cooldownState.value = WearCooldownState()
                     _uiState.value = WearUiState(
                         loading = false,
                         linked = false,
@@ -80,6 +104,10 @@ class WearGateViewModel(
                     )
                 }
                 is WearLoadResult.Loaded -> {
+                    _cooldownState.value = WearCooldownState(
+                        cooldownSeconds = result.snapshot.cooldownSeconds,
+                        statusText = result.snapshot.statusText,
+                    )
                     _uiState.value = _uiState.value.copy(
                         loading = false,
                         linked = true,
@@ -88,8 +116,8 @@ class WearGateViewModel(
                         error = null,
                         syncStatus = null,
                     )
-                    app.notifySessionUpdated()
-                    scheduleCooldownCountdown(result.snapshot.cooldownSeconds)
+                    notifier.refreshWearWidget()
+                    scheduleCooldownCountdown(result.snapshot.cooldownSeconds, result.snapshot.gatePhone)
                 }
                 is WearLoadResult.Error -> {
                     val cached = result.cached
@@ -99,6 +127,12 @@ class WearGateViewModel(
                         snapshot = cached ?: _uiState.value.snapshot,
                         error = result.message,
                     )
+                    if (cached != null && _cooldownState.value.statusText.isBlank()) {
+                        _cooldownState.value = WearCooldownState(
+                            cooldownSeconds = cached.cooldownSeconds,
+                            statusText = cached.statusText,
+                        )
+                    }
                 }
             }
         }
@@ -107,7 +141,7 @@ class WearGateViewModel(
     fun requestSyncFromPhone() {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(syncBusy = true, syncStatus = null, error = null)
-            val sent = WearSyncClient.requestSyncFromPhone(appContext)
+            val sent = requestPhoneSync()
             _uiState.value = _uiState.value.copy(
                 syncBusy = false,
                 syncStatus = if (sent) {
@@ -124,32 +158,31 @@ class WearGateViewModel(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(buzzingRelay = relayItem.relay, error = null)
             when (
-                val res = repository.buzzRelay(
-                    gatePhone = relayItem.gatePhone,
-                    relay = relayItem.relay,
-                    unitCode = relayItem.unitCode,
-                    isPortal = relayItem.isPortal,
-                    relayLabel = relayItem.name,
-                )
+                val res = withContext(ioDispatcher) {
+                    repository.buzzRelay(
+                        gatePhone = relayItem.gatePhone,
+                        relay = relayItem.relay,
+                        unitCode = relayItem.unitCode,
+                        isPortal = relayItem.isPortal,
+                        relayLabel = relayItem.name,
+                    )
+                }
             ) {
                 is WearBuzzResult.Opened -> {
                     val cooldown = res.cooldownSeconds ?: 0
-                    val updatedSnapshot = if (cooldown > 0) {
-                        _uiState.value.snapshot.copy(
-                            statusText = "Wait ${cooldown}s",
+                    if (cooldown > 0) {
+                        _cooldownState.value = WearCooldownState(
                             cooldownSeconds = cooldown,
+                            statusText = "Wait ${cooldown}s",
                         )
-                    } else {
-                        _uiState.value.snapshot
                     }
                     _uiState.value = _uiState.value.copy(
                         buzzingRelay = null,
-                        snapshot = updatedSnapshot,
                         confirmation = WearConfirmationState(success = true, message = res.message),
                     )
-                    app.notifySessionUpdated()
+                    notifier.refreshWearWidget()
                     if (cooldown > 0) {
-                        scheduleCooldownCountdown(cooldown)
+                        scheduleCooldownCountdown(cooldown, relayItem.gatePhone)
                     }
                 }
                 WearBuzzResult.RequiresPhonePasskey -> {
@@ -178,7 +211,7 @@ class WearGateViewModel(
         _uiState.value = _uiState.value.copy(confirmation = null)
     }
 
-    private fun scheduleCooldownCountdown(initialSeconds: Int) {
+    private fun scheduleCooldownCountdown(initialSeconds: Int, gatePhone: String) {
         cooldownJob?.cancel()
         if (initialSeconds <= 0) return
         cooldownJob = viewModelScope.launch {
@@ -188,12 +221,18 @@ class WearGateViewModel(
                 remaining -= 1
                 val snap = _uiState.value.snapshot
                 if (snap.isBusy || snap.requirePasskeyForBuzz) break
-                _uiState.value = _uiState.value.copy(
-                    snapshot = snap.copy(
-                        cooldownSeconds = remaining,
-                        statusText = if (remaining > 0) "Wait ${remaining}s" else "Ready",
-                    ),
+                _cooldownState.value = WearCooldownState(
+                    cooldownSeconds = remaining,
+                    statusText = if (remaining > 0) "Wait ${remaining}s" else "Ready",
                 )
+            }
+            if (isActive && remaining == 0) {
+                val cleared = withContext(ioDispatcher) {
+                    repository.clearCooldownIfMatching(gatePhone)
+                }
+                if (cleared) {
+                    notifier.refreshWearWidget()
+                }
             }
         }
     }
@@ -204,9 +243,9 @@ class WearGateViewModel(
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
                     WearGateViewModel(
-                        appContext = app.applicationContext,
                         repository = app.repository,
-                        app = app,
+                        notifier = app,
+                        requestPhoneSync = { WearSyncClient.requestSyncFromPhone(app.applicationContext) },
                     ) as T
             }
     }

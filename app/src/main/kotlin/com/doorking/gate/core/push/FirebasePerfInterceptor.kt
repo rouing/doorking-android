@@ -8,8 +8,8 @@ import okhttp3.Response
  * Privacy-preserving OkHttp interceptor for opt-in Firebase Performance Monitoring.
  *
  * - Zero overhead when diagnostics opt-in is disabled (default).
- * - Skips long-lived Server-Sent Events (`/events`) streams so idle stream durations never distort
- *   request latency charts.
+ * - Skips long-lived Server-Sent Events (`/events`) and live camera (`/cameras/live`) streams so
+ *   idle/streaming durations never distort request latency charts.
  * - Scrubs gate phone numbers, resident codes, snapshot keys, resource IDs, and query strings via
  *   [FirebaseHelper.sanitizePerfUrl] before starting an [com.google.firebase.perf.metrics.HttpMetric].
  */
@@ -19,7 +19,7 @@ class FirebasePerfInterceptor(
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        if (!FirebaseHelper.isDiagnosticsOptedIn() || request.url.encodedPath.endsWith("/events")) {
+        if (!FirebaseHelper.isDiagnosticsOptedIn() || shouldSkipPerfPath(request.url.encodedPath)) {
             return chain.proceed(request)
         }
         val metric = FirebaseHelper.newHttpMetric(appContext, request.url.toString(), request.method)
@@ -42,6 +42,13 @@ class FirebasePerfInterceptor(
             response
         } finally {
             runCatching { metric.stop() }
+        }
+    }
+
+    companion object {
+        internal fun shouldSkipPerfPath(encodedPath: String): Boolean {
+            val normalized = encodedPath.trimEnd('/')
+            return normalized.endsWith("/events") || normalized.endsWith("/cameras/live")
         }
     }
 }

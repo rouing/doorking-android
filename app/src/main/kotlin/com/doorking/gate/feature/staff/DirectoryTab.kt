@@ -73,6 +73,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.size.Precision
 import com.doorking.gate.core.media.MediaItemEntry
 import com.doorking.gate.core.media.MediaViewerDialog
 import com.doorking.gate.core.network.DeviceRangeDto
@@ -112,6 +114,14 @@ private enum class DirectorySort(val label: String) {
     Unit("Unit"),
     EntryCode("Code"),
 }
+
+private data class IndexedDirectoryRow(
+    val row: ResidentRowDto,
+    val nameLower: String,
+    val dirCodeLower: String,
+    val noteLower: String,
+    val sortEntryCode: String,
+)
 
 private fun deviceLabelForCard(devices: List<DeviceRangeDto>, card: String): String {
     val num = card.filter(Char::isDigit).toIntOrNull() ?: return "Access Card"
@@ -179,24 +189,39 @@ fun DirectoryTab(
             isVisibleDirectoryRow(it) && (it.type.equals("Vendor", ignoreCase = true)) == isVendor
         }
     }
-    val filtered = remember(kindRows, query, sort) {
-        val q = query.trim().lowercase()
-        val matched = if (q.isEmpty()) {
-            kindRows
-        } else {
-            kindRows.filter { r ->
-                r.name.lowercase().contains(q) ||
-                    r.directoryCode.lowercase().contains(q) ||
-                    r.entryCode.contains(q) ||
-                    r.phone.contains(q) ||
-                    r.cards.any { it.contains(q) } ||
-                    r.note.orEmpty().lowercase().contains(q)
-            }
+    val indexedRows = remember(kindRows) {
+        kindRows.map { r ->
+            IndexedDirectoryRow(
+                row = r,
+                nameLower = r.name.lowercase(),
+                dirCodeLower = r.directoryCode.lowercase(),
+                noteLower = r.note.orEmpty().lowercase(),
+                sortEntryCode = r.entryCode.ifBlank { "zzzz" },
+            )
         }
-        when (sort) {
-            DirectorySort.Name -> matched.sortedBy { it.name.lowercase() }
-            DirectorySort.Unit -> matched.sortedBy { it.directoryCode }
-            DirectorySort.EntryCode -> matched.sortedBy { it.entryCode.ifBlank { "zzzz" } }
+    }
+    val filtered by remember(indexedRows) {
+        computedStateOf {
+            val q = query.trim().lowercase()
+            val matched = if (q.isEmpty()) {
+                indexedRows
+            } else {
+                indexedRows.filter { item ->
+                    val r = item.row
+                    item.nameLower.contains(q) ||
+                        item.dirCodeLower.contains(q) ||
+                        r.entryCode.contains(q) ||
+                        r.phone.contains(q) ||
+                        r.cards.any { it.contains(q) } ||
+                        item.noteLower.contains(q)
+                }
+            }
+            val sorted = when (sort) {
+                DirectorySort.Name -> matched.sortedBy { it.nameLower }
+                DirectorySort.Unit -> matched.sortedBy { it.row.directoryCode }
+                DirectorySort.EntryCode -> matched.sortedBy { it.sortEntryCode }
+            }
+            sorted.map { it.row }
         }
     }
 
@@ -384,9 +409,12 @@ fun DirectoryTab(
                             StatusPill(text = "#${row.entryCode}", tone = PillTone.Success)
                         }
                         if (!isVendor) {
-                            val fullPhone = (row.areaCode + row.phone).filter(Char::isDigit)
-                            if (fullPhone.isNotBlank()) {
-                                StatusPill(text = formatUsPhone(fullPhone), tone = PillTone.Neutral)
+                            val formattedPhone = remember(row.areaCode, row.phone) {
+                                val fullPhone = (row.areaCode + row.phone).filter(Char::isDigit)
+                                if (fullPhone.isNotBlank()) formatUsPhone(fullPhone) else ""
+                            }
+                            if (formattedPhone.isNotBlank()) {
+                                StatusPill(text = formattedPhone, tone = PillTone.Neutral)
                             }
                         }
                         if (row.cards.isNotEmpty()) {
@@ -425,8 +453,10 @@ fun DirectoryTab(
                         val recentTransactions = remember(state.transactions, row.directoryCode) {
                             val targetKey = normalizeDirCode(row.directoryCode)
                             state.transactions
+                                .asSequence()
                                 .filter { it.directoryCode.isNotBlank() && normalizeDirCode(it.directoryCode) == targetKey }
                                 .take(5)
+                                .toList()
                         }
                         ResidentRecentTransactionsSection(
                             hasAnyTransactions = state.transactions.isNotEmpty(),
@@ -507,6 +537,7 @@ private fun ResidentRecentTransactionsSection(
     onRequestSnapshot: ((minute: String) -> Unit)?,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     val hasCamera = state.cameras != null && serverUrl.isNotBlank() && gatePhone.isNotBlank()
     val isVideoMode = state.cameras?.mode == "video"
     val base = serverUrl.trimEnd('/')
@@ -632,7 +663,10 @@ private fun ResidentRecentTransactionsSection(
                                         if (!tx.number.isNullOrBlank() && tx.lookup != "directory") {
                                             StatusPill(text = "#${tx.number}", tone = PillTone.Neutral)
                                         }
-                                        StatusPill(text = "${tx.date} ${tx.time}".trim(), tone = PillTone.Neutral)
+                                        val timestampLabel = remember(tx.date, tx.time) {
+                                            "${tx.date} ${tx.time}".trim()
+                                        }
+                                        StatusPill(text = timestampLabel, tone = PillTone.Neutral)
                                         if (tx.relay.isNotBlank()) {
                                             val resolved = state.prefs.relayLabels[tx.relay]
                                                 ?: tx.relay.trim().removePrefix("Relay ").removePrefix("relay ").trim()
@@ -670,8 +704,14 @@ private fun ResidentRecentTransactionsSection(
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             if (thumbUrl != null) {
+                                                val imageRequest = remember(context, thumbUrl) {
+                                                    ImageRequest.Builder(context)
+                                                        .data(thumbUrl)
+                                                        .precision(Precision.INEXACT)
+                                                        .build()
+                                                }
                                                 AsyncImage(
-                                                    model = thumbUrl,
+                                                    model = imageRequest,
                                                     contentDescription = null,
                                                     contentScale = ContentScale.Crop,
                                                     modifier = Modifier.matchParentSize(),

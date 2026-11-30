@@ -1,7 +1,10 @@
 package com.doorking.gate.core.push
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FirebasePerfUrlTest {
@@ -87,5 +90,43 @@ class FirebasePerfUrlTest {
         assertNull(FirebaseHelper.computeDeliveryLagMs("not-a-timestamp", now))
         assertNull(FirebaseHelper.computeDeliveryLagMs("0", now))
         assertNull(FirebaseHelper.computeDeliveryLagMs("-500", now))
+    }
+
+    @Test
+    fun shouldSkipPerfPath_skipsLiveCameraAndSseStreamsOnly() {
+        assertTrue(FirebasePerfInterceptor.shouldSkipPerfPath("/api/gates/5551234567/cameras/live"))
+        assertTrue(FirebasePerfInterceptor.shouldSkipPerfPath("/api/portal/gates/5551234567/cameras/live"))
+        assertTrue(FirebasePerfInterceptor.shouldSkipPerfPath("/api/gates/5551234567/cameras/live/"))
+        assertTrue(FirebasePerfInterceptor.shouldSkipPerfPath("/api/gates/5551234567/events"))
+        assertTrue(FirebasePerfInterceptor.shouldSkipPerfPath("/api/portal/gates/5551234567/events"))
+
+        assertFalse(FirebasePerfInterceptor.shouldSkipPerfPath("/api/gates/5551234567/cameras"))
+        assertFalse(FirebasePerfInterceptor.shouldSkipPerfPath("/api/portal/gates/5551234567/buzz"))
+        assertFalse(FirebasePerfInterceptor.shouldSkipPerfPath("/api/portal/gates/5551234567/status"))
+    }
+
+    @Test
+    fun scrubThrowable_redactsSensitiveTokensUrlsAndEmailsWhilePreservingCleanExceptions() {
+        val clean = IllegalArgumentException("Invalid relay index")
+        assertSame(clean, FirebaseHelper.scrubThrowable(clean))
+
+        val cause = IllegalStateException(
+            "Request to https://gate.example.com/api/gates/5551234567/buzz failed for alice@example.com with Bearer secret_token_123",
+        )
+        val outer = RuntimeException("Auth failed with dks_abcdefgh12345678", cause)
+        val scrubbed = FirebaseHelper.scrubThrowable(outer)
+
+        val outerMsg = scrubbed.message.orEmpty()
+        assertFalse(outerMsg.contains("dks_abcdefgh12345678"))
+        assertTrue(outerMsg.contains("[REDACTED_TOKEN]"))
+        assertEquals(outer.stackTrace.toList(), scrubbed.stackTrace.toList())
+
+        val causeMsg = scrubbed.cause?.message.orEmpty()
+        assertFalse(causeMsg.contains("gate.example.com"))
+        assertFalse(causeMsg.contains("alice@example.com"))
+        assertFalse(causeMsg.contains("secret_token_123"))
+        assertTrue(causeMsg.contains("[REDACTED_URL]"))
+        assertTrue(causeMsg.contains("[REDACTED_EMAIL]"))
+        assertTrue(causeMsg.contains("Bearer [REDACTED]"))
     }
 }

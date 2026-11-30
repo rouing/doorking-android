@@ -3,19 +3,25 @@ package com.doorking.gate.core.network
 import android.net.TrafficStats
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.auth.serverOriginOf
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 
 sealed interface AuthEvent {
@@ -52,9 +58,22 @@ class DoorkingAuthInterceptor(
     private val json: Json,
     private val onSessionCleared: () -> Unit = {},
     @Volatile var stepUpCoordinator: StepUpCoordinator? = null,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : Interceptor {
 
-    private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    constructor(
+        sessionStorage: SessionStorage,
+        authEvents: AuthEventBus,
+        json: Json,
+        stepUpCoordinator: StepUpCoordinator,
+    ) : this(
+        sessionStorage = sessionStorage,
+        authEvents = authEvents,
+        json = json,
+        onSessionCleared = {},
+        stepUpCoordinator = stepUpCoordinator,
+    )
+
     private val clearingSession = AtomicBoolean(false)
 
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -98,7 +117,7 @@ class DoorkingAuthInterceptor(
 
         if (response.code == 401 && !unauthenticated && originMatches && !token.isNullOrBlank()) {
             if (clearingSession.compareAndSet(false, true)) {
-                cleanupScope.launch {
+                scope.launch {
                     try {
                         if (sessionStorage.currentSessionToken() != null) {
                             sessionStorage.clearSessionToken()
@@ -130,9 +149,12 @@ class DoorkingAuthInterceptor(
                 }.getOrDefault(ByteArray(0))
                 val errorMediaType = response.body?.contentType()
                 response.close()
-                val confirmed = runBlocking { coordinator.confirmStepUp(errorBody) }
+                val confirmed = awaitStepUp(chain.call(), coordinator, errorBody)
                 if (confirmed && !chain.call().isCanceled()) {
                     return proceedTagged(chain, request, trafficTag)
+                }
+                if (chain.call().isCanceled()) {
+                    throw IOException("Canceled")
                 }
                 return response.newBuilder()
                     .body(rawErrorBytes.toResponseBody(errorMediaType))
@@ -141,6 +163,34 @@ class DoorkingAuthInterceptor(
         }
 
         return response
+    }
+
+    private fun awaitStepUp(
+        call: Call,
+        coordinator: StepUpCoordinator,
+        errorBody: ApiErrorResponse,
+    ): Boolean {
+        if (call.isCanceled()) return false
+        return try {
+            runBlocking {
+                val stepUpDeferred = async { coordinator.confirmStepUp(errorBody) }
+                val cancelWatcher = launch(Dispatchers.Default) {
+                    while (isActive && !call.isCanceled()) {
+                        delay(STEP_UP_CANCEL_POLL_MS)
+                    }
+                    if (call.isCanceled()) {
+                        stepUpDeferred.cancel()
+                    }
+                }
+                try {
+                    stepUpDeferred.await()
+                } finally {
+                    cancelWatcher.cancel()
+                }
+            }
+        } catch (_: CancellationException) {
+            false
+        }
     }
 
     private fun proceedTagged(
@@ -183,6 +233,7 @@ class DoorkingAuthInterceptor(
         const val HEADER_NO_INTERACTIVE_STEP_UP = "X-Doorking-No-Interactive-StepUp"
         const val HEADER_EXPLICIT_URL = "X-Doorking-Explicit-Url"
         private const val MAX_ERROR_PEEK_BYTES = 16_384L
+        private const val STEP_UP_CANCEL_POLL_MS = 50L
 
         private val UNAUTHENTICATED_PATHS = setOf(
             "/api/invite/check",

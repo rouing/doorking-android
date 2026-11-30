@@ -799,19 +799,6 @@ data class ShareGateRequest(
 )
 
 @Serializable
-data class CreateGateUserRequest(
-    val username: String,
-    val password: String = "",
-    val email: String = "",
-    val role: String,
-)
-
-@Serializable
-data class UpdateRoleRequest(
-    val role: String,
-)
-
-@Serializable
 data class ApiKeyInfoDto(
     val id: String,
     val name: String,
@@ -1064,11 +1051,6 @@ data class SettingsReply(
 )
 
 @Serializable
-data class GenericJsonBody(
-    @SerialName("data") val raw: JsonElement? = null,
-)
-
-@Serializable
 data class StepUpPasswordRequest(
     val password: String,
 )
@@ -1166,14 +1148,6 @@ data class RegisterFcmRequest(
 data class UnregisterFcmRequest(
     val token: String? = null,
     val id: String? = null,
-)
-
-@Serializable
-data class TestFcmReply(
-    val enabled: Boolean = false,
-    val sent: Int = 0,
-    val failed: Int = 0,
-    val removed: Int = 0,
 )
 
 @Serializable

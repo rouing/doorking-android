@@ -36,6 +36,14 @@ object WearFirebaseHelper {
     private val RESOURCE_ID_REGEX = Regex(
         "(/(?:passkeys|biometric-keys|ai-clients|fcm|push|api-keys|webhooks|schedules|history|pull-archive|suspicious-reports|resident-requests|users)/)([^/]+)",
     )
+    private val URL_IN_TEXT_REGEX = Regex("https?://[^\\s\"'<>)]+", RegexOption.IGNORE_CASE)
+    private val BEARER_TOKEN_REGEX = Regex("(?i)(Bearer\\s+)[^\\s,;\"']+")
+    private val SECRET_KV_REGEX = Regex(
+        "(?i)\\b(token|session|password|secret|authorization|cookie|entrycode|pin|code)\\s*([=:])\\s*[^\\s,;&\"']+",
+    )
+    private val EMAIL_REGEX = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
+    private val LONG_HEX_TOKEN_REGEX = Regex("\\b[0-9a-fA-F]{24,}\\b")
+    private val PHONE_NUMBER_REGEX = Regex("(?<!\\w)\\+?\\d[\\d\\s().-]{7,18}\\d(?!\\w)")
 
     @Volatile
     private var diagnosticsOptedIn: Boolean = false
@@ -75,6 +83,8 @@ object WearFirebaseHelper {
                     crashlytics.setCustomKey("app_version", BuildConfig.VERSION_NAME)
                     crashlytics.setCustomKey("version_code", BuildConfig.VERSION_CODE)
                     crashlytics.sendUnsentReports()
+                } else {
+                    crashlytics.deleteUnsentReports()
                 }
             }.onFailure { err ->
                 Log.d(TAG, "Crashlytics opt-in update skipped: ${err.message}")
@@ -99,6 +109,9 @@ object WearFirebaseHelper {
                     ),
                 )
                 analytics.setAnalyticsCollectionEnabled(effective)
+                if (!effective) {
+                    analytics.resetAnalyticsData()
+                }
             }.onFailure { err ->
                 Log.d(TAG, "Analytics opt-in update skipped: ${err.message}")
             }
@@ -163,6 +176,48 @@ object WearFirebaseHelper {
         return runCatching {
             FirebasePerformance.getInstance().newHttpMetric(sanitized, method.uppercase(Locale.US))
         }.getOrNull()
+    }
+
+    /**
+     * Scrubs URLs, bearer/hex tokens, secret key-value fields, emails, and phone numbers from
+     * exception messages before reporting non-fatal diagnostics to Crashlytics.
+     */
+    fun sanitizeErrorText(raw: String?): String {
+        if (raw.isNullOrBlank()) return ""
+        val urlsScrubbed = URL_IN_TEXT_REGEX.replace(raw) { match ->
+            sanitizeUrl(match.value)
+        }
+        return urlsScrubbed
+            .replace(BEARER_TOKEN_REGEX, "$1:redacted")
+            .replace(SECRET_KV_REGEX, "$1$2:redacted")
+            .replace(EMAIL_REGEX, ":email")
+            .replace(LONG_HEX_TOKEN_REGEX, ":token")
+            .replace(PHONE_NUMBER_REGEX, ":phone")
+            .trim()
+            .take(256)
+    }
+
+    /**
+     * Returns a scrubbed copy of [throwable] preserving stack trace frames while removing any PII,
+     * credentials, or phone numbers from exception messages and causes.
+     */
+    fun scrubThrowable(throwable: Throwable, depth: Int = 0): Throwable {
+        val typeName = throwable::class.java.simpleName.ifBlank { "Throwable" }
+        val cleanMsg = sanitizeErrorText(throwable.message)
+        val summary = if (cleanMsg.isEmpty()) typeName else "$typeName: $cleanMsg"
+        val scrubbedCause = throwable.cause
+            ?.takeIf { it !== throwable && depth < 3 }
+            ?.let { scrubThrowable(it, depth + 1) }
+        return RuntimeException(summary, scrubbedCause).apply {
+            stackTrace = throwable.stackTrace
+        }
+    }
+
+    fun recordNonFatal(context: Context, throwable: Throwable) {
+        if (!diagnosticsOptedIn || !isAvailable(context)) return
+        runCatching {
+            FirebaseCrashlytics.getInstance().recordException(scrubThrowable(throwable))
+        }
     }
 
     fun logGateBuzz(context: Context, surface: String, result: String) {

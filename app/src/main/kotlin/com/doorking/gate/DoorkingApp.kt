@@ -36,7 +36,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Lightweight, test-friendly application container holding singletons shared across UI, Coil, and background workers.
@@ -44,6 +46,8 @@ import okhttp3.OkHttpClient
 class AppContainer(
     context: Context,
     onSessionCleared: () -> Unit = {},
+    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val imageLoaderInitialized: AtomicBoolean = AtomicBoolean(false),
 ) {
     val appContext: Context = context.applicationContext
     val sessionStorage: SessionStorage = EncryptedSessionStore(
@@ -55,10 +59,12 @@ class AppContainer(
             runCatching { GateRelayTileManager.clearAll(appContext) }
             runCatching { PdfShareHelper.clearExports(appContext) }
             runCatching { WearPhoneSyncHelper.clearWatchSessions(appContext) }
-            runCatching {
-                val loader = SingletonImageLoader.get(appContext)
-                loader.memoryCache?.clear()
-                loader.diskCache?.clear()
+            if (imageLoaderInitialized.get()) {
+                runCatching {
+                    val loader = SingletonImageLoader.get(appContext)
+                    loader.memoryCache?.clear()
+                    loader.diskCache?.clear()
+                }
             }
         },
     )
@@ -75,6 +81,7 @@ class AppContainer(
         json = ApiClientFactory.json,
         onSessionCleared = onSessionCleared,
         stepUpCoordinator = stepUpCoordinator,
+        scope = appScope,
     )
     private val debugLoggingInterceptor by lazy {
         if (BuildConfig.DEBUG) createDebugHttpLoggingInterceptor() else null
@@ -91,6 +98,7 @@ class AppContainer(
             debugLoggingInterceptor = debugLoggingInterceptor,
             authInterceptor = authInterceptor,
             extraInterceptors = listOf(perfInterceptor),
+            scope = appScope,
         )
     }
     val api: DoorkingApi by lazy { ApiClientFactory.createApi(okHttpClient) }
@@ -102,6 +110,7 @@ class AppContainer(
             debugLoggingInterceptor = debugLoggingInterceptor,
             onSessionCleared = onSessionCleared,
             extraInterceptors = listOf(perfInterceptor),
+            scope = appScope,
         )
     }
     val stepUpApi: DoorkingApi by lazy { ApiClientFactory.createApi(stepUpOkHttpClient) }
@@ -112,7 +121,10 @@ class AppContainer(
             sessionStorage = sessionStorage,
             authEvents = authEvents,
             onSessionCleared = onSessionCleared,
-        )
+            scope = appScope,
+        ).newBuilder()
+            .dispatcher(Dispatcher().apply { maxRequestsPerHost = 12 })
+            .build()
     }
 
     val gateSseClient: GateSseClient by lazy {
@@ -126,7 +138,8 @@ class AppContainer(
 
 class DoorkingApp : Application(), SingletonImageLoader.Factory, Configuration.Provider {
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val imageLoaderInitialized = AtomicBoolean(false)
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().build()
@@ -139,7 +152,6 @@ class DoorkingApp : Application(), SingletonImageLoader.Factory, Configuration.P
 
     override fun onCreate() {
         super.onCreate()
-        if (getProcessName().endsWith(":crash")) return
         if (BuildConfig.DEBUG) {
             StrictMode.setThreadPolicy(
                 StrictMode.ThreadPolicy.Builder()
@@ -165,15 +177,21 @@ class DoorkingApp : Application(), SingletonImageLoader.Factory, Configuration.P
                             FirebaseHelper.disablePushOptIn(this@DoorkingApp, container.sessionStorage)
                         }
                     },
+                    appScope = appScope,
+                    imageLoaderInitialized = imageLoaderInitialized,
                 )
             } finally {
                 Trace.endSection()
             }
-            FirebaseHelper.primeOptInFromSdk(this)
-            appScope.launch {
+            appScope.launch(Dispatchers.IO) {
+                FirebaseHelper.primeOptInFromSdk(this@DoorkingApp)
                 FirebaseHelper.ensureNotificationChannel(this@DoorkingApp)
                 val stored = container.sessionStorage.awaitLoaded()
-                FirebaseHelper.setCrashlyticsOptIn(this@DoorkingApp, stored.crashlyticsEnabled)
+                FirebaseHelper.setCrashlyticsOptIn(
+                    this@DoorkingApp,
+                    stored.crashlyticsEnabled,
+                    syncToWatch = false,
+                )
             }
         } catch (t: Throwable) {
             FirebaseHelper.recordNonFatal(this, t)
@@ -182,8 +200,9 @@ class DoorkingApp : Application(), SingletonImageLoader.Factory, Configuration.P
     }
 
     /** Shares the authenticated OkHttpClient with Coil 3 with bounded memory and disk caches. */
-    override fun newImageLoader(context: Context): ImageLoader =
-        ImageLoader.Builder(context)
+    override fun newImageLoader(context: Context): ImageLoader {
+        imageLoaderInitialized.set(true)
+        return ImageLoader.Builder(context)
             .memoryCache {
                 MemoryCache.Builder()
                     .maxSizePercent(context, 0.15)
@@ -201,4 +220,5 @@ class DoorkingApp : Application(), SingletonImageLoader.Factory, Configuration.P
                 }
             }
             .build()
+    }
 }

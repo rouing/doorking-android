@@ -48,6 +48,7 @@ private fun WearAppRoot(app: WearDoorkingApp) {
                 entry<WearHomeRoute> {
                     WearHomeScreen(
                         state = state,
+                        cooldownStateFlow = vm.cooldownState,
                         onRequestSync = vm::requestSyncFromPhone,
                         onBuzzRelay = vm::buzz,
                         onRefresh = vm::refresh,

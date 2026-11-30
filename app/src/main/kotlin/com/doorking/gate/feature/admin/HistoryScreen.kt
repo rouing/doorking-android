@@ -1,5 +1,6 @@
 package com.doorking.gate.feature.admin
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -8,21 +9,26 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import com.doorking.gate.core.ui.components.CollapsibleSectionCard
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.computedStateOf
@@ -34,6 +40,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ApiErrorResponse
@@ -135,7 +144,7 @@ fun HistoryScreen(
             }
     }
 
-    LaunchedEffect(gatePhone) { load(initial = true) }
+    LaunchedEffect(gatePhone, isAdmin) { load(initial = true) }
 
     if (revertTarget != null) {
         val ev = revertTarget!!
@@ -239,6 +248,7 @@ fun HistoryScreen(
     val users = history?.users.orEmpty()
     val events = history?.events.orEmpty()
     val visibleEvents = remember(events, shown) { events.take(shown) }
+    val recentAudit = remember(loginAudit) { loginAudit.take(25) }
 
     PullToRefreshBox(
         isRefreshing = refreshing,
@@ -256,78 +266,96 @@ fun HistoryScreen(
                 }
             }
 
-            // Accessible collapsible Gate users (borderless tonal)
-            item(key = "users", contentType = "users_section") {
-                CollapsibleSectionCard(
+            // Accessible collapsible Gate users (lazy child items in parent LazyColumn)
+            item(key = "users-header", contentType = "section_header") {
+                HistorySectionHeader(
                     title = "Gate users (${users.size})",
                     expanded = usersExpanded,
-                    tonal = true,
                     onToggle = { usersExpanded = !usersExpanded },
-                ) {
-                    users.forEach { u ->
-                        val roleTone = when (u.role) {
-                            "admin" -> PillTone.Primary
-                            "editor" -> PillTone.Warning
-                            "resident" -> PillTone.Success
-                            else -> PillTone.Neutral
-                        }
-                        BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(u.username, style = MaterialTheme.typography.titleSmall)
-                                    StatusPill(u.role.replaceFirstChar(Char::uppercase), tone = roleTone)
-                                }
-                                Text(
-                                    text = formatLocalDate(u.lastSignIn).ifBlank { "Never" },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                )
+            }
+            if (usersExpanded) {
+                items(
+                    items = users,
+                    key = { "user-${it.username}" },
+                    contentType = { "gate_user_row" },
+                ) { u ->
+                    val roleTone = when (u.role) {
+                        "admin" -> PillTone.Primary
+                        "editor" -> PillTone.Warning
+                        "resident" -> PillTone.Success
+                        else -> PillTone.Neutral
+                    }
+                    val lastSignIn = remember(u.lastSignIn) {
+                        formatLocalDate(u.lastSignIn).ifBlank { "Never" }
+                    }
+                    BubbleCard(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        modifier = Modifier.padding(start = 8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(u.username, style = MaterialTheme.typography.titleSmall)
+                                StatusPill(u.role.replaceFirstChar(Char::uppercase), tone = roleTone)
                             }
+                            Text(
+                                text = lastSignIn,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
             }
 
             if (pulls.isNotEmpty()) {
-                item(key = "pulls", contentType = "pulls_section") {
-                    CollapsibleSectionCard(
+                item(key = "pulls-header", contentType = "section_header") {
+                    HistorySectionHeader(
                         title = "Past pulls (${pulls.size})",
                         expanded = pullsExpanded,
-                        tonal = true,
                         onToggle = { pullsExpanded = !pullsExpanded },
-                    ) {
-                        pulls.forEach { pull ->
-                            BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    StatusPill(formatLocalDateTime(pull.pulledAt), tone = PillTone.Neutral)
-                                    StatusPill(pull.actor, tone = PillTone.Neutral)
-                                    StatusPill("${pull.residentsCount} entries", tone = PillTone.Primary)
-                                    StatusPill("${pull.cardsCount} cards", tone = PillTone.Neutral)
-                                }
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(
+                    )
+                }
+                if (pullsExpanded) {
+                    items(
+                        items = pulls,
+                        key = { "pull-${it.id}" },
+                        contentType = { "past_pull_row" },
+                    ) { pull ->
+                        val pulledAtText = remember(pull.pulledAt) { formatLocalDateTime(pull.pulledAt) }
+                        BubbleCard(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            modifier = Modifier.padding(start = 8.dp),
+                        ) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                StatusPill(pulledAtText, tone = PillTone.Neutral)
+                                StatusPill(pull.actor, tone = PillTone.Neutral)
+                                StatusPill("${pull.residentsCount} entries", tone = PillTone.Primary)
+                                StatusPill("${pull.cardsCount} cards", tone = PillTone.Neutral)
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        scope.launch {
+                                            runCatching { api.diffPullArchive(gatePhone, pull.id) }
+                                                .onSuccess { diffView = it }
+                                                .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
+                                        }
+                                    },
+                                ) { Text("Compare") }
+                                if (!readOnly) {
+                                    Button(
                                         modifier = Modifier.weight(1f),
-                                        onClick = {
-                                            scope.launch {
-                                                runCatching { api.diffPullArchive(gatePhone, pull.id) }
-                                                    .onSuccess { diffView = it }
-                                                    .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
-                                            }
-                                        },
-                                    ) { Text("Compare") }
-                                    if (!readOnly) {
-                                        Button(
-                                            modifier = Modifier.weight(1f),
-                                            onClick = { restoreTarget = pull },
-                                        ) { Text("Restore") }
-                                    }
+                                        onClick = { restoreTarget = pull },
+                                    ) { Text("Restore") }
                                 }
                             }
                         }
@@ -336,48 +364,62 @@ fun HistoryScreen(
             }
 
             if (isAdmin) {
-                item(key = "login-audit", contentType = "login_audit_section") {
-                    CollapsibleSectionCard(
+                item(key = "login-audit-header", contentType = "section_header") {
+                    HistorySectionHeader(
                         title = "Login audit (${loginAudit.size})",
                         expanded = loginAuditExpanded,
-                        tonal = true,
                         onToggle = { loginAuditExpanded = !loginAuditExpanded },
-                    ) {
-                        if (loginAudit.isEmpty()) {
-                            Text(
-                                text = "No sign-in activity recorded yet.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        } else {
-                            val recentAudit = remember(loginAudit) { loginAudit.take(25) }
-                            recentAudit.forEach { e ->
-                                val tone = when (e.outcome) {
-                                    "success" -> PillTone.Success
-                                    "failed", "rate_limited" -> PillTone.Error
-                                    else -> PillTone.Neutral
+                    )
+                }
+                if (loginAuditExpanded) {
+                    if (recentAudit.isEmpty()) {
+                        item(key = "login-audit-empty", contentType = "empty") {
+                            BubbleCard(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                modifier = Modifier.padding(start = 8.dp),
+                            ) {
+                                Text(
+                                    text = "No sign-in activity recorded yet.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    } else {
+                        items(
+                            items = recentAudit,
+                            key = { "audit-${it.id}" },
+                            contentType = { "login_audit_row" },
+                        ) { e ->
+                            val tone = when (e.outcome) {
+                                "success" -> PillTone.Success
+                                "failed", "rate_limited" -> PillTone.Error
+                                else -> PillTone.Neutral
+                            }
+                            val createdAtText = remember(e.createdAt) { formatLocalDateTime(e.createdAt) }
+                            BubbleCard(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                modifier = Modifier.padding(start = 8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = e.username ?: e.identifier,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    StatusPill(e.outcome, tone = tone)
                                 }
-                                BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = e.username ?: e.identifier,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        StatusPill(e.outcome, tone = tone)
-                                    }
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        StatusPill(e.method, tone = PillTone.Primary)
-                                        if (e.ip.isNotBlank()) StatusPill(e.ip, tone = PillTone.Neutral)
-                                        StatusPill(formatLocalDateTime(e.createdAt), tone = PillTone.Neutral)
-                                    }
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    StatusPill(e.method, tone = PillTone.Primary)
+                                    if (e.ip.isNotBlank()) StatusPill(e.ip, tone = PillTone.Neutral)
+                                    StatusPill(createdAtText, tone = PillTone.Neutral)
                                 }
                             }
                         }
@@ -405,6 +447,7 @@ fun HistoryScreen(
                 val expanded by remember(entry.id, hasDetails) {
                     computedStateOf { hasDetails && expandedEventId == entry.id }
                 }
+                val eventTime = remember(entry.time) { formatLocalDateTime(entry.time) }
                 BubbleCard(
                     containerColor = if (failed) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceContainerLow,
                     onClick = if (hasDetails) {
@@ -432,7 +475,7 @@ fun HistoryScreen(
                         ) {
                             StatusPill(ACTION_LABELS[entry.action] ?: entry.action, tone = PillTone.Primary)
                             if (entry.user.isNotBlank()) StatusPill(entry.user, tone = PillTone.Neutral)
-                            StatusPill(formatLocalDateTime(entry.time), tone = PillTone.Neutral)
+                            StatusPill(eventTime, tone = PillTone.Neutral)
                             if (entry.result == "done") StatusPill("OK", tone = PillTone.Success)
                             if (failed) StatusPill("Failed", tone = PillTone.Error)
                             val revertedBy = entry.revertedBy
@@ -480,6 +523,46 @@ fun HistoryScreen(
                 ) { Text("Show more (${shown} of ${events.size})") }
             }
         }
+        }
+    }
+}
+
+@Composable
+private fun HistorySectionHeader(
+    title: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = if (expanded) "Collapse $title" else "Expand $title",
+                    onClick = onToggle,
+                )
+                .semantics(mergeDescendants = true) {
+                    stateDescription = if (expanded) "Expanded" else "Collapsed"
+                }
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

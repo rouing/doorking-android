@@ -21,16 +21,12 @@ HSPLcom/doorking/gate/MainActivityKt$*;->**(**)**
 # Cold-start session store & keystore cipher
 Lcom/doorking/gate/core/auth/SessionStore*;
 HSPLcom/doorking/gate/core/auth/SessionStore*;->**(**)**
-Lcom/doorking/gate/core/auth/SessionStorage*;
-HSPLcom/doorking/gate/core/auth/SessionStorage*;->**(**)**
 Lcom/doorking/gate/core/auth/EncryptedSessionStore*;
 HSPLcom/doorking/gate/core/auth/EncryptedSessionStore*;->**(**)**
 Lcom/doorking/gate/core/auth/StoredAuthState*;
 HSPLcom/doorking/gate/core/auth/StoredAuthState*;->**(**)**
 Lcom/doorking/gate/core/auth/ThemeMode*;
 HSPLcom/doorking/gate/core/auth/ThemeMode*;->**(**)**
-Lcom/doorking/gate/core/auth/TokenCipher*;
-HSPLcom/doorking/gate/core/auth/TokenCipher*;->**(**)**
 Lcom/doorking/gate/core/auth/KeystoreTokenCipher*;
 HSPLcom/doorking/gate/core/auth/KeystoreTokenCipher*;->**(**)**
 

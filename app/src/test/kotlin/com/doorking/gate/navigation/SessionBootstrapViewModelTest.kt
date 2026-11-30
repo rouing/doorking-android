@@ -893,4 +893,276 @@ class SessionBootstrapViewModelTest {
             server.shutdown()
         }
     }
+
+    @Test
+    fun ssoCallbackRejectedWhenPendingVerifierExpiresAfterTtl() = runTest(testDispatcher) {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val baseUrl = server.url("/").toString().trimEnd('/')
+            val storage = FakeSessionStorage(initialServerUrl = baseUrl)
+            val events = AuthEventBus()
+            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$baseUrl/")
+
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":false}"""),
+            )
+
+            var nowMs = 1_000_000L
+            val vm = SessionBootstrapViewModel(
+                sessionStorage = storage,
+                api = api,
+                authEvents = events,
+                passkeyAuthenticator = noopPasskey,
+                clockMs = { nowMs },
+            )
+            awaitBootstrap(vm) { it is BootstrapState.Ready }
+            server.takeRequest() // initial /api/session
+
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"url":"https://idp.example.com/authorize","nativeVerifier":"v-expiring-1"}"""),
+            )
+            assertTrue(vm.startSso(baseUrl, "google").isSuccess)
+            server.takeRequest() // /api/sso/start
+
+            nowMs += SessionBootstrapViewModel.SSO_VERIFIER_TTL_MS + 1L
+            vm.handleSsoCallbackParams(code = "valid_code_1234", errParam = null)
+
+            assertEquals("Single sign-in session expired. Try again.", vm.ssoError.value)
+            assertNull(storage.currentSessionToken())
+            assertEquals(2, server.requestCount) // no /api/sso/native-exchange sent
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun ssoCallbackIgnoredWhenServerOriginChangesAfterStartSso() = runTest(testDispatcher) {
+        val serverA = MockWebServer()
+        val serverB = MockWebServer()
+        serverA.start()
+        serverB.start()
+        try {
+            val urlA = serverA.url("/").toString().trimEnd('/')
+            val urlB = serverB.url("/").toString().trimEnd('/')
+            val storage = FakeSessionStorage(initialServerUrl = urlA)
+            val events = AuthEventBus()
+            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$urlA/")
+
+            serverA.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":false}"""),
+            )
+
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
+            awaitBootstrap(vm) { it is BootstrapState.Ready }
+            serverA.takeRequest() // initial /api/session
+
+            // 1. Origin changes directly in storage -> handleSsoCallbackParams rejects on origin mismatch.
+            serverA.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"url":"https://idp.example.com/authorize","nativeVerifier":"v-origin-1"}"""),
+            )
+            assertTrue(vm.startSso(urlA, "google").isSuccess)
+            serverA.takeRequest()
+
+            storage.setServerUrl(urlB)
+            vm.handleSsoCallbackParams(code = "valid_code_1234", errParam = null)
+            assertNull(storage.currentSessionToken())
+            assertEquals(2, serverA.requestCount)
+            assertEquals(0, serverB.requestCount)
+
+            // 2. Origin changes via probeServer -> clears pendingSsoState even if switched back later.
+            serverA.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"url":"https://idp.example.com/authorize","nativeVerifier":"v-origin-2"}"""),
+            )
+            assertTrue(vm.startSso(urlA, "google").isSuccess)
+            serverA.takeRequest()
+
+            serverB.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":false}"""),
+            )
+            assertTrue(vm.probeServer(urlB).isSuccess)
+            serverB.takeRequest()
+
+            storage.setServerUrl(urlA)
+            vm.handleSsoCallbackParams(code = "valid_code_5678", errParam = null)
+            assertNull(storage.currentSessionToken())
+            assertEquals(3, serverA.requestCount) // no exchange
+        } finally {
+            serverA.shutdown()
+            serverB.shutdown()
+        }
+    }
+
+    @Test
+    fun ssoCallbackIgnoredWhenAlreadySignedIn() = runTest(testDispatcher) {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val baseUrl = server.url("/").toString().trimEnd('/')
+            val existingToken = "dks_${"1".repeat(64)}"
+            val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = existingToken)
+            val events = AuthEventBus()
+            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$baseUrl/")
+
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":true,"user":"alice"}"""),
+            )
+
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
+            awaitBootstrap(vm) { it is BootstrapState.Ready }
+            server.takeRequest() // initial /api/session
+
+            // Even if startSso were somehow invoked while signed in, callback must be ignored.
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"url":"https://idp.example.com/authorize","nativeVerifier":"v-signed-in"}"""),
+            )
+            assertTrue(vm.startSso(baseUrl, "google").isSuccess)
+            server.takeRequest()
+
+            vm.handleSsoCallbackParams(code = "hijack_code_1234", errParam = null)
+            assertEquals(existingToken, storage.currentSessionToken())
+            assertNull(vm.ssoError.value)
+            assertEquals(2, server.requestCount) // no /api/sso/native-exchange sent
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun pendingSsoStateClearedByAlternativeSignInFlowsSignOutAndServerEdit() = runTest(testDispatcher) {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val baseUrl = server.url("/").toString().trimEnd('/')
+            val storage = FakeSessionStorage(initialServerUrl = baseUrl)
+            val events = AuthEventBus()
+            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$baseUrl/")
+
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":false}"""),
+            )
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
+            awaitBootstrap(vm) { it is BootstrapState.Ready }
+            server.takeRequest() // initial /api/session
+
+            suspend fun armSso(verifier: String) {
+                server.enqueue(
+                    MockResponse().setResponseCode(200)
+                        .addHeader("Content-Type", "application/json")
+                        .setBody("""{"url":"https://idp.example.com/authorize","nativeVerifier":"$verifier"}"""),
+                )
+                assertTrue(vm.startSso(baseUrl, "google").isSuccess)
+                server.takeRequest()
+            }
+
+            // 1. Cleared by clearPendingSso() (server URL edit).
+            armSso("v-clear-edit")
+            vm.clearPendingSso()
+            val countAfterEdit = server.requestCount
+            vm.handleSsoCallbackParams(code = "stale_code_1111", errParam = null)
+            assertEquals(countAfterEdit, server.requestCount)
+
+            // 2. Cleared by password sign-in attempt.
+            armSso("v-clear-pw")
+            server.enqueue(
+                MockResponse().setResponseCode(401)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"error":"Invalid credentials"}"""),
+            )
+            assertTrue(vm.signInPassword(baseUrl, "alice", "wrong-password").isFailure)
+            server.takeRequest()
+            val countAfterPw = server.requestCount
+            vm.handleSsoCallbackParams(code = "stale_code_2222", errParam = null)
+            assertEquals(countAfterPw, server.requestCount)
+
+            // 3. Cleared by passkey sign-in attempt.
+            armSso("v-clear-pk")
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"challenge":"pk-challenge"}"""),
+            )
+            assertTrue(vm.signInPasskey(baseUrl, ContextWrapper(null)).isSuccess)
+            server.takeRequest()
+            val countAfterPk = server.requestCount
+            vm.handleSsoCallbackParams(code = "stale_code_3333", errParam = null)
+            assertEquals(countAfterPk, server.requestCount)
+
+            // 4. Cleared by Google native sign-in attempt.
+            armSso("v-clear-google")
+            server.enqueue(
+                MockResponse().setResponseCode(404)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"error":"Not found"}"""),
+            )
+            assertTrue(vm.signInWithGoogleNative(baseUrl, "google", ContextWrapper(null)).isSuccess)
+            server.takeRequest()
+            val countAfterGoogle = server.requestCount
+            vm.handleSsoCallbackParams(code = "stale_code_4444", errParam = null)
+            assertEquals(countAfterGoogle, server.requestCount)
+
+            // 5. Cleared by signOut().
+            armSso("v-clear-signout")
+            val countBeforeSignOut = server.requestCount
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"ok":true}"""),
+            )
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":false}"""),
+            )
+            vm.signOut()
+            val signOutDeadline = System.currentTimeMillis() + 5_000L
+            while (server.requestCount < countBeforeSignOut + 2 && System.currentTimeMillis() < signOutDeadline) {
+                advanceUntilIdle()
+                Thread.sleep(10)
+            }
+            val signOutReq = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
+            val sessionAfterSignOutReq = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals("DELETE", signOutReq?.method)
+            assertEquals("/api/session", signOutReq?.path)
+            assertEquals("GET", sessionAfterSignOutReq?.method)
+            assertEquals("/api/session", sessionAfterSignOutReq?.path)
+            advanceUntilIdle()
+            val countAfterSignOut = server.requestCount
+            vm.handleSsoCallbackParams(code = "stale_code_5555", errParam = null)
+            assertEquals(countAfterSignOut, server.requestCount)
+
+            // 6. Cleared by acceptInvite().
+            armSso("v-clear-invite")
+            server.enqueue(
+                MockResponse().setResponseCode(400)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"error":"Invalid token"}"""),
+            )
+            assertTrue(vm.acceptInvite(baseUrl, "t".repeat(32), "correct-horse-battery").isFailure)
+            server.takeRequest()
+            val countAfterInvite = server.requestCount
+            vm.handleSsoCallbackParams(code = "stale_code_6666", errParam = null)
+            assertEquals(countAfterInvite, server.requestCount)
+        } finally {
+            server.shutdown()
+        }
+    }
 }

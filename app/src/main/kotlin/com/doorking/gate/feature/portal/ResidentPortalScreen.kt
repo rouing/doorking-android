@@ -113,6 +113,8 @@ import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.theme.LocalDoorkingColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private enum class PortalTab(val label: String) {
@@ -147,7 +149,9 @@ fun ResidentPortalScreen(
         factory = factory,
     )
     val state by vm.uiState.collectAsStateWithLifecycle()
-    val authState by container.sessionStorage.state.collectAsStateWithLifecycle()
+    val hardwareVideoDecoding by remember(container.sessionStorage) {
+        container.sessionStorage.state.map { it.hardwareVideoDecoding }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = container.sessionStorage.state.value.hardwareVideoDecoding)
     var tab by remember { mutableStateOf(PortalTab.Gate) }
     val tabHistory = remember { ArrayDeque<PortalTab>() }
     var hasHistory by remember { mutableStateOf(false) }
@@ -302,7 +306,7 @@ fun ResidentPortalScreen(
                     serverUrl = container.sessionStorage.currentServerUrl(),
                     gatePhone = gatePhone,
                     okHttpClient = container.mediaOkHttpClient,
-                    hardwareVideoDecoding = authState.hardwareVideoDecoding,
+                    hardwareVideoDecoding = hardwareVideoDecoding,
                     onReport = vm::reportSuspicious,
                 )
 
@@ -751,6 +755,7 @@ private fun PortalActivityTab(
                     row.access.contains("Admit", ignoreCase = true) -> PillTone.Success
                     else -> PillTone.Neutral
                 }
+                val timestampLabel = remember(row.date, row.time) { "${row.date} ${row.time}".trim() }
                 BubbleCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -770,7 +775,7 @@ private fun PortalActivityTab(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 if (row.access.isNotBlank()) StatusPill(row.access, tone = accessTone)
-                                StatusPill("${row.date} ${row.time}".trim(), tone = PillTone.Neutral)
+                                StatusPill(timestampLabel, tone = PillTone.Neutral)
                                 if (!row.number.isNullOrBlank()) StatusPill("#${row.number}", tone = PillTone.Primary)
                                 if (row.reported == true) StatusPill("Reported", tone = PillTone.Warning)
                             }

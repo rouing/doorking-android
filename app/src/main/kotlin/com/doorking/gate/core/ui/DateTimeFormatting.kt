@@ -6,10 +6,24 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
-private val SAME_YEAR_DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("MMM d, h:mm a", Locale.US)
-private val OTHER_YEAR_DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("MMM d, yyyy · h:mm a", Locale.US)
-private val LOCAL_DATE_FORMATTER = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
+private data class LocaleDateTimeFormatters(
+    val sameYearDateTime: DateTimeFormatter,
+    val otherYearDateTime: DateTimeFormatter,
+    val localDate: DateTimeFormatter,
+)
+
+private val formattersByLocale = ConcurrentHashMap<Locale, LocaleDateTimeFormatters>()
+
+private fun formattersFor(locale: Locale): LocaleDateTimeFormatters =
+    formattersByLocale.computeIfAbsent(locale) { loc ->
+        LocaleDateTimeFormatters(
+            sameYearDateTime = DateTimeFormatter.ofPattern("MMM d, h:mm a", loc),
+            otherYearDateTime = DateTimeFormatter.ofPattern("MMM d, yyyy · h:mm a", loc),
+            localDate = DateTimeFormatter.ofPattern("MMM d, yyyy", loc),
+        )
+    }
 
 private fun parseIsoInstant(raw: String): Instant? =
     runCatching { Instant.parse(raw) }.getOrNull()
@@ -33,8 +47,8 @@ fun formatLocalDateTime(
     val instant = parseIsoInstant(trimmed) ?: return trimmed
     val local = instant.atZone(zone)
     val nowYear = now.atZone(zone).year
-    val formatter = (if (local.year == nowYear) SAME_YEAR_DATE_TIME_FORMATTER else OTHER_YEAR_DATE_TIME_FORMATTER)
-        .withLocale(locale)
+    val formatters = formattersFor(locale)
+    val formatter = if (local.year == nowYear) formatters.sameYearDateTime else formatters.otherYearDateTime
     return local.format(formatter)
 }
 
@@ -53,5 +67,5 @@ fun formatLocalDate(
     val localDate = parseIsoInstant(trimmed)?.atZone(zone)?.toLocalDate()
         ?: runCatching { LocalDate.parse(trimmed) }.getOrNull()
         ?: return trimmed
-    return localDate.format(LOCAL_DATE_FORMATTER.withLocale(locale))
+    return localDate.format(formattersFor(locale).localDate)
 }

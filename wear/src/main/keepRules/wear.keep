@@ -1,0 +1,11 @@
+# Targeted R8 Full Mode (AGP 9.5) keep rules for Wear OS.
+# AGP 9.5 automatically includes src/main/keepRules/*.keep when optimization.enable = true.
+
+# Keep Navigation 3 @Serializable NavKey route class names for state serialization/restoration.
+-keepnames @kotlinx.serialization.Serializable class * implements androidx.navigation3.runtime.NavKey
+
+# Room / WorkManager internal WorkDatabase_Impl no-arg constructor.
+-keepclassmembers class androidx.work.impl.WorkDatabase_Impl {
+    public <init>();
+}
+

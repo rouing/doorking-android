@@ -1,8 +1,11 @@
 package com.doorking.gate.core.network
 
+import com.doorking.gate.core.wear.WearSessionSyncPayload
+import com.doorking.gate.core.wear.WearSyncProtocol
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -148,5 +151,43 @@ class ApiModelsTest {
         assertTrue(prefs.enabled)
         assertTrue(prefs.autoSendReroll)
         assertTrue(prefs.autoSendVisibility)
+    }
+
+    @Test
+    fun wearSyncProtocolValidatesHttpsServerUrlsAndExposesDiagnosticsConstants() {
+        assertEquals("/doorking/diagnostics_opt_in", WearSyncProtocol.PATH_DIAGNOSTICS_OPT_IN)
+        assertEquals("diagnosticsOptIn", WearSyncProtocol.KEY_DIAGNOSTICS_OPT_IN)
+
+        val valid = WearSyncProtocol.decodeSyncPayload(
+            WearSyncProtocol.encodeSyncPayload(
+                WearSessionSyncPayload(
+                    serverUrl = "  https://gate.example.com:8443  ",
+                    sessionToken = "dks_${"a".repeat(64)}",
+                ),
+            ),
+        )
+        assertNotNull(valid)
+        assertEquals("https://gate.example.com:8443", valid?.serverUrl)
+
+        val invalidUrls = listOf(
+            "http://gate.example.com",
+            "javascript:alert(1)",
+            "https://user:pass@gate.example.com",
+            "https://user@gate.example.com",
+            "https://:pass@gate.example.com",
+            "https://",
+            "https:///api/session",
+            "",
+            "   ",
+        )
+        for (badUrl in invalidUrls) {
+            val encoded = """{"serverUrl":"$badUrl","sessionToken":"dks_${"b".repeat(64)}"}"""
+                .toByteArray(Charsets.UTF_8)
+            assertNull("Expected WearSyncProtocol to reject URL: $badUrl", WearSyncProtocol.decodeSyncPayload(encoded))
+        }
+
+        val blankToken = """{"serverUrl":"https://gate.example.com","sessionToken":"   "}"""
+            .toByteArray(Charsets.UTF_8)
+        assertNull(WearSyncProtocol.decodeSyncPayload(blankToken))
     }
 }

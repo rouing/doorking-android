@@ -2,15 +2,21 @@ package com.doorking.gate.core.push
 
 import android.annotation.SuppressLint
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
 import com.doorking.gate.DoorkingApp
 import com.doorking.gate.MainActivity
 import com.doorking.gate.R
-import com.doorking.gate.core.network.RegisterFcmRequest
 import com.doorking.gate.tile.GateRelayTileManager
 import com.doorking.gate.widget.GateQuickWidget
 import com.doorking.gate.widget.GateWidgetUpdater
@@ -22,37 +28,76 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
+ * Uploads rotated FCM tokens asynchronously with a connected-network constraint so
+ * [DoorkingFirebaseMessagingService.onNewToken] never blocks an IPC thread.
+ */
+class FcmTokenSyncWorker(
+    appContext: Context,
+    params: WorkerParameters,
+) : CoroutineWorker(appContext, params) {
+
+    override suspend fun doWork(): Result {
+        val app = applicationContext as? DoorkingApp ?: return Result.failure()
+        if (app.startupCrash != null) return Result.failure()
+        val stored = app.container.sessionStorage.awaitLoaded()
+        if (!stored.pushOptIn || stored.sessionToken.isNullOrBlank()) {
+            return Result.success()
+        }
+        if (!FirebaseHelper.hasNotificationPermission(applicationContext)) {
+            return Result.success()
+        }
+        val registered = FirebaseHelper.registerCurrentDevice(
+            context = applicationContext,
+            api = app.container.api,
+            sessionStorage = app.container.sessionStorage,
+        )
+        return when {
+            registered -> Result.success()
+            runAttemptCount < MAX_RETRY_ATTEMPTS -> Result.retry()
+            else -> Result.failure()
+        }
+    }
+
+    companion object {
+        private const val WORK_NAME = "doorking_fcm_token_sync"
+        private const val MAX_RETRY_ATTEMPTS = 3
+
+        fun enqueue(context: Context) {
+            val request = OneTimeWorkRequestBuilder<FcmTokenSyncWorker>()
+                .setConstraints(
+                    Constraints.Builder()
+                        .setRequiredNetworkType(NetworkType.CONNECTED)
+                        .build(),
+                )
+                .build()
+            WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+                WORK_NAME,
+                ExistingWorkPolicy.REPLACE,
+                request,
+            )
+        }
+    }
+}
+
+/**
  * Receives Firebase Cloud Messaging push alerts and token rotations for `com.doorking.gate`.
  */
 class DoorkingFirebaseMessagingService : FirebaseMessagingService() {
+
+    private fun isPushAuthorized(app: DoorkingApp): Boolean = runCatching {
+        runBlocking(Dispatchers.IO) {
+            withTimeoutOrNull(5_000L) {
+                val stored = app.container.sessionStorage.awaitLoaded()
+                stored.pushOptIn && !stored.sessionToken.isNullOrBlank()
+            } ?: false
+        }
+    }.getOrDefault(false)
 
     override fun onNewToken(token: String) {
         super.onNewToken(token)
         val app = application as? DoorkingApp ?: return
         if (app.startupCrash != null) return
-        runCatching {
-            runBlocking(Dispatchers.IO) {
-                withTimeoutOrNull(10_000L) {
-                    val stored = app.container.sessionStorage.awaitLoaded()
-                    if (!stored.pushOptIn) return@withTimeoutOrNull
-                    if (stored.sessionToken.isNullOrBlank()) return@withTimeoutOrNull
-                    if (!FirebaseHelper.hasNotificationPermission(this@DoorkingFirebaseMessagingService)) {
-                        return@withTimeoutOrNull
-                    }
-                    val label = FirebaseHelper.defaultDeviceLabel()
-                    val res = app.container.api.registerFcmToken(
-                        RegisterFcmRequest(token = token, label = label),
-                    )
-                    if (res.isSuccessful) {
-                        val registeredId = res.body()?.tokens?.firstOrNull { it.label == label }?.id
-                            ?: res.body()?.tokens?.firstOrNull()?.id
-                        if (registeredId != null) {
-                            app.container.sessionStorage.setFcmTokenId(registeredId)
-                        }
-                    }
-                }
-            }
-        }
+        FcmTokenSyncWorker.enqueue(applicationContext)
     }
 
     @SuppressLint("MissingPermission")
@@ -114,15 +159,7 @@ class DoorkingFirebaseMessagingService : FirebaseMessagingService() {
             if (!PASSKEY_APPROVAL_ID_RE.matches(requestId)) return
             val app = application as? DoorkingApp ?: return
             if (app.startupCrash != null) return
-            val authorized = runCatching {
-                runBlocking(Dispatchers.IO) {
-                    withTimeoutOrNull(5_000L) {
-                        val stored = app.container.sessionStorage.awaitLoaded()
-                        stored.pushOptIn && !stored.sessionToken.isNullOrBlank()
-                    } ?: false
-                }
-            }.getOrDefault(false)
-            if (!authorized) return
+            if (!isPushAuthorized(app)) return
             val deviceLabel = message.data["deviceLabel"].orEmpty().ifBlank { "Another device" }
             app.container.passkeyApprovalRequests.tryEmit(requestId)
             if (!FirebaseHelper.hasNotificationPermission(this)) return
@@ -147,6 +184,7 @@ class DoorkingFirebaseMessagingService : FirebaseMessagingService() {
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent)
                 .build()
@@ -154,6 +192,9 @@ class DoorkingFirebaseMessagingService : FirebaseMessagingService() {
             return
         }
 
+        val app = application as? DoorkingApp ?: return
+        if (app.startupCrash != null) return
+        if (!isPushAuthorized(app)) return
         if (!FirebaseHelper.hasNotificationPermission(this)) return
         FirebaseHelper.ensureNotificationChannel(this)
 
@@ -181,6 +222,7 @@ class DoorkingFirebaseMessagingService : FirebaseMessagingService() {
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()

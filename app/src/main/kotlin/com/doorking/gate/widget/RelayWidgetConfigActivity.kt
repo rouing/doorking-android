@@ -39,7 +39,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -140,7 +139,7 @@ class RelayWidgetConfigActivity : FragmentActivity() {
             }
             val hasSession = !authState.sessionToken.isNullOrBlank()
 
-            SideEffect(authState.loaded, hasSession, authState.biometricLockEnabled) {
+            LaunchedEffect(authState.loaded, hasSession, authState.biometricLockEnabled) {
                 if (authState.loaded && (!hasSession || !authState.biometricLockEnabled) && !biometricUnlocked.value) {
                     biometricUnlocked.value = true
                 }
@@ -341,7 +340,7 @@ private fun BiometricLockOverlay(
     var promptTrigger by remember { mutableIntStateOf(0) }
     val currentOnUnlocked by rememberUpdatedState(onUnlocked)
 
-    SideEffect(promptTrigger) {
+    LaunchedEffect(promptTrigger) {
         BiometricUnlockManager.authenticate(
             activity = activity,
             onSuccess = { currentOnUnlocked() },

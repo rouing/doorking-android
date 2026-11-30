@@ -3,11 +3,7 @@ package com.doorking.gate.wear.widget
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import com.doorking.gate.wear.WearDoorkingApp
 import com.doorking.gate.wear.WearRelayItem
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 class WearWidgetBuzzReceiver : BroadcastReceiver() {
 
@@ -21,29 +17,14 @@ class WearWidgetBuzzReceiver : BroadcastReceiver() {
         val isPortal = intent.getBooleanExtra(EXTRA_IS_PORTAL, true)
         val relayName = intent.getStringExtra(EXTRA_RELAY_NAME)
 
-        val pendingResult = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val app = context.applicationContext as? WearDoorkingApp
-                if (app != null) {
-                    runCatching {
-                        app.repository.buzzRelay(
-                            gatePhone = gatePhone,
-                            relay = relay,
-                            unitCode = unitCode,
-                            isPortal = isPortal,
-                            relayLabel = relayName,
-                            surface = "wear_widget",
-                        )
-                    }
-                    runCatching {
-                        DoorkingWearWidget().triggerUpdateAll(context.applicationContext)
-                    }
-                }
-            } finally {
-                pendingResult.finish()
-            }
-        }
+        WearWidgetUpdater.enqueueBuzz(
+            context = context,
+            gatePhone = gatePhone,
+            relay = relay,
+            unitCode = unitCode,
+            isPortal = isPortal,
+            relayName = relayName,
+        )
     }
 
     companion object {

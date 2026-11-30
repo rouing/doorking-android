@@ -912,4 +912,100 @@ class GateWidgetRepositoryTest {
             GateWidgetUpdater.consumeDeferredSync()
         }
     }
+
+    @Test
+    fun resolveSingleTileStateAutoExpiresStaleBusyAfterSixtySeconds() {
+        val startedAt = 100_000L
+
+        val stillBusy = resolveSingleTileState(
+            isConfigured = true,
+            relayName = "Main Gate",
+            status = "Opening…",
+            busy = true,
+            opened = false,
+            isError = false,
+            cooldownUntilMs = 0L,
+            nowMs = startedAt + 59_999L,
+            busySinceMs = startedAt,
+        )
+        assertEquals(SingleTileStyle.BUSY, stillBusy.style)
+        assertEquals("Opening…", stillBusy.displayText)
+        assertFalse(stillBusy.clickable)
+
+        val expiredToReady = resolveSingleTileState(
+            isConfigured = true,
+            relayName = "Main Gate",
+            status = "Opening…",
+            busy = true,
+            opened = false,
+            isError = false,
+            cooldownUntilMs = 0L,
+            nowMs = startedAt + 60_000L,
+            busySinceMs = startedAt,
+        )
+        assertEquals(SingleTileStyle.READY, expiredToReady.style)
+        assertEquals("Main Gate", expiredToReady.displayText)
+        assertTrue(expiredToReady.clickable)
+
+        val expiredToCooldown = resolveSingleTileState(
+            isConfigured = true,
+            relayName = "Main Gate",
+            status = "Opening…",
+            busy = true,
+            opened = false,
+            isError = false,
+            cooldownUntilMs = startedAt + 75_000L,
+            nowMs = startedAt + 60_000L,
+            busySinceMs = startedAt,
+        )
+        assertEquals(SingleTileStyle.COOLDOWN, expiredToCooldown.style)
+        assertEquals("Wait 15s", expiredToCooldown.displayText)
+        assertFalse(expiredToCooldown.clickable)
+    }
+
+    @Test
+    fun isRelayBuzzButtonEnabledDisablesDuringBusyAndOpenedWindow() {
+        assertTrue(
+            isRelayBuzzButtonEnabled(
+                GateWidgetSnapshot(signedIn = true, canBuzz = true, busy = false, statusText = "Ready"),
+            ),
+        )
+        assertFalse(
+            isRelayBuzzButtonEnabled(
+                GateWidgetSnapshot(signedIn = true, canBuzz = true, busy = true, statusText = "Opening…"),
+            ),
+        )
+        assertFalse(
+            isRelayBuzzButtonEnabled(
+                GateWidgetSnapshot(signedIn = true, canBuzz = true, busy = false, statusText = "Opened!"),
+            ),
+        )
+        assertFalse(
+            isRelayBuzzButtonEnabled(
+                GateWidgetSnapshot(signedIn = true, canBuzz = true, busy = false, statusText = "Main Gate opened!"),
+            ),
+        )
+        assertFalse(
+            isRelayBuzzButtonEnabled(
+                GateWidgetSnapshot(signedIn = true, canBuzz = true, busy = false, statusText = "Main Gate already open"),
+            ),
+        )
+    }
+
+    @Test
+    fun computeCooldownStepDelayMsCoarsensWhenInteractiveAndSleepsFullRemainingWhenScreenOff() {
+        assertEquals(0L, GateWidgetUpdater.computeCooldownStepDelayMs(0L, isInteractive = true))
+        assertEquals(0L, GateWidgetUpdater.computeCooldownStepDelayMs(-500L, isInteractive = false))
+
+        // Screen OFF: sleep straight until cooldown expires
+        assertEquals(18_500L, GateWidgetUpdater.computeCooldownStepDelayMs(18_500L, isInteractive = false))
+        assertEquals(3_500L, GateWidgetUpdater.computeCooldownStepDelayMs(3_500L, isInteractive = false))
+
+        // Screen ON: 3s ticks above 6s, 2s ticks at or below 6s, clamped to remaining
+        assertEquals(3_000L, GateWidgetUpdater.computeCooldownStepDelayMs(18_500L, isInteractive = true))
+        assertEquals(3_000L, GateWidgetUpdater.computeCooldownStepDelayMs(6_001L, isInteractive = true))
+        assertEquals(2_000L, GateWidgetUpdater.computeCooldownStepDelayMs(6_000L, isInteractive = true))
+        assertEquals(2_000L, GateWidgetUpdater.computeCooldownStepDelayMs(2_500L, isInteractive = true))
+        assertEquals(1_200L, GateWidgetUpdater.computeCooldownStepDelayMs(1_200L, isInteractive = true))
+    }
 }

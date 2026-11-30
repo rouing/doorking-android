@@ -40,9 +40,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.size.Precision
 import com.doorking.gate.core.media.MediaItemEntry
 import com.doorking.gate.core.media.MediaViewerDialog
 import com.doorking.gate.core.network.SnapshotMinuteDto
@@ -289,6 +292,7 @@ fun TransactionsTab(
     val hasCamera = state.cameras != null
     val isVideoMode = state.cameras?.mode == "video"
     val base = serverUrl.trimEnd('/')
+    val context = LocalContext.current
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -418,19 +422,26 @@ fun TransactionsTab(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            val headline = formatTransactionHeadline(row)
+                            val headline = remember(row.name, row.eventType, row.directoryCode, row.number) {
+                                formatTransactionHeadline(row)
+                            }
+                            val combined = remember(row.eventType, row.access) {
+                                listOf(row.eventType, row.access)
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(" · ")
+                            }
+                            val timestampLabel = remember(row.date, row.time) {
+                                "${row.date} ${row.time}".trim()
+                            }
                             Text(text = headline, style = MaterialTheme.typography.titleSmall)
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                val combined = listOf(row.eventType, row.access)
-                                    .filter { it.isNotBlank() }
-                                    .joinToString(" · ")
                                 if (combined.isNotBlank()) {
                                     StatusPill(text = combined, tone = accessTone)
                                 }
-                                StatusPill(text = "${row.date} ${row.time}".trim(), tone = PillTone.Neutral)
+                                StatusPill(text = timestampLabel, tone = PillTone.Neutral)
                                 if (row.relay.isNotBlank()) {
                                     val resolved = state.prefs.relayLabels[row.relay]
                                         ?: row.relay.trim().removePrefix("Relay ").removePrefix("relay ").trim()
@@ -470,8 +481,14 @@ fun TransactionsTab(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 if (thumbUrl != null) {
+                                    val imageRequest = remember(context, thumbUrl) {
+                                        ImageRequest.Builder(context)
+                                            .data(thumbUrl)
+                                            .precision(Precision.INEXACT)
+                                            .build()
+                                    }
                                     AsyncImage(
-                                        model = thumbUrl,
+                                        model = imageRequest,
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.matchParentSize(),

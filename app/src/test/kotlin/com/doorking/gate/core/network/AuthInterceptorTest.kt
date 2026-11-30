@@ -4,16 +4,25 @@ import app.cash.turbine.test
 import com.doorking.gate.fakes.FakeSessionStorage
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
+import okhttp3.ConnectionPool
+import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 
 class AuthInterceptorTest {
 
@@ -524,5 +533,77 @@ class AuthInterceptorTest {
         val delReq = server.takeRequest()
         assertEquals("DELETE", delReq.method)
         assertEquals("/api/me/biometric-keys/bk-1", delReq.path)
+    }
+
+    @Test
+    fun cancelingHttpCallWhileAwaitingStepUpCancelsCoordinatorAndUnblocksCall() {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val token = "dks_${"9".repeat(64)}"
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = token)
+        val events = AuthEventBus()
+        val enteredCoordinator = CountDownLatch(1)
+        val coordinatorCanceled = CountDownLatch(1)
+        val interceptor = DoorkingAuthInterceptor(storage, events, ApiClientFactory.json) {
+            enteredCoordinator.countDown()
+            try {
+                awaitCancellation()
+            } finally {
+                coordinatorCanceled.countDown()
+            }
+        }
+        val client = ApiClientFactory.createOkHttp(storage, events, authInterceptor = interceptor)
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(403)
+                .addHeader("Content-Type", "application/json")
+                .setBody("""{"stepUp":true,"hasPasskey":true,"error":"Confirm with passkey"}"""),
+        )
+
+        val call = client.newCall(
+            Request.Builder()
+                .url("$baseUrl/api/gates/2145550100/send")
+                .get()
+                .build(),
+        )
+        val finished = CountDownLatch(1)
+        val failureRef = AtomicReference<Throwable?>(null)
+        thread(name = "step-up-cancel-test") {
+            try {
+                call.execute().close()
+            } catch (t: Throwable) {
+                failureRef.set(t)
+            } finally {
+                finished.countDown()
+            }
+        }
+
+        assertTrue("Expected step-up coordinator to be invoked", enteredCoordinator.await(2, TimeUnit.SECONDS))
+        call.cancel()
+
+        assertTrue("Expected coordinator coroutine to be canceled", coordinatorCanceled.await(2, TimeUnit.SECONDS))
+        assertTrue("Expected canceled HTTP call to unblock promptly", finished.await(2, TimeUnit.SECONDS))
+        assertTrue("Expected IOException from canceled call", failureRef.get() is IOException)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun apiClientFactorySharesConnectionPoolAndConfiguresDispatcher() {
+        val storage = FakeSessionStorage()
+        val events = AuthEventBus()
+
+        val primary = ApiClientFactory.createOkHttp(storage, events)
+        val stepUp = ApiClientFactory.createStepUpOkHttp(storage, events)
+
+        assertEquals(8, primary.dispatcher.maxRequestsPerHost)
+        assertSame(ApiClientFactory.sharedConnectionPool, primary.connectionPool)
+        assertSame(primary.connectionPool, stepUp.connectionPool)
+        assertTrue(primary.dispatcher !== stepUp.dispatcher)
+
+        val customPool = ConnectionPool()
+        val customPrimary = ApiClientFactory.createOkHttp(storage, events, connectionPool = customPool)
+        val customStepUp = ApiClientFactory.createStepUpOkHttp(storage, events, connectionPool = customPool)
+        assertSame(customPool, customPrimary.connectionPool)
+        assertSame(customPool, customStepUp.connectionPool)
     }
 }

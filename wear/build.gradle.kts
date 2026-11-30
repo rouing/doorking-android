@@ -35,8 +35,8 @@ android {
     applicationId = "com.doorking.gate"
     minSdk = 34
     targetSdk = 37
-    versionCode = 100048
-    versionName = "1.0.46"
+    versionCode = 100052
+    versionName = "1.0.50"
   }
 
   signingConfigs {
@@ -121,6 +121,8 @@ dependencies {
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
+  implementation(libs.androidx.profileinstaller)
+  implementation(libs.androidx.work.runtime.ktx)
 
   // Compose & Icons
   implementation(libs.androidx.compose.ui)
@@ -135,16 +137,16 @@ dependencies {
   implementation(libs.androidx.wear.compose.material3)
   implementation(libs.androidx.wear.compose.foundation)
   implementation(libs.androidx.wear.compose.navigation3)
-  implementation(libs.androidx.wear.compose.ui.tooling)
+  debugImplementation(libs.androidx.wear.compose.ui.tooling)
 
   // Wear OS Glance Widgets & Remote Compose
   implementation(libs.androidx.glance.wear)
   implementation(libs.androidx.glance.wear.core)
-  implementation(libs.androidx.glance.wear.tooling.preview)
+  debugImplementation(libs.androidx.glance.wear.tooling.preview)
   implementation(libs.androidx.compose.remote.creation.compose)
   implementation(libs.androidx.compose.remote.creation)
   implementation(libs.androidx.compose.remote.core)
-  implementation(libs.androidx.compose.remote.tooling.preview)
+  debugImplementation(libs.androidx.compose.remote.tooling.preview)
   implementation(libs.androidx.wear.compose.remote.material3)
 
   // Wear OS Data Layer (Phone <-> Watch sync)

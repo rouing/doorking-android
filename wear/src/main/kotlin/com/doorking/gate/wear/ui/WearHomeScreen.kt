@@ -14,6 +14,8 @@ import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -21,10 +23,10 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalScrollCaptureInProgress
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
-import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.Card
@@ -45,14 +47,13 @@ import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.confirmationDialogCurvedText
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
-import androidx.wear.compose.ui.tooling.preview.WearPreviewDevices
-import androidx.wear.compose.ui.tooling.preview.WearPreviewFontScales
-import com.doorking.gate.wear.WearGateSnapshot
 import com.doorking.gate.wear.WearRelayItem
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun WearHomeScreen(
     state: WearUiState,
+    cooldownStateFlow: StateFlow<WearCooldownState>,
     onRequestSync: () -> Unit,
     onBuzzRelay: (WearRelayItem) -> Unit,
     onRefresh: () -> Unit,
@@ -86,6 +87,16 @@ fun WearHomeScreen(
             )
         },
     )
+
+    val keyedRelays = remember(state.snapshot.relays) {
+        val counts = HashMap<String, Int>(state.snapshot.relays.size)
+        state.snapshot.relays.map { item ->
+            val base = "${item.gatePhone}:${item.relay}"
+            val occurrence = counts[base] ?: 0
+            counts[base] = occurrence + 1
+            "$base#$occurrence" to item
+        }
+    }
 
     ScreenScaffold(
         scrollState = listState,
@@ -124,7 +135,7 @@ fun WearHomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (!state.linked) {
-                item(key = "unlinked_header") {
+                item(key = "unlinked_header", contentType = "header") {
                     ListHeader(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -142,7 +153,7 @@ fun WearHomeScreen(
                         )
                     }
                 }
-                item(key = "unlinked_info") {
+                item(key = "unlinked_info", contentType = "info_card") {
                     Card(
                         onClick = onRequestSync,
                         modifier = Modifier
@@ -160,7 +171,7 @@ fun WearHomeScreen(
                         )
                     }
                 }
-                item(key = "sync_btn") {
+                item(key = "sync_btn", contentType = "action_button") {
                     Button(
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -190,14 +201,8 @@ fun WearHomeScreen(
                 }
             } else {
                 val snap = state.snapshot
-                val statusLabel = when {
-                    state.loading -> "Updating…"
-                    state.error != null -> state.error
-                    snap.statusText.isNotBlank() -> snap.statusText
-                    else -> "Ready"
-                }
 
-                item(key = "gate_header") {
+                item(key = "gate_header", contentType = "header") {
                     ListHeader(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -215,24 +220,18 @@ fun WearHomeScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center,
                             )
-                            Text(
-                                text = statusLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (state.error != null) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
+                            WearGateStatusSubtitle(
+                                loading = state.loading,
+                                error = state.error,
+                                fallbackStatus = snap.statusText,
+                                cooldownStateFlow = cooldownStateFlow,
                             )
                         }
                     }
                 }
 
-                if (snap.relays.isEmpty() && !state.loading) {
-                    item(key = "no_relays") {
+                if (keyedRelays.isEmpty() && !state.loading) {
+                    item(key = "no_relays", contentType = "info_card") {
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -250,58 +249,30 @@ fun WearHomeScreen(
                         }
                     }
                 } else {
-                    val canBuzzNow = !snap.isBusy && !snap.requirePasskeyForBuzz && snap.cooldownSeconds <= 0
                     items(
-                        items = snap.relays,
-                        key = { "${it.gatePhone}:${it.relay}" },
-                    ) { relayItem ->
-                        val isBuzzing = state.buzzingRelay == relayItem.relay
-                        val secondary = when {
-                            isBuzzing -> "Opening…"
-                            snap.requirePasskeyForBuzz -> "Confirm on phone"
-                            snap.isBusy -> snap.statusText
-                            snap.cooldownSeconds > 0 -> "Wait ${snap.cooldownSeconds}s"
-                            relayItem.stateLabel.isNotBlank() -> relayItem.stateLabel
-                            else -> "Tap to open"
-                        }
-                        Button(
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onBuzzRelay(relayItem)
-                            },
-                            enabled = canBuzzNow && state.buzzingRelay == null,
+                        items = keyedRelays,
+                        key = { (itemKey, _) -> itemKey },
+                        contentType = { "relay_button" },
+                    ) { (_, relayItem) ->
+                        WearRelayBuzzButton(
+                            relayItem = relayItem,
+                            isBusy = snap.isBusy,
+                            requirePasskeyForBuzz = snap.requirePasskeyForBuzz,
+                            fallbackStatusText = snap.statusText,
+                            buzzingRelay = state.buzzingRelay,
+                            cooldownStateFlow = cooldownStateFlow,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .transformedHeight(this, transformationSpec)
                                 .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding),
                             transformation = SurfaceTransformation(transformationSpec),
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.LockOpen,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(ButtonDefaults.IconSize),
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = relayItem.name,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            secondaryLabel = {
-                                Text(
-                                    text = secondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
+                            onBuzzRelay = onBuzzRelay,
                         )
                     }
                 }
 
                 if (snap.entryCode.isNotBlank()) {
-                    item(key = "nav_entry_code") {
+                    item(key = "nav_entry_code", contentType = "nav_button") {
                         FilledTonalButton(
                             onClick = onOpenEntryCode,
                             modifier = Modifier
@@ -327,7 +298,7 @@ fun WearHomeScreen(
                     }
                 }
 
-                item(key = "nav_activity") {
+                item(key = "nav_activity", contentType = "nav_button") {
                     FilledTonalButton(
                         onClick = onOpenActivity,
                         modifier = Modifier
@@ -356,35 +327,87 @@ fun WearHomeScreen(
     }
 }
 
-@WearPreviewDevices
-@WearPreviewFontScales
 @Composable
-private fun WearHomeScreenPreview() {
-    WearDoorkingTheme {
-        AppScaffold {
-            WearHomeScreen(
-                state = WearUiState(
-                    loading = false,
-                    linked = true,
-                    snapshot = WearGateSnapshot(
-                        linked = true,
-                        gatePhone = "2145550100",
-                        gateName = "Main Entrance",
-                        statusText = "Ready",
-                        entryCode = "4829",
-                        relays = listOf(
-                            WearRelayItem("2145550100", 0, "Vehicle Gate", "101"),
-                            WearRelayItem("2145550100", 1, "Pedestrian Door", "101"),
-                        ),
-                    ),
-                ),
-                onRequestSync = {},
-                onBuzzRelay = {},
-                onRefresh = {},
-                onOpenEntryCode = {},
-                onOpenActivity = {},
-                onDismissConfirmation = {},
-            )
-        }
+private fun WearGateStatusSubtitle(
+    loading: Boolean,
+    error: String?,
+    fallbackStatus: String,
+    cooldownStateFlow: StateFlow<WearCooldownState>,
+) {
+    val cooldownState by cooldownStateFlow.collectAsStateWithLifecycle()
+    val statusLabel = when {
+        loading -> "Updating…"
+        error != null -> error
+        cooldownState.statusText.isNotBlank() -> cooldownState.statusText
+        fallbackStatus.isNotBlank() -> fallbackStatus
+        else -> "Ready"
     }
+    Text(
+        text = statusLabel,
+        style = MaterialTheme.typography.labelSmall,
+        color = if (error != null) {
+            MaterialTheme.colorScheme.error
+        } else {
+            MaterialTheme.colorScheme.primary
+        },
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center,
+    )
+}
+
+@Composable
+private fun WearRelayBuzzButton(
+    relayItem: WearRelayItem,
+    isBusy: Boolean,
+    requirePasskeyForBuzz: Boolean,
+    fallbackStatusText: String,
+    buzzingRelay: Int?,
+    cooldownStateFlow: StateFlow<WearCooldownState>,
+    modifier: Modifier,
+    transformation: SurfaceTransformation,
+    onBuzzRelay: (WearRelayItem) -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    val cooldownState by cooldownStateFlow.collectAsStateWithLifecycle()
+    val isBuzzing = buzzingRelay == relayItem.relay
+    val canBuzzNow = !isBusy && !requirePasskeyForBuzz && cooldownState.cooldownSeconds <= 0
+    val secondary = when {
+        isBuzzing -> "Opening…"
+        requirePasskeyForBuzz -> "Confirm on phone"
+        isBusy -> fallbackStatusText
+        cooldownState.cooldownSeconds > 0 -> "Wait ${cooldownState.cooldownSeconds}s"
+        relayItem.stateLabel.isNotBlank() -> relayItem.stateLabel
+        else -> "Tap to open"
+    }
+    Button(
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            onBuzzRelay(relayItem)
+        },
+        enabled = canBuzzNow && buzzingRelay == null,
+        modifier = modifier,
+        transformation = transformation,
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.LockOpen,
+                contentDescription = null,
+                modifier = Modifier.size(ButtonDefaults.IconSize),
+            )
+        },
+        label = {
+            Text(
+                text = relayItem.name,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        secondaryLabel = {
+            Text(
+                text = secondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+    )
 }

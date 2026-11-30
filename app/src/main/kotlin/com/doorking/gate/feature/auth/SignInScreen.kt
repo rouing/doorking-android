@@ -92,6 +92,25 @@ fun isValidExternalBrowserUrl(
     return scheme == "https" || (allowLocalHttp && scheme == "http" && isLocal)
 }
 
+/**
+ * Resolves the Privacy Policy URL from the active server URL, falling back to
+ * `BuildConfig.DEFAULT_SERVER_URL + "/privacy"` whenever [rawServerUrl] is blank or invalid.
+ */
+internal fun resolvePrivacyPolicyUrl(
+    rawServerUrl: String,
+    defaultServerUrl: String = BuildConfig.DEFAULT_SERVER_URL,
+    allowLocalHttp: Boolean = BuildConfig.DEBUG,
+): String {
+    val trimmed = rawServerUrl.trim()
+    if (trimmed.isNotEmpty()) {
+        val candidate = "${normalizeServerUrl(trimmed, defaultServerUrl).trimEnd('/')}/privacy"
+        if (isValidExternalBrowserUrl(candidate, allowLocalHttp = allowLocalHttp)) {
+            return candidate
+        }
+    }
+    return "${defaultServerUrl.trimEnd('/')}/privacy"
+}
+
 private val PREFERRED_CUSTOM_TABS_PACKAGES = listOf(
     "com.android.chrome",
     "com.chrome.beta",
@@ -125,6 +144,7 @@ fun SignInScreen(
     initialSessionInfo: SessionResponse?,
     externalError: String? = null,
     onClearExternalError: () -> Unit = {},
+    onServerUrlChanged: () -> Unit = {},
     onProbeServer: suspend (serverUrl: String) -> Result<SessionResponse>,
     onSignInPassword: suspend (serverUrl: String, user: String, password: String) -> Result<SessionResponse>,
     onSignInPasskey: suspend (serverUrl: String, activityContext: Context) -> Result<SessionResponse?>,
@@ -253,7 +273,12 @@ fun SignInScreen(
                     ) {
                         OutlinedTextField(
                             value = serverUrl,
-                            onValueChange = { serverUrl = it },
+                            onValueChange = {
+                                if (it != serverUrl) {
+                                    serverUrl = it
+                                    onServerUrlChanged()
+                                }
+                            },
                             label = { Text("Server URL") },
                             singleLine = true,
                             enabled = !busy,
@@ -413,7 +438,7 @@ fun SignInScreen(
 
             TextButton(
                 onClick = {
-                    val privacyUrl = "${normalizeServerUrl(serverUrl).trimEnd('/')}/privacy"
+                    val privacyUrl = resolvePrivacyPolicyUrl(serverUrl)
                     if (!isValidExternalBrowserUrl(privacyUrl)) {
                         error = "Privacy Policy requires an HTTPS server URL."
                     } else {

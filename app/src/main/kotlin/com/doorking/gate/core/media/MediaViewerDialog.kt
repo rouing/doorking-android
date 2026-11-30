@@ -23,7 +23,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -253,7 +253,7 @@ private fun AuthenticatedVideoPlayer(
     val holder = remember { VideoPlayerHolder(isVisible = isVisible) }
     val latestOnPlaybackError by rememberUpdatedState(onPlaybackError)
 
-    SideEffect(player, url, retryNonce) {
+    LaunchedEffect(player, url, retryNonce) {
         holder.clipTrace?.stop()
         holder.clipTrace = null
         latestOnPlaybackError(null)
@@ -272,7 +272,7 @@ private fun AuthenticatedVideoPlayer(
         }
     }
 
-    SideEffect(player, isVisible) {
+    LaunchedEffect(player, isVisible) {
         holder.isVisible = isVisible
         if (isVisible) {
             if (holder.stoppedByHide) {
@@ -315,7 +315,7 @@ private fun AuthenticatedVideoPlayer(
         }
     }
 
-    DisposableEffect(player, hardwareVideoDecoding) {
+    DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() {
                 holder.clipTrace?.let { trace ->

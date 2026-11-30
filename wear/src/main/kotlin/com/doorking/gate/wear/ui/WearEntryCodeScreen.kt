@@ -27,7 +27,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
-import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.Card
@@ -43,7 +42,6 @@ import androidx.wear.compose.material3.SurfaceTransformation
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
-import androidx.wear.compose.ui.tooling.preview.WearPreviewDevices
 import kotlinx.coroutines.delay
 
 private const val REVEAL_DURATION_SECONDS = 30
@@ -57,20 +55,6 @@ fun WearEntryCodeScreen(
     val listState = rememberTransformingLazyColumnState()
     val transformationSpec = rememberTransformationSpec()
     var revealed by remember { mutableStateOf(false) }
-    var remainingSeconds by remember { mutableIntStateOf(REVEAL_DURATION_SECONDS) }
-
-    LaunchedEffect(revealed) {
-        if (!revealed) {
-            remainingSeconds = REVEAL_DURATION_SECONDS
-            return@LaunchedEffect
-        }
-        remainingSeconds = REVEAL_DURATION_SECONDS
-        while (remainingSeconds > 0) {
-            delay(1000L)
-            remainingSeconds -= 1
-        }
-        revealed = false
-    }
 
     ScreenScaffold(
         scrollState = listState,
@@ -102,7 +86,7 @@ fun WearEntryCodeScreen(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            item(key = "entry_header") {
+            item(key = "entry_header", contentType = "header") {
                 ListHeader(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -121,7 +105,7 @@ fun WearEntryCodeScreen(
                 }
             }
 
-            item(key = "code_card") {
+            item(key = "code_card", contentType = "code_card") {
                 Card(
                     onClick = { revealed = !revealed },
                     modifier = Modifier
@@ -152,21 +136,15 @@ fun WearEntryCodeScreen(
                             textAlign = TextAlign.Center,
                         )
                         Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = if (revealed) {
-                                "Hides in ${remainingSeconds}s"
-                            } else {
-                                "Tap to reveal"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
+                        WearRevealCountdownLabel(
+                            revealed = revealed,
+                            onTimeout = { revealed = false },
                         )
                     }
                 }
             }
 
-            item(key = "toggle_reveal") {
+            item(key = "toggle_reveal", contentType = "action_button") {
                 Button(
                     onClick = { revealed = !revealed },
                     modifier = Modifier
@@ -194,16 +172,31 @@ fun WearEntryCodeScreen(
     }
 }
 
-@WearPreviewDevices
 @Composable
-private fun WearEntryCodeScreenPreview() {
-    WearDoorkingTheme {
-        AppScaffold {
-            WearEntryCodeScreen(
-                entryCode = "4829",
-                unitLabel = "Unit #101 · Resident",
-                onBack = {},
-            )
+private fun WearRevealCountdownLabel(
+    revealed: Boolean,
+    onTimeout: () -> Unit,
+) {
+    var remainingSeconds by remember(revealed) { mutableIntStateOf(REVEAL_DURATION_SECONDS) }
+
+    LaunchedEffect(revealed) {
+        if (!revealed) return@LaunchedEffect
+        remainingSeconds = REVEAL_DURATION_SECONDS
+        while (remainingSeconds > 0) {
+            delay(1000L)
+            remainingSeconds -= 1
         }
+        onTimeout()
     }
+
+    Text(
+        text = if (revealed) {
+            "Hides in ${remainingSeconds}s"
+        } else {
+            "Tap to reveal"
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+    )
 }

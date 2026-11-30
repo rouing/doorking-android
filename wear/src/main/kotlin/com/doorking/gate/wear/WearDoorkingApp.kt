@@ -1,6 +1,7 @@
 package com.doorking.gate.wear
 
 import android.app.Application
+import androidx.work.Configuration
 import com.doorking.gate.core.auth.EncryptedSessionStore
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.network.ApiClientFactory
@@ -18,12 +19,21 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
-class WearDoorkingApp : Application() {
+interface WearSessionNotifier {
+    val syncEvents: SharedFlow<Unit>
+    fun refreshWearWidget()
+    fun notifySessionUpdated()
+}
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+class WearDoorkingApp : Application(), Configuration.Provider, WearSessionNotifier {
+
+    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder().build()
 
     private val _syncEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
-    val syncEvents: SharedFlow<Unit> = _syncEvents.asSharedFlow()
+    override val syncEvents: SharedFlow<Unit> = _syncEvents.asSharedFlow()
 
     lateinit var snapshotCache: WearSnapshotCache
         private set
@@ -75,17 +85,29 @@ class WearDoorkingApp : Application() {
                 snapshotCache.clear()
             },
         )
-        WearFirebaseHelper.primeOptInFromSdk(this)
-        appScope.launch {
+        appScope.launch(Dispatchers.IO) {
+            WearFirebaseHelper.primeOptInFromSdk(this@WearDoorkingApp)
             val stored = sessionStorage.awaitLoaded()
             WearFirebaseHelper.setDiagnosticsOptIn(this@WearDoorkingApp, stored.crashlyticsEnabled)
         }
     }
 
-    fun notifySessionUpdated() {
-        _syncEvents.tryEmit(Unit)
+    /**
+     * Pushes a Glance Wear widget refresh without emitting [_syncEvents], avoiding recursive
+     * refresh loops when invoked from [com.doorking.gate.wear.ui.WearGateViewModel].
+     */
+    override fun refreshWearWidget() {
         appScope.launch {
             runCatching { DoorkingWearWidget().triggerUpdateAll(this@WearDoorkingApp) }
         }
+    }
+
+    /**
+     * Notifies active UI observers that the linked session changed (phone sync / sign-out / 401)
+     * and refreshes the Wear widget.
+     */
+    override fun notifySessionUpdated() {
+        _syncEvents.tryEmit(Unit)
+        refreshWearWidget()
     }
 }

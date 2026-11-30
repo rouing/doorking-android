@@ -1375,48 +1375,50 @@ fun AccountSettingsScreen(
                 val crashlyticsEnabled = showCrashDiagnostics && sessionState.crashlyticsEnabled
                 val haptics = LocalHapticFeedback.current
                 val privacyInteraction = remember { MutableInteractionSource() }
-                val privacyPressed by privacyInteraction.collectIsPressedAsState()
                 var suppressNextPrivacyClick by remember { mutableStateOf(false) }
                 var showTestCrashConfirm by remember { mutableStateOf(false) }
 
-                LaunchedEffect(privacyPressed, crashlyticsEnabled) {
-                    if (privacyPressed && crashlyticsEnabled) {
-                        delay(10_000L)
-                        suppressNextPrivacyClick = true
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        showTestCrashConfirm = true
+                if (BuildConfig.DEBUG) {
+                    val privacyPressed by privacyInteraction.collectIsPressedAsState()
+                    LaunchedEffect(privacyPressed, crashlyticsEnabled) {
+                        if (privacyPressed && crashlyticsEnabled) {
+                            delay(10_000L)
+                            suppressNextPrivacyClick = true
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            showTestCrashConfirm = true
+                        }
                     }
-                }
 
-                if (showTestCrashConfirm) {
-                    AlertDialog(
-                        onDismissRequest = { showTestCrashConfirm = false },
-                        title = { Text("Trigger test crash?") },
-                        text = {
-                            Text(
-                                "This will intentionally crash DoorKing Gate to verify Crashlytics fatal crash reporting and stack-trace deobfuscation. Relaunch the app once afterward so Firebase uploads the report.",
-                            )
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { showTestCrashConfirm = false }) {
-                                Text("Cancel")
-                            }
-                        },
-                        confirmButton = {
-                            Button(
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.error,
-                                    contentColor = MaterialTheme.colorScheme.onError,
-                                ),
-                                onClick = {
-                                    showTestCrashConfirm = false
-                                    throw RuntimeException("DoorKing Crashlytics test fatal crash")
-                                },
-                            ) {
-                                Text("Crash app")
-                            }
-                        },
-                    )
+                    if (showTestCrashConfirm) {
+                        AlertDialog(
+                            onDismissRequest = { showTestCrashConfirm = false },
+                            title = { Text("Trigger test crash?") },
+                            text = {
+                                Text(
+                                    "This will intentionally crash DoorKing Gate to verify Crashlytics fatal crash reporting and stack-trace deobfuscation. Relaunch the app once afterward so Firebase uploads the report.",
+                                )
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showTestCrashConfirm = false }) {
+                                    Text("Cancel")
+                                }
+                            },
+                            confirmButton = {
+                                Button(
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.error,
+                                        contentColor = MaterialTheme.colorScheme.onError,
+                                    ),
+                                    onClick = {
+                                        showTestCrashConfirm = false
+                                        throw RuntimeException("DoorKing Crashlytics test fatal crash")
+                                    },
+                                ) {
+                                    Text("Crash app")
+                                }
+                            },
+                        )
+                    }
                 }
 
                 SectionCard(
@@ -1425,7 +1427,7 @@ fun AccountSettingsScreen(
                 ) {
                     if (firebaseReady && sessionStorage != null && sessionState != null) {
                         Text(
-                            text = "Optional. Send Firebase Crashlytics crash traces, Firebase Performance startup/frame/scrubbed API latency metrics, and ad-free aggregate feature usage events. Advertising IDs, gate codes, phone numbers, and passwords are never collected. Off by default.",
+                            text = "Optional. Send anonymous crash reports (Firebase Crashlytics), performance traces (startup, frame rate, and scrubbed API latency), and ad-free usage analytics to help improve the app. No personal data, advertising IDs, gate codes, phone numbers, or passwords are ever collected. This preference also syncs to paired Wear OS watches. Off by default.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1457,7 +1459,7 @@ fun AccountSettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "Share crash diagnostics",
+                                text = "Share diagnostics & usage analytics",
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f),
                             )

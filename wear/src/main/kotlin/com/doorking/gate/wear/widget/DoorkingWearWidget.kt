@@ -27,9 +27,12 @@ import androidx.glance.wear.core.WearWidgetParams
 import androidx.wear.compose.remote.material3.RemoteButton
 import androidx.wear.compose.remote.material3.RemoteText
 import com.doorking.gate.wear.SharedPreferencesWearSnapshotCache
+import com.doorking.gate.wear.WearDoorkingApp
 import com.doorking.gate.wear.WearGateSnapshot
 import com.doorking.gate.wear.WearRelayItem
 import com.doorking.gate.wear.ui.WearMainActivity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class DoorkingWearWidget : GlanceWearWidget() {
 
@@ -37,7 +40,10 @@ class DoorkingWearWidget : GlanceWearWidget() {
         context: Context,
         params: WearWidgetParams,
     ): WearWidgetData {
-        val snapshot = SharedPreferencesWearSnapshotCache(context).read()
+        val snapshot = withContext(Dispatchers.IO) {
+            val app = context.applicationContext as? WearDoorkingApp
+            app?.snapshotCache?.read() ?: SharedPreferencesWearSnapshotCache(context).read()
+        }
         val isLarge = params.containerType == ContainerInfo.CONTAINER_TYPE_LARGE
         return WearWidgetDocument(
             background = WearWidgetBrush.color(Color(0xFF12161D).rc),

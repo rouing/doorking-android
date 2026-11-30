@@ -81,8 +81,10 @@ interface WearSnapshotCache {
 }
 
 class SharedPreferencesWearSnapshotCache(context: Context) : WearSnapshotCache {
-    private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs: SharedPreferences by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
 
     override fun read(): WearGateSnapshot {
         val raw = prefs.getString(KEY_SNAPSHOT, null) ?: return WearGateSnapshot()
@@ -126,6 +128,27 @@ class WearGateRepository(
                 updatedAtMs = clockMs(),
             ),
         )
+    }
+
+    /**
+     * Clears a stale cooldown in the cached snapshot once the timer expires so the widget
+     * transitions back to "Ready" even if the watch is temporarily offline.
+     */
+    fun clearCooldownIfMatching(gatePhone: String): Boolean {
+        val existing = cache.read()
+        if (!existing.linked) return false
+        if (gatePhone.isNotBlank() && existing.gatePhone != gatePhone) return false
+        if (existing.cooldownSeconds <= 0 || existing.isBusy || existing.requirePasskeyForBuzz) {
+            return false
+        }
+        cache.write(
+            existing.copy(
+                statusText = "Ready",
+                cooldownSeconds = 0,
+                updatedAtMs = clockMs(),
+            ),
+        )
+        return true
     }
 
     suspend fun loadGateData(): WearLoadResult {

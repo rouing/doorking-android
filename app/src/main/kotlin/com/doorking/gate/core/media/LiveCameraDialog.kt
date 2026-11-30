@@ -28,7 +28,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +52,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.doorking.gate.core.network.CameraChannelDto
 import com.doorking.gate.core.push.FirebaseHelper
@@ -60,6 +61,8 @@ import com.doorking.gate.core.ui.components.ErrorBanner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
@@ -73,6 +76,12 @@ import kotlin.math.roundToInt
 private const val MAX_MJPEG_FRAME_BYTES = 4 * 1024 * 1024
 private const val MAX_DECODE_DIMENSION_PX = 1280
 private const val MIN_FRAME_INTERVAL_MS = 40L
+
+private data class LiveFrameState(
+    val frame: ImageBitmap? = null,
+    val connecting: Boolean = true,
+    val error: String? = null,
+)
 
 /**
  * Live MJPEG camera viewer backed by `GET /api/gates/{phone}/cameras/live/{channel}`.
@@ -88,15 +97,16 @@ fun LiveCameraDialog(
     onDismiss: () -> Unit,
 ) {
     if (channels.isEmpty()) {
-        SideEffect { onDismiss() }
+        LaunchedEffect(Unit) { onDismiss() }
         return
     }
     var selectedChannel by remember { mutableIntStateOf(channels.first().channel) }
     var highQuality by remember { mutableStateOf(false) }
     var retryNonce by remember { mutableIntStateOf(0) }
-    var currentFrame by remember { mutableStateOf<ImageBitmap?>(null) }
-    var connecting by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val streamState = remember { MutableStateFlow(LiveFrameState()) }
+    val liveState = streamState.collectAsStateWithLifecycle()
+    val connecting by remember { derivedStateOf { liveState.value.connecting } }
+    val error by remember { derivedStateOf { liveState.value.error } }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     val appContext = LocalContext.current.applicationContext
@@ -110,8 +120,7 @@ fun LiveCameraDialog(
 
     LaunchedEffect(streamUrl, retryNonce, lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            connecting = true
-            error = null
+            streamState.update { it.copy(connecting = true, error = null) }
             val traceRef = AtomicReference<PerfTraceHandle?>(
                 FirebaseHelper.startTrace(appContext, "media_load")?.apply {
                     putAttribute("type", "live_mjpeg")
@@ -129,8 +138,9 @@ fun LiveCameraDialog(
                                 trace.putAttribute("outcome", "error")
                                 trace.stop()
                             }
-                            error = "Camera stream failed (HTTP ${res.code})"
-                            connecting = false
+                            streamState.update {
+                                it.copy(connecting = false, error = "Camera stream failed (HTTP ${res.code})")
+                            }
                             return@withContext
                         }
                         val stream = res.body?.byteStream() ?: run {
@@ -138,8 +148,7 @@ fun LiveCameraDialog(
                                 trace.putAttribute("outcome", "error")
                                 trace.stop()
                             }
-                            error = "Empty camera stream"
-                            connecting = false
+                            streamState.update { it.copy(connecting = false, error = "Empty camera stream") }
                             return@withContext
                         }
                         var lastFrameMs = Long.MIN_VALUE
@@ -155,8 +164,9 @@ fun LiveCameraDialog(
                                     trace.stop()
                                 }
                                 lastFrameMs = now
-                                currentFrame = imageBitmap
-                                if (connecting) connecting = false
+                                streamState.update {
+                                    it.copy(frame = imageBitmap, connecting = false, error = null)
+                                }
                             }
                             isActive
                         }
@@ -171,15 +181,18 @@ fun LiveCameraDialog(
                         trace.putAttribute("outcome", "error")
                         trace.stop()
                     }
-                    error = t.message ?: "Live camera connection ended"
-                    connecting = false
+                    streamState.update {
+                        it.copy(
+                            connecting = false,
+                            error = t.message ?: "Live camera connection ended",
+                        )
+                    }
                 }
             } finally {
                 traceRef.getAndSet(null)?.stop()
                 cancelHandle.dispose()
                 call.cancel()
-                currentFrame = null
-                decoder.clear()
+                streamState.update { it.copy(frame = null) }
             }
         }
     }
@@ -233,7 +246,7 @@ fun LiveCameraDialog(
                     contentAlignment = Alignment.Center,
                 ) {
                     LiveFrameImage(
-                        frameProvider = { currentFrame },
+                        frameProvider = { liveState.value.frame },
                         modifier = Modifier.fillMaxSize(),
                     )
                     if (connecting) {
@@ -264,7 +277,7 @@ fun LiveCameraDialog(
                         Surface(
                             onClick = {
                                 if (!sel) {
-                                    currentFrame = null
+                                    streamState.update { it.copy(frame = null) }
                                     selectedChannel = ch.channel
                                 }
                             },
@@ -282,7 +295,7 @@ fun LiveCameraDialog(
                     }
                     Surface(
                         onClick = {
-                            currentFrame = null
+                            streamState.update { it.copy(frame = null) }
                             highQuality = !highQuality
                         },
                         shape = CircleShape,
@@ -372,11 +385,13 @@ private class MjpegFrameDecoder(
     }
     private val decodeOpts = BitmapFactory.Options().apply {
         inPreferredConfig = Bitmap.Config.RGB_565
-        inMutable = true
+        inMutable = false
     }
-    private val pool = arrayOfNulls<Bitmap>(2)
-    private var nextSlot = 0
 
+    /**
+     * Decodes each frame into a fresh, immutable downsampled `RGB_565` bitmap so `RenderThread`
+     * never races with `inBitmap` buffer reuse while compositing the previous frame.
+     */
     fun decode(bytes: ByteArray, length: Int): ImageBitmap? {
         Trace.beginSection("Doorking:MjpegDecode")
         return try {
@@ -391,46 +406,16 @@ private class MjpegFrameDecoder(
             while ((srcWidth / sampleSize) > maxDimensionPx || (srcHeight / sampleSize) > maxDimensionPx) {
                 sampleSize *= 2
             }
-            val targetWidth = (srcWidth / sampleSize).coerceAtLeast(1)
-            val targetHeight = (srcHeight / sampleSize).coerceAtLeast(1)
-
-            val slot = nextSlot
-            val candidate = pool[slot]?.takeIf { bmp ->
-                !bmp.isRecycled &&
-                    bmp.isMutable &&
-                    bmp.config == Bitmap.Config.RGB_565 &&
-                    bmp.width == targetWidth &&
-                    bmp.height == targetHeight
-            }
 
             decodeOpts.inSampleSize = sampleSize
             decodeOpts.inPreferredConfig = Bitmap.Config.RGB_565
-            decodeOpts.inMutable = true
-            decodeOpts.inBitmap = candidate
+            decodeOpts.inMutable = false
 
-            val decoded = try {
-                BitmapFactory.decodeByteArray(bytes, 0, length, decodeOpts)
-            } catch (_: IllegalArgumentException) {
-                decodeOpts.inBitmap = null
-                BitmapFactory.decodeByteArray(bytes, 0, length, decodeOpts)
-            } finally {
-                decodeOpts.inBitmap = null
-            } ?: return null
-
-            if (decoded.isMutable && decoded.config == Bitmap.Config.RGB_565) {
-                pool[slot] = decoded
-                nextSlot = (slot + 1) and 1
-            }
+            val decoded = BitmapFactory.decodeByteArray(bytes, 0, length, decodeOpts) ?: return null
             decoded.asImageBitmap()
         } finally {
             Trace.endSection()
         }
-    }
-
-    fun clear() {
-        pool[0] = null
-        pool[1] = null
-        nextSlot = 0
     }
 }
 

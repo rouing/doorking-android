@@ -1,0 +1,15 @@
+# R8 DEX startup layout profile for DoorKing Gate Wear OS.
+# R8 parses startup-prof.txt directly without wildcard expansion, so every entry
+# must be an exact JVM class descriptor (`L...;`) on the cold-start critical path.
+
+Lcom/doorking/gate/wear/WearDoorkingApp;
+Lcom/doorking/gate/wear/ui/WearMainActivity;
+Lcom/doorking/gate/wear/ui/WearMainActivityKt;
+Lcom/doorking/gate/wear/ui/WearGateViewModel;
+Lcom/doorking/gate/wear/WearGateRepository;
+Lcom/doorking/gate/wear/SharedPreferencesWearSnapshotCache;
+Lcom/doorking/gate/wear/WearGateSnapshot;
+Lcom/doorking/gate/wear/ui/WearHomeScreenKt;
+Lcom/doorking/gate/wear/ui/WearThemeKt;
+Lcom/doorking/gate/wear/ui/WearHomeRoute;
+Lcom/doorking/gate/wear/ui/WearUiState;

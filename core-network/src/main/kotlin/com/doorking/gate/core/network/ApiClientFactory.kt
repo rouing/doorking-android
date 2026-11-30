@@ -2,7 +2,9 @@ package com.doorking.gate.core.network
 
 import com.doorking.gate.core.auth.DEFAULT_SERVER_URL
 import com.doorking.gate.core.auth.SessionStorage
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.json.Json
+import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -21,18 +23,29 @@ object ApiClientFactory {
         encodeDefaults = true
     }
 
+    val sharedConnectionPool: ConnectionPool = ConnectionPool()
+
     fun createOkHttp(
         sessionStorage: SessionStorage,
         authEvents: AuthEventBus,
         debugLoggingInterceptor: Interceptor? = null,
-        authInterceptor: DoorkingAuthInterceptor = DoorkingAuthInterceptor(sessionStorage, authEvents, json),
+        authInterceptor: DoorkingAuthInterceptor? = null,
         extraInterceptors: List<Interceptor> = emptyList(),
+        connectionPool: ConnectionPool? = null,
+        scope: CoroutineScope? = null,
     ): OkHttpClient {
+        val resolvedAuthInterceptor = authInterceptor ?: if (scope != null) {
+            DoorkingAuthInterceptor(sessionStorage, authEvents, json, scope = scope)
+        } else {
+            DoorkingAuthInterceptor(sessionStorage, authEvents, json)
+        }
         val builder = OkHttpClient.Builder()
+            .connectionPool(connectionPool ?: sharedConnectionPool)
+            .dispatcher(Dispatcher().apply { maxRequestsPerHost = 8 })
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
-            .addInterceptor(authInterceptor)
+            .addInterceptor(resolvedAuthInterceptor)
 
         for (interceptor in extraInterceptors) {
             builder.addInterceptor(interceptor)
@@ -46,7 +59,7 @@ object ApiClientFactory {
     /**
      * Dedicated OkHttpClient with its own Dispatcher and no interactive step-up coordinator so
      * step-up verification requests (`getStepUpOptions`, `confirmStepUp`, `getBiometricStepUpChallenge`)
-     * can never deadlock behind `maxRequestsPerHost = 5` blocked calls on the primary client.
+     * share the [ConnectionPool] while never deadlocking behind blocked calls on the primary client.
      */
     fun createStepUpOkHttp(
         sessionStorage: SessionStorage,
@@ -54,18 +67,33 @@ object ApiClientFactory {
         debugLoggingInterceptor: Interceptor? = null,
         onSessionCleared: () -> Unit = {},
         extraInterceptors: List<Interceptor> = emptyList(),
+        connectionPool: ConnectionPool? = null,
+        scope: CoroutineScope? = null,
     ): OkHttpClient = createOkHttp(
         sessionStorage = sessionStorage,
         authEvents = authEvents,
         debugLoggingInterceptor = debugLoggingInterceptor,
-        authInterceptor = DoorkingAuthInterceptor(
-            sessionStorage = sessionStorage,
-            authEvents = authEvents,
-            json = json,
-            onSessionCleared = onSessionCleared,
-            stepUpCoordinator = null,
-        ),
+        authInterceptor = if (scope != null) {
+            DoorkingAuthInterceptor(
+                sessionStorage = sessionStorage,
+                authEvents = authEvents,
+                json = json,
+                onSessionCleared = onSessionCleared,
+                stepUpCoordinator = null,
+                scope = scope,
+            )
+        } else {
+            DoorkingAuthInterceptor(
+                sessionStorage = sessionStorage,
+                authEvents = authEvents,
+                json = json,
+                onSessionCleared = onSessionCleared,
+                stepUpCoordinator = null,
+            )
+        },
         extraInterceptors = extraInterceptors,
+        connectionPool = connectionPool,
+        scope = scope,
     )
 
     /**
@@ -78,14 +106,26 @@ object ApiClientFactory {
         sessionStorage: SessionStorage,
         authEvents: AuthEventBus,
         onSessionCleared: () -> Unit = {},
+        scope: CoroutineScope? = null,
     ): OkHttpClient {
-        val mediaInterceptor = DoorkingAuthInterceptor(
-            sessionStorage = sessionStorage,
-            authEvents = authEvents,
-            json = json,
-            onSessionCleared = onSessionCleared,
-            stepUpCoordinator = null,
-        )
+        val mediaInterceptor = if (scope != null) {
+            DoorkingAuthInterceptor(
+                sessionStorage = sessionStorage,
+                authEvents = authEvents,
+                json = json,
+                onSessionCleared = onSessionCleared,
+                stepUpCoordinator = null,
+                scope = scope,
+            )
+        } else {
+            DoorkingAuthInterceptor(
+                sessionStorage = sessionStorage,
+                authEvents = authEvents,
+                json = json,
+                onSessionCleared = onSessionCleared,
+                stepUpCoordinator = null,
+            )
+        }
         return baseClient.newBuilder()
             .dispatcher(Dispatcher())
             .apply {

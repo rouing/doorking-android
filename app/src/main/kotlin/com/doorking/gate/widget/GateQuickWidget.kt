@@ -187,12 +187,15 @@ internal data class TinyTileState(
     val style: TinyTileStyle,
 )
 
-private fun isOpenedStatus(statusText: String): Boolean {
+internal fun isOpenedStatus(statusText: String): Boolean {
     val trimmed = statusText.trim()
     return trimmed.equals("Opened!", ignoreCase = true) ||
         trimmed.endsWith("opened!", ignoreCase = true) ||
         trimmed.endsWith("already open", ignoreCase = true)
 }
+
+internal fun isRelayBuzzButtonEnabled(snapshot: GateWidgetSnapshot): Boolean =
+    !snapshot.busy && !isOpenedStatus(snapshot.statusText)
 
 internal fun resolveTinyTileState(snapshot: GateWidgetSnapshot): TinyTileState = when {
     snapshot.busy -> TinyTileState(
@@ -515,7 +518,7 @@ private fun RelayBuzzButton(
     }
     Button(
         text = label,
-        enabled = !snapshot.busy,
+        enabled = isRelayBuzzButtonEnabled(snapshot),
         maxLines = 1,
         colors = ButtonDefaults.buttonColors(
             backgroundColor = GlanceTheme.colors.primary,

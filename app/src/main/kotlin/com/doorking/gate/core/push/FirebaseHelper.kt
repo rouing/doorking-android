@@ -10,10 +10,12 @@ import android.os.Bundle
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.doorking.gate.BuildConfig
+import com.doorking.gate.CrashStore
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.RegisterFcmRequest
 import com.doorking.gate.core.network.UnregisterFcmRequest
+import com.doorking.gate.wear.WearPhoneSyncHelper
 import com.google.firebase.FirebaseApp
 import com.google.firebase.analytics.FirebaseAnalytics
 import com.google.firebase.crashlytics.FirebaseCrashlytics
@@ -96,10 +98,19 @@ object FirebaseHelper {
         }
     }
 
-    suspend fun setCrashlyticsOptIn(context: Context, enabled: Boolean) {
+    suspend fun setCrashlyticsOptIn(
+        context: Context,
+        enabled: Boolean,
+        syncToWatch: Boolean = true,
+    ) {
         val effective = enabled && !BuildConfig.DEBUG
         crashlyticsOptedIn = effective
         withContext(Dispatchers.IO) {
+            if (syncToWatch) {
+                runCatching {
+                    WearPhoneSyncHelper.syncDiagnosticsOptInToWatch(context.applicationContext, enabled)
+                }
+            }
             if (!isAvailable(context)) return@withContext
             runCatching {
                 val crashlytics = FirebaseCrashlytics.getInstance()
@@ -108,6 +119,8 @@ object FirebaseHelper {
                     crashlytics.setCustomKey("app_version", BuildConfig.VERSION_NAME)
                     crashlytics.setCustomKey("version_code", BuildConfig.VERSION_CODE)
                     crashlytics.sendUnsentReports()
+                } else {
+                    crashlytics.deleteUnsentReports()
                 }
             }.onFailure { err ->
                 Log.d(TAG, "Crashlytics opt-in update skipped: ${err.message}")
@@ -134,6 +147,8 @@ object FirebaseHelper {
                 analytics.setAnalyticsCollectionEnabled(effective)
                 if (effective) {
                     analytics.logEvent(FirebaseAnalytics.Event.APP_OPEN, null)
+                } else {
+                    analytics.resetAnalyticsData()
                 }
             }.onFailure { err ->
                 Log.d(TAG, "Analytics opt-in update skipped: ${err.message}")
@@ -265,10 +280,44 @@ object FirebaseHelper {
         setCrashlyticsOptIn(context, enabled)
     }
 
+    internal fun scrubThrowable(throwable: Throwable, depth: Int = 0): Throwable {
+        val originalMessage = throwable.message
+        val scrubbedMessage = originalMessage?.let { CrashStore.scrub(it) }
+        val originalCause = throwable.cause?.takeIf { it !== throwable }
+        val scrubbedCause = if (depth < 8 && originalCause != null) {
+            scrubThrowable(originalCause, depth + 1)
+        } else {
+            null
+        }
+        val suppressed = throwable.suppressed
+        val hasChangedMessage = originalMessage != scrubbedMessage
+        val hasChangedCause = originalCause !== scrubbedCause
+        val hasSuppressed = suppressed.isNotEmpty()
+        if (!hasChangedMessage && !hasChangedCause && !hasSuppressed) {
+            return throwable
+        }
+        val typeName = throwable.javaClass.name
+        val wrapperMessage = if (scrubbedMessage.isNullOrBlank()) {
+            typeName
+        } else {
+            "$typeName: $scrubbedMessage"
+        }
+        return RuntimeException(wrapperMessage, scrubbedCause).apply {
+            stackTrace = throwable.stackTrace
+            if (depth < 8) {
+                for (sup in suppressed) {
+                    if (sup !== throwable) {
+                        addSuppressed(scrubThrowable(sup, depth + 1))
+                    }
+                }
+            }
+        }
+    }
+
     fun recordNonFatal(context: Context, throwable: Throwable) {
         if (!crashlyticsOptedIn || !isAvailable(context)) return
         runCatching {
-            FirebaseCrashlytics.getInstance().recordException(throwable)
+            FirebaseCrashlytics.getInstance().recordException(scrubThrowable(throwable))
         }
     }
 

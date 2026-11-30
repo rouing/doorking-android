@@ -1,4 +1,5 @@
-• Moved Login Audit logs to History (collapsed under Past Pulls)
-• Added resident "Hide from directory" self-service toggle and admin auto-send toggles in Portal settings
-• Upgraded Insights with Dormant Residents, Dormant Cards, and Dormant Codes tabs
-• Dynamic Device Association editor with Add button (up to 10 ranges)
+• Fixed live countdown updates and cleared stuck busy states on 1×1 home-screen widgets
+• Smoother live camera streaming and scrolling across Directory, History, and Board Settings
+• Improved Wear OS watch sync reliability and battery efficiency
+• Stronger SSO and invite deep-link protections
+• Large-screen tablet and foldable orientation support

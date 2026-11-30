@@ -1,1 +1,4 @@
-• Added strictly opt-in, ad-free Firebase diagnostics (Crashlytics, Performance, and zero-PII gate buzz analytics) synced automatically from the phone's Privacy & diagnostics toggle (off by default)
+• Eliminated background refresh loops for much better watch battery life
+• Faster cold startup and smoother list scrolling across gates and activity
+• Reliable background tile and widget gate opening with automatic post-cooldown refresh
+• Durable privacy and diagnostics opt-out sync with your phone

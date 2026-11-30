@@ -28,11 +28,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -56,6 +54,7 @@ import com.doorking.gate.core.auth.PasskeyResult
 import com.doorking.gate.core.auth.PendingStepUp
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.auth.ThemeMode
+import com.doorking.gate.core.auth.serverOriginOf
 import com.doorking.gate.core.network.AcceptInviteRequest
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ApiErrorResponse
@@ -93,10 +92,8 @@ import com.doorking.gate.feature.portal.ResidentPortalScreen
 import com.doorking.gate.feature.staff.StaffGateShell
 import com.doorking.gate.wear.WearPhoneSyncHelper
 import com.doorking.gate.widget.GateWidgetUpdater
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -107,6 +104,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.security.Signature
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Type-safe Navigation 3 top-level destinations. */
@@ -132,6 +130,12 @@ sealed interface GoogleSsoOutcome {
     data object FallbackToBrowser : GoogleSsoOutcome
 }
 
+internal data class PendingSsoState(
+    val verifier: String,
+    val serverOrigin: String,
+    val createdAtMs: Long,
+)
+
 /**
  * Coordinates app startup session bootstrap, password / passkey / SSO sign-in, forced password changes,
  * passkey step-up verification, and global `401` / `403` auth events.
@@ -145,10 +149,11 @@ class SessionBootstrapViewModel(
     private val ssoCallbacks: SharedFlow<Uri>? = null,
     private val inviteLinks: SharedFlow<Uri>? = null,
     private val onWidgetSync: () -> Unit = {},
-    private val onWatchSync: (gateName: String) -> Unit = {},
-    private val onWatchSignOut: () -> Unit = {},
+    private val onWatchSync: suspend (gateName: String) -> Unit = {},
+    private val onWatchSignOut: suspend () -> Unit = {},
     private val onBeforeSignOut: suspend () -> Unit = {},
     private val stepUpApi: DoorkingApi = api,
+    private val clockMs: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
 
     private val _bootstrap = MutableStateFlow<BootstrapState>(BootstrapState.Loading)
@@ -158,7 +163,7 @@ class SessionBootstrapViewModel(
     val ssoError: StateFlow<String?> = _ssoError.asStateFlow()
 
     @Volatile
-    private var pendingSsoVerifier: String? = null
+    private var pendingSsoState: PendingSsoState? = null
 
     init {
         refreshSession()
@@ -166,6 +171,7 @@ class SessionBootstrapViewModel(
             authEvents.events.collect { event ->
                 when (event) {
                     AuthEvent.SessionExpired -> {
+                        pendingSsoState = null
                         _bootstrap.value = BootstrapState.Ready(AppRoute.SignIn, null)
                         onWidgetSync()
                     }
@@ -197,6 +203,7 @@ class SessionBootstrapViewModel(
     }
 
     internal suspend fun handleParsedInvite(parsed: ParsedInviteLink) {
+        pendingSsoState = null
         val readyState = bootstrap.first { it !is BootstrapState.Loading }
         val currentSession = (readyState as? BootstrapState.Ready)?.session
         _bootstrap.value = BootstrapState.Ready(
@@ -206,13 +213,31 @@ class SessionBootstrapViewModel(
     }
 
     internal suspend fun handleSsoCallbackParams(code: String?, errParam: String?) {
-        val verifier = pendingSsoVerifier
-        if (verifier.isNullOrBlank()) {
+        val loaded = sessionStorage.awaitLoaded()
+        if (!loaded.sessionToken.isNullOrBlank()) {
+            pendingSsoState = null
+            return
+        }
+        val pending = pendingSsoState
+        if (pending == null || pending.verifier.isBlank()) {
             // Ignore unsolicited external sso/callback intents when no SSO sign-in is in flight.
             return
         }
+        val ageMs = clockMs() - pending.createdAtMs
+        if (ageMs < 0L || ageMs > SSO_VERIFIER_TTL_MS) {
+            pendingSsoState = null
+            if (!code.isNullOrBlank()) {
+                _ssoError.value = "Single sign-in session expired. Try again."
+            }
+            return
+        }
+        val currentOrigin = serverOriginOf(loaded.serverUrl)
+        if (currentOrigin == null || currentOrigin != pending.serverOrigin) {
+            pendingSsoState = null
+            return
+        }
         if (!errParam.isNullOrBlank()) {
-            // Do not clear pendingSsoVerifier on an unverified error callback so a rogue app
+            // Do not clear pendingSsoState on an unverified error callback so a rogue app
             // cannot abort an in-flight SSO login before the real code callback arrives.
             _ssoError.value = mapSsoErrorMessage(errParam)
             return
@@ -225,15 +250,15 @@ class SessionBootstrapViewModel(
         _ssoError.value = null
         _bootstrap.value = BootstrapState.Loading
         runCatching {
-            val res = api.exchangeNativeSso(NativeSsoExchangeRequest(code = cleanCode, verifier = verifier))
+            val res = api.exchangeNativeSso(NativeSsoExchangeRequest(code = cleanCode, verifier = pending.verifier))
             if (!res.isSuccessful) error(parseErrorBody(res.errorBody()?.string(), res.code(), "SSO sign-in failed"))
             val token = res.body()?.sessionToken ?: error("Server did not return a native session token.")
-            pendingSsoVerifier = null
+            pendingSsoState = null
             sessionStorage.saveSessionToken(token)
             val session = api.getSession()
             _bootstrap.value = BootstrapState.Ready(resolveStartRoute(session, session.gate?.phoneNumber), session)
             onWidgetSync()
-            onWatchSync(session.gate?.siteName.orEmpty())
+            syncWatches(session.gate?.siteName.orEmpty())
         }.onFailure { err ->
             val info = runCatching { api.getSession() }.getOrNull()
             _ssoError.value = err.message ?: "SSO sign-in failed"
@@ -250,6 +275,16 @@ class SessionBootstrapViewModel(
 
     fun clearSsoError() {
         _ssoError.value = null
+    }
+
+    fun clearPendingSso() {
+        pendingSsoState = null
+    }
+
+    private fun syncWatches(gateName: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { onWatchSync(gateName) }
+        }
     }
 
     fun refreshSession() {
@@ -277,7 +312,7 @@ class SessionBootstrapViewModel(
                             _bootstrap.value = BootstrapState.Ready(resolveStartRoute(session, stored.lastGatePhone), session)
                             if (syncWidgetsOnLogin) {
                                 onWidgetSync()
-                                onWatchSync(session.gate?.siteName.orEmpty())
+                                syncWatches(session.gate?.siteName.orEmpty())
                             }
                         }
                     }
@@ -291,12 +326,17 @@ class SessionBootstrapViewModel(
     }
 
     suspend fun probeServer(serverUrl: String): Result<SessionResponse> {
+        val prevOrigin = serverOriginOf(sessionStorage.currentServerUrl())
         sessionStorage.setServerUrl(serverUrl)
+        if (serverOriginOf(sessionStorage.currentServerUrl()) != prevOrigin) {
+            pendingSsoState = null
+        }
         return runCatching { api.getSession() }
     }
 
     suspend fun signInPassword(serverUrl: String, identifier: String, password: String): Result<SessionResponse> {
         sessionStorage.setServerUrl(serverUrl)
+        pendingSsoState = null
         return runCatching {
             val response = api.signIn(LoginRequest(user = identifier.trim(), password = password))
             if (!response.isSuccessful) error(parseErrorBody(response.errorBody()?.string(), response.code(), "Sign-in failed"))
@@ -306,13 +346,14 @@ class SessionBootstrapViewModel(
             val session = api.getSession()
             _bootstrap.value = BootstrapState.Ready(resolveStartRoute(session, session.gate?.phoneNumber), session)
             onWidgetSync()
-            onWatchSync(session.gate?.siteName.orEmpty())
+            syncWatches(session.gate?.siteName.orEmpty())
             session
         }
     }
 
     suspend fun signInPasskey(serverUrl: String, activityContext: Context): Result<SessionResponse?> {
         sessionStorage.setServerUrl(serverUrl)
+        pendingSsoState = null
         return runCatching {
             val optRes = api.getPasskeySignInOptions()
             if (!optRes.isSuccessful) error(parseErrorBody(optRes.errorBody()?.string(), optRes.code(), "Passkey sign-in unavailable"))
@@ -330,7 +371,7 @@ class SessionBootstrapViewModel(
                     val session = api.getSession()
                     _bootstrap.value = BootstrapState.Ready(resolveStartRoute(session, session.gate?.phoneNumber), session)
                     onWidgetSync()
-                    onWatchSync(session.gate?.siteName.orEmpty())
+                    syncWatches(session.gate?.siteName.orEmpty())
                     session
                 }
             }
@@ -338,7 +379,11 @@ class SessionBootstrapViewModel(
     }
 
     suspend fun requestPasswordReset(serverUrl: String, identifier: String): Result<String> {
+        val prevOrigin = serverOriginOf(sessionStorage.currentServerUrl())
         sessionStorage.setServerUrl(serverUrl)
+        if (serverOriginOf(sessionStorage.currentServerUrl()) != prevOrigin) {
+            pendingSsoState = null
+        }
         return runCatching {
             val res = api.requestPasswordReset(PasswordResetRequest(identifier = identifier))
             if (!res.isSuccessful) error(parseErrorBody(res.errorBody()?.string(), res.code(), "Could not send reset link"))
@@ -349,13 +394,21 @@ class SessionBootstrapViewModel(
 
     suspend fun startSso(serverUrl: String, providerId: String): Result<String> {
         sessionStorage.setServerUrl(serverUrl)
+        val origin = serverOriginOf(sessionStorage.currentServerUrl())
+            ?: return Result.failure(IllegalArgumentException("Invalid server URL"))
         _ssoError.value = null
+        pendingSsoState = null
         return runCatching {
             val res = api.startSso(SsoStartRequest(provider = providerId, native = true))
             if (!res.isSuccessful) error(parseErrorBody(res.errorBody()?.string(), res.code(), "Could not start SSO"))
             val body = res.body() ?: error("Server did not return an SSO redirect URL")
-            pendingSsoVerifier = body.nativeVerifier
+            val verifier = body.nativeVerifier
                 ?: error("Server did not return native SSO verifier. Update the server to the latest build.")
+            pendingSsoState = PendingSsoState(
+                verifier = verifier,
+                serverOrigin = origin,
+                createdAtMs = clockMs(),
+            )
             body.url
         }
     }
@@ -367,6 +420,7 @@ class SessionBootstrapViewModel(
     ): Result<GoogleSsoOutcome> {
         sessionStorage.setServerUrl(serverUrl)
         _ssoError.value = null
+        pendingSsoState = null
         return runCatching {
             val nonceHttp = api.getGoogleSsoNonce(GoogleNonceRequest(provider = providerId))
             if (!nonceHttp.isSuccessful) {
@@ -407,7 +461,7 @@ class SessionBootstrapViewModel(
                     val session = api.getSession()
                     _bootstrap.value = BootstrapState.Ready(resolveStartRoute(session, session.gate?.phoneNumber), session)
                     onWidgetSync()
-                    onWatchSync(session.gate?.siteName.orEmpty())
+                    syncWatches(session.gate?.siteName.orEmpty())
                     GoogleSsoOutcome.SignedIn(session)
                 }
             }
@@ -438,6 +492,7 @@ class SessionBootstrapViewModel(
      * fingerprint lock) can complete before [completeInviteOnboarding] enters the app.
      */
     suspend fun acceptInvite(serverUrl: String, token: String, password: String): Result<SessionResponse> = runCatching {
+        pendingSsoState = null
         if (!sessionStorage.currentSessionToken().isNullOrBlank()) {
             val bioKeyId = sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
             runCatching { onBeforeSignOut() }
@@ -612,7 +667,7 @@ class SessionBootstrapViewModel(
         }
         _bootstrap.value = BootstrapState.Ready(dest, updatedSession)
         onWidgetSync()
-        onWatchSync(gate.siteName)
+        syncWatches(gate.siteName)
         // Refresh /api/session so gate-scoped fields like `hasPortalUnit` reflect the newly opened gate.
         viewModelScope.launch {
             runCatching { api.getSession() }.onSuccess { fresh ->
@@ -663,12 +718,13 @@ class SessionBootstrapViewModel(
     }
 
     fun signOut() {
+        pendingSsoState = null
         viewModelScope.launch {
             val bioKeyId = sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
             runCatching { onBeforeSignOut() }
             runCatching { api.signOut(bioKeyId) }
             sessionStorage.clearSessionToken()
-            onWatchSignOut()
+            launch(Dispatchers.IO) { runCatching { onWatchSignOut() } }
             val info = runCatching { api.getSession() }.getOrNull()
             _bootstrap.value = BootstrapState.Ready(AppRoute.SignIn, info)
             onWidgetSync()
@@ -676,6 +732,7 @@ class SessionBootstrapViewModel(
     }
 
     companion object {
+        internal const val SSO_VERIFIER_TTL_MS = 600_000L
         private val refreshTraceCookie = AtomicInteger(1)
         private val SSO_CODE_RE = Regex("^[A-Za-z0-9_-]{8,128}$")
 
@@ -718,8 +775,6 @@ class SessionBootstrapViewModel(
         }
 
         fun factory(container: AppContainer): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
-            private val watchSyncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
                 SessionBootstrapViewModel(
@@ -731,18 +786,14 @@ class SessionBootstrapViewModel(
                     inviteLinks = container.inviteLinks,
                     onWidgetSync = { GateWidgetUpdater.enqueueSync(container.appContext) },
                     onWatchSync = { gateName ->
-                        watchSyncScope.launch {
-                            WearPhoneSyncHelper.pushSessionToWatches(
-                                context = container.appContext,
-                                sessionStore = container.sessionStorage,
-                                gateName = gateName,
-                            )
-                        }
+                        WearPhoneSyncHelper.pushSessionToWatches(
+                            context = container.appContext,
+                            sessionStore = container.sessionStorage,
+                            gateName = gateName,
+                        )
                     },
                     onWatchSignOut = {
-                        watchSyncScope.launch {
-                            WearPhoneSyncHelper.clearWatchSessions(container.appContext)
-                        }
+                        WearPhoneSyncHelper.clearWatchSessions(container.appContext)
                     },
                     onBeforeSignOut = {
                         FirebaseHelper.unregisterCurrentDevice(
@@ -770,7 +821,7 @@ fun DoorkingNavRoot(container: AppContainer) {
 
     ReportDrawnWhen { bootstrap !is BootstrapState.Loading }
 
-    SideEffect(bootstrap) {
+    LaunchedEffect(bootstrap) {
         when (val state = bootstrap) {
             BootstrapState.Loading -> {
                 if (backStack.lastOrNull() != AppRoute.Splash) {
@@ -862,6 +913,7 @@ fun DoorkingNavRoot(container: AppContainer) {
                         initialSessionInfo = currentSession,
                         externalError = ssoError,
                         onClearExternalError = vm::clearSsoError,
+                        onServerUrlChanged = vm::clearPendingSso,
                         onProbeServer = vm::probeServer,
                         onSignInPassword = vm::signInPassword,
                         onSignInPasskey = vm::signInPasskey,
@@ -949,16 +1001,25 @@ private fun StepUpConfirmationDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val biometricAvailable by produceState(initialValue = false, context, biometricKeyId) {
-        value = if (biometricKeyId.isNullOrBlank() || BiometricUnlockManager.findFragmentActivity(context) == null) {
-            false
+    var preparedSignature by remember(pending, biometricKeyId) { mutableStateOf<Signature?>(null) }
+    var biometricAvailable by remember(pending, biometricKeyId) { mutableStateOf(false) }
+
+    LaunchedEffect(pending, context, biometricKeyId) {
+        val sig = if (biometricKeyId.isNullOrBlank() || BiometricUnlockManager.findFragmentActivity(context) == null) {
+            null
         } else {
             withContext(Dispatchers.IO) {
-                BiometricUnlockManager.isStrongBiometricAvailable(context) &&
-                    BiometricKeyManager.initSigningCrypto(biometricKeyId) != null
+                if (BiometricUnlockManager.isStrongBiometricAvailable(context)) {
+                    BiometricKeyManager.initSigningCrypto(biometricKeyId)
+                } else {
+                    null
+                }
             }
         }
+        preparedSignature = sig
+        biometricAvailable = sig != null
     }
+
     val hasPasskey = pending.error.hasPasskey
     val canUsePassword = pending.error.canUsePassword
     var usePasswordMode by remember(pending, biometricAvailable) {
@@ -990,7 +1051,8 @@ private fun StepUpConfirmationDialog(
         busy = true
         error = null
         scope.launch {
-            val cryptoSig = BiometricKeyManager.initSigningCrypto(biometricKeyId)
+            val cryptoSig = preparedSignature.also { preparedSignature = null }
+                ?: BiometricKeyManager.initSigningCrypto(biometricKeyId)
             if (cryptoSig == null) {
                 error = "Hardware fingerprint key was reset. Confirm with passkey or password once to re-enable."
                 busy = false

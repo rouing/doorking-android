@@ -100,6 +100,9 @@ import com.doorking.gate.feature.admin.InsightsScreen
 import com.doorking.gate.feature.admin.SchedulesScreen
 import com.doorking.gate.feature.admin.SettingsDraftActions
 import com.doorking.gate.feature.admin.SystemSettingsScreen
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private enum class StaffTab(val label: String) {
@@ -141,7 +144,9 @@ fun StaffGateShell(
         factory = factory,
     )
     val state by vm.uiState.collectAsStateWithLifecycle()
-    val authState by container.sessionStorage.state.collectAsStateWithLifecycle()
+    val hardwareVideoDecoding by remember(container.sessionStorage) {
+        container.sessionStorage.state.map { it.hardwareVideoDecoding }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = container.sessionStorage.state.value.hardwareVideoDecoding)
     var tab by remember { mutableStateOf(StaffTab.Residents) }
     var subScreen by remember { mutableStateOf<MoreSubScreen?>(null) }
     val navHistory = remember { ArrayDeque<NavHistoryEntry>() }
@@ -270,9 +275,9 @@ fun StaffGateShell(
         )
     }
 
-    if (showJobDialog && state.job != null) {
-        JobProgressDialog(
-            job = state.job!!,
+    if (showJobDialog) {
+        StaffJobProgressHost(
+            liveStateFlow = vm.liveState,
             onRefresh = vm::refreshJob,
             onDismiss = { showJobDialog = false },
         )
@@ -344,8 +349,9 @@ fun StaffGateShell(
     if (showGateSheet) {
         val sheetState = rememberExpandedModalSheetState()
         ModalBottomSheet(onDismissRequest = { showGateSheet = false }, sheetState = sheetState) {
-            GateControlSheetContent(
+            StaffGateSheetHost(
                 state = state,
+                liveStateFlow = vm.liveState,
                 isAdmin = isAdmin,
                 readOnly = readOnly,
                 draftActions = draftActions,
@@ -374,8 +380,9 @@ fun StaffGateShell(
     if (showRelaysSheet) {
         val sheetState = rememberExpandedModalSheetState()
         ModalBottomSheet(onDismissRequest = { showRelaysSheet = false }, sheetState = sheetState) {
-            LiveRelaysSheetContent(
+            StaffLiveRelaysSheetHost(
                 state = state,
+                liveStateFlow = vm.liveState,
                 isAdmin = isAdmin,
                 onRefresh = vm::refreshRelays,
                 onToggleRelay = vm::toggleRelay,
@@ -386,7 +393,6 @@ fun StaffGateShell(
     }
 
     val gateTitle = session?.gate?.siteName?.ifBlank { gatePhone } ?: gatePhone
-    val running = state.job?.state == "running"
     val hasEdits = state.residentsReply?.cache?.edited == true
     val hasOwnPortalUnit = remember(
         session?.hasPortalUnit,
@@ -430,16 +436,11 @@ fun StaffGateShell(
                 title = {
                     Column {
                         Text(topTitle)
-                        val sub = when {
-                            subScreen != null -> gateTitle
-                            running -> "Connection running…"
-                            hasEdits -> "Unsent working-copy changes"
-                            else -> "Matches gate"
-                        }
-                        Text(
-                            text = sub,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        StaffTopBarSubtitle(
+                            subScreen = subScreen,
+                            gateTitle = gateTitle,
+                            hasEdits = hasEdits,
+                            liveStateFlow = vm.liveState,
                         )
                     }
                 },
@@ -547,16 +548,12 @@ fun StaffGateShell(
                         vm.refreshJob()
                     },
                     icon = {
-                        BadgedBox(
-                            badge = {
-                                when {
-                                    unsavedDraft > 0 -> Badge { Text("$unsavedDraft") }
-                                    running || hasEdits -> Badge()
-                                }
-                            },
-                        ) {
-                            Icon(if (showGateSheet) Icons.Rounded.Fence else Icons.Outlined.Fence, contentDescription = null)
-                        }
+                        StaffGateTabIcon(
+                            selected = showGateSheet,
+                            unsavedDraft = unsavedDraft,
+                            hasEdits = hasEdits,
+                            liveStateFlow = vm.liveState,
+                        )
                     },
                     label = { Text("Gate") },
                 )
@@ -658,7 +655,7 @@ fun StaffGateShell(
                     serverUrl = vm.serverUrl(),
                     gatePhone = gatePhone,
                     okHttpClient = container.mediaOkHttpClient,
-                    hardwareVideoDecoding = authState.hardwareVideoDecoding,
+                    hardwareVideoDecoding = hardwareVideoDecoding,
                     onRequestSnapshot = vm::requestSnapshot,
                     onRequestEdit = { editingResident = it },
                     onDismissAdd = { showAddResident = false },
@@ -684,7 +681,7 @@ fun StaffGateShell(
                     serverUrl = vm.serverUrl(),
                     gatePhone = gatePhone,
                     okHttpClient = container.mediaOkHttpClient,
-                    hardwareVideoDecoding = authState.hardwareVideoDecoding,
+                    hardwareVideoDecoding = hardwareVideoDecoding,
                     onLoadOlder = vm::loadOlderTransactions,
                     onRequestSnapshot = vm::requestSnapshot,
                     onStopSnapshots = vm::stopSnapshots,
@@ -816,4 +813,121 @@ private fun MoreListItem(
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+@Composable
+private fun StaffTopBarSubtitle(
+    subScreen: MoreSubScreen?,
+    gateTitle: String,
+    hasEdits: Boolean,
+    liveStateFlow: StateFlow<StaffLiveState>,
+) {
+    val live by liveStateFlow.collectAsStateWithLifecycle()
+    val running = live.job?.state == "running"
+    val sub = when {
+        subScreen != null -> gateTitle
+        running -> "Connection running…"
+        hasEdits -> "Unsent working-copy changes"
+        else -> "Matches gate"
+    }
+    Text(
+        text = sub,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun StaffGateTabIcon(
+    selected: Boolean,
+    unsavedDraft: Int,
+    hasEdits: Boolean,
+    liveStateFlow: StateFlow<StaffLiveState>,
+) {
+    val live by liveStateFlow.collectAsStateWithLifecycle()
+    val running = live.job?.state == "running"
+    BadgedBox(
+        badge = {
+            when {
+                unsavedDraft > 0 -> Badge { Text("$unsavedDraft") }
+                running || hasEdits -> Badge()
+            }
+        },
+    ) {
+        Icon(if (selected) Icons.Rounded.Fence else Icons.Outlined.Fence, contentDescription = null)
+    }
+}
+
+@Composable
+private fun StaffJobProgressHost(
+    liveStateFlow: StateFlow<StaffLiveState>,
+    onRefresh: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val live by liveStateFlow.collectAsStateWithLifecycle()
+    val job = live.job ?: return
+    JobProgressDialog(
+        job = job,
+        onRefresh = onRefresh,
+        onDismiss = onDismiss,
+    )
+}
+
+@Composable
+private fun StaffGateSheetHost(
+    state: StaffGateUiState,
+    liveStateFlow: StateFlow<StaffLiveState>,
+    isAdmin: Boolean,
+    readOnly: Boolean,
+    draftActions: SettingsDraftActions?,
+    onPreviewSend: () -> Unit,
+    onResetWorkingCopy: () -> Unit,
+    onPull: (String) -> Unit,
+    onOpenLiveRelays: () -> Unit,
+    onShowProgress: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val live by liveStateFlow.collectAsStateWithLifecycle()
+    val mergedState = remember(state, live.job) { state.copy(job = live.job) }
+    GateControlSheetContent(
+        state = mergedState,
+        isAdmin = isAdmin,
+        readOnly = readOnly,
+        draftActions = draftActions,
+        onPreviewSend = onPreviewSend,
+        onResetWorkingCopy = onResetWorkingCopy,
+        onPull = onPull,
+        onOpenLiveRelays = onOpenLiveRelays,
+        onShowProgress = onShowProgress,
+        onClose = onClose,
+    )
+}
+
+@Composable
+private fun StaffLiveRelaysSheetHost(
+    state: StaffGateUiState,
+    liveStateFlow: StateFlow<StaffLiveState>,
+    isAdmin: Boolean,
+    onRefresh: () -> Unit,
+    onToggleRelay: (relay: Int, holdOpen: Boolean, holdMinutes: Int) -> Unit,
+    onCancelTimer: (relay: Int) -> Unit,
+    onClose: () -> Unit,
+) {
+    val live by liveStateFlow.collectAsStateWithLifecycle()
+    val mergedState = remember(state, live) {
+        state.copy(
+            relays = live.relays,
+            relayTimers = live.relayTimers,
+            relaysCheckedAt = live.relaysCheckedAt,
+            relaysBusy = live.relaysBusy,
+        )
+    }
+    LiveRelaysSheetContent(
+        state = mergedState,
+        isAdmin = isAdmin,
+        onRefresh = onRefresh,
+        onToggleRelay = onToggleRelay,
+        onCancelTimer = onCancelTimer,
+        onClose = onClose,
+    )
 }

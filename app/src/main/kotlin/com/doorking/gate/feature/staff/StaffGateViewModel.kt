@@ -47,6 +47,14 @@ import kotlinx.serialization.json.buildJsonObject
 import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicInteger
 
+data class StaffLiveState(
+    val job: JobDto? = null,
+    val relays: List<RelayDto> = emptyList(),
+    val relayTimers: List<RelayTimerDto> = emptyList(),
+    val relaysCheckedAt: String = "",
+    val relaysBusy: Boolean = false,
+)
+
 data class StaffGateUiState(
     val loading: Boolean = true,
     val refreshing: Boolean = false,
@@ -87,6 +95,10 @@ class StaffGateViewModel(
     private val _uiState = MutableStateFlow(StaffGateUiState())
     val uiState: StateFlow<StaffGateUiState> = _uiState.asStateFlow()
 
+    private val _liveState = MutableStateFlow(StaffLiveState())
+    val liveState: StateFlow<StaffLiveState> = _liveState.asStateFlow()
+
+    private var loadJob: Job? = null
     private var sseJob: Job? = null
     private var jobPoll: Job? = null
     private var snapPoll: Job? = null
@@ -117,7 +129,7 @@ class StaffGateViewModel(
             } else if (sseDisabled) {
                 sseFallbackPollingAllowed = true
             }
-            val resumeJob = _uiState.value.job?.state == "running"
+            val resumeJob = _liveState.value.job?.state == "running"
             val resumeSnap = _uiState.value.snapRun?.state == "running"
             if (resumeJob && sseFallbackPollingAllowed) startJobPolling()
             if (resumeSnap) startSnapPolling()
@@ -137,7 +149,8 @@ class StaffGateViewModel(
     fun serverUrl(): String = sessionStorage.currentServerUrl()
 
     fun loadAll(initial: Boolean = false) {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             val traceCookie = TRACE_COOKIE.incrementAndGet()
             runCatching { Trace.beginAsyncSection("Doorking:StaffLoadAll", traceCookie) }
             try {
@@ -209,6 +222,7 @@ class StaffGateViewModel(
                         hasLoadedOnce = true
                         lastJobRefreshMs = clockMs()
                         expectingJobStart = false
+                        _liveState.value = _liveState.value.copy(job = b.job)
                         _uiState.value = _uiState.value.copy(
                             loading = false,
                             refreshing = false,
@@ -220,7 +234,6 @@ class StaffGateViewModel(
                             cameras = b.cameras,
                             snapshots = b.snapshots,
                             snapRun = b.snapRun,
-                            job = b.job,
                         )
                         if (b.job?.state == "running" && sseFallbackPollingAllowed) startJobPolling()
                         if (b.snapRun?.state == "running") startSnapPolling()
@@ -280,7 +293,7 @@ class StaffGateViewModel(
     fun startPull(what: String) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(error = null)
-            runCatching {
+            runCatchingNonFatal {
                 val res = api.startPull(gatePhone, PullRequest(what))
                 if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Pull failed"))
             }
@@ -298,7 +311,7 @@ class StaffGateViewModel(
     fun loadSendPreview() {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(sendPreviewBusy = true, error = null)
-            runCatching { api.previewSend(gatePhone) }
+            runCatchingNonFatal { api.previewSend(gatePhone) }
                 .onSuccess { preview ->
                     _uiState.value = _uiState.value.copy(sendPreviewBusy = false, sendPreview = preview)
                 }
@@ -318,7 +331,7 @@ class StaffGateViewModel(
     fun startSend() {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(error = null, sendPreview = null)
-            runCatching { api.startSend(gatePhone) }
+            runCatchingNonFatal { api.startSend(gatePhone) }
                 .onSuccess {
                     expectingJobStart = true
                     _uiState.value = _uiState.value.copy(bannerMessage = "Sending changes to gate…")
@@ -333,7 +346,7 @@ class StaffGateViewModel(
     fun resetWorkingCopy() {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(error = null)
-            runCatching { api.resetWorkingCopy(gatePhone) }
+            runCatchingNonFatal { api.resetWorkingCopy(gatePhone) }
                 .onSuccess {
                     _uiState.value = _uiState.value.copy(bannerMessage = "Working copy reset to last pull.")
                     loadAll(initial = false)
@@ -347,7 +360,7 @@ class StaffGateViewModel(
     fun decideConflict(kind: String, key: String, take: String) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(error = null)
-            runCatching {
+            runCatchingNonFatal {
                 val res = api.decideConflict(gatePhone, ConflictDecisionRequest(kind = kind, key = key, choice = take))
                 if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not resolve conflict"))
             }
@@ -358,10 +371,11 @@ class StaffGateViewModel(
 
     fun refreshRelays() {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(relaysBusy = true, error = null)
-            runCatching { api.getRelays(gatePhone) }
+            _liveState.value = _liveState.value.copy(relaysBusy = true)
+            _uiState.value = _uiState.value.copy(error = null)
+            runCatchingNonFatal { api.getRelays(gatePhone) }
                 .onSuccess { reply ->
-                    _uiState.value = _uiState.value.copy(
+                    _liveState.value = _liveState.value.copy(
                         relaysBusy = false,
                         relays = reply.relays,
                         relayTimers = reply.timers,
@@ -369,8 +383,8 @@ class StaffGateViewModel(
                     )
                 }
                 .onFailure { err ->
+                    _liveState.value = _liveState.value.copy(relaysBusy = false)
                     _uiState.value = _uiState.value.copy(
-                        relaysBusy = false,
                         error = ApiClientFactory.parseErrorMessage(err),
                     )
                 }
@@ -379,31 +393,35 @@ class StaffGateViewModel(
 
     fun toggleRelay(relay: Int, holdOpen: Boolean, holdMinutes: Int) {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(relaysBusy = true, error = null)
+            _liveState.value = _liveState.value.copy(relaysBusy = true)
+            _uiState.value = _uiState.value.copy(error = null)
             val body = buildJsonObject {
                 put(relay.toString(), JsonPrimitive(holdOpen))
                 if (holdOpen && holdMinutes > 0) {
                     put("holdMinutes", JsonPrimitive(holdMinutes))
                 }
             }
-            runCatching {
+            runCatchingNonFatal {
                 val res = api.setRelays(gatePhone, body)
                 if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Relay change failed"))
                 res.body()
             }
                 .onSuccess { reply ->
                     val label = _uiState.value.prefs.relayLabels[relay.toString()] ?: "Relay $relay"
-                    _uiState.value = _uiState.value.copy(
+                    val currentLive = _liveState.value
+                    _liveState.value = currentLive.copy(
                         relaysBusy = false,
-                        relays = reply?.relays ?: _uiState.value.relays,
-                        relayTimers = reply?.timers ?: _uiState.value.relayTimers,
-                        relaysCheckedAt = reply?.checkedAt ?: _uiState.value.relaysCheckedAt,
+                        relays = reply?.relays ?: currentLive.relays,
+                        relayTimers = reply?.timers ?: currentLive.relayTimers,
+                        relaysCheckedAt = reply?.checkedAt ?: currentLive.relaysCheckedAt,
+                    )
+                    _uiState.value = _uiState.value.copy(
                         bannerMessage = if (holdOpen) "$label held open." else "$label released.",
                     )
                 }
                 .onFailure { err ->
+                    _liveState.value = _liveState.value.copy(relaysBusy = false)
                     _uiState.value = _uiState.value.copy(
-                        relaysBusy = false,
                         error = err.message ?: "Relay command failed",
                     )
                 }
@@ -412,22 +430,26 @@ class StaffGateViewModel(
 
     fun cancelRelayTimer(relay: Int) {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(relaysBusy = true, error = null)
-            runCatching {
+            _liveState.value = _liveState.value.copy(relaysBusy = true)
+            _uiState.value = _uiState.value.copy(error = null)
+            runCatchingNonFatal {
                 val res = api.cancelRelayTimer(gatePhone, relay)
                 if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not cancel timer"))
                 res.body()
             }
                 .onSuccess { reply ->
-                    _uiState.value = _uiState.value.copy(
+                    val currentLive = _liveState.value
+                    _liveState.value = currentLive.copy(
                         relaysBusy = false,
-                        relayTimers = reply?.timers ?: _uiState.value.relayTimers.filterNot { it.relay == relay },
+                        relayTimers = reply?.timers ?: currentLive.relayTimers.filterNot { it.relay == relay },
+                    )
+                    _uiState.value = _uiState.value.copy(
                         bannerMessage = "Auto-release timer cancelled.",
                     )
                 }
                 .onFailure { err ->
+                    _liveState.value = _liveState.value.copy(relaysBusy = false)
                     _uiState.value = _uiState.value.copy(
-                        relaysBusy = false,
                         error = err.message ?: "Timer cancel failed",
                     )
                 }
@@ -437,7 +459,7 @@ class StaffGateViewModel(
     fun requestSnapshot(minute: String) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(error = null)
-            runCatching {
+            runCatchingNonFatal {
                 val res = api.runSnapshots(gatePhone, SnapshotRunRequest(minute = minute))
                 if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not fetch clip"))
             }
@@ -458,7 +480,7 @@ class StaffGateViewModel(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(error = null)
             val isVideo = _uiState.value.cameras?.mode == "video"
-            runCatching {
+            runCatchingNonFatal {
                 val res = api.runSnapshots(gatePhone, SnapshotRunRequest(minute = null))
                 if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not start camera download"))
             }
@@ -481,7 +503,7 @@ class StaffGateViewModel(
                 error = null,
                 snapRun = _uiState.value.snapRun?.copy(stopping = true),
             )
-            runCatching {
+            runCatchingNonFatal {
                 val res = api.stopSnapshots(gatePhone)
                 if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not stop camera download"))
             }
@@ -556,7 +578,7 @@ class StaffGateViewModel(
                 }
                 put("entryCode", JsonPrimitive(entryCode.filter(Char::isDigit)))
             }
-            runCatching {
+            runCatchingNonFatal {
                 val res = if (existing == null) {
                     api.addResident(gatePhone, payload)
                 } else {
@@ -565,7 +587,7 @@ class StaffGateViewModel(
                 if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Save failed"))
                 val targetCode = existing?.directoryCode ?: directoryCode.trim()
                 if (targetCode.isNotBlank() && note.trim() != existing?.note.orEmpty().trim()) {
-                    runCatching { api.saveResidentNote(gatePhone, targetCode, ResidentNoteRequest(note.trim())) }
+                    runCatchingNonFatal { api.saveResidentNote(gatePhone, targetCode, ResidentNoteRequest(note.trim())) }
                 }
             }
                 .onSuccess {
@@ -585,7 +607,7 @@ class StaffGateViewModel(
     fun deleteResident(directoryCode: String) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(editBusy = true, error = null)
-            runCatching {
+            runCatchingNonFatal {
                 val res = api.deleteResident(gatePhone, directoryCode)
                 if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Delete failed"))
             }
@@ -599,7 +621,7 @@ class StaffGateViewModel(
         }
     }
 
-    suspend fun downloadWelcomePdf(row: ResidentRowDto): Result<Pair<String, ByteArray>> = runCatching {
+    suspend fun downloadWelcomePdf(row: ResidentRowDto): Result<Pair<String, ByteArray>> = runCatchingNonFatal {
         val res = api.downloadResidentInstructionsPdf(
             gatePhone,
             InstructionsPdfRequest(
@@ -636,8 +658,8 @@ class StaffGateViewModel(
                 jobDeferred.await() to snapDeferred?.await()
             }
             if (job != null) {
-                val prevState = _uiState.value.job?.state
-                _uiState.value = _uiState.value.copy(job = job)
+                val prevState = _liveState.value.job?.state
+                _liveState.value = _liveState.value.copy(job = job)
                 if (job.state == "running") {
                     if (active && sseFallbackPollingAllowed && jobPoll?.isActive != true) startJobPolling()
                 } else if (prevState == "running" && job.state == "done") {
@@ -696,8 +718,8 @@ class StaffGateViewModel(
                             is GateStreamEvent.JobUpdate -> {
                                 expectingJobStart = false
                                 lastJobRefreshMs = clockMs()
-                                val prevState = _uiState.value.job?.state
-                                _uiState.value = _uiState.value.copy(job = event.job)
+                                val prevState = _liveState.value.job?.state
+                                _liveState.value = _liveState.value.copy(job = event.job)
                                 if (prevState == "running" && event.job.state == "done") {
                                     loadAll(initial = false)
                                 }
@@ -726,7 +748,7 @@ class StaffGateViewModel(
                     if (http.code in SSE_STOP_HTTP_CODES) {
                         sseDisabled = true
                         sseFallbackPollingAllowed = true
-                        if ((_uiState.value.job?.state == "running" || expectingJobStart) && jobPoll?.isActive != true) {
+                        if ((_liveState.value.job?.state == "running" || expectingJobStart) && jobPoll?.isActive != true) {
                             startJobPolling()
                         }
                         break
@@ -756,7 +778,7 @@ class StaffGateViewModel(
                     attempt = 0
                 }
                 sseFallbackPollingAllowed = true
-                if ((_uiState.value.job?.state == "running" || expectingJobStart) && jobPoll?.isActive != true) {
+                if ((_liveState.value.job?.state == "running" || expectingJobStart) && jobPoll?.isActive != true) {
                     startJobPolling()
                 }
                 if (consecutiveErrors >= MAX_SSE_ERRORS) {
@@ -787,8 +809,8 @@ class StaffGateViewModel(
                 if (job != null) {
                     consecutiveErrors = 0
                     lastJobRefreshMs = clockMs()
-                    val prevState = _uiState.value.job?.state
-                    _uiState.value = _uiState.value.copy(job = job)
+                    val prevState = _liveState.value.job?.state
+                    _liveState.value = _liveState.value.copy(job = job)
                     if (job.state != "running") {
                         if (job.state == "done" && prevState == "running") loadAll(initial = false)
                         break

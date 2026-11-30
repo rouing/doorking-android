@@ -59,7 +59,7 @@ import com.doorking.gate.core.ui.components.StatusPill
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.net.URI
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 data class ParsedInviteLink(
     val serverUrl: String,
@@ -81,20 +81,23 @@ fun parseInviteDeepLink(
     val token = rawToken?.trim().orEmpty()
     if (!INVITE_TOKEN_RE.matches(token)) return null
     val serverStr = rawServer?.trim().orEmpty()
-    if (serverStr.isBlank()) return null
-    val parsed = runCatching { URI(serverStr) }.getOrNull() ?: return null
-    val scheme = parsed.scheme?.lowercase() ?: return null
-    val host = parsed.host?.lowercase() ?: return null
-    if (!parsed.userInfo.isNullOrBlank()) return null
+    if (serverStr.isBlank() || serverStr.startsWith("https:///", ignoreCase = true) || serverStr.startsWith("http:///", ignoreCase = true)) return null
+    val parsed = serverStr.toHttpUrlOrNull() ?: return null
+    val host = parsed.host.lowercase()
+    if (host.isBlank()) return null
+    if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return null
     val isLocal = host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2"
-    if (scheme != "https" && !(allowLocalHttp && scheme == "http" && isLocal)) return null
-    val portPart = if (parsed.port > 0) ":${parsed.port}" else ""
-    val normalizedServer = "$scheme://$host$portPart"
+    if (!parsed.isHttps && !(allowLocalHttp && parsed.scheme == "http" && isLocal)) return null
+    val isDefaultPort = (parsed.isHttps && parsed.port == 443) || (!parsed.isHttps && parsed.port == 80)
+    val portPart = if (isDefaultPort) "" else ":${parsed.port}"
+    val normalizedServer = "${parsed.scheme}://$host$portPart"
     return ParsedInviteLink(serverUrl = normalizedServer, token = token)
 }
 
 fun parseInviteDeepLink(uri: Uri, allowLocalHttp: Boolean = BuildConfig.DEBUG): ParsedInviteLink? {
     if (uri.scheme != "doorking" || uri.host != "invite") return null
+    val path = uri.path.orEmpty()
+    if (path.isNotEmpty() && path != "/") return null
     return parseInviteDeepLink(
         rawServer = uri.getQueryParameter("server"),
         rawToken = uri.getQueryParameter("token"),

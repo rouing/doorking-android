@@ -1,7 +1,10 @@
 package com.doorking.gate.wear
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WearFirebaseHelperTest {
@@ -91,5 +94,29 @@ class WearFirebaseHelperTest {
                 mapOf("surface" to "wear_app"),
             ),
         )
+    }
+
+    @Test
+    fun sanitizeErrorText_andScrubThrowable_stripUrlsTokensEmailsAndPhones() {
+        val raw = "Failed GET https://gate.example.com/api/gates/2145550100/residents/101?code=4829 " +
+            "Bearer abcdef0123456789abcdef0123456789 for alice@example.com phone 214-555-0199 entryCode=9876"
+        val cleaned = WearFirebaseHelper.sanitizeErrorText(raw)
+        assertFalse(cleaned.contains("2145550100"))
+        assertFalse(cleaned.contains("214-555-0199"))
+        assertFalse(cleaned.contains("alice@example.com"))
+        assertFalse(cleaned.contains("abcdef0123456789"))
+        assertFalse(cleaned.contains("4829"))
+        assertFalse(cleaned.contains("9876"))
+        assertTrue(cleaned.contains("/api/gates/:phone/residents/:code"))
+
+        val rootCause = IllegalArgumentException("token=deadbeef0123456789deadbeef01234567")
+        val outer = IllegalStateException("Call to 2145550100 failed for bob@example.com", rootCause)
+        val scrubbed = WearFirebaseHelper.scrubThrowable(outer)
+        assertTrue(scrubbed.message.orEmpty().startsWith("IllegalStateException:"))
+        assertFalse(scrubbed.message.orEmpty().contains("2145550100"))
+        assertFalse(scrubbed.message.orEmpty().contains("bob@example.com"))
+        assertNotNull(scrubbed.cause)
+        assertFalse(scrubbed.cause?.message.orEmpty().contains("deadbeef"))
+        assertEquals(outer.stackTrace.size, scrubbed.stackTrace.size)
     }
 }
