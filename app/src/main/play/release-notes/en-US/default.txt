@@ -1,2 +1,2 @@
-• Expanded opt-in Firebase Performance Monitoring with zero-PII custom traces for end-to-end gate buzzes (app, widget, Quick Settings tile, Android Auto, AppFunctions), screen refreshes, live SSE connections, background push sync delivery lag, and camera snapshot/video load times (off by default in Privacy & diagnostics)
-• Fixed opt-in Crashlytics, Performance Monitoring, and Analytics reporting and updated "Send test diagnostic" to verify all three together
+• Fixed "Biometric signature verification failed" during fingerprint step-up by binding each hardware Keystore signing key to its unique server key ID, preventing key overwrites on failed or concurrent registrations
+• Serialized biometric key registration after session load and automatically re-register a fresh matching key after passkey confirmation

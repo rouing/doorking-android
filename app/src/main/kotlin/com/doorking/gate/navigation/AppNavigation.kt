@@ -104,6 +104,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -517,40 +519,58 @@ class SessionBootstrapViewModel(
         true
     }
 
+    private val biometricRegisterMutex = Mutex()
+
     /**
      * Silently enrolls a hardware-backed ECDSA P-256 keypair in Android Keystore and registers its public key
-     * on the server while the session is fresh/strong. Safe no-op on devices without strong biometrics or if
-     * already registered and valid.
+     * on the server while the session is fresh/strong. Serialized with [biometricRegisterMutex] and uses
+     * per-keyId Keystore aliases so a failed or concurrent registration never overwrites a working key.
      */
     suspend fun ensureBiometricKeyRegistered(context: Context) {
-        val strongAvailable = withContext(Dispatchers.IO) {
-            BiometricUnlockManager.isStrongBiometricAvailable(context)
-        }
-        if (!strongAvailable) return
-        val existingId = sessionStorage.state.value.biometricKeyId
-        if (!existingId.isNullOrBlank() && withContext(Dispatchers.IO) { BiometricKeyManager.initSigningCrypto() != null }) return
-        runCatching {
-            val mat = withContext(Dispatchers.IO) { BiometricKeyManager.generateFreshKey() }
-            val res = api.registerBiometricKey(
-                RegisterBiometricKeyRequest(
-                    keyId = mat.keyId,
-                    publicKeySpki = mat.publicKeySpkiBase64,
-                    label = mat.label,
-                ),
-            )
-            if (res.isSuccessful) {
+        biometricRegisterMutex.withLock {
+            val strongAvailable = withContext(Dispatchers.IO) {
+                BiometricUnlockManager.isStrongBiometricAvailable(context)
+            }
+            if (!strongAvailable) return
+            val loaded = sessionStorage.awaitLoaded()
+            val existingId = loaded.biometricKeyId?.takeIf { it.isNotBlank() }
+            if (existingId != null && withContext(Dispatchers.IO) { BiometricKeyManager.initSigningCrypto(existingId) != null }) {
+                return
+            }
+            val mat = runCatching {
+                withContext(Dispatchers.IO) { BiometricKeyManager.generateFreshKey() }
+            }.getOrNull() ?: return
+            val registered = runCatching {
+                val res = stepUpApi.registerBiometricKey(
+                    RegisterBiometricKeyRequest(
+                        keyId = mat.keyId,
+                        publicKeySpki = mat.publicKeySpkiBase64,
+                        label = mat.label,
+                    ),
+                )
+                res.isSuccessful
+            }.getOrDefault(false)
+            if (registered) {
                 sessionStorage.setBiometricKeyId(mat.keyId)
+                if (existingId != null && existingId != mat.keyId) {
+                    BiometricKeyManager.deleteLocalKey(existingId)
+                }
+            } else {
+                // Never leave an orphaned/unregistered keypair in Android Keystore.
+                BiometricKeyManager.deleteLocalKey(mat.keyId)
             }
         }
     }
 
     suspend fun requestBiometricStepUpChallenge(): Result<Pair<String, String>> = runCatching {
-        val keyId = sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
+        val loaded = sessionStorage.awaitLoaded()
+        val keyId = loaded.biometricKeyId?.takeIf { it.isNotBlank() }
             ?: error("Fingerprint step-up key not registered on this device")
         val res = stepUpApi.getBiometricStepUpChallenge(BiometricChallengeRequest(keyId = keyId))
         if (!res.isSuccessful) {
             if (res.code() == 404) {
                 sessionStorage.setBiometricKeyId(null)
+                BiometricKeyManager.deleteLocalKey(keyId)
             }
             error(parseErrorBody(res.errorBody()?.string(), res.code(), "Fingerprint challenge unavailable"))
         }
@@ -567,7 +587,17 @@ class SessionBootstrapViewModel(
                 signature = signatureBase64,
             ),
         )
-        if (!confirmRes.isSuccessful) error(parseErrorBody(confirmRes.errorBody()?.string(), confirmRes.code(), "Fingerprint confirmation refused"))
+        if (!confirmRes.isSuccessful) {
+            val msg = parseErrorBody(confirmRes.errorBody()?.string(), confirmRes.code(), "Fingerprint confirmation refused")
+            if (confirmRes.code() == 403 && (msg.contains("signature", ignoreCase = true) || msg.contains("not registered", ignoreCase = true))) {
+                // Local keypair no longer matches server public key -> clear stale key so one passkey
+                // confirmation re-registers a fresh matching hardware keypair automatically.
+                sessionStorage.setBiometricKeyId(null)
+                BiometricKeyManager.deleteLocalKey(keyId)
+                error("Fingerprint key out of sync. Confirm once with your Passkey to re-sync fingerprint.")
+            }
+            error(msg)
+        }
         true
     }
 
@@ -923,7 +953,7 @@ private fun StepUpConfirmationDialog(
         } else {
             withContext(Dispatchers.IO) {
                 BiometricUnlockManager.isStrongBiometricAvailable(context) &&
-                    BiometricKeyManager.initSigningCrypto() != null
+                    BiometricKeyManager.initSigningCrypto(biometricKeyId) != null
             }
         }
     }
@@ -958,7 +988,7 @@ private fun StepUpConfirmationDialog(
         busy = true
         error = null
         scope.launch {
-            val cryptoSig = BiometricKeyManager.initSigningCrypto()
+            val cryptoSig = BiometricKeyManager.initSigningCrypto(biometricKeyId)
             if (cryptoSig == null) {
                 error = "Hardware fingerprint key was reset. Confirm with passkey or password once to re-enable."
                 busy = false

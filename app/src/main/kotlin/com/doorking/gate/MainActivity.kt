@@ -560,7 +560,7 @@ private fun PasskeyApprovalDialog(
         busy = true
         error = null
         scope.launch {
-            val cryptoSig = BiometricKeyManager.initSigningCrypto()
+            val cryptoSig = BiometricKeyManager.initSigningCrypto(keyId)
             if (cryptoSig == null) {
                 error = "Hardware fingerprint signing key is unavailable on this device."
                 busy = false

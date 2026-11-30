@@ -2,7 +2,9 @@ package com.doorking.gate.core.auth
 
 import com.doorking.gate.fakes.FakeSessionStorage
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -45,5 +47,13 @@ class BiometricLockTest {
         assertTrue(storage.state.value.biometricLockEnabled)
         storage.clearSessionToken()
         assertFalse(storage.state.value.biometricLockEnabled)
+    }
+
+    @Test
+    fun aliasForKeyIdBindsEachServerKeyIdToUniqueKeystoreAlias() {
+        val a = BiometricKeyManager.aliasForKeyId("and-key-1")
+        val b = BiometricKeyManager.aliasForKeyId("and-key-2")
+        assertEquals("doorking_bio_and-key-1", a)
+        assertNotEquals(a, b)
     }
 }
