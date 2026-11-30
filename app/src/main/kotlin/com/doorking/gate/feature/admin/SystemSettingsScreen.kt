@@ -44,9 +44,9 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import com.doorking.gate.core.ui.components.CollapsibleSectionCard
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -71,7 +71,6 @@ import com.doorking.gate.core.network.GateLoginDto
 import com.doorking.gate.core.network.GateLoginUpdateRequest
 import com.doorking.gate.core.network.GatePrefsDto
 import com.doorking.gate.core.network.GateUserDto
-import com.doorking.gate.core.network.LoginAuditEntryDto
 import com.doorking.gate.core.network.ResidentRequestDto
 import com.doorking.gate.core.network.ResolveReportRequest
 import com.doorking.gate.core.network.ReviewResidentRequestBody
@@ -85,7 +84,6 @@ import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.formatLocalDate
-import com.doorking.gate.core.ui.formatLocalDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -121,6 +119,19 @@ private val CAMERA_EVENT_OPTIONS = listOf("access" to "Access events", "all" to 
 private val CAMERA_KEEP_DAYS_OPTIONS = listOf(0 to "Forever", 15 to "15d", 30 to "30d", 60 to "60d", 90 to "90d")
 private const val MAX_CAMERA_CHANNELS = 8
 private const val DEFAULT_CAMERA_CHANNEL_ROWS = 4
+private const val MAX_DEVICE_ASSOCIATIONS = 10
+
+internal data class DeviceRangeFormState(
+    val name: String = "",
+    val from: String = "",
+    val to: String = "",
+)
+
+internal fun nonEmptyDeviceRanges(ranges: List<DeviceRangeDto>): List<DeviceRangeFormState> =
+    ranges
+        .filter { it.name.isNotBlank() || it.from.isNotBlank() || it.to.isNotBlank() }
+        .take(MAX_DEVICE_ASSOCIATIONS)
+        .map { DeviceRangeFormState(name = it.name, from = it.from, to = it.to) }
 
 internal data class CameraChannelFormRow(
     val channel: String = "",
@@ -258,7 +269,6 @@ fun SystemSettingsScreen(
     var users by remember { mutableStateOf<List<GateUserDto>>(emptyList()) }
     var apiKeys by remember { mutableStateOf<List<ApiKeyInfoDto>>(emptyList()) }
     var webhooks by remember { mutableStateOf<List<WebhookInfoDto>>(emptyList()) }
-    var audit by remember { mutableStateOf<List<LoginAuditEntryDto>>(emptyList()) }
     var reports by remember { mutableStateOf<List<SuspiciousReportDto>>(emptyList()) }
     var requests by remember { mutableStateOf<List<ResidentRequestDto>>(emptyList()) }
     var prefs by remember { mutableStateOf(GatePrefsDto()) }
@@ -276,7 +286,6 @@ fun SystemSettingsScreen(
     var openLogin by remember { mutableStateOf(true) }
     var openUsers by remember { mutableStateOf(false) }
     var openPortal by remember { mutableStateOf(false) }
-    var openAudit by remember { mutableStateOf(false) }
     var openKeys by remember { mutableStateOf(false) }
     var openWebhooks by remember { mutableStateOf(false) }
     var openCameras by remember { mutableStateOf(false) }
@@ -284,7 +293,7 @@ fun SystemSettingsScreen(
     var openDanger by remember { mutableStateOf(false) }
     var confirmDeleteGate by remember { mutableStateOf(false) }
 
-    val deviceStates = remember { List(10) { mutableStateOf(DeviceRangeDto()) } }
+    val deviceStates = remember(gatePhone) { mutableStateListOf<DeviceRangeFormState>() }
     var hasLoadedOnce by remember(gatePhone) { mutableStateOf(false) }
 
     val pendingRequests = remember(requests) { requests.filter { it.status == "pending" } }
@@ -297,7 +306,8 @@ fun SystemSettingsScreen(
     suspend fun refreshPrefs() {
         safeSystemCall { api.getPrefs(gatePhone) }?.let { loaded ->
             prefs = loaded
-            repeat(10) { i -> deviceStates[i].value = loaded.deviceAssociation.getOrElse(i) { DeviceRangeDto() } }
+            deviceStates.clear()
+            deviceStates.addAll(nonEmptyDeviceRanges(loaded.deviceAssociation))
         }
     }
 
@@ -342,14 +352,14 @@ fun SystemSettingsScreen(
         runCatching {
             val p = api.getPrefs(gatePhone)
             prefs = p
-            repeat(10) { i -> deviceStates[i].value = p.deviceAssociation.getOrElse(i) { DeviceRangeDto() } }
+            deviceStates.clear()
+            deviceStates.addAll(nonEmptyDeviceRanges(p.deviceAssociation))
             if (isAdmin) {
                 coroutineScope {
                     val loginDef = async { safeSystemCall { api.getGateLogin(gatePhone) } }
                     val usersDef = async { safeSystemCall { api.getGateUsers(gatePhone).users } ?: emptyList() }
                     val keysDef = async { safeSystemCall { api.getApiKeys(gatePhone).apiKeys } ?: emptyList() }
                     val webhooksDef = async { safeSystemCall { api.getWebhooks(gatePhone).webhooks } ?: emptyList() }
-                    val auditDef = async { safeSystemCall { api.getLoginAudit(gatePhone).entries } ?: emptyList() }
                     val reportsDef = async { safeSystemCall { api.getSuspiciousReports(gatePhone).reports } ?: emptyList() }
                     val requestsDef = async { safeSystemCall { api.getAdminResidentRequests(gatePhone).requests } ?: emptyList() }
                     val camsDef = async { safeSystemCall { api.getCameras(gatePhone).settings } }
@@ -359,7 +369,6 @@ fun SystemSettingsScreen(
                     users = usersDef.await()
                     apiKeys = keysDef.await()
                     webhooks = webhooksDef.await()
-                    audit = auditDef.await()
                     reports = reportsDef.await()
                     requests = requestsDef.await()
                     cameras = camsDef.await()
@@ -576,11 +585,15 @@ fun SystemSettingsScreen(
                         val portalEnabled = portalCfg?.enabled == true
                         val buzzEnabled = portalCfg?.buzzEnabled == true
                         val activeBuzzRelays = (portalCfg?.buzzRelays ?: DEFAULT_BUZZ_RELAYS).ifEmpty { DEFAULT_BUZZ_RELAYS }
+                        val autoSendReroll = portalCfg?.autoSendReroll == true
+                        val autoSendVisibility = portalCfg?.autoSendVisibility == true
 
                         fun savePortalPatch(
                             nextEnabled: Boolean = portalEnabled,
                             nextBuzzEnabled: Boolean = buzzEnabled,
                             nextBuzzRelays: List<Int> = activeBuzzRelays,
+                            nextAutoSendReroll: Boolean = autoSendReroll,
+                            nextAutoSendVisibility: Boolean = autoSendVisibility,
                         ) {
                             scope.launch {
                                 val body = buildJsonObject {
@@ -595,7 +608,8 @@ fun SystemSettingsScreen(
                                             )
                                             put("pulseSeconds", JsonPrimitive(portalCfg?.pulseSeconds ?: 4))
                                             put("maxRerollsPerDay", JsonPrimitive(portalCfg?.maxRerollsPerDay ?: 2))
-                                            put("autoSendReroll", JsonPrimitive(portalCfg?.autoSendReroll == true))
+                                            put("autoSendReroll", JsonPrimitive(nextAutoSendReroll))
+                                            put("autoSendVisibility", JsonPrimitive(nextAutoSendVisibility))
                                             put("showSnapshots", JsonPrimitive(portalCfg?.showSnapshots == true))
                                             put("allowRequests", JsonPrimitive(portalCfg?.allowRequests != false))
                                             put("requirePasskeyForBuzz", JsonPrimitive(portalCfg?.requirePasskeyForBuzz == true))
@@ -654,6 +668,36 @@ fun SystemSettingsScreen(
                                     }
                                 }
                             }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Auto-send on code regeneration",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Switch(
+                                    checked = autoSendReroll,
+                                    onCheckedChange = { savePortalPatch(nextAutoSendReroll = it) },
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Auto-send on directory visibility change",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Switch(
+                                    checked = autoSendVisibility,
+                                    onCheckedChange = { savePortalPatch(nextAutoSendVisibility = it) },
+                                )
+                            }
                         }
                         pendingRequests.forEach { req ->
                             BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
@@ -703,32 +747,7 @@ fun SystemSettingsScreen(
                     }
                 }
 
-                // 4. Login Audit Log
-                item(key = "audit", contentType = "section_audit") {
-                    CollapsibleSection("Login Audit Log (${audit.size})", openAudit, { openAudit = !openAudit }) {
-                        val recentAudit = remember(audit) { audit.take(25) }
-                        recentAudit.forEach { e ->
-                            val tone = when (e.outcome) {
-                                "success" -> PillTone.Success
-                                "failed", "rate_limited" -> PillTone.Error
-                                else -> PillTone.Neutral
-                            }
-                            BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(e.username ?: e.identifier, style = MaterialTheme.typography.titleSmall)
-                                    StatusPill(e.outcome, tone = tone)
-                                }
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    StatusPill(e.method, tone = PillTone.Primary)
-                                    if (e.ip.isNotBlank()) StatusPill(e.ip, tone = PillTone.Neutral)
-                                    StatusPill(formatLocalDateTime(e.createdAt), tone = PillTone.Neutral)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 5. API Keys (compact bubble cards + full-width Name input row)
+                // 4. API Keys (compact bubble cards + full-width Name input row)
                 item(key = "keys", contentType = "section_keys") {
                     CollapsibleSection(
                         title = "API Keys (${apiKeys.size})",
@@ -797,30 +816,59 @@ fun SystemSettingsScreen(
             // 7. Device Association (responsive 2-line rows so 5-digit codes & names never clip at large font scales)
             item(key = "devices", contentType = "section_devices") {
                 CollapsibleSection(
-                    title = "Device Association",
+                    title = "Device Association (${deviceStates.size})",
                     expanded = openDevices,
                     onToggle = { openDevices = !openDevices },
                     helpText = "Friendly names for ranges of card or clicker numbers (for example 00001–00500 = Residents). Shown as the Event Type on the Activity feed.",
                 ) {
-                    repeat(deviceStates.size) { i ->
-                        DeviceAssociationRow(
-                            index = i,
-                            state = deviceStates[i],
+                    if (deviceStates.isEmpty()) {
+                        Text(
+                            text = "No device associations configured yet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    } else {
+                        deviceStates.forEachIndexed { i, row ->
+                            DeviceAssociationRow(
+                                index = i,
+                                row = row,
+                                onChange = { updated -> deviceStates[i] = updated },
+                                onRemove = { deviceStates.removeAt(i) },
+                            )
+                        }
+                    }
+                    if (deviceStates.size < MAX_DEVICE_ASSOCIATIONS) {
+                        OutlinedButton(
+                            onClick = { deviceStates.add(DeviceRangeFormState()) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                            Text("Add device association")
+                        }
                     }
                     Button(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
                             scope.launch {
                                 val arr = JsonArray(
-                                    deviceStates.map { state ->
-                                        val d = state.value
-                                        buildJsonObject {
-                                            put("name", JsonPrimitive(d.name.trim()))
-                                            put("from", JsonPrimitive(d.from.trim()))
-                                            put("to", JsonPrimitive(d.to.trim()))
+                                    deviceStates
+                                        .map { d ->
+                                            DeviceRangeFormState(
+                                                name = d.name.trim(),
+                                                from = d.from.trim(),
+                                                to = d.to.trim(),
+                                            )
                                         }
-                                    },
+                                        .filter { it.name.isNotEmpty() || it.from.isNotEmpty() || it.to.isNotEmpty() }
+                                        .take(MAX_DEVICE_ASSOCIATIONS)
+                                        .map { d ->
+                                            buildJsonObject {
+                                                put("name", JsonPrimitive(d.name))
+                                                put("from", JsonPrimitive(d.from))
+                                                put("to", JsonPrimitive(d.to))
+                                            }
+                                        },
                                 )
                                 val body = buildJsonObject { put("deviceAssociation", arr) }
                                 runCatching {
@@ -1723,9 +1771,10 @@ private fun CameraSettingsSection(
 @Composable
 private fun DeviceAssociationRow(
     index: Int,
-    state: MutableState<DeviceRangeDto>,
+    row: DeviceRangeFormState,
+    onChange: (DeviceRangeFormState) -> Unit,
+    onRemove: () -> Unit,
 ) {
-    val row = state.value
     BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1735,11 +1784,18 @@ private fun DeviceAssociationRow(
             StatusPill("#${index + 1}", tone = if (row.name.isNotBlank()) PillTone.Primary else PillTone.Neutral)
             OutlinedTextField(
                 value = row.name,
-                onValueChange = { state.value = row.copy(name = it.take(12)) },
+                onValueChange = { onChange(row.copy(name = it.take(12))) },
                 label = { Text("Device name") },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
             )
+            IconButton(onClick = onRemove) {
+                Icon(
+                    Icons.Rounded.Delete,
+                    contentDescription = "Remove device association #${index + 1}",
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            }
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1747,7 +1803,7 @@ private fun DeviceAssociationRow(
         ) {
             OutlinedTextField(
                 value = row.from,
-                onValueChange = { state.value = row.copy(from = it.filter(Char::isDigit).take(5)) },
+                onValueChange = { onChange(row.copy(from = it.filter(Char::isDigit).take(5))) },
                 label = { Text("From") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1755,7 +1811,7 @@ private fun DeviceAssociationRow(
             )
             OutlinedTextField(
                 value = row.to,
-                onValueChange = { state.value = row.copy(to = it.filter(Char::isDigit).take(5)) },
+                onValueChange = { onChange(row.copy(to = it.filter(Char::isDigit).take(5))) },
                 label = { Text("To") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),

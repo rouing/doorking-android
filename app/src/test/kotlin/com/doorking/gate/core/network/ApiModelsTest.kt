@@ -1,7 +1,9 @@
 package com.doorking.gate.core.network
 
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -81,5 +83,70 @@ class ApiModelsTest {
         val deleteReply = json.decodeFromString<DeleteSnapshotsReply>("""{"files":42,"minutes":14}""")
         assertEquals(42, deleteReply.files)
         assertEquals(14, deleteReply.minutes)
+    }
+
+    @Test
+    fun decodesAccessAuditWithDormantCardsAndCodes() {
+        val raw = """
+            {
+              "days": 90,
+              "dormant": [
+                { "directoryCode": "101", "name": "Smith", "type": "Resident", "entryCode": "4821", "cards": ["10421"], "lastSeen": null, "totalEvents": 0 }
+              ],
+              "dormantCards": [
+                { "cardNumber": "10421", "directoryCode": "101", "name": "Smith", "type": "Resident", "lastSeen": "2026-07-01T12:00:00Z", "totalEvents": 3 },
+                { "cardNumber": "10999", "directoryCode": "202", "name": "Vendor Co", "type": "Vendor", "lastSeen": null, "totalEvents": 0 }
+              ],
+              "dormantCodes": [
+                { "entryCode": "4821", "directoryCode": "101", "name": "Smith", "type": "Resident", "lastSeen": null, "totalEvents": 0 }
+              ],
+              "unknownCards": [],
+              "entryCodes": [],
+              "traffic": { "totalEvents": 10, "admits": 8, "denies": 2, "holds": 0, "openCycles": 8, "byHour": [] }
+            }
+        """.trimIndent()
+        val decoded = json.decodeFromString<AccessAuditReply>(raw)
+        assertEquals(90, decoded.days)
+        assertEquals(1, decoded.dormant.size)
+        assertEquals(2, decoded.dormantCards.size)
+        assertEquals("10421", decoded.dormantCards[0].cardNumber)
+        assertEquals("101", decoded.dormantCards[0].directoryCode)
+        assertEquals("Smith", decoded.dormantCards[0].name)
+        assertEquals("Resident", decoded.dormantCards[0].type)
+        assertEquals("2026-07-01T12:00:00Z", decoded.dormantCards[0].lastSeen)
+        assertEquals(3, decoded.dormantCards[0].totalEvents)
+        assertNull(decoded.dormantCards[1].lastSeen)
+        assertEquals(1, decoded.dormantCodes.size)
+        assertEquals("4821", decoded.dormantCodes[0].entryCode)
+        assertEquals("101", decoded.dormantCodes[0].directoryCode)
+        assertEquals("Smith", decoded.dormantCodes[0].name)
+        assertEquals("Resident", decoded.dormantCodes[0].type)
+        assertNull(decoded.dormantCodes[0].lastSeen)
+        assertEquals(0, decoded.dormantCodes[0].totalEvents)
+    }
+
+    @Test
+    fun decodesPortalVisibilityReplyAndAutoSendPrefs() {
+        val sending = json.decodeFromString<PortalVisibilityReply>(
+            """{"ok":true,"hidden":true,"syncedToGate":"sending","nextScheduledSend":null}""",
+        )
+        assertTrue(sending.ok)
+        assertTrue(sending.hidden)
+        assertEquals(JsonPrimitive("sending"), sending.syncedToGate)
+        assertNull(sending.nextScheduledSend)
+
+        val queued = json.decodeFromString<PortalVisibilityReply>(
+            """{"ok":true,"hidden":false,"syncedToGate":false,"nextScheduledSend":"2026-11-30T08:00:00Z"}""",
+        )
+        assertFalse(queued.hidden)
+        assertEquals(JsonPrimitive(false), queued.syncedToGate)
+        assertEquals("2026-11-30T08:00:00Z", queued.nextScheduledSend)
+
+        val prefs = json.decodeFromString<ResidentPortalPrefsDto>(
+            """{"enabled":true,"autoSendReroll":true,"autoSendVisibility":true}""",
+        )
+        assertTrue(prefs.enabled)
+        assertTrue(prefs.autoSendReroll)
+        assertTrue(prefs.autoSendVisibility)
     }
 }

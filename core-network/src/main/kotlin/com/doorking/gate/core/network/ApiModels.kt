@@ -395,6 +395,7 @@ data class PortalCapabilitiesDto(
     val pulseSeconds: Int = 2,
     val maxRerollsPerDay: Int = 1,
     val autoSendReroll: Boolean = false,
+    val autoSendVisibility: Boolean = false,
     val showSnapshots: Boolean = true,
     val allowRequests: Boolean = true,
     val requirePasskeyForBuzz: Boolean = false,
@@ -463,6 +464,20 @@ data class PortalRerollResponse(
 )
 
 @Serializable
+data class PortalVisibilityRequest(
+    val hidden: Boolean,
+    val code: String? = null,
+)
+
+@Serializable
+data class PortalVisibilityReply(
+    val ok: Boolean = true,
+    val hidden: Boolean = false,
+    val syncedToGate: JsonElement? = null,
+    val nextScheduledSend: String? = null,
+)
+
+@Serializable
 data class PortalReportRequest(
     val txSource: String = "gate",
     val txKey: String,
@@ -526,6 +541,7 @@ data class ResidentPortalPrefsDto(
     val pulseSeconds: Int = 2,
     val maxRerollsPerDay: Int = 1,
     val autoSendReroll: Boolean = false,
+    val autoSendVisibility: Boolean = false,
     val showSnapshots: Boolean = true,
     val allowRequests: Boolean = true,
     val requirePasskeyForBuzz: Boolean = false,
@@ -670,6 +686,26 @@ data class DormantEntryDto(
 )
 
 @Serializable
+data class DormantCardEntryDto(
+    val cardNumber: String = "",
+    val directoryCode: String = "",
+    val name: String = "",
+    val type: String = "",
+    val lastSeen: String? = null,
+    val totalEvents: Int = 0,
+)
+
+@Serializable
+data class DormantCodeEntryDto(
+    val entryCode: String = "",
+    val directoryCode: String = "",
+    val name: String = "",
+    val type: String = "",
+    val lastSeen: String? = null,
+    val totalEvents: Int = 0,
+)
+
+@Serializable
 data class UnknownCardActivityDto(
     val cardNumber: String,
     val uses: Int = 0,
@@ -703,6 +739,8 @@ data class AuditTrafficDto(
 data class AccessAuditReply(
     val days: Int = 90,
     val dormant: List<DormantEntryDto> = emptyList(),
+    val dormantCards: List<DormantCardEntryDto> = emptyList(),
+    val dormantCodes: List<DormantCodeEntryDto> = emptyList(),
     val unknownCards: List<UnknownCardActivityDto> = emptyList(),
     val entryCodes: List<EntryCodeUsageDto> = emptyList(),
     val traffic: AuditTrafficDto = AuditTrafficDto(),

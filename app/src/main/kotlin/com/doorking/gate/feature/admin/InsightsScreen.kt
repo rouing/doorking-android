@@ -1,6 +1,6 @@
 package com.doorking.gate.feature.admin
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -14,12 +14,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -36,12 +35,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.doorking.gate.core.network.AccessAuditReply
 import com.doorking.gate.core.network.ApiClientFactory
@@ -57,9 +54,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private val LOOKBACK_DAY_OPTIONS = listOf(30, 90, 180, 365)
-private val INSIGHTS_TAB_LABELS = listOf("Dormant", "Unknown", "Codes")
 private val HOURLY_AXIS_LABELS = listOf("12 AM", "6 AM", "12 PM", "6 PM", "11 PM")
-private val NO_INSIGHTS_SEGMENT_BORDER = BorderStroke(0.dp, Color.Transparent)
 
 private fun <T> List<T>.withUniqueKeys(baseKey: (T) -> String): List<Pair<String, T>> {
     val seen = HashMap<String, Int>(size)
@@ -110,6 +105,12 @@ fun InsightsScreen(
     val dormantItems = remember(data?.dormant) {
         data?.dormant.orEmpty().withUniqueKeys { "d-${it.directoryCode}" }
     }
+    val dormantCardItems = remember(data?.dormantCards) {
+        data?.dormantCards.orEmpty().withUniqueKeys { "dc-${it.directoryCode}-${it.cardNumber}" }
+    }
+    val dormantCodeItems = remember(data?.dormantCodes) {
+        data?.dormantCodes.orEmpty().withUniqueKeys { "dk-${it.directoryCode}-${it.entryCode}" }
+    }
     val unknownCardItems = remember(data?.unknownCards) {
         data?.unknownCards.orEmpty().withUniqueKeys { "u-${it.cardNumber}" }
     }
@@ -117,13 +118,17 @@ fun InsightsScreen(
         data?.entryCodes.orEmpty().withUniqueKeys { "c-${it.directoryCode}-${it.entryCode}" }
     }
     val dormantCount = data?.dormant?.size ?: 0
+    val dormantCardsCount = data?.dormantCards?.size ?: 0
+    val dormantCodesCount = data?.dormantCodes?.size ?: 0
     val unknownCount = data?.unknownCards?.size ?: 0
     val entryCodeCount = data?.entryCodes?.size ?: 0
-    val tabs = remember(dormantCount, unknownCount, entryCodeCount) {
+    val tabs = remember(dormantCount, dormantCardsCount, dormantCodesCount, unknownCount, entryCodeCount) {
         listOf(
-            "${INSIGHTS_TAB_LABELS[0]} ($dormantCount)",
-            "${INSIGHTS_TAB_LABELS[1]} ($unknownCount)",
-            "${INSIGHTS_TAB_LABELS[2]} ($entryCodeCount)",
+            "Dormant Residents ($dormantCount)",
+            "Dormant Cards ($dormantCardsCount)",
+            "Dormant Codes ($dormantCodesCount)",
+            "Unknown ($unknownCount)",
+            "Codes ($entryCodeCount)",
         )
     }
 
@@ -250,24 +255,19 @@ fun InsightsScreen(
                     }
                 }
 
-                // Borderless Material 3 segmented switcher
+                // Horizontally scrollable Material 3 FilterChip tab bar for all 5 audit categories
                 item(key = "seg", contentType = "segment_tabs") {
-                    SingleChoiceSegmentedButtonRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        space = 2.dp,
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         tabs.forEachIndexed { idx, label ->
-                            SegmentedButton(
+                            FilterChip(
                                 selected = tabIndex == idx,
                                 onClick = { tabIndex = idx },
-                                shape = SegmentedButtonDefaults.itemShape(index = idx, count = tabs.size),
-                                border = NO_INSIGHTS_SEGMENT_BORDER,
-                                colors = SegmentedButtonDefaults.colors(
-                                    inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    activeBorderColor = Color.Transparent,
-                                    inactiveBorderColor = Color.Transparent,
-                                ),
-                                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text(label, maxLines = 1) },
                             )
                         }
                     }
@@ -277,7 +277,7 @@ fun InsightsScreen(
                     0 -> {
                         if (dormantItems.isEmpty()) {
                             item(key = "dormant-empty", contentType = "empty") {
-                                BubbleCard { Text("No dormant credentials in the last $days days.") }
+                                BubbleCard { Text("No dormant residents in the last $days days.") }
                             }
                         } else {
                             items(dormantItems, key = { it.first }, contentType = { "dormant_entry" }) { (_, item) ->
@@ -301,6 +301,84 @@ fun InsightsScreen(
                     }
 
                     1 -> {
+                        if (dormantCardItems.isEmpty()) {
+                            item(key = "dormant-cards-empty", contentType = "empty") {
+                                BubbleCard { Text("No dormant cards in the last $days days.") }
+                            }
+                        } else {
+                            items(dormantCardItems, key = { it.first }, contentType = { "dormant_card" }) { (_, item) ->
+                                BubbleCard {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text("Card #${item.cardNumber}", style = MaterialTheme.typography.titleSmall)
+                                            if (item.name.isNotBlank()) {
+                                                Text(
+                                                    text = item.name,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                        if (item.directoryCode.isNotBlank()) {
+                                            StatusPill("Unit ${item.directoryCode}", tone = PillTone.Primary)
+                                        }
+                                    }
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (item.type.isNotBlank()) StatusPill(item.type, tone = PillTone.Neutral)
+                                        StatusPill(
+                                            formatLocalDate(item.lastSeen).takeIf { it.isNotBlank() }?.let { "Last seen $it" } ?: "Never seen",
+                                            tone = PillTone.Warning,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    2 -> {
+                        if (dormantCodeItems.isEmpty()) {
+                            item(key = "dormant-codes-empty", contentType = "empty") {
+                                BubbleCard { Text("No dormant entry codes in the last $days days.") }
+                            }
+                        } else {
+                            items(dormantCodeItems, key = { it.first }, contentType = { "dormant_code" }) { (_, item) ->
+                                BubbleCard {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text("#${item.entryCode}", style = MaterialTheme.typography.titleSmall)
+                                            if (item.name.isNotBlank()) {
+                                                Text(
+                                                    text = item.name,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                        if (item.directoryCode.isNotBlank()) {
+                                            StatusPill("Unit ${item.directoryCode}", tone = PillTone.Primary)
+                                        }
+                                    }
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (item.type.isNotBlank()) StatusPill(item.type, tone = PillTone.Neutral)
+                                        StatusPill(
+                                            formatLocalDate(item.lastSeen).takeIf { it.isNotBlank() }?.let { "Last seen $it" } ?: "Never seen",
+                                            tone = PillTone.Warning,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    3 -> {
                         if (unknownCardItems.isEmpty()) {
                             item(key = "unk-empty", contentType = "empty") {
                                 BubbleCard { Text("No unknown card activity in the last $days days.") }

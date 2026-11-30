@@ -1,1 +1,4 @@
-• Improved 1×1 home-screen gate widgets with instant animated loading feedback on tap, a distinct "Opened!" confirmation state, and live cooldown countdown ("Wait Xs") synced across widgets
+• Moved Login Audit logs to History (collapsed under Past Pulls)
+• Added resident "Hide from directory" self-service toggle and admin auto-send toggles in Portal settings
+• Upgraded Insights with Dormant Residents, Dormant Cards, and Dormant Codes tabs
+• Dynamic Device Association editor with Add button (up to 10 ranges)

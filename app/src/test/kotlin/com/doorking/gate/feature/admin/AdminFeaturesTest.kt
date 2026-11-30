@@ -6,6 +6,7 @@ import com.doorking.gate.core.network.CameraChannelDto
 import com.doorking.gate.core.network.CameraSettingsDto
 import com.doorking.gate.core.network.ConflictDecisionRequest
 import com.doorking.gate.core.network.ConfirmRequest
+import com.doorking.gate.core.network.DeviceRangeDto
 import com.doorking.gate.core.network.GateSettingRowDto
 import com.doorking.gate.core.ui.components.formatTime12Hour
 import com.doorking.gate.fakes.FakeSessionStorage
@@ -241,5 +242,26 @@ class AdminFeaturesTest {
         val delReq = server.takeRequest()
         assertEquals("DELETE", delReq.method)
         assertEquals("/api/gates/2145550100/snapshots", delReq.path)
+    }
+
+    @Test
+    fun filtersNonEmptyDeviceRangesAndCapsAtTen() {
+        val raw = (1..12).map { i -> DeviceRangeDto(name = "Dev$i", from = "${i * 100}", to = "${i * 100 + 99}") } +
+            listOf(DeviceRangeDto("", "", ""), DeviceRangeDto("   ", " ", ""))
+        val result = nonEmptyDeviceRanges(raw)
+        assertEquals(10, result.size)
+        assertEquals("Dev1", result.first().name)
+        assertEquals("Dev10", result.last().name)
+
+        val sparse = listOf(
+            DeviceRangeDto("", "", ""),
+            DeviceRangeDto("Clickers", "00001", "00500"),
+            DeviceRangeDto(" ", "", ""),
+        )
+        val filtered = nonEmptyDeviceRanges(sparse)
+        assertEquals(1, filtered.size)
+        assertEquals("Clickers", filtered[0].name)
+        assertEquals("00001", filtered[0].from)
+        assertEquals("00500", filtered[0].to)
     }
 }

@@ -501,4 +501,94 @@ class ResidentPortalViewModelTest {
         assertEquals(5, fastAttempts.get())
         vmFast.setStatusPollingEnabled(false)
     }
+
+    @Test
+    fun togglesDirectoryVisibilityAndRefreshesPortalState() = runBlocking {
+        val meCalls = AtomicInteger(0)
+        val hiddenFlag = AtomicBoolean(false)
+        val lastVisibilityBody = AtomicReference("")
+        val syncResponseMode = AtomicReference("sending")
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path!!.startsWith("/api/portal/gates/2145550100/me") -> {
+                    meCalls.incrementAndGet()
+                    json(
+                        200,
+                        """
+                        {
+                          "gate":{"phoneNumber":"2145550100","siteName":"Oakridge Estates","adminPhone":"2145550199","grantAccessDigit":"9"},
+                          "units":[{"directoryCode":"101","name":"Smith"}],
+                          "unit":{"directoryCode":"101","name":"Smith","phone":"2145550177","entryCode":"4821","hidden":${hiddenFlag.get()},"cards":[],"email":"smith@unit.test"},
+                          "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"pulseSeconds":2,"maxRerollsPerDay":1,"allowRequests":true,"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},
+                          "reroll":{"usedToday":0,"maxPerDay":1,"remainingToday":1,"pendingSend":false,"nextScheduledSend":null}
+                        }
+                        """.trimIndent(),
+                    )
+                }
+                request.path == "/api/portal/gates/2145550100/status" -> json(200, """{"available":true,"cooldownSeconds":0}""")
+                request.path!!.startsWith("/api/portal/gates/2145550100/activity") -> json(200, """{"rows":[],"showSnapshots":false}""")
+                request.path == "/api/portal/gates/2145550100/requests" -> json(200, """{"requests":[]}""")
+                request.path == "/api/portal/gates/2145550100/visibility" && request.method == "POST" -> {
+                    val body = request.body.readUtf8()
+                    lastVisibilityBody.set(body)
+                    val nextHidden = body.contains(""""hidden":true""")
+                    hiddenFlag.set(nextHidden)
+                    if (syncResponseMode.get() == "sending") {
+                        json(200, """{"ok":true,"hidden":$nextHidden,"syncedToGate":"sending","nextScheduledSend":null}""")
+                    } else {
+                        json(200, """{"ok":true,"hidden":$nextHidden,"syncedToGate":false,"nextScheduledSend":"2026-12-01T08:00:00Z"}""")
+                    }
+                }
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"c".repeat(64)}")
+        val api = ApiClientFactory.createApi(
+            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+            baseUrl = "$baseUrl/",
+        )
+
+        val vm = ResidentPortalViewModel("2145550100", api, pollIntervalMs = 60_000L).also { activeViewModels += it }
+        val loaded = withTimeout(5_000) { vm.uiState.first { !it.loading } }
+        assertFalse(loaded.me?.unit?.hidden ?: true)
+        assertEquals(1, meCalls.get())
+
+        vm.setDirectoryHidden(true)
+        val hiddenState = withTimeout(5_000) {
+            vm.uiState.first {
+                !it.visibilityBusy &&
+                    it.me?.unit?.hidden == true &&
+                    it.bannerMessage?.contains("sending to gate now") == true
+            }
+        }
+        assertTrue(hiddenState.error == null)
+        assertTrue(lastVisibilityBody.get().contains(""""hidden":true"""))
+        assertTrue(lastVisibilityBody.get().contains(""""code":"101""""))
+        withTimeout(5_000) {
+            while (meCalls.get() < 2) delay(10L)
+            vm.uiState.first { !it.refreshing }
+        }
+        assertEquals(2, meCalls.get())
+
+        syncResponseMode.set("queued")
+        vm.setDirectoryHidden(false)
+        val visibleState = withTimeout(5_000) {
+            vm.uiState.first {
+                !it.visibilityBusy &&
+                    it.me?.unit?.hidden == false &&
+                    it.bannerMessage?.contains("Visible in directory") == true &&
+                    it.bannerMessage?.contains("Next scheduled sync:") == true
+            }
+        }
+        assertTrue(visibleState.error == null)
+        assertTrue(lastVisibilityBody.get().contains(""""hidden":false"""))
+        withTimeout(5_000) {
+            while (meCalls.get() < 3) delay(10L)
+            vm.uiState.first { !it.refreshing }
+        }
+        assertEquals(3, meCalls.get())
+    }
 }

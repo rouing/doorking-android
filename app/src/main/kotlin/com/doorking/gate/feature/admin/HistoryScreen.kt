@@ -40,6 +40,7 @@ import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.HistoryEventDto
 import com.doorking.gate.core.network.HistoryReply
+import com.doorking.gate.core.network.LoginAuditEntryDto
 import com.doorking.gate.core.network.PullArchiveDiffReply
 import com.doorking.gate.core.network.PullArchiveEntryDto
 import com.doorking.gate.core.ui.components.BubbleCard
@@ -74,6 +75,7 @@ fun HistoryScreen(
     gatePhone: String,
     api: DoorkingApi,
     readOnly: Boolean,
+    isAdmin: Boolean = false,
     onMessage: (String) -> Unit = {},
     onMutated: () -> Unit,
 ) {
@@ -81,10 +83,12 @@ fun HistoryScreen(
     var refreshing by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf<HistoryReply?>(null) }
     var pulls by remember { mutableStateOf<List<PullArchiveEntryDto>>(emptyList()) }
+    var loginAudit by remember { mutableStateOf<List<LoginAuditEntryDto>>(emptyList()) }
     var shown by remember { mutableIntStateOf(20) }
     var expandedEventId by remember { mutableStateOf<String?>(null) }
     var usersExpanded by remember { mutableStateOf(false) }
     var pullsExpanded by remember { mutableStateOf(false) }
+    var loginAuditExpanded by remember { mutableStateOf(false) }
     var revertTarget by remember { mutableStateOf<HistoryEventDto?>(null) }
     var diffView by remember { mutableStateOf<PullArchiveDiffReply?>(null) }
     var restoreTarget by remember { mutableStateOf<PullArchiveEntryDto?>(null) }
@@ -106,10 +110,23 @@ fun HistoryScreen(
                         emptyList()
                     }
                 }
-                hDef.await() to pDef.await()
+                val aDef = async {
+                    if (!isAdmin) {
+                        emptyList()
+                    } else {
+                        try {
+                            api.getLoginAudit(gatePhone).entries
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                    }
+                }
+                Triple(hDef.await(), pDef.await(), aDef.await())
             }
         }
-            .onSuccess { (h, p) -> history = h; pulls = p; loading = false; refreshing = false }
+            .onSuccess { (h, p, a) -> history = h; pulls = p; loginAudit = a; loading = false; refreshing = false }
             .onFailure {
                 if (it is CancellationException) throw it
                 error = ApiClientFactory.parseErrorMessage(it)
@@ -310,6 +327,56 @@ fun HistoryScreen(
                                             modifier = Modifier.weight(1f),
                                             onClick = { restoreTarget = pull },
                                         ) { Text("Restore") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (isAdmin) {
+                item(key = "login-audit", contentType = "login_audit_section") {
+                    CollapsibleSectionCard(
+                        title = "Login audit (${loginAudit.size})",
+                        expanded = loginAuditExpanded,
+                        tonal = true,
+                        onToggle = { loginAuditExpanded = !loginAuditExpanded },
+                    ) {
+                        if (loginAudit.isEmpty()) {
+                            Text(
+                                text = "No sign-in activity recorded yet.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            val recentAudit = remember(loginAudit) { loginAudit.take(25) }
+                            recentAudit.forEach { e ->
+                                val tone = when (e.outcome) {
+                                    "success" -> PillTone.Success
+                                    "failed", "rate_limited" -> PillTone.Error
+                                    else -> PillTone.Neutral
+                                }
+                                BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = e.username ?: e.identifier,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        StatusPill(e.outcome, tone = tone)
+                                    }
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        StatusPill(e.method, tone = PillTone.Primary)
+                                        if (e.ip.isNotBlank()) StatusPill(e.ip, tone = PillTone.Neutral)
+                                        StatusPill(formatLocalDateTime(e.createdAt), tone = PillTone.Neutral)
                                     }
                                 }
                             }

@@ -482,6 +482,12 @@ interface DoorkingApi {
         @Body body: PortalCodeRequest,
     ): Response<PortalRerollResponse>
 
+    @POST("api/portal/gates/{phone}/visibility")
+    suspend fun setPortalVisibility(
+        @Path("phone") phone: String,
+        @Body body: PortalVisibilityRequest,
+    ): Response<PortalVisibilityReply>
+
     @GET("api/portal/gates/{phone}/activity")
     suspend fun getPortalActivity(
         @Path("phone") phone: String,

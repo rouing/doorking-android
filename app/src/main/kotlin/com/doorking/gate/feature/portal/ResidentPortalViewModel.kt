@@ -15,6 +15,8 @@ import com.doorking.gate.core.network.PortalCodeRequest
 import com.doorking.gate.core.network.PortalMeReply
 import com.doorking.gate.core.network.PortalReportRequest
 import com.doorking.gate.core.network.PortalStatusReply
+import com.doorking.gate.core.network.PortalVisibilityReply
+import com.doorking.gate.core.network.PortalVisibilityRequest
 import com.doorking.gate.core.network.ResidentRequestDto
 import com.doorking.gate.core.network.SseHttpException
 import com.doorking.gate.core.network.TransactionRowDto
@@ -47,6 +49,7 @@ data class ResidentPortalUiState(
     val requests: List<ResidentRequestDto> = emptyList(),
     val buzzingRelay: Int? = null,
     val rerollBusy: Boolean = false,
+    val visibilityBusy: Boolean = false,
     val pdfBusy: Boolean = false,
     val requestBusy: Boolean = false,
     val bannerMessage: String? = null,
@@ -286,6 +289,52 @@ class ResidentPortalViewModel(
                     _uiState.value = _uiState.value.copy(
                         rerollBusy = false,
                         error = err.message ?: "Could not change entry code",
+                    )
+                }
+        }
+    }
+
+    fun setDirectoryHidden(hidden: Boolean) {
+        if (_uiState.value.visibilityBusy) return
+        val unitCode = _uiState.value.selectedUnitCode
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(visibilityBusy = true, error = null, bannerMessage = null)
+            runCatchingNonFatal {
+                val res = api.setPortalVisibility(
+                    gatePhone,
+                    PortalVisibilityRequest(hidden = hidden, code = unitCode),
+                )
+                if (!res.isSuccessful) {
+                    error(parseError(res.errorBody()?.string(), res.code(), "Could not update directory visibility"))
+                }
+                res.body() ?: PortalVisibilityReply(ok = true, hidden = hidden)
+            }
+                .onSuccess { reply ->
+                    val stateLabel = if (reply.hidden) "Hidden from directory" else "Visible in directory"
+                    val synced = reply.syncedToGate as? JsonPrimitive
+                    val syncSuffix = when {
+                        synced?.isString == true && synced.content == "sending" ->
+                            " — sending to gate now."
+                        else -> {
+                            val eta = formatLocalDateTime(reply.nextScheduledSend).takeIf { it.isNotBlank() }
+                            if (eta != null) ". Next scheduled sync: $eta." else ". Saved in working copy."
+                        }
+                    }
+                    val currentMe = _uiState.value.me
+                    val updatedMe = currentMe?.copy(
+                        unit = currentMe.unit.copy(hidden = reply.hidden),
+                    )
+                    _uiState.value = _uiState.value.copy(
+                        visibilityBusy = false,
+                        me = updatedMe,
+                        bannerMessage = "$stateLabel$syncSuffix",
+                    )
+                    loadAll(initial = false)
+                }
+                .onFailure { err ->
+                    _uiState.value = _uiState.value.copy(
+                        visibilityBusy = false,
+                        error = err.message ?: "Could not update directory visibility",
                     )
                 }
         }

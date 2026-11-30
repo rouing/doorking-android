@@ -584,6 +584,7 @@ fun StaffGateShell(
                         gatePhone = gatePhone,
                         api = container.api,
                         readOnly = readOnly,
+                        isAdmin = isAdmin,
                         onMessage = ::showMessage,
                         onMutated = { vm.loadAll(initial = false) },
                     )
@@ -738,7 +739,7 @@ private fun StaffMoreTab(
                         onNavigate(MoreSubScreen.Insights)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MoreListItem("History & Pull Archive", "Events, Revert, point-in-time restore", Icons.Rounded.History) {
+                    MoreListItem("History & Pull Archive", "Events, Revert, pull archive & login audit", Icons.Rounded.History) {
                         onNavigate(MoreSubScreen.History)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -750,7 +751,7 @@ private fun StaffMoreTab(
                         onNavigate(MoreSubScreen.Board(BoardSection.Facility))
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MoreListItem("System Settings", "DKS login, Users, Portal, Audit, API keys, Webhooks", Icons.Rounded.Settings) {
+                    MoreListItem("System Settings", "DKS login, Users, Portal, API keys, Webhooks", Icons.Rounded.Settings) {
                         onNavigate(MoreSubScreen.SystemSettings)
                     }
                 }

@@ -72,6 +72,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -277,6 +278,7 @@ fun ResidentPortalScreen(
                     onSelectUnit = vm::selectUnit,
                     onBuzz = vm::buzz,
                     onReroll = vm::rerollCode,
+                    onSetDirectoryHidden = vm::setDirectoryHidden,
                     onSharePdf = {
                         scope.launch {
                             vm.downloadInstructionsPdfBytes()
@@ -333,6 +335,7 @@ internal fun PortalGateTab(
     onSelectUnit: (String) -> Unit,
     onBuzz: (Int, String) -> Unit,
     onReroll: () -> Unit,
+    onSetDirectoryHidden: (Boolean) -> Unit = {},
     onSharePdf: () -> Unit,
     onCopyCode: (String) -> Unit,
     statusFlow: StateFlow<PortalStatusReply>? = null,
@@ -407,6 +410,33 @@ internal fun PortalGateTab(
                     entryCode = me.unit.entryCode,
                     onCopyCode = onCopyCode,
                 )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Hide from directory",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            text = if (me.unit.hidden) {
+                                "Your name is hidden on the gate call-box."
+                            } else {
+                                "Visitors can find your name on the gate call-box."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = me.unit.hidden,
+                        enabled = !state.visibilityBusy,
+                        onCheckedChange = onSetDirectoryHidden,
+                    )
+                }
 
                 if (me.portal.maxRerollsPerDay > 0) {
                     FilledTonalButton(
