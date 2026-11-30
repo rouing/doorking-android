@@ -1,1 +1,3 @@
-• Automatically removes this device's hardware fingerprint step-up key from your account when signing out, preventing duplicate orphaned keys from piling up when you sign back in with a Passkey
+• Fixed a startup race that could drop cold-start and background Firebase Performance traces when opt-in diagnostics are enabled
+• Simplified crash reporting to use Firebase Crashlytics exclusively, removing legacy self-hosted crash upload
+• Automatically removes this device's hardware fingerprint step-up key when signing out, including from the biometric lock screen

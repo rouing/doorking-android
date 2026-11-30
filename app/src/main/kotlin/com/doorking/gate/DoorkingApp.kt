@@ -168,6 +168,7 @@ class DoorkingApp : Application(), SingletonImageLoader.Factory, Configuration.P
             } finally {
                 Trace.endSection()
             }
+            FirebaseHelper.primeOptInFromSdk(this)
             appScope.launch {
                 FirebaseHelper.ensureNotificationChannel(this@DoorkingApp)
                 val stored = container.sessionStorage.awaitLoaded()

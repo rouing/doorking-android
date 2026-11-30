@@ -46,6 +46,27 @@ object FirebaseHelper {
 
     fun isDiagnosticsOptedIn(): Boolean = crashlyticsOptedIn
 
+    /**
+     * Synchronously primes the in-memory opt-in flag during [com.doorking.gate.DoorkingApp.onCreate]
+     * from Firebase Performance's persisted SDK state so cold-start and background traces aren't
+     * dropped before encrypted DataStore finishes loading.
+     *
+     * Remains strictly opt-in because `AndroidManifest.xml` defaults
+     * `firebase_performance_collection_enabled` to `false`; this only returns `true` if the user
+     * previously opted in via [setCrashlyticsOptIn]. Encrypted DataStore still reconciles the
+     * authoritative setting immediately afterward.
+     */
+    fun primeOptInFromSdk(context: Context) {
+        if (BuildConfig.DEBUG || !isAvailable(context)) {
+            crashlyticsOptedIn = false
+            return
+        }
+        val enabled = runCatching {
+            FirebasePerformance.getInstance().isPerformanceCollectionEnabled
+        }.getOrDefault(false)
+        crashlyticsOptedIn = enabled
+    }
+
     fun isAvailable(context: Context): Boolean = runCatching {
         FirebaseApp.getApps(context.applicationContext).isNotEmpty()
     }.getOrDefault(false)

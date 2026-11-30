@@ -101,7 +101,7 @@ class MainActivity : FragmentActivity() {
             val app = application as DoorkingApp
             val startupCrash = app.startupCrash
             if (startupCrash != null) {
-                CrashStore.showInlineCrashView(this, startupCrash, serverUrl = null) { recreate() }
+                CrashStore.showInlineCrashView(this, startupCrash) { recreate() }
                 return
             }
 
@@ -120,39 +120,21 @@ class MainActivity : FragmentActivity() {
                     val scope = rememberCoroutineScope()
                     var pendingApprovals by remember { mutableStateOf<List<PendingPasskeyApprovalDto>>(emptyList()) }
                     var approvalToast by remember { mutableStateOf<String?>(null) }
-                    var pendingCrashServerUrl by remember { mutableStateOf<String?>(null) }
-                    var crashUsesFirebase by remember { mutableStateOf(false) }
                     var showCrashReportDialog by remember { mutableStateOf(false) }
-                    var sendingCrashReport by remember { mutableStateOf(false) }
-                    var crashReportError by remember { mutableStateOf<String?>(null) }
 
-                    // Check for unsent crash reports off the main thread so startup never blocks on disk I/O.
+                    // Check for unsent Crashlytics reports off the main thread so startup never blocks on disk I/O.
                     LaunchedEffect(Unit) {
                         val loaded = container.sessionStorage.awaitLoaded()
                         val firebaseAvailable = FirebaseHelper.isAvailable(this@MainActivity) && !BuildConfig.DEBUG
-                        val hasLocalCrash = withContext(Dispatchers.IO) { CrashStore.read(this@MainActivity) != null }
-                        if (firebaseAvailable) {
-                            if (loaded.crashlyticsEnabled) {
-                                // Automatic Crashlytics collection is already opted in and uploads on launch.
-                                if (hasLocalCrash) {
-                                    withContext(Dispatchers.IO) { CrashStore.clear(this@MainActivity) }
-                                }
-                            } else {
-                                val hasUnsent = FirebaseHelper.hasUnsentCrashlyticsReports(this@MainActivity)
-                                if ((hasUnsent || hasLocalCrash) && !isFinishing && !isDestroyed) {
-                                    crashUsesFirebase = true
-                                    showCrashReportDialog = true
-                                }
-                            }
-                        } else if (hasLocalCrash && !isFinishing && !isDestroyed) {
-                            val url = loaded.serverUrl.trim().takeIf { it.isNotBlank() }
-                            if (url != null) {
-                                crashUsesFirebase = false
-                                pendingCrashServerUrl = url
+                        if (firebaseAvailable && !loaded.crashlyticsEnabled) {
+                            val hasUnsent = FirebaseHelper.hasUnsentCrashlyticsReports(this@MainActivity)
+                            if (hasUnsent && !isFinishing && !isDestroyed) {
                                 showCrashReportDialog = true
                             } else {
                                 withContext(Dispatchers.IO) { CrashStore.clear(this@MainActivity) }
                             }
+                        } else {
+                            withContext(Dispatchers.IO) { CrashStore.clear(this@MainActivity) }
                         }
                     }
 
@@ -278,7 +260,8 @@ class MainActivity : FragmentActivity() {
                                                     container.sessionStorage,
                                                 )
                                             }
-                                            runCatching { container.api.signOut() }
+                                            val bioKeyId = container.sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
+                                            runCatching { container.api.signOut(bioKeyId) }
                                             container.sessionStorage.clearSessionToken()
                                             container.authEvents.emit(AuthEvent.SessionExpired)
                                             biometricUnlocked.value = true
@@ -324,37 +307,22 @@ class MainActivity : FragmentActivity() {
                                 if (showCrashReportDialog) {
                                     AlertDialog(
                                         onDismissRequest = {
-                                            if (!sendingCrashReport) {
-                                                showCrashReportDialog = false
-                                                crashReportError = null
-                                                scope.launch(Dispatchers.IO) {
-                                                    FirebaseHelper.deleteUnsentCrashlyticsReports(this@MainActivity)
-                                                    CrashStore.clear(this@MainActivity)
-                                                }
+                                            showCrashReportDialog = false
+                                            scope.launch(Dispatchers.IO) {
+                                                FirebaseHelper.deleteUnsentCrashlyticsReports(this@MainActivity)
+                                                CrashStore.clear(this@MainActivity)
                                             }
                                         },
                                         title = { Text("Send crash report?") },
                                         text = {
-                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                Text(
-                                                    "DoorKing Gate closed unexpectedly the last time it ran. Would you like to send a one-time crash report to help fix the issue? Passwords, gate codes, and personal info are not included.",
-                                                )
-                                                val sendErr = crashReportError
-                                                if (sendErr != null) {
-                                                    Text(
-                                                        text = sendErr,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.error,
-                                                    )
-                                                }
-                                            }
+                                            Text(
+                                                "DoorKing Gate closed unexpectedly the last time it ran. Would you like to send a one-time crash report to help fix the issue? Passwords, gate codes, and personal info are not included.",
+                                            )
                                         },
                                         dismissButton = {
                                             TextButton(
-                                                enabled = !sendingCrashReport,
                                                 onClick = {
                                                     showCrashReportDialog = false
-                                                    crashReportError = null
                                                     scope.launch(Dispatchers.IO) {
                                                         FirebaseHelper.deleteUnsentCrashlyticsReports(this@MainActivity)
                                                         CrashStore.clear(this@MainActivity)
@@ -366,43 +334,16 @@ class MainActivity : FragmentActivity() {
                                         },
                                         confirmButton = {
                                             Button(
-                                                enabled = !sendingCrashReport,
                                                 onClick = {
-                                                    if (crashUsesFirebase) {
-                                                        showCrashReportDialog = false
-                                                        crashReportError = null
-                                                        scope.launch(Dispatchers.IO) {
-                                                            FirebaseHelper.sendUnsentCrashlyticsReports(this@MainActivity)
-                                                            CrashStore.clear(this@MainActivity)
-                                                        }
-                                                        approvalToast = "Crash report sent. Thank you!"
-                                                        return@Button
+                                                    showCrashReportDialog = false
+                                                    scope.launch(Dispatchers.IO) {
+                                                        FirebaseHelper.sendUnsentCrashlyticsReports(this@MainActivity)
+                                                        CrashStore.clear(this@MainActivity)
                                                     }
-                                                    val targetUrl = pendingCrashServerUrl
-                                                    if (targetUrl.isNullOrBlank()) {
-                                                        showCrashReportDialog = false
-                                                        scope.launch(Dispatchers.IO) {
-                                                            CrashStore.clear(this@MainActivity)
-                                                        }
-                                                        return@Button
-                                                    }
-                                                    sendingCrashReport = true
-                                                    crashReportError = null
-                                                    CrashStore.uploadPendingAsync(this@MainActivity, targetUrl) { status ->
-                                                        runOnUiThread {
-                                                            sendingCrashReport = false
-                                                            if (status.startsWith("Crash report sent")) {
-                                                                showCrashReportDialog = false
-                                                                crashReportError = null
-                                                                approvalToast = "Crash report sent. Thank you!"
-                                                            } else {
-                                                                crashReportError = status
-                                                            }
-                                                        }
-                                                    }
+                                                    approvalToast = "Crash report sent. Thank you!"
                                                 },
                                             ) {
-                                                Text(if (sendingCrashReport) "Sending…" else "Yes")
+                                                Text("Yes")
                                             }
                                         },
                                     )
@@ -449,7 +390,7 @@ class MainActivity : FragmentActivity() {
                 }
             } catch (t: Throwable) {
                 val trace = CrashStore.record(this, Thread.currentThread().name, t)
-                CrashStore.showInlineCrashView(this, trace, serverUrl = null) { recreate() }
+                CrashStore.showInlineCrashView(this, trace) { recreate() }
             }
         } finally {
             Trace.endSection()
