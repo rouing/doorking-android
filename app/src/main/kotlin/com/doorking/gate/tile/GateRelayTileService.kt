@@ -232,56 +232,72 @@ abstract class BaseGateRelayTileService(private val slotIndex: Int) : TileServic
                     }
                     return@launch
                 }
-                val (opened, message) = coroutineScope {
-                    val uiJob = launch(Dispatchers.Main) {
-                        qsTile?.let { t ->
-                            t.label = relayLabel
-                            t.state = Tile.STATE_ACTIVE
-                            t.subtitle = "Opening…"
-                            t.updateTile()
-                        }
-                    }
-                    val result = runCatching {
-                        val res = app.container.api.portalBuzz(
-                            phone = cfg.gatePhone,
-                            body = BuzzRequest(relay = cfg.relay, code = cfg.unitCode),
-                            noInteractiveStepUp = "1",
-                        )
-                        if (!res.isSuccessful) {
-                            FirebaseHelper.logProductEvent(
-                                context = applicationContext,
-                                eventName = "gate_buzz",
-                                params = mapOf("surface" to "tile", "result" to "error"),
-                            )
-                            val raw = res.errorBody()?.string().orEmpty()
-                            val parsed = runCatching {
-                                ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw)
-                            }.getOrNull()
-                            val errText = parsed?.error?.takeIf { it.isNotBlank() }
-                            val msg = when {
-                                res.code() == 403 && parsed?.stepUp == true -> "Confirm in app"
-                                errText != null -> errText
-                                else -> "Failed (HTTP ${res.code()})"
+                val perfTrace = FirebaseHelper.startTrace(applicationContext, "gate_buzz_e2e")?.apply {
+                    putAttribute("surface", "tile")
+                }
+                var traceOutcome = "error"
+                val (opened, message) = try {
+                    coroutineScope {
+                        val uiJob = launch(Dispatchers.Main) {
+                            qsTile?.let { t ->
+                                t.label = relayLabel
+                                t.state = Tile.STATE_ACTIVE
+                                t.subtitle = "Opening…"
+                                t.updateTile()
                             }
-                            false to msg
-                        } else {
-                            val alreadyOpen = res.body()?.alreadyOpen == true
-                            FirebaseHelper.logProductEvent(
-                                context = applicationContext,
-                                eventName = "gate_buzz",
-                                params = mapOf(
-                                    "surface" to "tile",
-                                    "result" to if (alreadyOpen) "already_open" else "ok",
-                                ),
-                            )
-                            true to if (alreadyOpen) "Already open" else "Opened!"
                         }
-                    }.getOrElse { err ->
-                        if (err is CancellationException) throw err
-                        false to ApiClientFactory.parseErrorMessage(err)
+                        val result = runCatching {
+                            val res = app.container.api.portalBuzz(
+                                phone = cfg.gatePhone,
+                                body = BuzzRequest(relay = cfg.relay, code = cfg.unitCode),
+                                noInteractiveStepUp = "1",
+                            )
+                            if (!res.isSuccessful) {
+                                FirebaseHelper.logProductEvent(
+                                    context = applicationContext,
+                                    eventName = "gate_buzz",
+                                    params = mapOf("surface" to "tile", "result" to "error"),
+                                )
+                                val raw = res.errorBody()?.string().orEmpty()
+                                val parsed = runCatching {
+                                    ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw)
+                                }.getOrNull()
+                                traceOutcome = when {
+                                    res.code() == 403 && parsed?.stepUp == true -> "step_up"
+                                    res.code() == 409 || res.code() == 429 || res.code() == 503 -> "busy"
+                                    else -> "error"
+                                }
+                                val errText = parsed?.error?.takeIf { it.isNotBlank() }
+                                val msg = when {
+                                    res.code() == 403 && parsed?.stepUp == true -> "Confirm in app"
+                                    errText != null -> errText
+                                    else -> "Failed (HTTP ${res.code()})"
+                                }
+                                false to msg
+                            } else {
+                                val alreadyOpen = res.body()?.alreadyOpen == true
+                                traceOutcome = if (alreadyOpen) "already_open" else "opened"
+                                FirebaseHelper.logProductEvent(
+                                    context = applicationContext,
+                                    eventName = "gate_buzz",
+                                    params = mapOf(
+                                        "surface" to "tile",
+                                        "result" to if (alreadyOpen) "already_open" else "ok",
+                                    ),
+                                )
+                                true to if (alreadyOpen) "Already open" else "Opened!"
+                            }
+                        }.getOrElse { err ->
+                            if (err is CancellationException) throw err
+                            traceOutcome = "error"
+                            false to ApiClientFactory.parseErrorMessage(err)
+                        }
+                        uiJob.join()
+                        result
                     }
-                    uiJob.join()
-                    result
+                } finally {
+                    perfTrace?.putAttribute("outcome", traceOutcome)
+                    perfTrace?.stop()
                 }
                 withContext(Dispatchers.Main) {
                     qsTile?.let { t ->

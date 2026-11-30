@@ -43,8 +43,12 @@ sealed interface WidgetBuzzOutcome {
     data class Opened(
         val message: String,
         val cooldownSeconds: Int? = null,
+        val alreadyOpen: Boolean = false,
     ) : WidgetBuzzOutcome
-    data class Failed(val message: String) : WidgetBuzzOutcome
+    data class Failed(
+        val message: String,
+        val outcomeCode: String = "error",
+    ) : WidgetBuzzOutcome
 }
 
 /**
@@ -176,16 +180,23 @@ object GateWidgetRepository {
             )
             if (!res.isSuccessful) {
                 val raw = res.errorBody()?.string().orEmpty()
-                val msg = runCatching {
-                    ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw).error
-                }.getOrNull() ?: "Failed (HTTP ${res.code()})"
-                WidgetBuzzOutcome.Failed(msg)
+                val parsed = runCatching {
+                    ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw)
+                }.getOrNull()
+                val msg = parsed?.error?.takeIf { it.isNotBlank() } ?: "Failed (HTTP ${res.code()})"
+                val outcomeCode = when {
+                    res.code() == 403 && parsed?.stepUp == true -> "step_up"
+                    res.code() == 409 || res.code() == 429 || res.code() == 503 -> "busy"
+                    else -> "error"
+                }
+                WidgetBuzzOutcome.Failed(msg, outcomeCode = outcomeCode)
             } else {
                 val body = res.body()
                 val alreadyOpen = body?.alreadyOpen == true
                 WidgetBuzzOutcome.Opened(
                     message = if (alreadyOpen) "$relayName already open" else "$relayName opened!",
                     cooldownSeconds = body?.cooldownSeconds?.coerceAtLeast(0),
+                    alreadyOpen = alreadyOpen,
                 )
             }
         } catch (ce: CancellationException) {

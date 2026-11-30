@@ -42,9 +42,13 @@ sealed interface CarBuzzResult {
     data class Opened(
         val message: String,
         val cooldownSeconds: Int? = null,
+        val alreadyOpen: Boolean = false,
     ) : CarBuzzResult
     data object RequiresPhonePasskey : CarBuzzResult
-    data class Failed(val message: String) : CarBuzzResult
+    data class Failed(
+        val message: String,
+        val isBusy: Boolean = false,
+    ) : CarBuzzResult
 }
 
 /**
@@ -279,7 +283,8 @@ object CarGateRepository {
                 if (res.code() == 403 && parsed?.stepUp == true) {
                     return CarBuzzResult.RequiresPhonePasskey
                 }
-                return CarBuzzResult.Failed(parsed?.error ?: "Failed (HTTP ${res.code()})")
+                val isBusy = res.code() == 409 || res.code() == 429 || res.code() == 503
+                return CarBuzzResult.Failed(parsed?.error ?: "Failed (HTTP ${res.code()})", isBusy = isBusy)
             }
             val body = res.body()
             val alreadyOpen = body?.alreadyOpen == true
@@ -287,6 +292,7 @@ object CarGateRepository {
             CarBuzzResult.Opened(
                 message = if (alreadyOpen) "$label is already open" else "$label opened",
                 cooldownSeconds = body?.cooldownSeconds?.coerceAtLeast(0),
+                alreadyOpen = alreadyOpen,
             )
         }.getOrElse { err ->
             if (err is CancellationException) throw err

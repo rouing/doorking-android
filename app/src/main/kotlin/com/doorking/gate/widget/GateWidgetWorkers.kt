@@ -288,33 +288,47 @@ class BuzzGateWidgetWorker(
         GateWidgetUpdater.buzzInFlight.set(true)
         try {
             // Update widget to "Opening…" concurrently so the HTTP buzz leaves immediately.
-            val outcome = coroutineScope {
-                val uiJob = launch {
-                    val initialIds = runCatching {
-                        manager.getGlanceIds(GateQuickWidget::class.java)
-                    }.onFailure { if (it is CancellationException) throw it }
-                        .getOrDefault(emptyList())
-                    for (glanceId in initialIds) {
-                        runCatching {
-                            updateAppWidgetState(applicationContext, glanceId) { prefs ->
-                                prefs[GateQuickWidget.KEY_BUSY] = true
-                                prefs[GateQuickWidget.KEY_STATUS_TEXT] = "Opening…"
-                                prefs[GateQuickWidget.KEY_STATUS_TONE] = GateWidgetSnapshot.TONE_WARNING
-                            }
-                            widget.update(applicationContext, glanceId)
+            val perfTrace = FirebaseHelper.startTrace(applicationContext, "gate_buzz_e2e")?.apply {
+                putAttribute("surface", "widget")
+            }
+            var traceOutcome = "error"
+            val outcome = try {
+                coroutineScope {
+                    val uiJob = launch {
+                        val initialIds = runCatching {
+                            manager.getGlanceIds(GateQuickWidget::class.java)
                         }.onFailure { if (it is CancellationException) throw it }
+                            .getOrDefault(emptyList())
+                        for (glanceId in initialIds) {
+                            runCatching {
+                                updateAppWidgetState(applicationContext, glanceId) { prefs ->
+                                    prefs[GateQuickWidget.KEY_BUSY] = true
+                                    prefs[GateQuickWidget.KEY_STATUS_TEXT] = "Opening…"
+                                    prefs[GateQuickWidget.KEY_STATUS_TONE] = GateWidgetSnapshot.TONE_WARNING
+                                }
+                                widget.update(applicationContext, glanceId)
+                            }.onFailure { if (it is CancellationException) throw it }
+                        }
+                    }
+                    val buzzResult = GateWidgetRepository.buzz(
+                        api = app.container.api,
+                        gatePhone = phone,
+                        relay = relay,
+                        relayName = relayName,
+                        unitCode = unitCode,
+                        noInteractiveStepUp = "1",
+                    )
+                    uiJob.join()
+                    buzzResult
+                }.also { result ->
+                    traceOutcome = when (result) {
+                        is WidgetBuzzOutcome.Opened -> if (result.alreadyOpen) "already_open" else "opened"
+                        is WidgetBuzzOutcome.Failed -> result.outcomeCode
                     }
                 }
-                val buzzResult = GateWidgetRepository.buzz(
-                    api = app.container.api,
-                    gatePhone = phone,
-                    relay = relay,
-                    relayName = relayName,
-                    unitCode = unitCode,
-                    noInteractiveStepUp = "1",
-                )
-                uiJob.join()
-                buzzResult
+            } finally {
+                perfTrace?.putAttribute("outcome", traceOutcome)
+                perfTrace?.stop()
             }
             val (statusText, tone) = when (outcome) {
                 is WidgetBuzzOutcome.Opened -> outcome.message to GateWidgetSnapshot.TONE_SUCCESS

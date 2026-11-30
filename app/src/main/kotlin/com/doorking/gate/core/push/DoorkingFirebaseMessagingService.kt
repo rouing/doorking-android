@@ -60,40 +60,51 @@ class DoorkingFirebaseMessagingService : FirebaseMessagingService() {
         super.onMessageReceived(message)
 
         if (message.data["type"] == "gate_sync") {
-            val gatePhone = message.data["gatePhone"].orEmpty().filter(Char::isDigit)
-            val app = application as? DoorkingApp
-            if (app != null && app.startupCrash == null) {
-                runCatching {
-                    runBlocking(Dispatchers.IO) {
-                        withTimeoutOrNull(5_000L) {
-                            val stored = app.container.sessionStorage.awaitLoaded()
-                            if (!stored.pushOptIn || stored.sessionToken.isNullOrBlank()) return@withTimeoutOrNull
-                            app.container.gateSyncEvents.tryEmit(gatePhone)
-                            val glanceManager = GlanceAppWidgetManager(this@DoorkingFirebaseMessagingService)
-                            val hasQuickWidget = runCatching {
-                                glanceManager.getGlanceIds(GateQuickWidget::class.java).isNotEmpty()
-                            }.getOrDefault(false)
-                            val hasSingleWidget = if (hasQuickWidget) {
-                                false
-                            } else {
-                                runCatching {
-                                    glanceManager.getGlanceIds(RelaySingleWidget::class.java).isNotEmpty()
+            val perfTrace = FirebaseHelper.startTrace(applicationContext, "fcm_gate_sync")?.apply {
+                val reason = message.data["reason"].orEmpty().ifBlank { "unknown" }
+                putAttribute("reason", reason)
+                FirebaseHelper.computeDeliveryLagMs(message.data["sentAt"])?.let { lagMs ->
+                    putMetric("delivery_lag_ms", lagMs)
+                }
+            }
+            try {
+                val gatePhone = message.data["gatePhone"].orEmpty().filter(Char::isDigit)
+                val app = application as? DoorkingApp
+                if (app != null && app.startupCrash == null) {
+                    runCatching {
+                        runBlocking(Dispatchers.IO) {
+                            withTimeoutOrNull(5_000L) {
+                                val stored = app.container.sessionStorage.awaitLoaded()
+                                if (!stored.pushOptIn || stored.sessionToken.isNullOrBlank()) return@withTimeoutOrNull
+                                app.container.gateSyncEvents.tryEmit(gatePhone)
+                                val glanceManager = GlanceAppWidgetManager(this@DoorkingFirebaseMessagingService)
+                                val hasQuickWidget = runCatching {
+                                    glanceManager.getGlanceIds(GateQuickWidget::class.java).isNotEmpty()
                                 }.getOrDefault(false)
-                            }
-                            val hasTileSlots = if (hasQuickWidget || hasSingleWidget) {
-                                true
-                            } else {
-                                GateRelayTileManager.loadSlots(this@DoorkingFirebaseMessagingService).isNotEmpty()
-                            }
-                            if (hasQuickWidget || hasSingleWidget || hasTileSlots) {
-                                GateWidgetUpdater.enqueueSync(
-                                    applicationContext,
-                                    ExistingWorkPolicy.APPEND_OR_REPLACE,
-                                )
+                                val hasSingleWidget = if (hasQuickWidget) {
+                                    false
+                                } else {
+                                    runCatching {
+                                        glanceManager.getGlanceIds(RelaySingleWidget::class.java).isNotEmpty()
+                                    }.getOrDefault(false)
+                                }
+                                val hasTileSlots = if (hasQuickWidget || hasSingleWidget) {
+                                    true
+                                } else {
+                                    GateRelayTileManager.loadSlots(this@DoorkingFirebaseMessagingService).isNotEmpty()
+                                }
+                                if (hasQuickWidget || hasSingleWidget || hasTileSlots) {
+                                    GateWidgetUpdater.enqueueSync(
+                                        applicationContext,
+                                        ExistingWorkPolicy.APPEND_OR_REPLACE,
+                                    )
+                                }
                             }
                         }
                     }
                 }
+            } finally {
+                perfTrace?.stop()
             }
             return
         }

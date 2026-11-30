@@ -13,6 +13,8 @@ import com.doorking.gate.core.network.GateConfigDto
 import com.doorking.gate.core.network.GateInfoDto
 import com.doorking.gate.core.network.JobDto
 import com.doorking.gate.core.network.OpenGateRequest
+import com.doorking.gate.core.push.FirebaseHelper
+import com.doorking.gate.core.push.PerfTraceHandle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -37,6 +39,7 @@ class GatePickerViewModel(
     private val api: DoorkingApi,
     private val sessionStorage: SessionStorage,
     private val pollIntervalMs: Long = 1500L,
+    private val traceStarter: (String) -> PerfTraceHandle? = { null },
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(GatePickerUiState())
@@ -67,27 +70,46 @@ class GatePickerViewModel(
 
     fun loadGates(initial: Boolean = false) {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(
-                loading = initial,
-                refreshing = !initial,
-                error = null,
-            )
-            runCatching { api.listGates().gates }
-                .onSuccess { gates ->
-                    _uiState.value = _uiState.value.copy(
-                        loading = false,
-                        refreshing = false,
-                        gates = gates,
-                        error = null,
-                    )
+            val perfTrace = traceStarter("screen_refresh")?.apply {
+                putAttribute("screen", "gate_picker")
+            }
+            var outcome = "error"
+            try {
+                _uiState.value = _uiState.value.copy(
+                    loading = initial,
+                    refreshing = !initial,
+                    error = null,
+                )
+                val result = try {
+                    Result.success(api.listGates().gates)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    Result.failure(t)
                 }
-                .onFailure { err ->
-                    _uiState.value = _uiState.value.copy(
-                        loading = false,
-                        refreshing = false,
-                        error = ApiClientFactory.parseErrorMessage(err),
-                    )
-                }
+                result
+                    .onSuccess { gates ->
+                        outcome = "ok"
+                        perfTrace?.putMetric("items", gates.size.toLong())
+                        _uiState.value = _uiState.value.copy(
+                            loading = false,
+                            refreshing = false,
+                            gates = gates,
+                            error = null,
+                        )
+                    }
+                    .onFailure { err ->
+                        outcome = "error"
+                        _uiState.value = _uiState.value.copy(
+                            loading = false,
+                            refreshing = false,
+                            error = ApiClientFactory.parseErrorMessage(err),
+                        )
+                    }
+            } finally {
+                perfTrace?.putAttribute("outcome", outcome)
+                perfTrace?.stop()
+            }
         }
     }
 
@@ -221,6 +243,7 @@ class GatePickerViewModel(
                 GatePickerViewModel(
                     api = container.api,
                     sessionStorage = container.sessionStorage,
+                    traceStarter = { name -> FirebaseHelper.startTrace(container.appContext, name) },
                 ) as T
         }
     }

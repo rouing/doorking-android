@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -53,6 +54,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.doorking.gate.core.network.CameraChannelDto
+import com.doorking.gate.core.push.FirebaseHelper
+import com.doorking.gate.core.push.PerfTraceHandle
 import com.doorking.gate.core.ui.components.ErrorBanner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -64,6 +67,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
 
 private const val MAX_MJPEG_FRAME_BYTES = 4 * 1024 * 1024
@@ -95,6 +99,7 @@ fun LiveCameraDialog(
     var error by remember { mutableStateOf<String?>(null) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
+    val appContext = LocalContext.current.applicationContext
     val streamingClient = remember(okHttpClient) {
         okHttpClient.newBuilder()
             .readTimeout(0, TimeUnit.MILLISECONDS)
@@ -107,6 +112,11 @@ fun LiveCameraDialog(
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             connecting = true
             error = null
+            val traceRef = AtomicReference<PerfTraceHandle?>(
+                FirebaseHelper.startTrace(appContext, "media_load")?.apply {
+                    putAttribute("type", "live_mjpeg")
+                },
+            )
             val call = streamingClient.newCall(Request.Builder().url(streamUrl).get().build())
             val cancelHandle = currentCoroutineContext().job.invokeOnCompletion { call.cancel() }
             val decoder = MjpegFrameDecoder()
@@ -115,11 +125,19 @@ fun LiveCameraDialog(
                     val response = call.execute()
                     response.use { res ->
                         if (!res.isSuccessful) {
+                            traceRef.getAndSet(null)?.let { trace ->
+                                trace.putAttribute("outcome", "error")
+                                trace.stop()
+                            }
                             error = "Camera stream failed (HTTP ${res.code})"
                             connecting = false
                             return@withContext
                         }
                         val stream = res.body?.byteStream() ?: run {
+                            traceRef.getAndSet(null)?.let { trace ->
+                                trace.putAttribute("outcome", "error")
+                                trace.stop()
+                            }
                             error = "Empty camera stream"
                             connecting = false
                             return@withContext
@@ -132,6 +150,10 @@ fun LiveCameraDialog(
                             }
                             val imageBitmap = decoder.decode(bytes, length)
                             if (imageBitmap != null) {
+                                traceRef.getAndSet(null)?.let { trace ->
+                                    trace.putAttribute("outcome", "ok")
+                                    trace.stop()
+                                }
                                 lastFrameMs = now
                                 currentFrame = imageBitmap
                                 if (connecting) connecting = false
@@ -145,10 +167,15 @@ fun LiveCameraDialog(
                 throw ce
             } catch (t: Throwable) {
                 if (isActive) {
+                    traceRef.getAndSet(null)?.let { trace ->
+                        trace.putAttribute("outcome", "error")
+                        trace.stop()
+                    }
                     error = t.message ?: "Live camera connection ended"
                     connecting = false
                 }
             } finally {
+                traceRef.getAndSet(null)?.stop()
                 cancelHandle.dispose()
                 call.cancel()
                 currentFrame = null

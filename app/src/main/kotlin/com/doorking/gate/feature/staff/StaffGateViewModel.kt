@@ -28,6 +28,8 @@ import com.doorking.gate.core.network.SnapshotRunDto
 import com.doorking.gate.core.network.SnapshotRunRequest
 import com.doorking.gate.core.network.SseHttpException
 import com.doorking.gate.core.network.TransactionRowDto
+import com.doorking.gate.core.push.FirebaseHelper
+import com.doorking.gate.core.push.PerfTraceHandle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -79,6 +81,7 @@ class StaffGateViewModel(
     private val resumeRefreshMinIntervalMs: Long = 15_000L,
     private val sseReconnectBaseMs: Long = 2_000L,
     private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val traceStarter: (String) -> PerfTraceHandle? = { null },
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(StaffGateUiState())
@@ -145,8 +148,40 @@ class StaffGateViewModel(
                 )
                 runCatchingNonFatal {
                     coroutineScope {
-                        val resDeferred = async { runCatchingNonFatal { api.getResidents(gatePhone) }.getOrNull() }
-                        val dataDeferred = async { runCatchingNonFatal { api.getData(gatePhone) }.getOrNull() }
+                        val resDeferred = async {
+                            val dirTrace = traceStarter("screen_refresh")?.apply {
+                                putAttribute("screen", "staff_directory")
+                            }
+                            var dirOutcome = "error"
+                            try {
+                                val res = runCatchingNonFatal { api.getResidents(gatePhone) }
+                                res.onSuccess { reply ->
+                                    dirOutcome = "ok"
+                                    dirTrace?.putMetric("items", reply.rows.size.toLong())
+                                }
+                                res.getOrNull()
+                            } finally {
+                                dirTrace?.putAttribute("outcome", dirOutcome)
+                                dirTrace?.stop()
+                            }
+                        }
+                        val dataDeferred = async {
+                            val txTrace = traceStarter("screen_refresh")?.apply {
+                                putAttribute("screen", "staff_transactions")
+                            }
+                            var txOutcome = "error"
+                            try {
+                                val res = runCatchingNonFatal { api.getData(gatePhone) }
+                                res.onSuccess { reply ->
+                                    txOutcome = "ok"
+                                    txTrace?.putMetric("items", reply.transactions?.rows.orEmpty().size.toLong())
+                                }
+                                res.getOrNull()
+                            } finally {
+                                txTrace?.putAttribute("outcome", txOutcome)
+                                txTrace?.stop()
+                            }
+                        }
                         val prefsDeferred = async { runCatchingNonFatal { api.getPrefs(gatePhone) }.getOrDefault(GatePrefsDto()) }
                         val camsDeferred = async { runCatchingNonFatal { api.getCameras(gatePhone).settings }.getOrNull() }
                         val snapsDeferred = async { runCatchingNonFatal { api.getSnapshots(gatePhone) }.getOrNull() }
@@ -207,26 +242,38 @@ class StaffGateViewModel(
         val before = _uiState.value.txNextBefore ?: return
         if (_uiState.value.loadingOlderTx) return
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(loadingOlderTx = true)
-            runCatching { api.getData(gatePhone, before = before).transactions }
-                .onSuccess { page ->
-                    val merged = _uiState.value.transactions + page?.rows.orEmpty()
-                    val visible = withContext(Dispatchers.Default) {
-                        hidePortalHoldNoise(merged)
+            val txTrace = traceStarter("screen_refresh")?.apply {
+                putAttribute("screen", "staff_transactions")
+            }
+            var txOutcome = "error"
+            try {
+                _uiState.value = _uiState.value.copy(loadingOlderTx = true)
+                runCatchingNonFatal { api.getData(gatePhone, before = before).transactions }
+                    .onSuccess { page ->
+                        val pageRows = page?.rows.orEmpty()
+                        txOutcome = "ok"
+                        txTrace?.putMetric("items", pageRows.size.toLong())
+                        val merged = _uiState.value.transactions + pageRows
+                        val visible = withContext(Dispatchers.Default) {
+                            hidePortalHoldNoise(merged)
+                        }
+                        _uiState.value = _uiState.value.copy(
+                            loadingOlderTx = false,
+                            transactions = merged,
+                            visibleTransactions = visible,
+                            txNextBefore = page?.next,
+                        )
                     }
-                    _uiState.value = _uiState.value.copy(
-                        loadingOlderTx = false,
-                        transactions = merged,
-                        visibleTransactions = visible,
-                        txNextBefore = page?.next,
-                    )
-                }
-                .onFailure { err ->
-                    _uiState.value = _uiState.value.copy(
-                        loadingOlderTx = false,
-                        error = ApiClientFactory.parseErrorMessage(err),
-                    )
-                }
+                    .onFailure { err ->
+                        _uiState.value = _uiState.value.copy(
+                            loadingOlderTx = false,
+                            error = ApiClientFactory.parseErrorMessage(err),
+                        )
+                    }
+            } finally {
+                txTrace?.putAttribute("outcome", txOutcome)
+                txTrace?.stop()
+            }
         }
     }
 
@@ -619,11 +666,21 @@ class StaffGateViewModel(
         sseJob = viewModelScope.launch {
             var attempt = 0
             var consecutiveErrors = 0
+            var reconnects = 0L
             while (isActive && active) {
                 val startedAtMs = clockMs()
                 var failed = false
+                var firstEventTrace: PerfTraceHandle? = traceStarter("sse_first_event")?.apply {
+                    putAttribute("surface", "staff")
+                    putMetric("reconnects", reconnects)
+                }
                 try {
                     client.streamGateEvents(gatePhone).collect { event ->
+                        firstEventTrace?.let { trace ->
+                            trace.putAttribute("outcome", "connected")
+                            trace.stop()
+                            firstEventTrace = null
+                        }
                         if (clockMs() - startedAtMs >= MIN_SSE_HEALTHY_MS) {
                             attempt = 0
                             consecutiveErrors = 0
@@ -646,9 +703,24 @@ class StaffGateViewModel(
                             is GateStreamEvent.StatusUpdate -> Unit
                         }
                     }
+                    firstEventTrace?.let { trace ->
+                        trace.putAttribute("outcome", "stopped")
+                        trace.stop()
+                        firstEventTrace = null
+                    }
                 } catch (ce: CancellationException) {
+                    firstEventTrace?.let { trace ->
+                        trace.putAttribute("outcome", "stopped")
+                        trace.stop()
+                        firstEventTrace = null
+                    }
                     throw ce
                 } catch (http: SseHttpException) {
+                    firstEventTrace?.let { trace ->
+                        trace.putAttribute("outcome", "error")
+                        trace.stop()
+                        firstEventTrace = null
+                    }
                     if (http.code in SSE_STOP_HTTP_CODES) {
                         sseDisabled = true
                         sseFallbackPollingAllowed = true
@@ -659,8 +731,19 @@ class StaffGateViewModel(
                     }
                     failed = true
                 } catch (_: Throwable) {
+                    firstEventTrace?.let { trace ->
+                        trace.putAttribute("outcome", "error")
+                        trace.stop()
+                        firstEventTrace = null
+                    }
                     // SSE disconnected or failed; fall back to polling while reconnecting.
                     failed = true
+                } finally {
+                    firstEventTrace?.let { trace ->
+                        trace.putAttribute("outcome", "stopped")
+                        trace.stop()
+                        firstEventTrace = null
+                    }
                 }
                 if (!isActive || !active) break
                 val lifetimeMs = clockMs() - startedAtMs
@@ -680,6 +763,7 @@ class StaffGateViewModel(
                 val backoffMs = (sseReconnectBaseMs * (1L shl attempt.coerceAtMost(4)))
                     .coerceAtMost(MAX_POLL_BACKOFF_MS)
                 attempt += 1
+                reconnects += 1L
                 delay(backoffMs)
             }
         }
@@ -790,6 +874,7 @@ class StaffGateViewModel(
                         api = container.api,
                         sessionStorage = container.sessionStorage,
                         sseClient = container.gateSseClient,
+                        traceStarter = { name -> FirebaseHelper.startTrace(container.appContext, name) },
                     ) as T
             }
     }

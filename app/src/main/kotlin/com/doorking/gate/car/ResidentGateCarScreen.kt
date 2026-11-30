@@ -17,6 +17,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.doorking.gate.DoorkingApp
 import com.doorking.gate.R
+import com.doorking.gate.core.push.FirebaseHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -366,8 +367,23 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
         invalidate()
 
         scope.launch {
-            val outcome = withContext(Dispatchers.IO) {
-                CarGateRepository.buzz(app.container.api, tile)
+            val perfTrace = FirebaseHelper.startTrace(carContext.applicationContext, "gate_buzz_e2e")?.apply {
+                putAttribute("surface", "auto")
+            }
+            var traceOutcome = "error"
+            val outcome = try {
+                withContext(Dispatchers.IO) {
+                    CarGateRepository.buzz(app.container.api, tile)
+                }.also { res ->
+                    traceOutcome = when (res) {
+                        is CarBuzzResult.Opened -> if (res.alreadyOpen) "already_open" else "opened"
+                        CarBuzzResult.RequiresPhonePasskey -> "step_up"
+                        is CarBuzzResult.Failed -> if (res.isBusy) "busy" else "error"
+                    }
+                }
+            } finally {
+                perfTrace?.putAttribute("outcome", traceOutcome)
+                perfTrace?.stop()
             }
             val toast = when (outcome) {
                 is CarBuzzResult.Opened -> outcome.message

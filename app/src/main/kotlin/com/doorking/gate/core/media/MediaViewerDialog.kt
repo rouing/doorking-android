@@ -51,7 +51,10 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
+import com.doorking.gate.core.push.FirebaseHelper
+import com.doorking.gate.core.push.PerfTraceHandle
 import com.doorking.gate.core.ui.components.ErrorBanner
+import java.util.concurrent.atomic.AtomicReference
 import okhttp3.OkHttpClient
 
 data class MediaItemEntry(
@@ -159,10 +162,33 @@ fun MediaViewerDialog(
                         )
                     }
                     if (!active.isVideo) {
+                        val appContext = LocalContext.current.applicationContext
+                        val snapshotTraceRef = remember(active.url) { AtomicReference<PerfTraceHandle?>(null) }
+                        DisposableEffect(active.url) {
+                            val trace = FirebaseHelper.startTrace(appContext, "media_load")?.apply {
+                                putAttribute("type", "snapshot")
+                            }
+                            snapshotTraceRef.set(trace)
+                            onDispose {
+                                snapshotTraceRef.getAndSet(null)?.stop()
+                            }
+                        }
                         AsyncImage(
                             model = active.url,
                             contentDescription = active.label,
                             contentScale = ContentScale.Fit,
+                            onSuccess = {
+                                snapshotTraceRef.getAndSet(null)?.let { trace ->
+                                    trace.putAttribute("outcome", "ok")
+                                    trace.stop()
+                                }
+                            },
+                            onError = {
+                                snapshotTraceRef.getAndSet(null)?.let { trace ->
+                                    trace.putAttribute("outcome", "error")
+                                    trace.stop()
+                                }
+                            },
                             modifier = Modifier.matchParentSize(),
                         )
                     }
@@ -188,6 +214,7 @@ private class VideoPlayerHolder(
     var stoppedByHide: Boolean = false,
     var savedPositionMs: Long = 0L,
     var isVisible: Boolean = true,
+    var clipTrace: PerfTraceHandle? = null,
 )
 
 @OptIn(UnstableApi::class)
@@ -201,6 +228,7 @@ private fun AuthenticatedVideoPlayer(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val appContext = context.applicationContext
     val player = remember(context, okHttpClient) {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(5_000, 15_000, 1_500, 3_000)
@@ -216,12 +244,17 @@ private fun AuthenticatedVideoPlayer(
     val latestOnPlaybackError by rememberUpdatedState(onPlaybackError)
 
     SideEffect(player, url, retryNonce) {
+        holder.clipTrace?.stop()
+        holder.clipTrace = null
         latestOnPlaybackError(null)
         holder.stoppedByHide = false
         holder.resumeOnStart = false
         holder.savedPositionMs = 0L
         player.setMediaItem(MediaItem.fromUri(url))
         if (isVisible) {
+            holder.clipTrace = FirebaseHelper.startTrace(appContext, "media_load")?.apply {
+                putAttribute("type", "clip")
+            }
             player.playWhenReady = true
             player.prepare()
         } else {
@@ -234,11 +267,17 @@ private fun AuthenticatedVideoPlayer(
         if (isVisible) {
             if (holder.stoppedByHide) {
                 holder.stoppedByHide = false
+                holder.clipTrace?.stop()
+                holder.clipTrace = FirebaseHelper.startTrace(appContext, "media_load")?.apply {
+                    putAttribute("type", "clip")
+                }
                 player.seekTo(holder.savedPositionMs)
                 player.prepare()
                 player.playWhenReady = true
             }
         } else if (!holder.stoppedByHide) {
+            holder.clipTrace?.stop()
+            holder.clipTrace = null
             holder.savedPositionMs = player.currentPosition.coerceAtLeast(0L)
             holder.stoppedByHide = true
             player.playWhenReady = false
@@ -247,6 +286,8 @@ private fun AuthenticatedVideoPlayer(
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        holder.clipTrace?.stop()
+        holder.clipTrace = null
         if (holder.isVisible && !holder.stoppedByHide) {
             holder.savedPositionMs = player.currentPosition.coerceAtLeast(0L)
             holder.resumeOnStart = true
@@ -266,13 +307,28 @@ private fun AuthenticatedVideoPlayer(
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                holder.clipTrace?.let { trace ->
+                    trace.putAttribute("outcome", "ok")
+                    trace.stop()
+                    holder.clipTrace = null
+                }
+            }
+
             override fun onPlayerError(error: PlaybackException) {
+                holder.clipTrace?.let { trace ->
+                    trace.putAttribute("outcome", "error")
+                    trace.stop()
+                    holder.clipTrace = null
+                }
                 val detail = error.message?.takeIf { it.isNotBlank() } ?: error.errorCodeName
                 latestOnPlaybackError("Video playback failed ($detail)")
             }
         }
         player.addListener(listener)
         onDispose {
+            holder.clipTrace?.stop()
+            holder.clipTrace = null
             player.removeListener(listener)
             holder.view?.player = null
             holder.view = null

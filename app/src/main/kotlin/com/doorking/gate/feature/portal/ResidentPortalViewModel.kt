@@ -18,6 +18,8 @@ import com.doorking.gate.core.network.PortalStatusReply
 import com.doorking.gate.core.network.ResidentRequestDto
 import com.doorking.gate.core.network.SseHttpException
 import com.doorking.gate.core.network.TransactionRowDto
+import com.doorking.gate.core.push.FirebaseHelper
+import com.doorking.gate.core.push.PerfTraceHandle
 import com.doorking.gate.core.ui.formatLocalDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +62,7 @@ class ResidentPortalViewModel(
     private val cooldownResyncIntervalMs: Long = 15_000L,
     private val sseReconnectBaseMs: Long = 2_000L,
     private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val traceStarter: (String) -> PerfTraceHandle? = { null },
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ResidentPortalUiState())
@@ -123,6 +126,10 @@ class ResidentPortalViewModel(
         viewModelScope.launch {
             val traceCookie = TRACE_COOKIE.incrementAndGet()
             runCatching { Trace.beginAsyncSection("Doorking:PortalLoadAll", traceCookie) }
+            val perfTrace = traceStarter("screen_refresh")?.apply {
+                putAttribute("screen", "portal")
+            }
+            var outcome = "error"
             try {
                 _uiState.value = _uiState.value.copy(
                     loading = initial,
@@ -147,6 +154,9 @@ class ResidentPortalViewModel(
                 }
                     .onSuccess { (me, status, extra) ->
                         val (act, reqs) = extra
+                        val activityRows = act?.rows.orEmpty()
+                        outcome = "ok"
+                        perfTrace?.putMetric("items", activityRows.size.toLong())
                         hasLoadedOnce = true
                         _status.value = status
                         _uiState.value = _uiState.value.copy(
@@ -155,7 +165,7 @@ class ResidentPortalViewModel(
                             selectedUnitCode = me.unit.directoryCode,
                             me = me,
                             status = status,
-                            activity = act?.rows.orEmpty(),
+                            activity = activityRows,
                             showSnapshots = act?.showSnapshots == true,
                             requests = reqs,
                             error = null,
@@ -172,6 +182,7 @@ class ResidentPortalViewModel(
                         }
                     }
                     .onFailure { err ->
+                        outcome = "error"
                         _uiState.value = _uiState.value.copy(
                             loading = false,
                             refreshing = false,
@@ -179,6 +190,8 @@ class ResidentPortalViewModel(
                         )
                     }
             } finally {
+                perfTrace?.putAttribute("outcome", outcome)
+                perfTrace?.stop()
                 runCatching { Trace.endAsyncSection("Doorking:PortalLoadAll", traceCookie) }
             }
         }
@@ -188,33 +201,55 @@ class ResidentPortalViewModel(
         if (_uiState.value.buzzingRelay != null) return
         val unitCode = _uiState.value.selectedUnitCode
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(buzzingRelay = relay, error = null, bannerMessage = null)
-            runCatching {
-                val res = api.portalBuzz(gatePhone, BuzzRequest(relay = relay, code = unitCode))
-                if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not open gate"))
-                res.body()
+            val perfTrace = traceStarter("gate_buzz_e2e")?.apply {
+                putAttribute("surface", "portal")
             }
-                .onSuccess { body ->
-                    val alreadyOpen = body?.alreadyOpen == true
-                    val msg = if (alreadyOpen) "$relayName is already open." else "$relayName opened!"
-                    val nextStatus = body?.cooldownSeconds?.let { cd ->
-                        _status.value.copy(available = true, cooldownSeconds = cd.coerceAtLeast(0))
-                    } ?: _status.value
-                    _status.value = nextStatus
-                    _uiState.value = _uiState.value.copy(
-                        buzzingRelay = null,
-                        bannerMessage = msg,
-                        status = nextStatus,
-                    )
-                    syncCooldownTicker(nextStatus)
-                    loadAll(initial = false)
+            var outcome = "error"
+            try {
+                _uiState.value = _uiState.value.copy(buzzingRelay = relay, error = null, bannerMessage = null)
+                runCatchingNonFatal {
+                    val res = api.portalBuzz(gatePhone, BuzzRequest(relay = relay, code = unitCode))
+                    if (!res.isSuccessful) {
+                        val raw = res.errorBody()?.string()
+                        val parsed = raw?.takeIf { it.isNotBlank() }?.let {
+                            runCatching { ApiClientFactory.json.decodeFromString<ApiErrorResponse>(it) }.getOrNull()
+                        }
+                        outcome = when {
+                            res.code() == 403 && parsed?.stepUp == true -> "step_up"
+                            res.code() == 409 || res.code() == 429 || res.code() == 503 -> "busy"
+                            else -> "error"
+                        }
+                        val msg = parsed?.error?.takeIf { it.isNotBlank() } ?: "Could not open gate (HTTP ${res.code()})"
+                        error(msg)
+                    }
+                    res.body()
                 }
-                .onFailure { err ->
-                    _uiState.value = _uiState.value.copy(
-                        buzzingRelay = null,
-                        error = err.message ?: "Could not open gate",
-                    )
-                }
+                    .onSuccess { body ->
+                        val alreadyOpen = body?.alreadyOpen == true
+                        outcome = if (alreadyOpen) "already_open" else "opened"
+                        val msg = if (alreadyOpen) "$relayName is already open." else "$relayName opened!"
+                        val nextStatus = body?.cooldownSeconds?.let { cd ->
+                            _status.value.copy(available = true, cooldownSeconds = cd.coerceAtLeast(0))
+                        } ?: _status.value
+                        _status.value = nextStatus
+                        _uiState.value = _uiState.value.copy(
+                            buzzingRelay = null,
+                            bannerMessage = msg,
+                            status = nextStatus,
+                        )
+                        syncCooldownTicker(nextStatus)
+                        loadAll(initial = false)
+                    }
+                    .onFailure { err ->
+                        _uiState.value = _uiState.value.copy(
+                            buzzingRelay = null,
+                            error = err.message ?: "Could not open gate",
+                        )
+                    }
+            } finally {
+                perfTrace?.putAttribute("outcome", outcome)
+                perfTrace?.stop()
+            }
         }
     }
 
@@ -386,11 +421,21 @@ class ResidentPortalViewModel(
         statusSseJob = viewModelScope.launch {
             var attempt = 0
             var consecutiveErrors = 0
+            var reconnects = 0L
             while (isActive && statusPollingEnabled) {
                 val startedAtMs = clockMs()
                 var failed = false
+                var firstEventTrace: PerfTraceHandle? = traceStarter("sse_first_event")?.apply {
+                    putAttribute("surface", "portal")
+                    putMetric("reconnects", reconnects)
+                }
                 try {
                     client.streamPortalEvents(gatePhone).collect { status ->
+                        firstEventTrace?.let { trace ->
+                            trace.putAttribute("outcome", "connected")
+                            trace.stop()
+                            firstEventTrace = null
+                        }
                         if (clockMs() - startedAtMs >= MIN_SSE_HEALTHY_MS) {
                             attempt = 0
                             consecutiveErrors = 0
@@ -403,9 +448,24 @@ class ResidentPortalViewModel(
                         _status.value = status
                         syncCooldownTicker(status)
                     }
+                    firstEventTrace?.let { trace ->
+                        trace.putAttribute("outcome", "stopped")
+                        trace.stop()
+                        firstEventTrace = null
+                    }
                 } catch (ce: CancellationException) {
+                    firstEventTrace?.let { trace ->
+                        trace.putAttribute("outcome", "stopped")
+                        trace.stop()
+                        firstEventTrace = null
+                    }
                     throw ce
                 } catch (http: SseHttpException) {
+                    firstEventTrace?.let { trace ->
+                        trace.putAttribute("outcome", "error")
+                        trace.stop()
+                        firstEventTrace = null
+                    }
                     if (http.code in SSE_STOP_HTTP_CODES) {
                         sseDisabled = true
                         sseFallbackPollingAllowed = true
@@ -416,8 +476,19 @@ class ResidentPortalViewModel(
                     }
                     failed = true
                 } catch (_: Throwable) {
+                    firstEventTrace?.let { trace ->
+                        trace.putAttribute("outcome", "error")
+                        trace.stop()
+                        firstEventTrace = null
+                    }
                     // SSE disconnected or failed; fall back to polling while reconnecting.
                     failed = true
+                } finally {
+                    firstEventTrace?.let { trace ->
+                        trace.putAttribute("outcome", "stopped")
+                        trace.stop()
+                        firstEventTrace = null
+                    }
                 }
                 if (!isActive || !statusPollingEnabled) break
                 val lifetimeMs = clockMs() - startedAtMs
@@ -437,6 +508,7 @@ class ResidentPortalViewModel(
                 val backoffMs = (sseReconnectBaseMs * (1L shl attempt.coerceAtMost(4)))
                     .coerceAtMost(MAX_POLL_BACKOFF_MS)
                 attempt += 1
+                reconnects += 1L
                 delay(backoffMs)
             }
         }
@@ -509,6 +581,7 @@ class ResidentPortalViewModel(
                         gatePhone = gatePhone,
                         api = container.api,
                         sseClient = container.gateSseClient,
+                        traceStarter = { name -> FirebaseHelper.startTrace(container.appContext, name) },
                     ) as T
             }
     }

@@ -9,6 +9,7 @@ import androidx.appfunctions.AppFunctionServiceEntryPoint
 import androidx.appfunctions.AppFunctionSystemUnknownException
 import com.doorking.gate.DoorkingApp
 import com.doorking.gate.MainActivity
+import com.doorking.gate.core.push.FirebaseHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -88,15 +89,38 @@ abstract class BaseDoorkingAppFunctionService : AppFunctionService() {
         relayName: String,
         gateName: String? = null,
     ): OpenGateResult = withContext(Dispatchers.IO) {
-        mapAppFunctionErrors {
-            val c = container()
-            GateAppFunctionLogic.openRelay(
-                sessionStorage = c.sessionStorage,
-                api = c.api,
-                relayName = relayName,
-                gateName = gateName,
-                openAppIntentProvider = ::launchAppPendingIntent,
-            )
+        val perfTrace = FirebaseHelper.startTrace(applicationContext, "gate_buzz_e2e")?.apply {
+            putAttribute("surface", "appfunction")
+        }
+        var traceOutcome = "error"
+        try {
+            mapAppFunctionErrors {
+                val c = container()
+                val result = try {
+                    GateAppFunctionLogic.openRelay(
+                        sessionStorage = c.sessionStorage,
+                        api = c.api,
+                        relayName = relayName,
+                        gateName = gateName,
+                        openAppIntentProvider = ::launchAppPendingIntent,
+                    )
+                } catch (e: GateAppFunctionException.InvalidArgument) {
+                    if (e.message?.contains("currently unavailable", ignoreCase = true) == true) {
+                        traceOutcome = "busy"
+                    }
+                    throw e
+                }
+                traceOutcome = when {
+                    result.opened && result.alreadyOpen -> "already_open"
+                    result.opened -> "opened"
+                    result.openAppIntent != null -> "step_up"
+                    else -> "error"
+                }
+                result
+            }
+        } finally {
+            perfTrace?.putAttribute("outcome", traceOutcome)
+            perfTrace?.stop()
         }
     }
 }

@@ -20,6 +20,9 @@ import com.google.firebase.crashlytics.FirebaseCrashlytics
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.perf.FirebasePerformance
 import com.google.firebase.perf.metrics.HttpMetric
+import com.google.firebase.perf.metrics.Trace
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -159,6 +162,55 @@ object FirebaseHelper {
         "outcome",
     )
     private val NON_TOKEN_CHAR_REGEX = Regex("[^a-z0-9_]")
+    private val MULTI_UNDERSCORE_REGEX = Regex("_+")
+    private const val MAX_DELIVERY_LAG_MS = 86_400_000L
+    private const val MAX_FUTURE_CLOCK_SKEW_MS = 60_000L
+
+    /**
+     * Normalizes custom trace names, attribute keys/values, and metric names to lowercase
+     * `[a-z0-9_]` tokens (max 32 chars, no leading/trailing underscores) so PII and invalid
+     * Firebase Performance tokens are never recorded.
+     */
+    fun sanitizeTraceToken(raw: String): String =
+        raw.trim()
+            .lowercase(Locale.US)
+            .replace(NON_TOKEN_CHAR_REGEX, "_")
+            .replace(MULTI_UNDERSCORE_REGEX, "_")
+            .trim('_')
+            .take(32)
+            .trimEnd('_')
+
+    /**
+     * Computes FCM delivery lag in milliseconds from an epoch-ms `sentAt` data field.
+     * Clamps minor future clock skew (<= 60s) to `0` and upper-bounds at 24h (`86_400_000L`).
+     * Returns `null` when missing, non-numeric, non-positive, or more than 60s in the future.
+     */
+    fun computeDeliveryLagMs(
+        sentAtRaw: String?,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Long? {
+        if (sentAtRaw.isNullOrBlank()) return null
+        val sentAt = sentAtRaw.trim().toLongOrNull() ?: return null
+        if (sentAt <= 0L) return null
+        val delta = nowMs - sentAt
+        if (delta < -MAX_FUTURE_CLOCK_SKEW_MS) return null
+        return delta.coerceIn(0L, MAX_DELIVERY_LAG_MS)
+    }
+
+    /**
+     * Starts an opt-in Firebase Performance custom trace when diagnostics are enabled and Firebase
+     * is initialized. Returns `null` immediately with zero overhead otherwise.
+     */
+    fun startTrace(context: Context, name: String): PerfTraceHandle? {
+        if (!crashlyticsOptedIn || !isAvailable(context)) return null
+        val safeName = sanitizeTraceToken(name)
+        if (safeName.isEmpty()) return null
+        return runCatching {
+            val trace = FirebasePerformance.getInstance().newTrace(safeName)
+            trace.start()
+            PerfTraceHandle(trace)
+        }.getOrNull()
+    }
 
     /**
      * Scrubs gate phone numbers, resident directory codes, snapshot minutes/filenames, resource IDs,
@@ -375,6 +427,43 @@ object FirebaseHelper {
             }.onFailure { err ->
                 Log.d(TAG, "FCM token delete skipped: ${err.message}")
             }
+        }
+    }
+}
+
+/**
+ * Thread-safe, zero-PII wrapper around Firebase Performance [Trace] with idempotent [stop].
+ */
+class PerfTraceHandle internal constructor(
+    private val trace: Trace,
+) {
+    private val stopped = AtomicBoolean(false)
+
+    fun putAttribute(key: String, value: String) {
+        if (stopped.get()) return
+        val safeKey = FirebaseHelper.sanitizeTraceToken(key)
+        val safeValue = FirebaseHelper.sanitizeTraceToken(value)
+        if (safeKey.isEmpty() || safeValue.isEmpty()) return
+        runCatching { trace.putAttribute(safeKey, safeValue) }
+    }
+
+    fun putMetric(name: String, value: Long) {
+        if (stopped.get()) return
+        val safeName = FirebaseHelper.sanitizeTraceToken(name)
+        if (safeName.isEmpty()) return
+        runCatching { trace.putMetric(safeName, value) }
+    }
+
+    fun incrementMetric(name: String, by: Long = 1L) {
+        if (stopped.get()) return
+        val safeName = FirebaseHelper.sanitizeTraceToken(name)
+        if (safeName.isEmpty()) return
+        runCatching { trace.incrementMetric(safeName, by) }
+    }
+
+    fun stop() {
+        if (stopped.compareAndSet(false, true)) {
+            runCatching { trace.stop() }
         }
     }
 }

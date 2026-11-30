@@ -1,6 +1,7 @@
 package com.doorking.gate.core.push
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class FirebasePerfUrlTest {
@@ -47,5 +48,44 @@ class FirebasePerfUrlTest {
         )
         assertEquals(mapOf("surface" to "widget", "result" to "already_open"), allowed)
         assertEquals(null, FirebaseHelper.sanitizeAnalyticsParams("unknown_event", mapOf("surface" to "app")))
+    }
+
+    @Test
+    fun sanitizeTraceToken_normalizesCaseCharactersAndMaxLength() {
+        assertEquals("widget", FirebaseHelper.sanitizeTraceToken("Widget"))
+        assertEquals("already_open", FirebaseHelper.sanitizeTraceToken("already_open"))
+        assertEquals("gate_sync_update", FirebaseHelper.sanitizeTraceToken("  Gate-Sync / Update!  "))
+        assertEquals("trimmed_token", FirebaseHelper.sanitizeTraceToken("__trimmed_token__"))
+        assertEquals("", FirebaseHelper.sanitizeTraceToken("___"))
+        assertEquals("", FirebaseHelper.sanitizeTraceToken("   "))
+        assertEquals("a".repeat(32), FirebaseHelper.sanitizeTraceToken("a".repeat(50)))
+        assertEquals("a".repeat(31), FirebaseHelper.sanitizeTraceToken("${"a".repeat(31)}-b"))
+    }
+
+    @Test
+    fun computeDeliveryLagMs_handlesValidLagSkewClampAndInvalidInputs() {
+        val now = 1_750_000_000_000L
+
+        // Valid lag
+        assertEquals(2_500L, FirebaseHelper.computeDeliveryLagMs((now - 2_500L).toString(), now))
+        assertEquals(0L, FirebaseHelper.computeDeliveryLagMs(now.toString(), now))
+
+        // Minor future clock skew (<= 60s) clamps to 0
+        assertEquals(0L, FirebaseHelper.computeDeliveryLagMs((now + 15_000L).toString(), now))
+        assertEquals(0L, FirebaseHelper.computeDeliveryLagMs((now + 60_000L).toString(), now))
+
+        // Future timestamp beyond 60s skew is rejected
+        assertNull(FirebaseHelper.computeDeliveryLagMs((now + 60_001L).toString(), now))
+
+        // Excessive lag clamps at 24h (86,400,000 ms)
+        assertEquals(86_400_000L, FirebaseHelper.computeDeliveryLagMs((now - 100_000_000L).toString(), now))
+
+        // Missing, blank, non-numeric, or non-positive values return null
+        assertNull(FirebaseHelper.computeDeliveryLagMs(null, now))
+        assertNull(FirebaseHelper.computeDeliveryLagMs("", now))
+        assertNull(FirebaseHelper.computeDeliveryLagMs("   ", now))
+        assertNull(FirebaseHelper.computeDeliveryLagMs("not-a-timestamp", now))
+        assertNull(FirebaseHelper.computeDeliveryLagMs("0", now))
+        assertNull(FirebaseHelper.computeDeliveryLagMs("-500", now))
     }
 }
