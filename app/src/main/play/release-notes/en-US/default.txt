@@ -1,2 +1,2 @@
-• Added optional, ad-free opt-in Firebase Analytics under Privacy & diagnostics (off by default, tied to the same switch as Crashlytics and Performance Monitoring)
-• Explicitly removed Advertising ID (AD_ID) and AdServices permissions, disabled SSAID and ad personalization/storage consent, and restricted events to non-PII feature and surface usage (such as buzz surface and sign-in method)
+• Added a "Send test diagnostic" button under Account Settings → Privacy & diagnostics (when diagnostics are enabled) to verify Firebase Crashlytics and Performance Monitoring end-to-end
+• Added a confirmation-gated fatal test crash trigger (hold the Privacy Policy button for 10 seconds when diagnostics are enabled) to verify Crashlytics fatal crash deobfuscation

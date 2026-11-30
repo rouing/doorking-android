@@ -5,6 +5,8 @@ import android.app.StatusBarManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -25,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.DashboardCustomize
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Fingerprint
@@ -59,7 +62,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -107,6 +112,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
@@ -1324,12 +1330,58 @@ fun AccountSettingsScreen(
 
             item(key = "privacy", contentType = "privacy") {
                 val showCrashDiagnostics = firebaseReady && sessionStorage != null && sessionState != null
+                val crashlyticsEnabled = showCrashDiagnostics && sessionState.crashlyticsEnabled
+                val haptics = LocalHapticFeedback.current
+                val privacyInteraction = remember { MutableInteractionSource() }
+                val privacyPressed by privacyInteraction.collectIsPressedAsState()
+                var suppressNextPrivacyClick by remember { mutableStateOf(false) }
+                var showTestCrashConfirm by remember { mutableStateOf(false) }
+
+                LaunchedEffect(privacyPressed, crashlyticsEnabled) {
+                    if (privacyPressed && crashlyticsEnabled) {
+                        delay(10_000L)
+                        suppressNextPrivacyClick = true
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        showTestCrashConfirm = true
+                    }
+                }
+
+                if (showTestCrashConfirm) {
+                    AlertDialog(
+                        onDismissRequest = { showTestCrashConfirm = false },
+                        title = { Text("Trigger test crash?") },
+                        text = {
+                            Text(
+                                "This will intentionally crash DoorKing Gate to verify Crashlytics fatal crash reporting and stack-trace deobfuscation. Relaunch the app once afterward so Firebase uploads the report.",
+                            )
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showTestCrashConfirm = false }) {
+                                Text("Cancel")
+                            }
+                        },
+                        confirmButton = {
+                            Button(
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error,
+                                    contentColor = MaterialTheme.colorScheme.onError,
+                                ),
+                                onClick = {
+                                    showTestCrashConfirm = false
+                                    throw RuntimeException("DoorKing Crashlytics test fatal crash")
+                                },
+                            ) {
+                                Text("Crash app")
+                            }
+                        },
+                    )
+                }
+
                 SectionCard(
                     title = if (showCrashDiagnostics) "Privacy & diagnostics" else "Privacy",
                     tonal = true,
                 ) {
                     if (firebaseReady && sessionStorage != null && sessionState != null) {
-                        val crashlyticsEnabled = sessionState.crashlyticsEnabled
                         Text(
                             text = "Optional. Send Firebase Crashlytics crash traces, Firebase Performance startup/frame/scrubbed API latency metrics, and ad-free aggregate feature usage events. Advertising IDs, gate codes, phone numbers, and passwords are never collected. Off by default.",
                             style = MaterialTheme.typography.bodySmall,
@@ -1366,10 +1418,31 @@ fun AccountSettingsScreen(
                                 onCheckedChange = null,
                             )
                         }
+                        if (crashlyticsEnabled) {
+                            OutlinedButton(
+                                onClick = {
+                                    val sent = FirebaseHelper.sendTestDiagnostic(context)
+                                    onMessage(
+                                        if (sent) "Test diagnostic sent to Firebase Crashlytics & Performance."
+                                        else "Diagnostics are unavailable in this build.",
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Rounded.BugReport, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                                Text("Send test diagnostic")
+                            }
+                        }
                     }
                     FilledTonalButton(
                         enabled = privacyUrl != null,
+                        interactionSource = privacyInteraction,
                         onClick = {
+                            if (suppressNextPrivacyClick) {
+                                suppressNextPrivacyClick = false
+                                return@FilledTonalButton
+                            }
                             privacyUrl?.let { url ->
                                 scope.launch {
                                     runCatching {

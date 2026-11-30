@@ -193,6 +193,24 @@ object FirebaseHelper {
         }
     }
 
+    /**
+     * Records a benign test non-fatal diagnostic in Crashlytics (plus a lightweight Performance trace)
+     * when the user has opted into diagnostics, returning true if dispatched.
+     */
+    fun sendTestDiagnostic(context: Context): Boolean {
+        if (!crashlyticsOptedIn || !isAvailable(context)) return false
+        return runCatching {
+            val crashlytics = FirebaseCrashlytics.getInstance()
+            crashlytics.log("Manual diagnostics test triggered from Account Settings")
+            crashlytics.recordException(IllegalStateException("DoorKing diagnostics test (non-fatal)"))
+            crashlytics.sendUnsentReports()
+            val trace = FirebasePerformance.getInstance().newTrace("doorking_diagnostics_test")
+            trace.start()
+            trace.stop()
+            true
+        }.getOrDefault(false)
+    }
+
     fun hasNotificationPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
