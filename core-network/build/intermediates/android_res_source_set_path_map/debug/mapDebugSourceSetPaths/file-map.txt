@@ -1,9 +1,0 @@
-com.doorking.gate.core.network.core-network-pngs-0 /home/ubuntu/doorkings/android/core-network/build/generated/res/pngs/debug
-com.doorking.gate.core.network.core-network-updated_navigation_xml-1 /home/ubuntu/doorkings/android/core-network/build/generated/updated_navigation_xml/debug
-com.doorking.gate.core.network.core-network-mergeDebugResources-2 /home/ubuntu/doorkings/android/core-network/build/intermediates/incremental/debug/mergeDebugResources/merged.dir
-com.doorking.gate.core.network.core-network-mergeDebugResources-3 /home/ubuntu/doorkings/android/core-network/build/intermediates/incremental/debug/mergeDebugResources/stripped.dir
-com.doorking.gate.core.network.core-network-debug-4 /home/ubuntu/doorkings/android/core-network/build/intermediates/merged_res/debug/mergeDebugResources
-com.doorking.gate.core.network.core-network-debug-5 /home/ubuntu/doorkings/android/core-network/build/intermediates/packaged_res/debug/packageDebugResources
-com.doorking.gate.core.network.core-network-debug-6 /home/ubuntu/doorkings/android/core-network/src/debug/res
-com.doorking.gate.core.network.core-network-main-7 /home/ubuntu/doorkings/android/core-network/src/main/res
-gradleHome-0 /home/ubuntu/.gradle
