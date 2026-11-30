@@ -26,6 +26,7 @@ import androidx.glance.LocalSize
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
+import androidx.glance.appwidget.CircularProgressIndicator
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.PreviewSizeMode
 import androidx.glance.appwidget.SizeMode
@@ -175,6 +176,7 @@ class GateQuickWidget : GlanceAppWidget() {
 
 internal enum class TinyTileStyle {
     BUSY,
+    OPENED,
     ACTIVE,
     MUTED,
 }
@@ -184,6 +186,13 @@ internal data class TinyTileState(
     val contentDescription: String,
     val style: TinyTileStyle,
 )
+
+private fun isOpenedStatus(statusText: String): Boolean {
+    val trimmed = statusText.trim()
+    return trimmed.equals("Opened!", ignoreCase = true) ||
+        trimmed.endsWith("opened!", ignoreCase = true) ||
+        trimmed.endsWith("already open", ignoreCase = true)
+}
 
 internal fun resolveTinyTileState(snapshot: GateWidgetSnapshot): TinyTileState = when {
     snapshot.busy -> TinyTileState(
@@ -196,6 +205,14 @@ internal fun resolveTinyTileState(snapshot: GateWidgetSnapshot): TinyTileState =
         contentDescription = "Sign in to Doorking Gate",
         style = TinyTileStyle.MUTED,
     )
+    isOpenedStatus(snapshot.statusText) -> {
+        val isAlreadyOpen = snapshot.statusText.trim().endsWith("already open", ignoreCase = true)
+        TinyTileState(
+            label = if (isAlreadyOpen) "Already open" else "Opened!",
+            contentDescription = snapshot.statusText.trim().ifBlank { "${snapshot.buzzRelayName} opened" },
+            style = TinyTileStyle.OPENED,
+        )
+    }
     !snapshot.canBuzz -> {
         val status = snapshot.statusText.ifBlank { "Gate" }
         TinyTileState(
@@ -224,16 +241,18 @@ private fun GateWidgetContent(
         val tinyState = resolveTinyTileState(snapshot)
         val tileBg = when (tinyState.style) {
             TinyTileStyle.BUSY -> GlanceTheme.colors.tertiaryContainer
+            TinyTileStyle.OPENED -> GlanceTheme.colors.secondaryContainer
             TinyTileStyle.ACTIVE -> GlanceTheme.colors.primaryContainer
             TinyTileStyle.MUTED -> GlanceTheme.colors.surfaceVariant
         }
         val tileFg = when (tinyState.style) {
             TinyTileStyle.BUSY -> GlanceTheme.colors.onTertiaryContainer
+            TinyTileStyle.OPENED -> GlanceTheme.colors.onSecondaryContainer
             TinyTileStyle.ACTIVE -> GlanceTheme.colors.onPrimaryContainer
             TinyTileStyle.MUTED -> GlanceTheme.colors.onSurfaceVariant
         }
         val action = when {
-            snapshot.busy -> null
+            tinyState.style == TinyTileStyle.BUSY || tinyState.style == TinyTileStyle.OPENED -> null
             !isPreview && snapshot.signedIn && snapshot.canBuzz && snapshot.gatePhone.isNotBlank() -> {
                 actionRunCallback<BuzzGateWidgetAction>(
                     actionParametersOf(
@@ -257,12 +276,19 @@ private fun GateWidgetContent(
             verticalAlignment = Alignment.Vertical.CenterVertically,
             horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
         ) {
-            Image(
-                provider = ImageProvider(R.drawable.ic_widget_lock),
-                contentDescription = tinyState.contentDescription,
-                colorFilter = ColorFilter.tint(tileFg),
-                modifier = GlanceModifier.size(22.dp),
-            )
+            if (tinyState.style == TinyTileStyle.BUSY) {
+                CircularProgressIndicator(
+                    modifier = GlanceModifier.size(22.dp),
+                    color = tileFg,
+                )
+            } else {
+                Image(
+                    provider = ImageProvider(R.drawable.ic_widget_lock),
+                    contentDescription = tinyState.contentDescription,
+                    colorFilter = ColorFilter.tint(tileFg),
+                    modifier = GlanceModifier.size(22.dp),
+                )
+            }
             Spacer(GlanceModifier.height(3.dp))
             Text(
                 text = tinyState.label,

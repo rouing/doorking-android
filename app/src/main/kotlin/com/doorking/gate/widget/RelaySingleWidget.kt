@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
@@ -25,6 +26,7 @@ import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
+import androidx.glance.appwidget.CircularProgressIndicator
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
@@ -64,7 +66,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -91,7 +92,9 @@ class RelaySingleWidget : GlanceAppWidget() {
             val unitCode = prefs[KEY_UNIT_CODE].orEmpty()
             val status = prefs[KEY_STATUS].orEmpty()
             val busy = prefs[KEY_BUSY] ?: false
+            val opened = prefs[KEY_OPENED] ?: false
             val isError = prefs[KEY_IS_ERROR] ?: false
+            val cooldownUntilMs = prefs[KEY_COOLDOWN_UNTIL_MS] ?: 0L
             GlanceTheme {
                 SingleRelayTileContent(
                     gatePhone = gatePhone,
@@ -100,7 +103,9 @@ class RelaySingleWidget : GlanceAppWidget() {
                     unitCode = unitCode,
                     status = status,
                     busy = busy,
+                    opened = opened,
                     isError = isError,
+                    cooldownUntilMs = cooldownUntilMs,
                 )
             }
         }
@@ -116,7 +121,9 @@ class RelaySingleWidget : GlanceAppWidget() {
                     unitCode = "",
                     status = "",
                     busy = false,
+                    opened = false,
                     isError = false,
+                    cooldownUntilMs = 0L,
                     isPreview = true,
                 )
             }
@@ -153,6 +160,8 @@ class RelaySingleWidget : GlanceAppWidget() {
         val KEY_STATUS = stringPreferencesKey("single_status")
         val KEY_BUSY = booleanPreferencesKey("single_busy")
         val KEY_IS_ERROR = booleanPreferencesKey("single_is_error")
+        val KEY_OPENED = booleanPreferencesKey("single_opened")
+        val KEY_COOLDOWN_UNTIL_MS = longPreferencesKey("single_cooldown_until_ms")
 
         suspend fun configureWidget(
             context: Context,
@@ -173,9 +182,44 @@ class RelaySingleWidget : GlanceAppWidget() {
                 prefs[KEY_UNIT_CODE] = unitCode.orEmpty()
                 prefs[KEY_STATUS] = ""
                 prefs[KEY_BUSY] = false
+                prefs[KEY_OPENED] = false
                 prefs[KEY_IS_ERROR] = false
+                prefs[KEY_COOLDOWN_UNTIL_MS] = 0L
             }
             RelaySingleWidget().update(context, glanceId)
+        }
+
+        suspend fun syncCooldownForGate(
+            context: Context,
+            gatePhone: String,
+            cooldownUntilMs: Long,
+        ) {
+            if (gatePhone.isBlank()) return
+            val widget = RelaySingleWidget()
+            val ids = runCatching {
+                GlanceAppWidgetManager(context).getGlanceIds(RelaySingleWidget::class.java)
+            }.onFailure { if (it is CancellationException) throw it }
+                .getOrDefault(emptyList())
+            val normalized = cooldownUntilMs.coerceAtLeast(0L)
+            for (glanceId in ids) {
+                runCatching {
+                    var updated = false
+                    updateAppWidgetState(context, glanceId) { prefs ->
+                        if (prefs[KEY_GATE_PHONE] != gatePhone) return@updateAppWidgetState
+                        val busy = prefs[KEY_BUSY] ?: false
+                        val opened = prefs[KEY_OPENED] ?: false
+                        if (busy || opened) return@updateAppWidgetState
+                        val currentCooldown = prefs[KEY_COOLDOWN_UNTIL_MS] ?: 0L
+                        if (currentCooldown != normalized) {
+                            prefs[KEY_COOLDOWN_UNTIL_MS] = normalized
+                            updated = true
+                        }
+                    }
+                    if (updated) {
+                        widget.update(context, glanceId)
+                    }
+                }.onFailure { if (it is CancellationException) throw it }
+            }
         }
 
         suspend fun clearAll(context: Context) {
@@ -196,14 +240,76 @@ class RelaySingleWidget : GlanceAppWidget() {
                         prefs.remove(KEY_RELAY_NAME)
                         prefs.remove(KEY_UNIT_CODE)
                         prefs[KEY_BUSY] = false
+                        prefs[KEY_OPENED] = false
                         prefs[KEY_STATUS] = ""
                         prefs[KEY_IS_ERROR] = false
+                        prefs[KEY_COOLDOWN_UNTIL_MS] = 0L
                     }
                     widget.update(context, glanceId)
                 }.onFailure { if (it is CancellationException) throw it }
             }
         }
     }
+}
+
+internal enum class SingleTileStyle {
+    UNCONFIGURED,
+    BUSY,
+    OPENED,
+    COOLDOWN,
+    ERROR,
+    READY,
+}
+
+internal data class SingleTileUiState(
+    val style: SingleTileStyle,
+    val displayText: String,
+    val clickable: Boolean,
+)
+
+internal fun resolveSingleTileState(
+    isConfigured: Boolean,
+    relayName: String,
+    status: String,
+    busy: Boolean,
+    opened: Boolean,
+    isError: Boolean,
+    cooldownUntilMs: Long,
+    nowMs: Long = System.currentTimeMillis(),
+): SingleTileUiState = when {
+    !isConfigured -> SingleTileUiState(
+        style = SingleTileStyle.UNCONFIGURED,
+        displayText = "Set up",
+        clickable = true,
+    )
+    busy -> SingleTileUiState(
+        style = SingleTileStyle.BUSY,
+        displayText = status.ifBlank { "Opening…" },
+        clickable = false,
+    )
+    opened -> SingleTileUiState(
+        style = SingleTileStyle.OPENED,
+        displayText = status.ifBlank { "Opened!" },
+        clickable = false,
+    )
+    isError -> SingleTileUiState(
+        style = SingleTileStyle.ERROR,
+        displayText = status.ifBlank { "Failed" },
+        clickable = true,
+    )
+    cooldownUntilMs > nowMs -> {
+        val remainingSec = ((cooldownUntilMs - nowMs + 999L) / 1_000L).coerceAtLeast(1L)
+        SingleTileUiState(
+            style = SingleTileStyle.COOLDOWN,
+            displayText = "Wait ${remainingSec}s",
+            clickable = false,
+        )
+    }
+    else -> SingleTileUiState(
+        style = SingleTileStyle.READY,
+        displayText = status.ifBlank { relayName },
+        clickable = true,
+    )
 }
 
 @Composable
@@ -214,26 +320,47 @@ private fun SingleRelayTileContent(
     unitCode: String,
     status: String,
     busy: Boolean,
+    opened: Boolean,
     isError: Boolean,
+    cooldownUntilMs: Long,
     isPreview: Boolean = false,
 ) {
     val isConfigured = isPreview || gatePhone.isNotBlank()
-    val bg = when {
-        !isConfigured -> GlanceTheme.colors.surfaceVariant
-        isError -> GlanceTheme.colors.errorContainer
-        busy -> GlanceTheme.colors.tertiaryContainer
-        else -> GlanceTheme.colors.primaryContainer
+    val tileState = resolveSingleTileState(
+        isConfigured = isConfigured,
+        relayName = relayName,
+        status = status,
+        busy = busy,
+        opened = opened,
+        isError = isError,
+        cooldownUntilMs = cooldownUntilMs,
+    )
+    val bg = when (tileState.style) {
+        SingleTileStyle.BUSY -> GlanceTheme.colors.tertiaryContainer
+        SingleTileStyle.OPENED -> GlanceTheme.colors.secondaryContainer
+        SingleTileStyle.COOLDOWN -> GlanceTheme.colors.surfaceVariant
+        SingleTileStyle.ERROR -> GlanceTheme.colors.errorContainer
+        SingleTileStyle.READY -> GlanceTheme.colors.primaryContainer
+        SingleTileStyle.UNCONFIGURED -> GlanceTheme.colors.surfaceVariant
     }
-    val fg = when {
-        !isConfigured -> GlanceTheme.colors.onSurfaceVariant
-        isError -> GlanceTheme.colors.onErrorContainer
-        busy -> GlanceTheme.colors.onTertiaryContainer
-        else -> GlanceTheme.colors.onPrimaryContainer
+    val fg = when (tileState.style) {
+        SingleTileStyle.BUSY -> GlanceTheme.colors.onTertiaryContainer
+        SingleTileStyle.OPENED -> GlanceTheme.colors.onSecondaryContainer
+        SingleTileStyle.COOLDOWN -> GlanceTheme.colors.onSurfaceVariant
+        SingleTileStyle.ERROR -> GlanceTheme.colors.onErrorContainer
+        SingleTileStyle.READY -> GlanceTheme.colors.onPrimaryContainer
+        SingleTileStyle.UNCONFIGURED -> GlanceTheme.colors.onSurfaceVariant
     }
-    val displayText = if (!isConfigured) "Set up" else status.ifBlank { relayName }
-    val contentDescription = if (!isConfigured) "Set up Doorking Gate" else "Open $relayName"
+    val contentDescription = when (tileState.style) {
+        SingleTileStyle.UNCONFIGURED -> "Set up Doorking Gate"
+        SingleTileStyle.BUSY -> "Opening $relayName"
+        SingleTileStyle.OPENED -> "$relayName opened"
+        SingleTileStyle.COOLDOWN -> tileState.displayText
+        SingleTileStyle.ERROR -> tileState.displayText
+        SingleTileStyle.READY -> "Open $relayName"
+    }
     val clickAction = when {
-        busy -> null
+        !tileState.clickable -> null
         !isPreview && gatePhone.isNotBlank() -> actionRunCallback<BuzzSingleRelayAction>(
             actionParametersOf(
                 BuzzSingleRelayAction.KEY_PHONE to gatePhone,
@@ -257,15 +384,22 @@ private fun SingleRelayTileContent(
         verticalAlignment = Alignment.Vertical.CenterVertically,
         horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
     ) {
-        Image(
-            provider = ImageProvider(R.drawable.ic_widget_lock),
-            contentDescription = contentDescription,
-            colorFilter = ColorFilter.tint(fg),
-            modifier = GlanceModifier.size(22.dp),
-        )
+        if (tileState.style == SingleTileStyle.BUSY) {
+            CircularProgressIndicator(
+                modifier = GlanceModifier.size(22.dp),
+                color = fg,
+            )
+        } else {
+            Image(
+                provider = ImageProvider(R.drawable.ic_widget_lock),
+                contentDescription = contentDescription,
+                colorFilter = ColorFilter.tint(fg),
+                modifier = GlanceModifier.size(22.dp),
+            )
+        }
         Spacer(GlanceModifier.height(4.dp))
         Text(
-            text = displayText,
+            text = tileState.displayText,
             maxLines = 2,
             style = TextStyle(
                 color = fg,
@@ -296,6 +430,28 @@ class BuzzSingleRelayAction : ActionCallback {
         val relayName = parameters[KEY_RELAY_NAME].orEmpty().ifBlank { "Gate" }
         val unitCode = parameters[KEY_UNIT_CODE].orEmpty()
         if (phone.isBlank() || appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
+
+        var blocked = false
+        val now = System.currentTimeMillis()
+        runCatching {
+            updateAppWidgetState(context, glanceId) { prefs ->
+                val alreadyBusy = prefs[RelaySingleWidget.KEY_BUSY] ?: false
+                val alreadyOpened = prefs[RelaySingleWidget.KEY_OPENED] ?: false
+                val cooldownUntilMs = prefs[RelaySingleWidget.KEY_COOLDOWN_UNTIL_MS] ?: 0L
+                if (alreadyBusy || alreadyOpened || cooldownUntilMs > now) {
+                    blocked = true
+                } else {
+                    prefs[RelaySingleWidget.KEY_BUSY] = true
+                    prefs[RelaySingleWidget.KEY_OPENED] = false
+                    prefs[RelaySingleWidget.KEY_IS_ERROR] = false
+                    prefs[RelaySingleWidget.KEY_STATUS] = "Opening…"
+                }
+            }
+            if (!blocked) {
+                RelaySingleWidget().update(context, glanceId)
+            }
+        }.onFailure { if (it is CancellationException) throw it }
+        if (blocked) return
 
         val req = OneTimeWorkRequestBuilder<BuzzSingleRelayWorker>()
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
@@ -345,55 +501,113 @@ class BuzzSingleRelayWorker(
 
         val manager = GlanceAppWidgetManager(applicationContext)
         val widget = RelaySingleWidget()
+        var clearCooldownInFinally = false
+        var activeCooldownUntilMs = 0L
 
         try {
-            // Update widget to "Opening…" concurrently so the HTTP buzz leaves immediately.
-            val outcome = coroutineScope {
-                val uiJob = launch {
+            val outcome = GateWidgetRepository.buzz(
+                api = app.container.api,
+                gatePhone = phone,
+                relay = relay,
+                relayName = relayName,
+                unitCode = unitCode,
+                noInteractiveStepUp = "1",
+            )
+            when (outcome) {
+                is WidgetBuzzOutcome.Opened -> {
+                    val cooldownSeconds = (outcome.cooldownSeconds ?: 0).coerceAtLeast(0)
+                    val cooldownUntilMs = if (cooldownSeconds > 0) {
+                        System.currentTimeMillis() + cooldownSeconds * 1_000L
+                    } else {
+                        0L
+                    }
+                    activeCooldownUntilMs = cooldownUntilMs
                     runCatching {
-                        val initialGlanceId = manager.getGlanceIdBy(appWidgetId)
-                        updateAppWidgetState(applicationContext, initialGlanceId) { prefs ->
-                            prefs[RelaySingleWidget.KEY_BUSY] = true
+                        val postBuzzId = manager.getGlanceIdBy(appWidgetId)
+                        updateAppWidgetState(applicationContext, postBuzzId) { prefs ->
+                            prefs[RelaySingleWidget.KEY_BUSY] = false
+                            prefs[RelaySingleWidget.KEY_OPENED] = true
                             prefs[RelaySingleWidget.KEY_IS_ERROR] = false
-                            prefs[RelaySingleWidget.KEY_STATUS] = "Opening…"
+                            prefs[RelaySingleWidget.KEY_STATUS] = "Opened!"
+                            prefs[RelaySingleWidget.KEY_COOLDOWN_UNTIL_MS] = cooldownUntilMs
                         }
-                        widget.update(applicationContext, initialGlanceId)
+                        widget.update(applicationContext, postBuzzId)
                     }.onFailure { if (it is CancellationException) throw it }
-                }
-                val buzzResult = GateWidgetRepository.buzz(
-                    api = app.container.api,
-                    gatePhone = phone,
-                    relay = relay,
-                    relayName = relayName,
-                    unitCode = unitCode,
-                    noInteractiveStepUp = "1",
-                )
-                uiJob.join()
-                buzzResult
-            }
-            val (statusText, isError) = when (outcome) {
-                is WidgetBuzzOutcome.Opened -> "Opened!" to false
-                is WidgetBuzzOutcome.Failed -> outcome.message.take(24) to true
-            }
-            runCatching {
-                val postBuzzId = manager.getGlanceIdBy(appWidgetId)
-                updateAppWidgetState(applicationContext, postBuzzId) { prefs ->
-                    prefs[RelaySingleWidget.KEY_BUSY] = false
-                    prefs[RelaySingleWidget.KEY_IS_ERROR] = isError
-                    prefs[RelaySingleWidget.KEY_STATUS] = statusText
-                }
-                widget.update(applicationContext, postBuzzId)
-            }.onFailure { if (it is CancellationException) throw it }
 
-            delay(if (outcome is WidgetBuzzOutcome.Opened) 2_500L else 4_000L)
+                    if (cooldownSeconds > 0) {
+                        GateWidgetUpdater.enqueueSync(
+                            applicationContext,
+                            policy = ExistingWorkPolicy.REPLACE,
+                            delaySeconds = (cooldownSeconds + 1).coerceAtLeast(2).toLong(),
+                            uniqueName = GateWidgetUpdater.WORK_COOLDOWN_SYNC,
+                        )
+                    }
+
+                    delay(OPENED_CONFIRM_MS)
+
+                    val countdownStartMs = System.currentTimeMillis()
+                    if (cooldownUntilMs > countdownStartMs) {
+                        val loopDeadlineMs = minOf(cooldownUntilMs, countdownStartMs + MAX_COUNTDOWN_LOOP_MS)
+                        while (System.currentTimeMillis() < loopDeadlineMs) {
+                            val remainingMs = (cooldownUntilMs - System.currentTimeMillis()).coerceAtLeast(0L)
+                            if (remainingMs <= 0L) break
+                            runCatching {
+                                val tickId = manager.getGlanceIdBy(appWidgetId)
+                                updateAppWidgetState(applicationContext, tickId) { prefs ->
+                                    prefs[RelaySingleWidget.KEY_BUSY] = false
+                                    prefs[RelaySingleWidget.KEY_OPENED] = false
+                                    prefs[RelaySingleWidget.KEY_IS_ERROR] = false
+                                    prefs[RelaySingleWidget.KEY_STATUS] = ""
+                                    prefs[RelaySingleWidget.KEY_COOLDOWN_UNTIL_MS] = cooldownUntilMs
+                                }
+                                widget.update(applicationContext, tickId)
+                            }.onFailure { if (it is CancellationException) throw it }
+                            val stepMs = if (remainingMs <= FAST_COUNTDOWN_THRESHOLD_MS) 1_000L else 2_000L
+                            delay(minOf(stepMs, remainingMs))
+                        }
+                        if (cooldownUntilMs <= loopDeadlineMs) {
+                            clearCooldownInFinally = true
+                            activeCooldownUntilMs = 0L
+                        }
+                    } else {
+                        clearCooldownInFinally = true
+                        activeCooldownUntilMs = 0L
+                    }
+                }
+                is WidgetBuzzOutcome.Failed -> {
+                    runCatching {
+                        val postBuzzId = manager.getGlanceIdBy(appWidgetId)
+                        updateAppWidgetState(applicationContext, postBuzzId) { prefs ->
+                            prefs[RelaySingleWidget.KEY_BUSY] = false
+                            prefs[RelaySingleWidget.KEY_OPENED] = false
+                            prefs[RelaySingleWidget.KEY_IS_ERROR] = true
+                            prefs[RelaySingleWidget.KEY_STATUS] = outcome.message.take(24)
+                        }
+                        widget.update(applicationContext, postBuzzId)
+                    }.onFailure { if (it is CancellationException) throw it }
+                    if (outcome.outcomeCode == "busy") {
+                        GateWidgetUpdater.enqueueSync(applicationContext, ExistingWorkPolicy.KEEP)
+                    }
+                    delay(ERROR_DISPLAY_MS)
+                }
+            }
         } finally {
             withContext(NonCancellable) {
                 runCatching {
                     val resetId = manager.getGlanceIdBy(appWidgetId)
+                    val now = System.currentTimeMillis()
                     updateAppWidgetState(applicationContext, resetId) { prefs ->
                         prefs[RelaySingleWidget.KEY_BUSY] = false
+                        prefs[RelaySingleWidget.KEY_OPENED] = false
                         prefs[RelaySingleWidget.KEY_IS_ERROR] = false
                         prefs[RelaySingleWidget.KEY_STATUS] = ""
+                        when {
+                            clearCooldownInFinally -> prefs[RelaySingleWidget.KEY_COOLDOWN_UNTIL_MS] = 0L
+                            activeCooldownUntilMs > now -> prefs[RelaySingleWidget.KEY_COOLDOWN_UNTIL_MS] = activeCooldownUntilMs
+                            (prefs[RelaySingleWidget.KEY_COOLDOWN_UNTIL_MS] ?: 0L) <= now -> {
+                                prefs[RelaySingleWidget.KEY_COOLDOWN_UNTIL_MS] = 0L
+                            }
+                        }
                     }
                     widget.update(applicationContext, resetId)
                 }.onFailure { if (it is CancellationException) throw it }
@@ -408,6 +622,10 @@ class BuzzSingleRelayWorker(
         const val DATA_RELAY = "relay"
         const val DATA_RELAY_NAME = "relay_name"
         const val DATA_UNIT_CODE = "unit_code"
+        private const val OPENED_CONFIRM_MS = 2_000L
+        private const val ERROR_DISPLAY_MS = 4_000L
+        private const val MAX_COUNTDOWN_LOOP_MS = 90_000L
+        private const val FAST_COUNTDOWN_THRESHOLD_MS = 5_000L
     }
 }
 

@@ -1,1 +1,1 @@
-• Added a "Hardware video decoding" toggle under Account Settings → Video playback (enabled by default with automatic software fallback; disable to prefer software decoding if a device has H.265/H.264 clip playback glitches)
+• Improved 1×1 home-screen gate widgets with instant animated loading feedback on tap, a distinct "Opened!" confirmation state, and live cooldown countdown ("Wait Xs") synced across widgets

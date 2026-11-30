@@ -355,6 +355,236 @@ class GateWidgetRepositoryTest {
         )
         assertEquals(TinyTileStyle.BUSY, busy.style)
         assertEquals("Opening…", busy.label)
+
+        val opened = resolveTinyTileState(
+            GateWidgetSnapshot(
+                signedIn = true,
+                canBuzz = true,
+                statusText = "Opened!",
+                statusTone = GateWidgetSnapshot.TONE_SUCCESS,
+                buzzRelayName = "Main Gate",
+            ),
+        )
+        assertEquals(TinyTileStyle.OPENED, opened.style)
+        assertEquals("Opened!", opened.label)
+
+        val openedByRelayName = resolveTinyTileState(
+            GateWidgetSnapshot(
+                signedIn = true,
+                canBuzz = true,
+                statusText = "Main Gate opened!",
+                statusTone = GateWidgetSnapshot.TONE_SUCCESS,
+                buzzRelayName = "Main Gate",
+            ),
+        )
+        assertEquals(TinyTileStyle.OPENED, openedByRelayName.style)
+        assertEquals("Opened!", openedByRelayName.label)
+
+        val alreadyOpen = resolveTinyTileState(
+            GateWidgetSnapshot(
+                signedIn = true,
+                canBuzz = true,
+                statusText = "Main Gate already open",
+                statusTone = GateWidgetSnapshot.TONE_SUCCESS,
+                buzzRelayName = "Main Gate",
+            ),
+        )
+        assertEquals(TinyTileStyle.OPENED, alreadyOpen.style)
+        assertEquals("Already open", alreadyOpen.label)
+    }
+
+    @Test
+    fun resolveSingleTileStateCoversAllSixStatesAndCooldownRounding() {
+        val now = 100_000L
+
+        // 1. UNCONFIGURED takes highest priority
+        val unconfigured = resolveSingleTileState(
+            isConfigured = false,
+            relayName = "Main Gate",
+            status = "Opening…",
+            busy = true,
+            opened = true,
+            isError = true,
+            cooldownUntilMs = now + 15_000L,
+            nowMs = now,
+        )
+        assertEquals(SingleTileStyle.UNCONFIGURED, unconfigured.style)
+        assertEquals("Set up", unconfigured.displayText)
+        assertTrue(unconfigured.clickable)
+
+        // 2. BUSY overrides opened, error, and cooldown
+        val busyDefault = resolveSingleTileState(
+            isConfigured = true,
+            relayName = "Main Gate",
+            status = "",
+            busy = true,
+            opened = true,
+            isError = true,
+            cooldownUntilMs = now + 15_000L,
+            nowMs = now,
+        )
+        assertEquals(SingleTileStyle.BUSY, busyDefault.style)
+        assertEquals("Opening…", busyDefault.displayText)
+        assertFalse(busyDefault.clickable)
+
+        val busyCustom = resolveSingleTileState(
+            isConfigured = true,
+            relayName = "Main Gate",
+            status = "Connecting…",
+            busy = true,
+            opened = false,
+            isError = false,
+            cooldownUntilMs = 0L,
+            nowMs = now,
+        )
+        assertEquals(SingleTileStyle.BUSY, busyCustom.style)
+        assertEquals("Connecting…", busyCustom.displayText)
+        assertFalse(busyCustom.clickable)
+
+        // 3. OPENED overrides error and active cooldown
+        val openedDefault = resolveSingleTileState(
+            isConfigured = true,
+            relayName = "Main Gate",
+            status = "",
+            busy = false,
+            opened = true,
+            isError = true,
+            cooldownUntilMs = now + 20_000L,
+            nowMs = now,
+        )
+        assertEquals(SingleTileStyle.OPENED, openedDefault.style)
+        assertEquals("Opened!", openedDefault.displayText)
+        assertFalse(openedDefault.clickable)
+
+        // 4. ERROR overrides active cooldown and remains clickable for retry
+        val errorDefault = resolveSingleTileState(
+            isConfigured = true,
+            relayName = "Main Gate",
+            status = "   ",
+            busy = false,
+            opened = false,
+            isError = true,
+            cooldownUntilMs = now + 10_000L,
+            nowMs = now,
+        )
+        assertEquals(SingleTileStyle.ERROR, errorDefault.style)
+        assertEquals("Failed", errorDefault.displayText)
+        assertTrue(errorDefault.clickable)
+
+        val errorCustom = resolveSingleTileState(
+            isConfigured = true,
+            relayName = "Main Gate",
+            status = "Gate busy",
+            busy = false,
+            opened = false,
+            isError = true,
+            cooldownUntilMs = 0L,
+            nowMs = now,
+        )
+        assertEquals(SingleTileStyle.ERROR, errorCustom.style)
+        assertEquals("Gate busy", errorCustom.displayText)
+        assertTrue(errorCustom.clickable)
+
+        // 5. COOLDOWN rounds remaining seconds up cleanly
+        val cooldown1ms = resolveSingleTileState(
+            isConfigured = true,
+            relayName = "Main Gate",
+            status = "",
+            busy = false,
+            opened = false,
+            isError = false,
+            cooldownUntilMs = now + 1L,
+            nowMs = now,
+        )
+        assertEquals(SingleTileStyle.COOLDOWN, cooldown1ms.style)
+        assertEquals("Wait 1s", cooldown1ms.displayText)
+        assertFalse(cooldown1ms.clickable)
+
+        val cooldownExact1s = resolveSingleTileState(
+            isConfigured = true,
+            relayName = "Main Gate",
+            status = "",
+            busy = false,
+            opened = false,
+            isError = false,
+            cooldownUntilMs = now + 1_000L,
+            nowMs = now,
+        )
+        assertEquals(SingleTileStyle.COOLDOWN, cooldownExact1s.style)
+        assertEquals("Wait 1s", cooldownExact1s.displayText)
+        assertFalse(cooldownExact1s.clickable)
+
+        val cooldownCeil2s = resolveSingleTileState(
+            isConfigured = true,
+            relayName = "Main Gate",
+            status = "",
+            busy = false,
+            opened = false,
+            isError = false,
+            cooldownUntilMs = now + 1_001L,
+            nowMs = now,
+        )
+        assertEquals(SingleTileStyle.COOLDOWN, cooldownCeil2s.style)
+        assertEquals("Wait 2s", cooldownCeil2s.displayText)
+        assertFalse(cooldownCeil2s.clickable)
+
+        val cooldown15s = resolveSingleTileState(
+            isConfigured = true,
+            relayName = "Main Gate",
+            status = "",
+            busy = false,
+            opened = false,
+            isError = false,
+            cooldownUntilMs = now + 14_500L,
+            nowMs = now,
+        )
+        assertEquals(SingleTileStyle.COOLDOWN, cooldown15s.style)
+        assertEquals("Wait 15s", cooldown15s.displayText)
+        assertFalse(cooldown15s.clickable)
+
+        // 6. Expired cooldown transitions cleanly to READY
+        val expiredAtBoundary = resolveSingleTileState(
+            isConfigured = true,
+            relayName = "Main Gate",
+            status = "",
+            busy = false,
+            opened = false,
+            isError = false,
+            cooldownUntilMs = now,
+            nowMs = now,
+        )
+        assertEquals(SingleTileStyle.READY, expiredAtBoundary.style)
+        assertEquals("Main Gate", expiredAtBoundary.displayText)
+        assertTrue(expiredAtBoundary.clickable)
+
+        val expiredInPast = resolveSingleTileState(
+            isConfigured = true,
+            relayName = "Main Gate",
+            status = "",
+            busy = false,
+            opened = false,
+            isError = false,
+            cooldownUntilMs = now - 5_000L,
+            nowMs = now,
+        )
+        assertEquals(SingleTileStyle.READY, expiredInPast.style)
+        assertEquals("Main Gate", expiredInPast.displayText)
+        assertTrue(expiredInPast.clickable)
+
+        // 7. READY uses status when provided, otherwise relayName
+        val ready = resolveSingleTileState(
+            isConfigured = true,
+            relayName = "Walk Gate",
+            status = "",
+            busy = false,
+            opened = false,
+            isError = false,
+            cooldownUntilMs = 0L,
+            nowMs = now,
+        )
+        assertEquals(SingleTileStyle.READY, ready.style)
+        assertEquals("Walk Gate", ready.displayText)
+        assertTrue(ready.clickable)
     }
 
     @Test

@@ -58,7 +58,7 @@ class GateQuickWidgetReceiver : GlanceAppWidgetReceiver() {
 
 object GateWidgetUpdater {
     private const val WORK_SYNC = "doorking_widget_sync"
-    private const val WORK_COOLDOWN_SYNC = "doorking_widget_cooldown_sync"
+    internal const val WORK_COOLDOWN_SYNC = "doorking_widget_cooldown_sync"
     private const val WORK_BUZZ = "doorking_widget_buzz"
     private const val PREFS_WIDGET_META = "doorking_widget_meta"
     private const val KEY_PREVIEWS_VERSION_CODE = "previews_version_code"
@@ -97,8 +97,10 @@ object GateWidgetUpdater {
         policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE,
         requireNetwork: Boolean = true,
         delaySeconds: Long = 0L,
+        uniqueName: String? = null,
     ) {
-        val (workName, effectivePolicy) = resolveSyncQueue(delaySeconds, policy)
+        val (resolvedName, effectivePolicy) = resolveSyncQueue(delaySeconds, policy)
+        val workName = uniqueName ?: resolvedName
         val builder = OneTimeWorkRequestBuilder<SyncGateWidgetWorker>()
             .setInputData(workDataOf(DATA_COOLDOWN_FOLLOWUP to (delaySeconds > 0L)))
         if (requireNetwork) {
@@ -178,6 +180,12 @@ object GateWidgetUpdater {
                 )
             }
             GateRelayTileManager.syncVisibleRelays(context, tileConfigs)
+            val cooldownUntilMs = if (!snapshot.canBuzz && snapshot.cooldownSeconds > 0) {
+                System.currentTimeMillis() + snapshot.cooldownSeconds * 1_000L
+            } else {
+                0L
+            }
+            RelaySingleWidget.syncCooldownForGate(context, snapshot.gatePhone, cooldownUntilMs)
         }
         publishWidgetPreviewsOnce(context)
     }
@@ -383,6 +391,12 @@ class BuzzGateWidgetWorker(
                         widget.update(applicationContext, glanceId)
                     }.onFailure { if (it is CancellationException) throw it }
                 }
+                val mirroredCooldownUntilMs = if (remaining > 0) {
+                    System.currentTimeMillis() + remaining * 1_000L
+                } else {
+                    0L
+                }
+                RelaySingleWidget.syncCooldownForGate(applicationContext, phone, mirroredCooldownUntilMs)
                 refreshed = true
                 if (remaining > 0) {
                     GateWidgetUpdater.enqueueSync(
@@ -460,6 +474,24 @@ class BuzzGateWidgetAction : ActionCallback {
         val relay = parameters[KEY_RELAY] ?: 0
         val relayName = parameters[KEY_RELAY_NAME].orEmpty().ifBlank { "Gate" }
         val unitCode = parameters[KEY_UNIT_CODE].orEmpty()
+
+        var alreadyBusy = false
+        runCatching {
+            updateAppWidgetState(context, glanceId) { prefs ->
+                if (prefs[GateQuickWidget.KEY_BUSY] == true) {
+                    alreadyBusy = true
+                } else {
+                    prefs[GateQuickWidget.KEY_BUSY] = true
+                    prefs[GateQuickWidget.KEY_STATUS_TEXT] = "Opening…"
+                    prefs[GateQuickWidget.KEY_STATUS_TONE] = GateWidgetSnapshot.TONE_WARNING
+                }
+            }
+            if (!alreadyBusy) {
+                GateQuickWidget().update(context, glanceId)
+            }
+        }.onFailure { if (it is CancellationException) throw it }
+        if (alreadyBusy) return
+
         GateWidgetUpdater.enqueueBuzz(context, phone, relay, relayName, unitCode)
     }
 
