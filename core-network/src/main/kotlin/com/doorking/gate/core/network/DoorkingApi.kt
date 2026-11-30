@@ -28,7 +28,7 @@ interface DoorkingApi {
     suspend fun signIn(@Body body: LoginRequest): Response<LoginResponse>
 
     @DELETE("api/session")
-    suspend fun signOut(): OkResponse
+    suspend fun signOut(@Query("biometricKeyId") biometricKeyId: String? = null): OkResponse
 
     @PUT("api/session/gate")
     suspend fun openGate(@Body body: OpenGateRequest): OkResponse

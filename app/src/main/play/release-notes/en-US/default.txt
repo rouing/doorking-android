@@ -1,2 +1,1 @@
-• Fixed "Biometric signature verification failed" during fingerprint step-up by binding each hardware Keystore signing key to its unique server key ID, preventing key overwrites on failed or concurrent registrations
-• Serialized biometric key registration after session load and automatically re-register a fresh matching key after passkey confirmation
+• Automatically removes this device's hardware fingerprint step-up key from your account when signing out, preventing duplicate orphaned keys from piling up when you sign back in with a Passkey

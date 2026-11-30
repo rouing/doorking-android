@@ -439,8 +439,9 @@ class SessionBootstrapViewModel(
      */
     suspend fun acceptInvite(serverUrl: String, token: String, password: String): Result<SessionResponse> = runCatching {
         if (!sessionStorage.currentSessionToken().isNullOrBlank()) {
+            val bioKeyId = sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
             runCatching { onBeforeSignOut() }
-            runCatching { api.signOut() }
+            runCatching { api.signOut(bioKeyId) }
             sessionStorage.clearSessionToken()
         }
         sessionStorage.setServerUrl(serverUrl)
@@ -663,8 +664,9 @@ class SessionBootstrapViewModel(
 
     fun signOut() {
         viewModelScope.launch {
+            val bioKeyId = sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
             runCatching { onBeforeSignOut() }
-            runCatching { api.signOut() }
+            runCatching { api.signOut(bioKeyId) }
             sessionStorage.clearSessionToken()
             onWatchSignOut()
             val info = runCatching { api.getSession() }.getOrNull()
