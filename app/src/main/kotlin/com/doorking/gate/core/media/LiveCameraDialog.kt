@@ -281,7 +281,10 @@ fun LiveCameraDialog(
                         }
                     }
                     Surface(
-                        onClick = { highQuality = !highQuality },
+                        onClick = {
+                            currentFrame = null
+                            highQuality = !highQuality
+                        },
                         shape = CircleShape,
                         color = if (highQuality) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
                         contentColor = if (highQuality) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
