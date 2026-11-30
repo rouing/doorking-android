@@ -75,7 +75,7 @@ class GateWidgetRepositoryTest {
                 )
                 request.path == "/api/portal/gates/2145550100/buzz" -> json(
                     200,
-                    """{"ok":true,"alreadyOpen":false}""",
+                    """{"ok":true,"alreadyOpen":false,"cooldownSeconds":20}""",
                 )
                 else -> json(404, """{"error":"not found"}""")
             }
@@ -95,7 +95,9 @@ class GateWidgetRepositoryTest {
 
         val outcome = GateWidgetRepository.buzz(api, "2145550100", 0, "Main Gate", "101")
         assertTrue(outcome is WidgetBuzzOutcome.Opened)
-        assertEquals("Main Gate opened!", (outcome as WidgetBuzzOutcome.Opened).message)
+        val opened = outcome as WidgetBuzzOutcome.Opened
+        assertEquals("Main Gate opened!", opened.message)
+        assertEquals(20, opened.cooldownSeconds)
     }
 
     @Test
@@ -248,7 +250,9 @@ class GateWidgetRepositoryTest {
 
         val outcome = GateWidgetRepository.buzz(api, "2145550100", 0, "Main Gate", "101")
         assertTrue(outcome is WidgetBuzzOutcome.Opened)
-        assertEquals("Main Gate already open", (outcome as WidgetBuzzOutcome.Opened).message)
+        val opened = outcome as WidgetBuzzOutcome.Opened
+        assertEquals("Main Gate already open", opened.message)
+        assertNull(opened.cooldownSeconds)
     }
 
     @Test

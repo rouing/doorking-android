@@ -300,6 +300,11 @@ data class JobDto(
 )
 
 @Serializable
+data class JobEventPayload(
+    val job: JobDto? = null,
+)
+
+@Serializable
 data class RelayDto(
     val relay: Int,
     val code: String = "0",
@@ -441,6 +446,7 @@ data class BuzzRequest(
 data class BuzzResponse(
     val ok: Boolean = true,
     val alreadyOpen: Boolean = false,
+    val cooldownSeconds: Int? = null,
 )
 
 @Serializable

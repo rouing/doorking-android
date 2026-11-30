@@ -5,10 +5,15 @@ import android.app.PendingIntent
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.work.ExistingWorkPolicy
 import com.doorking.gate.DoorkingApp
 import com.doorking.gate.MainActivity
 import com.doorking.gate.R
 import com.doorking.gate.core.network.RegisterFcmRequest
+import com.doorking.gate.tile.GateRelayTileManager
+import com.doorking.gate.widget.GateQuickWidget
+import com.doorking.gate.widget.GateWidgetUpdater
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.CoroutineScope
@@ -16,6 +21,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Receives Firebase Cloud Messaging push alerts and token rotations for `com.doorking.gate`.
@@ -44,6 +51,39 @@ class DoorkingFirebaseMessagingService : FirebaseMessagingService() {
     @SuppressLint("MissingPermission")
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
+
+        if (message.data["type"] == "gate_sync") {
+            val gatePhone = message.data["gatePhone"].orEmpty().filter(Char::isDigit)
+            val app = application as? DoorkingApp
+            if (app != null && app.startupCrash == null) {
+                app.container.gateSyncEvents.tryEmit(gatePhone)
+                runCatching {
+                    runBlocking(Dispatchers.IO) {
+                        withTimeoutOrNull(5_000L) {
+                            val stored = app.container.sessionStorage.awaitLoaded()
+                            if (stored.sessionToken.isNullOrBlank()) return@withTimeoutOrNull
+                            val hasQuickWidget = runCatching {
+                                GlanceAppWidgetManager(this@DoorkingFirebaseMessagingService)
+                                    .getGlanceIds(GateQuickWidget::class.java)
+                                    .isNotEmpty()
+                            }.getOrDefault(false)
+                            val hasTileSlots = if (hasQuickWidget) {
+                                true
+                            } else {
+                                GateRelayTileManager.loadSlots(this@DoorkingFirebaseMessagingService).isNotEmpty()
+                            }
+                            if (hasQuickWidget || hasTileSlots) {
+                                GateWidgetUpdater.enqueueSync(
+                                    applicationContext,
+                                    ExistingWorkPolicy.KEEP,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            return
+        }
 
         if (message.data["type"] == "passkey_approval") {
             val requestId = message.data["requestId"].orEmpty()

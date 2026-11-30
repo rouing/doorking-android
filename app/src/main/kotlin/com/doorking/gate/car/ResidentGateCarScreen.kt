@@ -37,6 +37,7 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var uiState: CarGateUiState = CarGateUiState.Loading
     private var pollJob: Job? = null
+    private var syncJob: Job? = null
     private var consecutiveErrors: Int = 0
 
     init {
@@ -44,15 +45,19 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
             object : DefaultLifecycleObserver {
                 override fun onStart(owner: LifecycleOwner) {
                     refresh()
+                    startSyncObserver()
                 }
 
                 override fun onStop(owner: LifecycleOwner) {
                     pollJob?.cancel()
                     pollJob = null
+                    syncJob?.cancel()
+                    syncJob = null
                 }
 
                 override fun onDestroy(owner: LifecycleOwner) {
                     pollJob?.cancel()
+                    syncJob?.cancel()
                     scope.cancel()
                 }
             },
@@ -241,6 +246,27 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
         }
     }
 
+    private fun startSyncObserver() {
+        syncJob?.cancel()
+        val app = carContext.applicationContext as? DoorkingApp ?: return
+        if (app.startupCrash != null) return
+        syncJob = scope.launch {
+            app.container.gateSyncEvents.collect { gatePhone ->
+                val cur = uiState
+                when (cur) {
+                    is CarGateUiState.Ready -> {
+                        if (cur.buzzingKey == null &&
+                            (gatePhone.isBlank() || cur.relays.any { it.gatePhone == gatePhone })
+                        ) {
+                            refreshStatusesAndApply(cur)
+                        }
+                    }
+                    else -> refresh()
+                }
+            }
+        }
+    }
+
     private suspend fun refreshStatusesAndApply(current: CarGateUiState.Ready) {
         val app = carContext.applicationContext as? DoorkingApp ?: return
         if (app.startupCrash != null) return
@@ -337,15 +363,25 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
                 is CarBuzzResult.Failed -> outcome.message
             }
             CarToast.makeText(carContext, toast, CarToast.LENGTH_LONG).show()
-            val refreshed = withContext(Dispatchers.IO) {
-                CarGateRepository.refreshStatusesOnly(
-                    api = app.container.api,
-                    current = current.copy(buzzingKey = null),
+            if (outcome is CarBuzzResult.Opened && outcome.cooldownSeconds != null) {
+                uiState = CarGateRepository.applyBuzzCooldown(
+                    current = current,
+                    gatePhone = tile.gatePhone,
+                    cooldownSeconds = outcome.cooldownSeconds,
                 )
+                invalidate()
+                startPolling()
+            } else {
+                val refreshed = withContext(Dispatchers.IO) {
+                    CarGateRepository.refreshStatusesOnly(
+                        api = app.container.api,
+                        current = current.copy(buzzingKey = null),
+                    )
+                }
+                uiState = refreshed
+                invalidate()
+                startPolling()
             }
-            uiState = refreshed
-            invalidate()
-            startPolling()
         }
     }
 

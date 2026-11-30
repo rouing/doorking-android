@@ -6,6 +6,7 @@ import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BuzzRequest
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.PortalStatusReply
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -38,7 +39,10 @@ sealed interface CarGateUiState {
 }
 
 sealed interface CarBuzzResult {
-    data class Opened(val message: String) : CarBuzzResult
+    data class Opened(
+        val message: String,
+        val cooldownSeconds: Int? = null,
+    ) : CarBuzzResult
     data object RequiresPhonePasskey : CarBuzzResult
     data class Failed(val message: String) : CarBuzzResult
 }
@@ -71,10 +75,16 @@ object CarGateRepository {
         }
 
         val candidatePhones = linkedSetOf<String>()
-        session.gate?.phoneNumber?.takeIf { it.isNotBlank() }?.let(candidatePhones::add)
+        val sessionGatePhone = session.gate?.phoneNumber?.takeIf { it.isNotBlank() }
+        sessionGatePhone?.let(candidatePhones::add)
         stored.lastGatePhone?.takeIf { it.isNotBlank() }?.let(candidatePhones::add)
-        runCatching { api.listGates().gates }.getOrNull()?.forEach { gate ->
-            if (gate.phoneNumber.isNotBlank()) candidatePhones.add(gate.phoneNumber)
+        if (!(session.isResidentOnly && sessionGatePhone != null)) {
+            runCatching { api.listGates().gates }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
+                ?.forEach { gate ->
+                    if (gate.phoneNumber.isNotBlank()) candidatePhones.add(gate.phoneNumber)
+                }
         }
 
         if (candidatePhones.isEmpty()) {
@@ -86,12 +96,23 @@ object CarGateRepository {
         val perGateResults = coroutineScope {
             candidatePhones.map { phone ->
                 async {
-                    val portalMe = runCatching { api.getPortalMe(phone) }.getOrNull() ?: return@async null
-                    if (!portalMe.portal.buzzEnabled || portalMe.portal.buzzRelayLabels.isEmpty()) {
+                    val (portalMe, status) = coroutineScope {
+                        val meDeferred = async {
+                            runCatching { api.getPortalMe(phone) }
+                                .onFailure { if (it is CancellationException) throw it }
+                                .getOrNull()
+                        }
+                        val statusDeferred = async {
+                            runCatching { api.getPortalStatus(phone) }
+                                .onFailure { if (it is CancellationException) throw it }
+                                .getOrNull()
+                        }
+                        meDeferred.await() to statusDeferred.await()
+                    }
+                    if (portalMe == null || !portalMe.portal.buzzEnabled || portalMe.portal.buzzRelayLabels.isEmpty()) {
                         return@async null
                     }
                     val gateName = portalMe.gate.siteName.ifBlank { phone }
-                    val status = runCatching { api.getPortalStatus(phone) }.getOrNull()
                     val resolved = resolveTileStatus(portalMe.portal.requirePasskeyForBuzz, status)
                     val gateTiles = portalMe.portal.buzzRelayLabels.map { relay ->
                         CarRelayTile(
@@ -183,6 +204,30 @@ object CarGateRepository {
         return current.copy(relays = updated)
     }
 
+    /**
+     * Applies the post-buzz cooldown returned by `POST /api/portal/gates/{phone}/buzz` directly
+     * to every relay tile on [gatePhone] and clears `buzzingKey` without waiting on an extra
+     * `GET /status` round-trip.
+     */
+    fun applyBuzzCooldown(
+        current: CarGateUiState.Ready,
+        gatePhone: String,
+        cooldownSeconds: Int,
+    ): CarGateUiState.Ready {
+        val status = PortalStatusReply(available = true, cooldownSeconds = cooldownSeconds.coerceAtLeast(0))
+        val updated = current.relays.map { tile ->
+            if (tile.gatePhone != gatePhone) return@map tile
+            val resolved = resolveTileStatus(tile.requirePasskey, status)
+            tile.copy(
+                statusText = resolved.statusText,
+                canBuzz = resolved.canBuzz,
+                isBusy = resolved.isBusy,
+                cooldownSeconds = resolved.cooldownSeconds,
+            )
+        }
+        return current.copy(relays = updated, buzzingKey = null)
+    }
+
     private data class TileStatus(
         val statusText: String,
         val canBuzz: Boolean,
@@ -236,12 +281,15 @@ object CarGateRepository {
                 }
                 return CarBuzzResult.Failed(parsed?.error ?: "Failed (HTTP ${res.code()})")
             }
-            val alreadyOpen = res.body()?.alreadyOpen == true
+            val body = res.body()
+            val alreadyOpen = body?.alreadyOpen == true
             val label = tile.relayName
             CarBuzzResult.Opened(
-                if (alreadyOpen) "$label is already open" else "$label opened",
+                message = if (alreadyOpen) "$label is already open" else "$label opened",
+                cooldownSeconds = body?.cooldownSeconds?.coerceAtLeast(0),
             )
         }.getOrElse { err ->
+            if (err is CancellationException) throw err
             CarBuzzResult.Failed(ApiClientFactory.parseErrorMessage(err))
         }
     }

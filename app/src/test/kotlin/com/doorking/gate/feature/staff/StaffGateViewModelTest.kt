@@ -3,7 +3,10 @@ package com.doorking.gate.feature.staff
 import androidx.lifecycle.viewModelScope
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthEventBus
+import com.doorking.gate.core.network.GateEventStream
+import com.doorking.gate.core.network.GateStreamEvent
 import com.doorking.gate.core.network.JobDto
+import com.doorking.gate.core.network.PortalStatusReply
 import com.doorking.gate.core.network.ResidentRowDto
 import com.doorking.gate.core.network.TransactionRowDto
 import com.doorking.gate.fakes.FakeSessionStorage
@@ -12,7 +15,13 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -28,7 +37,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -400,5 +411,151 @@ class StaffGateViewModelTest {
         val paginated = withTimeout(5_000) { vm.uiState.first { it.txNextBefore == null && !it.loadingOlderTx } }
         assertEquals(7, paginated.transactions.size)
         assertEquals(3, paginated.visibleTransactions.size)
+    }
+
+    @Test
+    fun sseStreamsJobProgressTriggersReloadOnDoneAndCancelsWhenInactive() = runBlocking {
+        val residentsCalls = AtomicInteger(0)
+        val jobCalls = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/gates/2145550100/residents" -> {
+                    residentsCalls.incrementAndGet()
+                    json(200, """{"rows":[{"directoryCode":"101","name":"Alice","type":"Resident"}],"cache":{"exists":true,"edited":false,"conflicts":[]}}""")
+                }
+                request.path!!.startsWith("/api/gates/2145550100/data") -> json(
+                    200,
+                    """{"transactions":{"updated":"2026-11-24T12:00:00Z","rows":[],"next":null}}""",
+                )
+                request.path == "/api/gates/2145550100/prefs" -> json(200, """{}""")
+                request.path == "/api/gates/2145550100/cameras" -> json(200, """{"settings":null}""")
+                request.path == "/api/gates/2145550100/snapshots" -> json(200, """{"snapshots":{}}""")
+                request.path == "/api/gates/2145550100/job" -> {
+                    jobCalls.incrementAndGet()
+                    json(200, """{"state":"idle","log":[]}""")
+                }
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+
+        val sseFlow = MutableSharedFlow<GateStreamEvent>(extraBufferCapacity = 8)
+        val sseSubscribed = AtomicBoolean(false)
+        val sseCancelled = AtomicBoolean(false)
+        val fakeSse = object : GateEventStream {
+            override fun streamGateEvents(phone: String): Flow<GateStreamEvent> = sseFlow
+                .onStart { sseSubscribed.set(true) }
+                .onCompletion { sseCancelled.set(true) }
+
+            override fun streamPortalEvents(phone: String): Flow<PortalStatusReply> = emptyFlow()
+        }
+
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"8".repeat(64)}")
+        val api = ApiClientFactory.createApi(
+            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+            baseUrl = "$baseUrl/",
+        )
+
+        val vm = StaffGateViewModel(
+            gatePhone = "2145550100",
+            api = api,
+            sessionStorage = storage,
+            sseClient = fakeSse,
+            pollIntervalMs = 20L,
+            sseReconnectBaseMs = 50L,
+        ).also { activeViewModels += it }
+
+        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+        withTimeout(5_000) {
+            while (!sseSubscribed.get()) delay(10L)
+        }
+        assertEquals(1, residentsCalls.get())
+        assertEquals(1, jobCalls.get())
+
+        // Emit running job update via SSE -> uiState.job updates immediately without polling /job.
+        sseFlow.tryEmit(
+            GateStreamEvent.JobUpdate(
+                JobDto(state = "running", what = "residents", log = listOf("Receive: 55% complete")),
+            ),
+        )
+        val running = withTimeout(5_000) { vm.uiState.first { it.job?.state == "running" } }
+        assertEquals("Receive: 55% complete", running.job?.log?.lastOrNull())
+        delay(80L)
+        assertEquals(1, jobCalls.get())
+
+        // Transition running -> done via SSE -> triggers loadAll(initial = false).
+        sseFlow.tryEmit(
+            GateStreamEvent.JobUpdate(
+                JobDto(state = "done", what = "residents", log = listOf("Session Complete: Success")),
+            ),
+        )
+        withTimeout(5_000) {
+            while (residentsCalls.get() < 2) delay(10L)
+        }
+        assertEquals(2, residentsCalls.get())
+
+        // setActive(false) cancels SSE immediately.
+        vm.setActive(false)
+        withTimeout(5_000) {
+            while (!sseCancelled.get()) delay(10L)
+        }
+        assertTrue(sseCancelled.get())
+    }
+
+    @Test
+    fun sseDisconnectFallsBackToJobPollingDuringRunningJob() = runBlocking {
+        val jobCalls = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/gates/2145550100/residents" -> json(
+                    200,
+                    """{"rows":[],"cache":{"exists":true,"edited":false,"conflicts":[]}}""",
+                )
+                request.path!!.startsWith("/api/gates/2145550100/data") -> json(
+                    200,
+                    """{"transactions":{"updated":"2026-11-24T12:00:00Z","rows":[],"next":null}}""",
+                )
+                request.path == "/api/gates/2145550100/prefs" -> json(200, """{}""")
+                request.path == "/api/gates/2145550100/cameras" -> json(200, """{"settings":null}""")
+                request.path == "/api/gates/2145550100/snapshots" -> json(200, """{"snapshots":{}}""")
+                request.path == "/api/gates/2145550100/job" -> {
+                    val n = jobCalls.incrementAndGet()
+                    if (n <= 2) {
+                        json(200, """{"state":"running","what":"residents","log":["Working…"]}""")
+                    } else {
+                        json(200, """{"state":"done","what":"residents","log":["Session Complete: Success"]}""")
+                    }
+                }
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+
+        val failingSse = object : GateEventStream {
+            override fun streamGateEvents(phone: String): Flow<GateStreamEvent> = flow {
+                throw IOException("SSE down")
+            }
+
+            override fun streamPortalEvents(phone: String): Flow<PortalStatusReply> = emptyFlow()
+        }
+
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"9".repeat(64)}")
+        val api = ApiClientFactory.createApi(
+            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+            baseUrl = "$baseUrl/",
+        )
+
+        val vm = StaffGateViewModel(
+            gatePhone = "2145550100",
+            api = api,
+            sessionStorage = storage,
+            sseClient = failingSse,
+            pollIntervalMs = 20L,
+            sseReconnectBaseMs = 5_000L,
+        ).also { activeViewModels += it }
+
+        val completed = withTimeout(5_000) { vm.uiState.first { !it.loading && it.job?.state == "done" } }
+        assertEquals("done", completed.job?.state)
+        assertTrue(jobCalls.get() >= 3)
     }
 }

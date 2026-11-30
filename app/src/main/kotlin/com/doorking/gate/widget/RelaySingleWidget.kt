@@ -64,6 +64,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -334,29 +335,33 @@ class BuzzSingleRelayWorker(
         }
 
         val manager = GlanceAppWidgetManager(applicationContext)
-        val initialGlanceId = runCatching { manager.getGlanceIdBy(appWidgetId) }
-            .onFailure { if (it is CancellationException) throw it }
-            .getOrNull() ?: return Result.failure()
         val widget = RelaySingleWidget()
 
-        runCatching {
-            updateAppWidgetState(applicationContext, initialGlanceId) { prefs ->
-                prefs[RelaySingleWidget.KEY_BUSY] = true
-                prefs[RelaySingleWidget.KEY_IS_ERROR] = false
-                prefs[RelaySingleWidget.KEY_STATUS] = "Opening…"
-            }
-            widget.update(applicationContext, initialGlanceId)
-        }.onFailure { if (it is CancellationException) throw it }
-
         try {
-            val outcome = GateWidgetRepository.buzz(
-                api = app.container.api,
-                gatePhone = phone,
-                relay = relay,
-                relayName = relayName,
-                unitCode = unitCode,
-                noInteractiveStepUp = "1",
-            )
+            // Update widget to "Opening…" concurrently so the HTTP buzz leaves immediately.
+            val outcome = coroutineScope {
+                val uiJob = launch {
+                    runCatching {
+                        val initialGlanceId = manager.getGlanceIdBy(appWidgetId)
+                        updateAppWidgetState(applicationContext, initialGlanceId) { prefs ->
+                            prefs[RelaySingleWidget.KEY_BUSY] = true
+                            prefs[RelaySingleWidget.KEY_IS_ERROR] = false
+                            prefs[RelaySingleWidget.KEY_STATUS] = "Opening…"
+                        }
+                        widget.update(applicationContext, initialGlanceId)
+                    }.onFailure { if (it is CancellationException) throw it }
+                }
+                val buzzResult = GateWidgetRepository.buzz(
+                    api = app.container.api,
+                    gatePhone = phone,
+                    relay = relay,
+                    relayName = relayName,
+                    unitCode = unitCode,
+                    noInteractiveStepUp = "1",
+                )
+                uiJob.join()
+                buzzResult
+            }
             val (statusText, isError) = when (outcome) {
                 is WidgetBuzzOutcome.Opened -> "Opened!" to false
                 is WidgetBuzzOutcome.Failed -> outcome.message.take(24) to true
@@ -371,7 +376,7 @@ class BuzzSingleRelayWorker(
                 widget.update(applicationContext, postBuzzId)
             }.onFailure { if (it is CancellationException) throw it }
 
-            delay(4_000L)
+            delay(if (outcome is WidgetBuzzOutcome.Opened) 2_500L else 4_000L)
         } finally {
             withContext(NonCancellable) {
                 runCatching {

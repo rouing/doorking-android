@@ -20,6 +20,7 @@ import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthEventBus
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.DoorkingAuthInterceptor
+import com.doorking.gate.core.network.GateSseClient
 import com.doorking.gate.core.push.FirebaseHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +39,7 @@ class AppContainer(context: Context) {
     val ssoCallbacks = MutableSharedFlow<Uri>(replay = 1, extraBufferCapacity = 2)
     val inviteLinks = MutableSharedFlow<Uri>(replay = 1, extraBufferCapacity = 2)
     val passkeyApprovalRequests = MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 4)
+    val gateSyncEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val passkeyAuthenticator: PasskeyAuthenticator = AndroidPasskeyManager()
     val stepUpCoordinator = UiStepUpCoordinator()
     val authInterceptor = DoorkingAuthInterceptor(
@@ -71,6 +73,10 @@ class AppContainer(context: Context) {
             sessionStorage = sessionStorage,
             authEvents = authEvents,
         )
+    }
+
+    val gateSseClient: GateSseClient by lazy {
+        GateSseClient(baseClient = mediaOkHttpClient)
     }
 
     val cameraTestApi: DoorkingApi by lazy {

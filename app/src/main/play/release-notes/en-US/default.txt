@@ -1,5 +1,5 @@
-• Faster cold startup, smoother scrolling & dark-mode launch screen
-• Smarter widget cooldown recovery, instant offline Refresh feedback & offline sign-out clearing
-• Stricter opt-in push notifications & faster camera/video playback with less battery use
+• Much faster 1-tap gate opening on home-screen widgets, Quick Settings tiles & Android Auto
+• Real-time live progress ("Waiting… %") while the app is open with zero tight polling
+• Background silent sync keeps widgets, Quick Settings tiles & Android Auto fresh without draining battery
 • Full Dahua P2P Camera settings & live test inside System Settings
 • History-based Back navigation returning to your last visited page across Staff & Resident views

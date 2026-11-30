@@ -38,7 +38,10 @@ data class GateWidgetSnapshot(
 }
 
 sealed interface WidgetBuzzOutcome {
-    data class Opened(val message: String) : WidgetBuzzOutcome
+    data class Opened(
+        val message: String,
+        val cooldownSeconds: Int? = null,
+    ) : WidgetBuzzOutcome
     data class Failed(val message: String) : WidgetBuzzOutcome
 }
 
@@ -169,8 +172,12 @@ object GateWidgetRepository {
                 }.getOrNull() ?: "Failed (HTTP ${res.code()})"
                 WidgetBuzzOutcome.Failed(msg)
             } else {
-                val alreadyOpen = res.body()?.alreadyOpen == true
-                WidgetBuzzOutcome.Opened(if (alreadyOpen) "$relayName already open" else "$relayName opened!")
+                val body = res.body()
+                val alreadyOpen = body?.alreadyOpen == true
+                WidgetBuzzOutcome.Opened(
+                    message = if (alreadyOpen) "$relayName already open" else "$relayName opened!",
+                    cooldownSeconds = body?.cooldownSeconds?.coerceAtLeast(0),
+                )
             }
         } catch (ce: CancellationException) {
             throw ce

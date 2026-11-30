@@ -74,7 +74,9 @@ class DoorkingAuthInterceptor(
         val builder = rewritten.newBuilder()
             .removeHeader(HEADER_EXPLICIT_URL)
             .removeHeader(HEADER_NO_INTERACTIVE_STEP_UP)
-            .header("Accept", "application/json")
+        if (original.header("Accept") == null) {
+            builder.header("Accept", "application/json")
+        }
 
         val shouldAttachBearer = original.header("Authorization") == null &&
             !token.isNullOrBlank() &&

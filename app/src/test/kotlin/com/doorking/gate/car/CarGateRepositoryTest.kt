@@ -16,6 +16,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
+import java.util.concurrent.atomic.AtomicInteger
+
 class CarGateRepositoryTest {
     private lateinit var server: MockWebServer
 
@@ -55,50 +57,52 @@ class CarGateRepositoryTest {
     }
 
     @Test
-    fun residentWithMultipleRelaysReturnsReadyTilesAndBuzzes() = runTest {
-        server.enqueue(
-            json(
-                """
-                {
-                  "loggedIn": true,
-                  "user": "jordan@example.com",
-                  "isResidentOnly": true,
-                  "hasPortalUnit": true,
-                  "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Condos", "role": "resident" }
+    fun residentWithMultipleRelaysSkipsListGatesAndReturnsReadyTilesAndBuzzCooldown() = runTest {
+        val listGatesCalls = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/session" -> json(
+                    """
+                    {
+                      "loggedIn": true,
+                      "user": "jordan@example.com",
+                      "isResidentOnly": true,
+                      "hasPortalUnit": true,
+                      "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Condos", "role": "resident" }
+                    }
+                    """.trimIndent(),
+                )
+                "/api/gates" -> {
+                    listGatesCalls.incrementAndGet()
+                    json("""{"gates":[{"phoneNumber":"2145550100","siteName":"Oakridge Condos","role":"resident"}]}""")
                 }
-                """.trimIndent(),
-            ),
-        )
-        server.enqueue(
-            json(
-                """{"gates":[{"phoneNumber":"2145550100","siteName":"Oakridge Condos","role":"resident"}]}""",
-            ),
-        )
-        server.enqueue(
-            json(
-                """
-                {
-                  "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Condos" },
-                  "unit": { "directoryCode": "101", "name": "Jordan Rivera" },
-                  "portal": {
-                    "enabled": true,
-                    "buzzEnabled": true,
-                    "buzzRelays": [0, 2],
-                    "buzzRelayLabels": [
-                      { "relay": 0, "name": "Main Gate" },
-                      { "relay": 2, "name": "Walk Gate" }
-                    ]
-                  },
-                  "reroll": { "usedToday": 0, "maxPerDay": 1, "remainingToday": 1 }
-                }
-                """.trimIndent(),
-            ),
-        )
-        server.enqueue(json("""{"available":true,"cooldownSeconds":0}"""))
-        server.enqueue(json("""{"ok":true,"alreadyOpen":false}"""))
+                "/api/portal/gates/2145550100/me" -> json(
+                    """
+                    {
+                      "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Condos" },
+                      "unit": { "directoryCode": "101", "name": "Jordan Rivera" },
+                      "portal": {
+                        "enabled": true,
+                        "buzzEnabled": true,
+                        "buzzRelays": [0, 2],
+                        "buzzRelayLabels": [
+                          { "relay": 0, "name": "Main Gate" },
+                          { "relay": 2, "name": "Walk Gate" }
+                        ]
+                      },
+                      "reroll": { "usedToday": 0, "maxPerDay": 1, "remainingToday": 1 }
+                    }
+                    """.trimIndent(),
+                )
+                "/api/portal/gates/2145550100/status" -> json("""{"available":true,"cooldownSeconds":0}""")
+                "/api/portal/gates/2145550100/buzz" -> json("""{"ok":true,"alreadyOpen":false,"cooldownSeconds":25}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
 
         val (storage, api) = createClient()
         val state = CarGateRepository.fetchState(storage, api) as CarGateUiState.Ready
+        assertEquals(0, listGatesCalls.get())
         assertEquals("Oakridge Condos", state.title)
         assertFalse(state.multipleGates)
         assertEquals(2, state.relays.size)
@@ -107,7 +111,61 @@ class CarGateRepositoryTest {
         assertEquals("Walk Gate", state.relays[1].relayName)
 
         val buzz = CarGateRepository.buzz(api, state.relays[0])
-        assertEquals(CarBuzzResult.Opened("Main Gate opened"), buzz)
+        assertEquals(CarBuzzResult.Opened("Main Gate opened", cooldownSeconds = 25), buzz)
+    }
+
+    @Test
+    fun applyBuzzCooldownUpdatesGateTilesLocallyAndClearsBuzzingKey() {
+        val current = CarGateUiState.Ready(
+            title = "Doorking Gate",
+            multipleGates = true,
+            buzzingKey = "2145550100:0",
+            relays = listOf(
+                CarRelayTile(
+                    key = "2145550100:0",
+                    gatePhone = "2145550100",
+                    gateName = "Oakridge Condos",
+                    unitCode = "101",
+                    relay = 0,
+                    relayName = "Main Gate",
+                    statusText = "Tap to open",
+                    canBuzz = true,
+                    requirePasskey = false,
+                ),
+                CarRelayTile(
+                    key = "2145550100:2",
+                    gatePhone = "2145550100",
+                    gateName = "Oakridge Condos",
+                    unitCode = "101",
+                    relay = 2,
+                    relayName = "Walk Gate",
+                    statusText = "Tap to open",
+                    canBuzz = true,
+                    requirePasskey = false,
+                ),
+                CarRelayTile(
+                    key = "2145550200:0",
+                    gatePhone = "2145550200",
+                    gateName = "West Annex",
+                    unitCode = "202",
+                    relay = 0,
+                    relayName = "North Entry",
+                    statusText = "Tap to open",
+                    canBuzz = true,
+                    requirePasskey = false,
+                ),
+            ),
+        )
+
+        val updated = CarGateRepository.applyBuzzCooldown(current, "2145550100", 22)
+        assertEquals(null, updated.buzzingKey)
+        assertEquals("Wait 22s", updated.relays[0].statusText)
+        assertFalse(updated.relays[0].canBuzz)
+        assertEquals(22, updated.relays[0].cooldownSeconds)
+        assertEquals("Wait 22s", updated.relays[1].statusText)
+        assertEquals(22, updated.relays[1].cooldownSeconds)
+        assertEquals("Tap to open", updated.relays[2].statusText)
+        assertTrue(updated.relays[2].canBuzz)
     }
 
     @Test
@@ -129,38 +187,38 @@ class CarGateRepositoryTest {
 
     @Test
     fun cooldownStateMarksTileNonBuzzable() = runTest {
-        server.enqueue(
-            json(
-                """
-                {
-                  "loggedIn": true,
-                  "user": "jordan@example.com",
-                  "isResidentOnly": true,
-                  "hasPortalUnit": true,
-                  "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Condos", "role": "resident" }
-                }
-                """.trimIndent(),
-            ),
-        )
-        server.enqueue(json("""{"gates":[]}"""))
-        server.enqueue(
-            json(
-                """
-                {
-                  "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Condos" },
-                  "unit": { "directoryCode": "101", "name": "Jordan Rivera" },
-                  "portal": {
-                    "enabled": true,
-                    "buzzEnabled": true,
-                    "buzzRelays": [0],
-                    "buzzRelayLabels": [{ "relay": 0, "name": "Main Gate" }]
-                  },
-                  "reroll": { "usedToday": 0, "maxPerDay": 1, "remainingToday": 1 }
-                }
-                """.trimIndent(),
-            ),
-        )
-        server.enqueue(json("""{"available":true,"cooldownSeconds":18}"""))
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/session" -> json(
+                    """
+                    {
+                      "loggedIn": true,
+                      "user": "jordan@example.com",
+                      "isResidentOnly": true,
+                      "hasPortalUnit": true,
+                      "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Condos", "role": "resident" }
+                    }
+                    """.trimIndent(),
+                )
+                "/api/portal/gates/2145550100/me" -> json(
+                    """
+                    {
+                      "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Condos" },
+                      "unit": { "directoryCode": "101", "name": "Jordan Rivera" },
+                      "portal": {
+                        "enabled": true,
+                        "buzzEnabled": true,
+                        "buzzRelays": [0],
+                        "buzzRelayLabels": [{ "relay": 0, "name": "Main Gate" }]
+                      },
+                      "reroll": { "usedToday": 0, "maxPerDay": 1, "remainingToday": 1 }
+                    }
+                    """.trimIndent(),
+                )
+                "/api/portal/gates/2145550100/status" -> json("""{"available":true,"cooldownSeconds":18}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
 
         val (storage, api) = createClient()
         val state = CarGateRepository.fetchState(storage, api) as CarGateUiState.Ready

@@ -3,13 +3,22 @@ package com.doorking.gate.feature.portal
 import androidx.lifecycle.viewModelScope
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthEventBus
+import com.doorking.gate.core.network.GateEventStream
+import com.doorking.gate.core.network.GateStreamEvent
+import com.doorking.gate.core.network.PortalStatusReply
 import com.doorking.gate.fakes.FakeSessionStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -20,10 +29,13 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
@@ -252,6 +264,148 @@ class ResidentPortalViewModelTest {
         delay(100L)
         assertEquals(idleCalls, statusCalls.get())
 
+        vm.setStatusPollingEnabled(false)
+    }
+
+    @Test
+    fun sseStreamsPortalStatusLiveWithoutPollingAndCancelsOnDisable() = runBlocking {
+        val statusCalls = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
+                    200,
+                    """
+                    {
+                      "gate":{"phoneNumber":"2145550100","siteName":"Oakridge Estates","adminPhone":"2145550199","grantAccessDigit":"9"},
+                      "units":[{"directoryCode":"101","name":"Smith"}],
+                      "unit":{"directoryCode":"101","name":"Smith","phone":"2145550177","entryCode":"4821","hidden":false,"cards":[],"email":"smith@unit.test"},
+                      "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"pulseSeconds":2,"maxRerollsPerDay":1,"allowRequests":true,"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},
+                      "reroll":{"usedToday":0,"maxPerDay":1,"remainingToday":1,"pendingSend":false,"nextScheduledSend":null}
+                    }
+                    """.trimIndent(),
+                )
+                request.path == "/api/portal/gates/2145550100/status" -> {
+                    statusCalls.incrementAndGet()
+                    json(200, """{"available":true,"cooldownSeconds":0}""")
+                }
+                request.path!!.startsWith("/api/portal/gates/2145550100/activity") -> json(200, """{"rows":[],"showSnapshots":false}""")
+                request.path == "/api/portal/gates/2145550100/requests" -> json(200, """{"requests":[]}""")
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+
+        val sseFlow = MutableSharedFlow<PortalStatusReply>(extraBufferCapacity = 8)
+        val sseSubscribed = AtomicBoolean(false)
+        val sseCancelled = AtomicBoolean(false)
+        val fakeSse = object : GateEventStream {
+            override fun streamGateEvents(phone: String): Flow<GateStreamEvent> = emptyFlow()
+            override fun streamPortalEvents(phone: String): Flow<PortalStatusReply> = sseFlow
+                .onStart { sseSubscribed.set(true) }
+                .onCompletion { sseCancelled.set(true) }
+        }
+
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"8".repeat(64)}")
+        val api = ApiClientFactory.createApi(
+            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+            baseUrl = "$baseUrl/",
+        )
+
+        val vm = ResidentPortalViewModel(
+            gatePhone = "2145550100",
+            api = api,
+            sseClient = fakeSse,
+            pollIntervalMs = 20L,
+            cooldownTickMs = 30L,
+            cooldownResyncIntervalMs = 50L,
+            sseReconnectBaseMs = 50L,
+        ).also { activeViewModels += it }
+        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+        assertEquals(1, statusCalls.get())
+
+        vm.setStatusPollingEnabled(true)
+        withTimeout(5_000) {
+            while (!sseSubscribed.get()) delay(10L)
+        }
+
+        sseFlow.tryEmit(PortalStatusReply(available = false, busyReason = "pulling", percent = 65, phase = "Receive", cooldownSeconds = 0))
+        val busy = withTimeout(5_000) { vm.uiState.first { !it.status.available && it.status.percent == 65 } }
+        assertFalse(busy.status.available)
+
+        sseFlow.tryEmit(PortalStatusReply(available = true, cooldownSeconds = 3))
+        val ready = withTimeout(5_000) { vm.uiState.first { it.status.available && it.status.cooldownSeconds == 0 } }
+        assertEquals(0, ready.status.cooldownSeconds)
+
+        // Zero fallback /status polling calls happened while SSE was live.
+        delay(80L)
+        assertEquals(1, statusCalls.get())
+
+        vm.setStatusPollingEnabled(false)
+        withTimeout(5_000) {
+            while (!sseCancelled.get()) delay(10L)
+        }
+        assertTrue(sseCancelled.get())
+    }
+
+    @Test
+    fun sseDisconnectFallsBackToStatusPollingWhenBusy() = runBlocking {
+        val statusCalls = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
+                    200,
+                    """
+                    {
+                      "gate":{"phoneNumber":"2145550100","siteName":"Oakridge Estates","adminPhone":"2145550199","grantAccessDigit":"9"},
+                      "units":[{"directoryCode":"101","name":"Smith"}],
+                      "unit":{"directoryCode":"101","name":"Smith","phone":"2145550177","entryCode":"4821","hidden":false,"cards":[],"email":"smith@unit.test"},
+                      "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"pulseSeconds":2,"maxRerollsPerDay":1,"allowRequests":true,"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},
+                      "reroll":{"usedToday":0,"maxPerDay":1,"remainingToday":1,"pendingSend":false,"nextScheduledSend":null}
+                    }
+                    """.trimIndent(),
+                )
+                request.path == "/api/portal/gates/2145550100/status" -> {
+                    val n = statusCalls.incrementAndGet()
+                    if (n == 1) {
+                        json(200, """{"available":false,"busyReason":"pulling","percent":30,"cooldownSeconds":0}""")
+                    } else {
+                        json(200, """{"available":true,"cooldownSeconds":0}""")
+                    }
+                }
+                request.path!!.startsWith("/api/portal/gates/2145550100/activity") -> json(200, """{"rows":[],"showSnapshots":false}""")
+                request.path == "/api/portal/gates/2145550100/requests" -> json(200, """{"requests":[]}""")
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+
+        val failingSse = object : GateEventStream {
+            override fun streamGateEvents(phone: String): Flow<GateStreamEvent> = emptyFlow()
+            override fun streamPortalEvents(phone: String): Flow<PortalStatusReply> = flow {
+                throw IOException("SSE down")
+            }
+        }
+
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"9".repeat(64)}")
+        val api = ApiClientFactory.createApi(
+            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+            baseUrl = "$baseUrl/",
+        )
+
+        val vm = ResidentPortalViewModel(
+            gatePhone = "2145550100",
+            api = api,
+            sseClient = failingSse,
+            pollIntervalMs = 20L,
+            sseReconnectBaseMs = 5_000L,
+        ).also { activeViewModels += it }
+        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+        assertFalse(vm.uiState.value.status.available)
+
+        vm.setStatusPollingEnabled(true)
+        val recovered = withTimeout(5_000) { vm.uiState.first { it.status.available } }
+        assertTrue(recovered.status.available)
+        assertTrue(statusCalls.get() >= 2)
         vm.setStatusPollingEnabled(false)
     }
 }

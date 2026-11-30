@@ -10,7 +10,9 @@ import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.CameraSettingsDto
 import com.doorking.gate.core.network.ConflictDecisionRequest
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.GateEventStream
 import com.doorking.gate.core.network.GatePrefsDto
+import com.doorking.gate.core.network.GateStreamEvent
 import com.doorking.gate.core.network.InstructionsPdfRequest
 import com.doorking.gate.core.network.JobDto
 import com.doorking.gate.core.network.PullRequest
@@ -68,36 +70,49 @@ class StaffGateViewModel(
     val gatePhone: String,
     private val api: DoorkingApi,
     private val sessionStorage: SessionStorage,
+    private val sseClient: GateEventStream? = null,
     private val pollIntervalMs: Long = 2_000L,
     private val snapPollIntervalMs: Long = 2_500L,
     private val resumeRefreshMinIntervalMs: Long = 15_000L,
+    private val sseReconnectBaseMs: Long = 2_000L,
     private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(StaffGateUiState())
     val uiState: StateFlow<StaffGateUiState> = _uiState.asStateFlow()
 
+    private var sseJob: Job? = null
     private var jobPoll: Job? = null
     private var snapPoll: Job? = null
     private var active: Boolean = true
+    private var sseFallbackPollingAllowed: Boolean = (sseClient == null)
+    private var expectingJobStart: Boolean = false
     private var lastJobRefreshMs: Long = Long.MIN_VALUE
 
     init {
         loadAll(initial = true)
+        if (sseClient != null) {
+            startGateSse()
+        }
     }
 
     fun setActive(isActive: Boolean) {
         val wasActive = active
         active = isActive
         if (!isActive) {
+            sseJob?.cancel()
+            sseJob = null
             jobPoll?.cancel()
             jobPoll = null
             snapPoll?.cancel()
             snapPoll = null
         } else if (!wasActive) {
+            if (sseClient != null) {
+                startGateSse()
+            }
             val resumeJob = _uiState.value.job?.state == "running"
             val resumeSnap = _uiState.value.snapRun?.state == "running"
-            if (resumeJob) startJobPolling()
+            if (resumeJob && sseFallbackPollingAllowed) startJobPolling()
             if (resumeSnap) startSnapPolling()
             if (!resumeJob && !resumeSnap) {
                 val elapsed = if (lastJobRefreshMs == Long.MIN_VALUE) {
@@ -150,6 +165,7 @@ class StaffGateViewModel(
             }
                 .onSuccess { b ->
                     lastJobRefreshMs = clockMs()
+                    expectingJobStart = false
                     _uiState.value = _uiState.value.copy(
                         loading = false,
                         refreshing = false,
@@ -163,7 +179,7 @@ class StaffGateViewModel(
                         snapRun = b.snapRun,
                         job = b.job,
                     )
-                    if (b.job?.state == "running") startJobPolling()
+                    if (b.job?.state == "running" && sseFallbackPollingAllowed) startJobPolling()
                     if (b.snapRun?.state == "running") startSnapPolling()
                 }
                 .onFailure { err ->
@@ -211,8 +227,9 @@ class StaffGateViewModel(
                 if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Pull failed"))
             }
                 .onSuccess {
+                    expectingJobStart = true
                     _uiState.value = _uiState.value.copy(bannerMessage = "Pulling $what from gate…")
-                    startJobPolling()
+                    if (sseFallbackPollingAllowed) startJobPolling()
                 }
                 .onFailure { err ->
                     _uiState.value = _uiState.value.copy(error = err.message ?: "Could not start pull")
@@ -245,8 +262,9 @@ class StaffGateViewModel(
             _uiState.value = _uiState.value.copy(error = null, sendPreview = null)
             runCatching { api.startSend(gatePhone) }
                 .onSuccess {
+                    expectingJobStart = true
                     _uiState.value = _uiState.value.copy(bannerMessage = "Sending changes to gate…")
-                    startJobPolling()
+                    if (sseFallbackPollingAllowed) startJobPolling()
                 }
                 .onFailure { err ->
                     _uiState.value = _uiState.value.copy(error = ApiClientFactory.parseErrorMessage(err))
@@ -561,7 +579,7 @@ class StaffGateViewModel(
                 val prevState = _uiState.value.job?.state
                 _uiState.value = _uiState.value.copy(job = job)
                 if (job.state == "running") {
-                    if (active && jobPoll?.isActive != true) startJobPolling()
+                    if (active && sseFallbackPollingAllowed && jobPoll?.isActive != true) startJobPolling()
                 } else if (prevState == "running" && job.state == "done") {
                     loadAll(initial = false)
                 }
@@ -574,6 +592,53 @@ class StaffGateViewModel(
                 if (snapReply.run?.state == "running" && active && snapPoll?.isActive != true) {
                     startSnapPolling()
                 }
+            }
+        }
+    }
+
+    private fun startGateSse() {
+        val client = sseClient ?: return
+        if (!active) return
+        if (sseJob?.isActive == true) return
+        sseFallbackPollingAllowed = false
+        sseJob = viewModelScope.launch {
+            var attempt = 0
+            while (isActive && active) {
+                try {
+                    client.streamGateEvents(gatePhone).collect { event ->
+                        attempt = 0
+                        if (sseFallbackPollingAllowed) {
+                            sseFallbackPollingAllowed = false
+                            jobPoll?.cancel()
+                            jobPoll = null
+                        }
+                        when (event) {
+                            is GateStreamEvent.JobUpdate -> {
+                                expectingJobStart = false
+                                lastJobRefreshMs = clockMs()
+                                val prevState = _uiState.value.job?.state
+                                _uiState.value = _uiState.value.copy(job = event.job)
+                                if (prevState == "running" && event.job.state == "done") {
+                                    loadAll(initial = false)
+                                }
+                            }
+                            is GateStreamEvent.StatusUpdate -> Unit
+                        }
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    // SSE disconnected or failed; fall back to polling while reconnecting.
+                }
+                if (!isActive || !active) break
+                sseFallbackPollingAllowed = true
+                if ((_uiState.value.job?.state == "running" || expectingJobStart) && jobPoll?.isActive != true) {
+                    startJobPolling()
+                }
+                val backoffMs = (sseReconnectBaseMs * (1L shl attempt.coerceAtMost(4)))
+                    .coerceAtMost(MAX_POLL_BACKOFF_MS)
+                attempt += 1
+                delay(backoffMs)
             }
         }
     }
@@ -678,6 +743,7 @@ class StaffGateViewModel(
                         gatePhone = gatePhone,
                         api = container.api,
                         sessionStorage = container.sessionStorage,
+                        sseClient = container.gateSseClient,
                     ) as T
             }
     }

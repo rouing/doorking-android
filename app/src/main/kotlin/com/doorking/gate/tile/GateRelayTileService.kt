@@ -13,11 +13,13 @@ import com.doorking.gate.R
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BuzzRequest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -165,6 +167,16 @@ abstract class BaseGateRelayTileService(private val slotIndex: Int) : TileServic
         super.onStartListening()
         if (buzzJob?.isActive == true) return
         scope.launch {
+            // Pre-warm DataStore + Keystore AES-GCM decrypt on IO while the QS shade is open
+            // so tapping the tile starts the HTTP buzz with 0 ms auth-store latency.
+            val app = applicationContext as? DoorkingApp
+            val prewarmJob = if (app != null && app.startupCrash == null) {
+                launch {
+                    runCatching { app.container.sessionStorage.awaitLoaded() }
+                }
+            } else {
+                null
+            }
             val cfg = GateRelayTileManager.getSlot(this@BaseGateRelayTileService, slotIndex)
             withContext(Dispatchers.Main) {
                 if (buzzJob?.isActive == true) return@withContext
@@ -183,6 +195,7 @@ abstract class BaseGateRelayTileService(private val slotIndex: Int) : TileServic
                 tile.state = Tile.STATE_INACTIVE
                 tile.updateTile()
             }
+            prewarmJob?.join()
         }
     }
 
@@ -202,14 +215,6 @@ abstract class BaseGateRelayTileService(private val slotIndex: Int) : TileServic
             buzzJob = scope.launch {
                 val cfg = GateRelayTileManager.getSlot(this@BaseGateRelayTileService, slotIndex) ?: return@launch
                 val relayLabel = cfg.relayName.ifBlank { "Relay ${cfg.relay}" }
-                withContext(Dispatchers.Main) {
-                    qsTile?.let { t ->
-                        t.label = relayLabel
-                        t.state = Tile.STATE_ACTIVE
-                        t.subtitle = "Opening…"
-                        t.updateTile()
-                    }
-                }
                 val stored = app.container.sessionStorage.awaitLoaded()
                 if (stored.sessionToken.isNullOrBlank()) {
                     withContext(Dispatchers.Main) {
@@ -221,29 +226,42 @@ abstract class BaseGateRelayTileService(private val slotIndex: Int) : TileServic
                     }
                     return@launch
                 }
-                val (opened, message) = runCatching {
-                    val res = app.container.api.portalBuzz(
-                        phone = cfg.gatePhone,
-                        body = BuzzRequest(relay = cfg.relay, code = cfg.unitCode),
-                        noInteractiveStepUp = "1",
-                    )
-                    if (!res.isSuccessful) {
-                        val raw = res.errorBody()?.string().orEmpty()
-                        val parsed = runCatching {
-                            ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw)
-                        }.getOrNull()
-                        val errText = parsed?.error?.takeIf { it.isNotBlank() }
-                        val msg = when {
-                            res.code() == 403 && parsed?.stepUp == true -> "Confirm in app"
-                            errText != null -> errText
-                            else -> "Failed (HTTP ${res.code()})"
+                val (opened, message) = coroutineScope {
+                    val uiJob = launch(Dispatchers.Main) {
+                        qsTile?.let { t ->
+                            t.label = relayLabel
+                            t.state = Tile.STATE_ACTIVE
+                            t.subtitle = "Opening…"
+                            t.updateTile()
                         }
-                        false to msg
-                    } else {
-                        true to if (res.body()?.alreadyOpen == true) "Already open" else "Opened!"
                     }
-                }.getOrElse { err ->
-                    false to ApiClientFactory.parseErrorMessage(err)
+                    val result = runCatching {
+                        val res = app.container.api.portalBuzz(
+                            phone = cfg.gatePhone,
+                            body = BuzzRequest(relay = cfg.relay, code = cfg.unitCode),
+                            noInteractiveStepUp = "1",
+                        )
+                        if (!res.isSuccessful) {
+                            val raw = res.errorBody()?.string().orEmpty()
+                            val parsed = runCatching {
+                                ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw)
+                            }.getOrNull()
+                            val errText = parsed?.error?.takeIf { it.isNotBlank() }
+                            val msg = when {
+                                res.code() == 403 && parsed?.stepUp == true -> "Confirm in app"
+                                errText != null -> errText
+                                else -> "Failed (HTTP ${res.code()})"
+                            }
+                            false to msg
+                        } else {
+                            true to if (res.body()?.alreadyOpen == true) "Already open" else "Opened!"
+                        }
+                    }.getOrElse { err ->
+                        if (err is CancellationException) throw err
+                        false to ApiClientFactory.parseErrorMessage(err)
+                    }
+                    uiJob.join()
+                    result
                 }
                 withContext(Dispatchers.Main) {
                     qsTile?.let { t ->

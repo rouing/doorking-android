@@ -9,6 +9,7 @@ import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BuzzRequest
 import com.doorking.gate.core.network.CreateResidentRequestBody
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.GateEventStream
 import com.doorking.gate.core.network.PortalCodeRequest
 import com.doorking.gate.core.network.PortalMeReply
 import com.doorking.gate.core.network.PortalReportRequest
@@ -49,17 +50,21 @@ data class ResidentPortalUiState(
 class ResidentPortalViewModel(
     private val gatePhone: String,
     private val api: DoorkingApi,
+    private val sseClient: GateEventStream? = null,
     private val pollIntervalMs: Long = 3_000L,
     private val cooldownTickMs: Long = 1_000L,
     private val cooldownResyncIntervalMs: Long = 15_000L,
+    private val sseReconnectBaseMs: Long = 2_000L,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ResidentPortalUiState())
     val uiState: StateFlow<ResidentPortalUiState> = _uiState.asStateFlow()
 
+    private var statusSseJob: Job? = null
     private var statusPollJob: Job? = null
     private var cooldownTickJob: Job? = null
     private var statusPollingEnabled: Boolean = false
+    private var sseFallbackPollingAllowed: Boolean = (sseClient == null)
     private var hasLoadedOnce: Boolean = false
 
     init {
@@ -70,10 +75,17 @@ class ResidentPortalViewModel(
         val wasEnabled = statusPollingEnabled
         statusPollingEnabled = enabled
         if (!enabled) {
+            statusSseJob?.cancel()
+            statusSseJob = null
             statusPollJob?.cancel()
             statusPollJob = null
             cooldownTickJob?.cancel()
             cooldownTickJob = null
+            return
+        }
+        if (sseClient != null) {
+            startStatusSse()
+            syncCooldownTicker(_uiState.value.status)
             return
         }
         if (!wasEnabled) {
@@ -133,7 +145,10 @@ class ResidentPortalViewModel(
                         error = null,
                     )
                     syncCooldownTicker(status)
-                    if (statusPollingEnabled && needsStatusPolling(status)) {
+                    if (statusPollingEnabled && sseClient != null) {
+                        startStatusSse()
+                    }
+                    if (statusPollingEnabled && sseFallbackPollingAllowed && needsStatusPolling(status)) {
                         startStatusPolling(immediateRefresh = false)
                     } else {
                         statusPollJob?.cancel()
@@ -158,11 +173,20 @@ class ResidentPortalViewModel(
             runCatching {
                 val res = api.portalBuzz(gatePhone, BuzzRequest(relay = relay, code = unitCode))
                 if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not open gate"))
-                res.body()?.alreadyOpen == true
+                res.body()
             }
-                .onSuccess { alreadyOpen ->
+                .onSuccess { body ->
+                    val alreadyOpen = body?.alreadyOpen == true
                     val msg = if (alreadyOpen) "$relayName is already open." else "$relayName opened!"
-                    _uiState.value = _uiState.value.copy(buzzingRelay = null, bannerMessage = msg)
+                    val nextStatus = body?.cooldownSeconds?.let { cd ->
+                        _uiState.value.status.copy(available = true, cooldownSeconds = cd.coerceAtLeast(0))
+                    } ?: _uiState.value.status
+                    _uiState.value = _uiState.value.copy(
+                        buzzingRelay = null,
+                        bannerMessage = msg,
+                        status = nextStatus,
+                    )
+                    syncCooldownTicker(nextStatus)
                     loadAll(initial = false)
                 }
                 .onFailure { err ->
@@ -321,11 +345,48 @@ class ResidentPortalViewModel(
                 _uiState.value = _uiState.value.copy(status = current.copy(cooldownSeconds = next))
                 if (next == 0) {
                     cooldownTickJob = null
-                    if (statusPollingEnabled) {
+                    if (statusPollingEnabled && sseFallbackPollingAllowed) {
                         startStatusPolling(immediateRefresh = true)
                     }
                     break
                 }
+            }
+        }
+    }
+
+    private fun startStatusSse() {
+        val client = sseClient ?: return
+        if (!statusPollingEnabled) return
+        if (statusSseJob?.isActive == true) return
+        sseFallbackPollingAllowed = false
+        statusSseJob = viewModelScope.launch {
+            var attempt = 0
+            while (isActive && statusPollingEnabled) {
+                try {
+                    client.streamPortalEvents(gatePhone).collect { status ->
+                        attempt = 0
+                        if (sseFallbackPollingAllowed) {
+                            sseFallbackPollingAllowed = false
+                            statusPollJob?.cancel()
+                            statusPollJob = null
+                        }
+                        _uiState.value = _uiState.value.copy(status = status)
+                        syncCooldownTicker(status)
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    // SSE disconnected or failed; fall back to polling while reconnecting.
+                }
+                if (!isActive || !statusPollingEnabled) break
+                sseFallbackPollingAllowed = true
+                if (needsStatusPolling(_uiState.value.status) && statusPollJob?.isActive != true) {
+                    startStatusPolling(immediateRefresh = false)
+                }
+                val backoffMs = (sseReconnectBaseMs * (1L shl attempt.coerceAtMost(4)))
+                    .coerceAtMost(MAX_POLL_BACKOFF_MS)
+                attempt += 1
+                delay(backoffMs)
             }
         }
     }
@@ -389,7 +450,11 @@ class ResidentPortalViewModel(
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    ResidentPortalViewModel(gatePhone = gatePhone, api = container.api) as T
+                    ResidentPortalViewModel(
+                        gatePhone = gatePhone,
+                        api = container.api,
+                        sseClient = container.gateSseClient,
+                    ) as T
             }
     }
 }
