@@ -1,3 +1,1 @@
-• Fixed Staff Resident Instructions PDF download missing resident name and entry code
-• Live camera clears the previous frame cleanly when switching between SD and HD quality
-• Added opt-in Analytics & Performance telemetry for Android Auto, AppFunctions, step-up requests, and connected Wear OS watches (mirrored from Privacy & diagnostics, off by default, ad-free)
+• Added a "Hardware video decoding" toggle under Account Settings → Video playback (enabled by default with automatic software fallback; disable to prefer software decoding if a device has H.265/H.264 clip playback glitches)

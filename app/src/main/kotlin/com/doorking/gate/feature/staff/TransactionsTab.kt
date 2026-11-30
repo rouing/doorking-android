@@ -242,6 +242,7 @@ fun TransactionsTab(
     serverUrl: String,
     gatePhone: String,
     okHttpClient: OkHttpClient,
+    hardwareVideoDecoding: Boolean = true,
     onLoadOlder: () -> Unit,
     onRequestSnapshot: (minute: String) -> Unit,
     onStopSnapshots: () -> Unit = {},
@@ -280,6 +281,7 @@ fun TransactionsTab(
             subtitle = "${tx.date} ${tx.time} · ${tx.eventType} ${tx.access}".trim(),
             items = items,
             okHttpClient = okHttpClient,
+            hardwareVideoDecoding = hardwareVideoDecoding,
             onDismiss = { viewing = null },
         )
     }

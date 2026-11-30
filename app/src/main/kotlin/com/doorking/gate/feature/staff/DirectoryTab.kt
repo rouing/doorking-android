@@ -135,6 +135,7 @@ fun DirectoryTab(
     serverUrl: String = "",
     gatePhone: String = "",
     okHttpClient: OkHttpClient? = null,
+    hardwareVideoDecoding: Boolean = true,
     onRequestSnapshot: ((minute: String) -> Unit)? = null,
     onRequestEdit: (ResidentRowDto?) -> Unit,
     onDismissAdd: () -> Unit,
@@ -166,6 +167,7 @@ fun DirectoryTab(
             subtitle = "${tx.date} ${tx.time} · ${tx.eventType} ${tx.access}".trim(),
             items = items,
             okHttpClient = okHttpClient,
+            hardwareVideoDecoding = hardwareVideoDecoding,
             onDismiss = { viewingMedia = null },
         )
     }

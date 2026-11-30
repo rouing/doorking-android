@@ -47,7 +47,9 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
@@ -73,6 +75,7 @@ fun MediaViewerDialog(
     subtitle: String,
     items: List<MediaItemEntry>,
     okHttpClient: OkHttpClient,
+    hardwareVideoDecoding: Boolean = true,
     onDismiss: () -> Unit,
 ) {
     if (items.isEmpty()) return
@@ -157,6 +160,7 @@ fun MediaViewerDialog(
                             isVisible = active.isVideo,
                             retryNonce = retryNonce,
                             okHttpClient = okHttpClient,
+                            hardwareVideoDecoding = hardwareVideoDecoding,
                             onPlaybackError = { videoError = it },
                             modifier = if (active.isVideo) Modifier.matchParentSize() else Modifier.size(0.dp),
                         )
@@ -224,18 +228,24 @@ private fun AuthenticatedVideoPlayer(
     isVisible: Boolean,
     retryNonce: Int,
     okHttpClient: OkHttpClient,
+    hardwareVideoDecoding: Boolean,
     onPlaybackError: (String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val appContext = context.applicationContext
-    val player = remember(context, okHttpClient) {
+    val player = remember(context, okHttpClient, hardwareVideoDecoding) {
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setEnableDecoderFallback(true)
+            .setMediaCodecSelector(
+                if (hardwareVideoDecoding) MediaCodecSelector.DEFAULT else MediaCodecSelector.PREFER_SOFTWARE,
+            )
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(5_000, 15_000, 1_500, 3_000)
             .setTargetBufferBytes(8 * 1024 * 1024)
             .build()
         val dataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
-        ExoPlayer.Builder(context)
+        ExoPlayer.Builder(context, renderersFactory)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .build()
@@ -305,7 +315,7 @@ private fun AuthenticatedVideoPlayer(
         }
     }
 
-    DisposableEffect(player) {
+    DisposableEffect(player, hardwareVideoDecoding) {
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() {
                 holder.clipTrace?.let { trace ->

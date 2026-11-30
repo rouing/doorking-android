@@ -141,6 +141,7 @@ fun StaffGateShell(
         factory = factory,
     )
     val state by vm.uiState.collectAsStateWithLifecycle()
+    val authState by container.sessionStorage.state.collectAsStateWithLifecycle()
     var tab by remember { mutableStateOf(StaffTab.Residents) }
     var subScreen by remember { mutableStateOf<MoreSubScreen?>(null) }
     val navHistory = remember { ArrayDeque<NavHistoryEntry>() }
@@ -656,6 +657,7 @@ fun StaffGateShell(
                     serverUrl = vm.serverUrl(),
                     gatePhone = gatePhone,
                     okHttpClient = container.mediaOkHttpClient,
+                    hardwareVideoDecoding = authState.hardwareVideoDecoding,
                     onRequestSnapshot = vm::requestSnapshot,
                     onRequestEdit = { editingResident = it },
                     onDismissAdd = { showAddResident = false },
@@ -681,6 +683,7 @@ fun StaffGateShell(
                     serverUrl = vm.serverUrl(),
                     gatePhone = gatePhone,
                     okHttpClient = container.mediaOkHttpClient,
+                    hardwareVideoDecoding = authState.hardwareVideoDecoding,
                     onLoadOlder = vm::loadOlderTransactions,
                     onRequestSnapshot = vm::requestSnapshot,
                     onStopSnapshots = vm::stopSnapshots,

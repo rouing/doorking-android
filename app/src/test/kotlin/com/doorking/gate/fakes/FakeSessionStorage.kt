@@ -19,6 +19,7 @@ class FakeSessionStorage(
     initialCrashlyticsEnabled: Boolean = false,
     initialPushOptIn: Boolean = false,
     initialFcmTokenId: String? = null,
+    initialHardwareVideoDecoding: Boolean = true,
 ) : SessionStorage {
 
     private val _state = MutableStateFlow(
@@ -32,6 +33,7 @@ class FakeSessionStorage(
             crashlyticsEnabled = initialCrashlyticsEnabled,
             pushOptIn = initialPushOptIn,
             fcmTokenId = initialFcmTokenId,
+            hardwareVideoDecoding = initialHardwareVideoDecoding,
         ),
     )
     override val state: StateFlow<StoredAuthState> = _state.asStateFlow()
@@ -93,5 +95,9 @@ class FakeSessionStorage(
 
     override suspend fun setFcmTokenId(id: String?) {
         _state.value = _state.value.copy(fcmTokenId = id?.ifBlank { null })
+    }
+
+    override suspend fun setHardwareVideoDecoding(enabled: Boolean) {
+        _state.value = _state.value.copy(hardwareVideoDecoding = enabled)
     }
 }

@@ -509,6 +509,48 @@ fun AccountSettingsScreen(
                 }
             }
 
+            if (sessionStorage != null && sessionState != null) {
+                item(key = "video_playback", contentType = "video_playback") {
+                    SectionCard(title = "Video playback", tonal = true) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .toggleable(
+                                    value = sessionState.hardwareVideoDecoding,
+                                    role = Role.Switch,
+                                    onValueChange = { enabled ->
+                                        scope.launch {
+                                            sessionStorage.setHardwareVideoDecoding(enabled)
+                                        }
+                                    },
+                                )
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = "Hardware video decoding",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                Text(
+                                    text = "Use hardware H.265/H.264 decoding for camera clips (with automatic software fallback). Turn off if video playback looks corrupted on this device.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = sessionState.hardwareVideoDecoding,
+                                onCheckedChange = null,
+                            )
+                        }
+                    }
+                }
+            }
+
             if (sessionStorage != null) {
                 item(key = "wear_sync", contentType = "wear_sync") {
                     SectionCard(title = "Wear OS Watch", tonal = true) {

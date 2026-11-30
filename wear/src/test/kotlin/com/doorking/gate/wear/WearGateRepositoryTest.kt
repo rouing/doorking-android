@@ -90,6 +90,10 @@ private class FakeWearSessionStorage(
     override suspend fun setBiometricKeyId(keyId: String?) {
         _state.value = _state.value.copy(biometricKeyId = keyId)
     }
+
+    override suspend fun setHardwareVideoDecoding(enabled: Boolean) {
+        _state.value = _state.value.copy(hardwareVideoDecoding = enabled)
+    }
 }
 
 class WearGateRepositoryTest {

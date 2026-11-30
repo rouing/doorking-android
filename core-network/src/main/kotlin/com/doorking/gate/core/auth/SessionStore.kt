@@ -36,6 +36,7 @@ data class StoredAuthState(
     val crashlyticsEnabled: Boolean = false,
     val pushOptIn: Boolean = false,
     val fcmTokenId: String? = null,
+    val hardwareVideoDecoding: Boolean = true,
 )
 
 /**
@@ -58,6 +59,7 @@ interface SessionStorage {
     suspend fun setCrashlyticsEnabled(enabled: Boolean) {}
     suspend fun setPushOptIn(enabled: Boolean) {}
     suspend fun setFcmTokenId(id: String?) {}
+    suspend fun setHardwareVideoDecoding(enabled: Boolean)
 }
 
 fun normalizeServerUrl(raw: String, fallback: String = DEFAULT_SERVER_URL): String {
@@ -127,6 +129,7 @@ class EncryptedSessionStore(
                         crashlyticsEnabled = prefs[KEY_CRASHLYTICS_ENABLED] == true,
                         pushOptIn = prefs[KEY_PUSH_OPT_IN] == true,
                         fcmTokenId = prefs[KEY_FCM_TOKEN_ID],
+                        hardwareVideoDecoding = prefs[KEY_HARDWARE_VIDEO_DECODING] ?: true,
                     )
                     if (tracingInitialLoad) {
                         tracingInitialLoad = false
@@ -235,6 +238,11 @@ class EncryptedSessionStore(
         _state.value = _state.value.copy(fcmTokenId = id?.ifBlank { null })
     }
 
+    override suspend fun setHardwareVideoDecoding(enabled: Boolean) {
+        dataStore.edit { it[KEY_HARDWARE_VIDEO_DECODING] = enabled }
+        _state.value = _state.value.copy(hardwareVideoDecoding = enabled)
+    }
+
     private companion object {
         val loadTraceCookie = AtomicInteger(1)
         val KEY_SERVER_URL = stringPreferencesKey("server_url")
@@ -247,5 +255,6 @@ class EncryptedSessionStore(
         val KEY_CRASHLYTICS_ENABLED = booleanPreferencesKey("crashlytics_enabled")
         val KEY_PUSH_OPT_IN = booleanPreferencesKey("push_opt_in")
         val KEY_FCM_TOKEN_ID = stringPreferencesKey("fcm_token_id")
+        val KEY_HARDWARE_VIDEO_DECODING = booleanPreferencesKey("hardware_video_decoding")
     }
 }

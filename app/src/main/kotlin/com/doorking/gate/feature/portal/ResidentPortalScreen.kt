@@ -146,6 +146,7 @@ fun ResidentPortalScreen(
         factory = factory,
     )
     val state by vm.uiState.collectAsStateWithLifecycle()
+    val authState by container.sessionStorage.state.collectAsStateWithLifecycle()
     var tab by remember { mutableStateOf(PortalTab.Gate) }
     val tabHistory = remember { ArrayDeque<PortalTab>() }
     var hasHistory by remember { mutableStateOf(false) }
@@ -299,6 +300,7 @@ fun ResidentPortalScreen(
                     serverUrl = container.sessionStorage.currentServerUrl(),
                     gatePhone = gatePhone,
                     okHttpClient = container.mediaOkHttpClient,
+                    hardwareVideoDecoding = authState.hardwareVideoDecoding,
                     onReport = vm::reportSuspicious,
                 )
 
@@ -629,6 +631,7 @@ private fun PortalActivityTab(
     serverUrl: String,
     gatePhone: String,
     okHttpClient: okhttp3.OkHttpClient,
+    hardwareVideoDecoding: Boolean = true,
     onReport: (TransactionRowDto, String) -> Unit,
 ) {
     var reporting by remember { mutableStateOf<TransactionRowDto?>(null) }
@@ -644,6 +647,7 @@ private fun PortalActivityTab(
             subtitle = "${tx.date} ${tx.time} · ${tx.access}".trim(),
             items = items,
             okHttpClient = okHttpClient,
+            hardwareVideoDecoding = hardwareVideoDecoding,
             onDismiss = { viewing = null },
         )
     }
