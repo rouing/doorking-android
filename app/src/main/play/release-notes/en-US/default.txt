@@ -1,2 +1,2 @@
-• Fixed Passkey, Fingerprint, and Password step-up confirmation in release builds
-• Converted Login Audit, History, Past Pulls, Schedules, Access Insights, Push/Biometric keys, and Connected AI Clients timestamps from UTC to your device's local time zone
+• Added Wear OS companion watch support with 1-tap Buzz Me In, Entry Code viewer, Recent Activity, and Glance Wear watch widgets
+• Added automatic phone-to-watch session sync on sign-in and gate selection, plus a manual "Sync to Watch" button in Account Settings

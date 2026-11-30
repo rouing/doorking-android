@@ -1,0 +1,9 @@
+com.doorking.gate.core.network.core-network-pngs-0 /home/ubuntu/doorkings/android/core-network/build/generated/res/pngs/release
+com.doorking.gate.core.network.core-network-updated_navigation_xml-1 /home/ubuntu/doorkings/android/core-network/build/generated/updated_navigation_xml/release
+com.doorking.gate.core.network.core-network-mergeReleaseResources-2 /home/ubuntu/doorkings/android/core-network/build/intermediates/incremental/release/mergeReleaseResources/merged.dir
+com.doorking.gate.core.network.core-network-mergeReleaseResources-3 /home/ubuntu/doorkings/android/core-network/build/intermediates/incremental/release/mergeReleaseResources/stripped.dir
+com.doorking.gate.core.network.core-network-release-4 /home/ubuntu/doorkings/android/core-network/build/intermediates/merged_res/release/mergeReleaseResources
+com.doorking.gate.core.network.core-network-release-5 /home/ubuntu/doorkings/android/core-network/build/intermediates/packaged_res/release/packageReleaseResources
+com.doorking.gate.core.network.core-network-main-6 /home/ubuntu/doorkings/android/core-network/src/main/res
+com.doorking.gate.core.network.core-network-release-7 /home/ubuntu/doorkings/android/core-network/src/release/res
+gradleHome-0 /home/ubuntu/.gradle

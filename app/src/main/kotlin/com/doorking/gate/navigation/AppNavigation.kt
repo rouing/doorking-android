@@ -91,9 +91,12 @@ import com.doorking.gate.feature.auth.parseInviteDeepLink
 import com.doorking.gate.feature.gates.GatePickerScreen
 import com.doorking.gate.feature.portal.ResidentPortalScreen
 import com.doorking.gate.feature.staff.StaffGateShell
+import com.doorking.gate.wear.WearPhoneSyncHelper
 import com.doorking.gate.widget.GateWidgetUpdater
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -140,6 +143,8 @@ class SessionBootstrapViewModel(
     private val ssoCallbacks: SharedFlow<Uri>? = null,
     private val inviteLinks: SharedFlow<Uri>? = null,
     private val onWidgetSync: () -> Unit = {},
+    private val onWatchSync: (gateName: String) -> Unit = {},
+    private val onWatchSignOut: () -> Unit = {},
     private val onBeforeSignOut: suspend () -> Unit = {},
     private val stepUpApi: DoorkingApi = api,
 ) : ViewModel() {
@@ -226,6 +231,7 @@ class SessionBootstrapViewModel(
             val session = api.getSession()
             _bootstrap.value = BootstrapState.Ready(resolveStartRoute(session, session.gate?.phoneNumber), session)
             onWidgetSync()
+            onWatchSync(session.gate?.siteName.orEmpty())
         }.onFailure { err ->
             val info = runCatching { api.getSession() }.getOrNull()
             _ssoError.value = err.message ?: "SSO sign-in failed"
@@ -267,7 +273,10 @@ class SessionBootstrapViewModel(
                             _bootstrap.value = BootstrapState.Ready(AppRoute.SignIn, session)
                         } else {
                             _bootstrap.value = BootstrapState.Ready(resolveStartRoute(session, stored.lastGatePhone), session)
-                            if (syncWidgetsOnLogin) onWidgetSync()
+                            if (syncWidgetsOnLogin) {
+                                onWidgetSync()
+                                onWatchSync(session.gate?.siteName.orEmpty())
+                            }
                         }
                     }
                     .onFailure { err ->
@@ -295,6 +304,7 @@ class SessionBootstrapViewModel(
             val session = api.getSession()
             _bootstrap.value = BootstrapState.Ready(resolveStartRoute(session, session.gate?.phoneNumber), session)
             onWidgetSync()
+            onWatchSync(session.gate?.siteName.orEmpty())
             session
         }
     }
@@ -318,6 +328,7 @@ class SessionBootstrapViewModel(
                     val session = api.getSession()
                     _bootstrap.value = BootstrapState.Ready(resolveStartRoute(session, session.gate?.phoneNumber), session)
                     onWidgetSync()
+                    onWatchSync(session.gate?.siteName.orEmpty())
                     session
                 }
             }
@@ -394,6 +405,7 @@ class SessionBootstrapViewModel(
                     val session = api.getSession()
                     _bootstrap.value = BootstrapState.Ready(resolveStartRoute(session, session.gate?.phoneNumber), session)
                     onWidgetSync()
+                    onWatchSync(session.gate?.siteName.orEmpty())
                     GoogleSsoOutcome.SignedIn(session)
                 }
             }
@@ -569,6 +581,7 @@ class SessionBootstrapViewModel(
         }
         _bootstrap.value = BootstrapState.Ready(dest, updatedSession)
         onWidgetSync()
+        onWatchSync(gate.siteName)
         // Refresh /api/session so gate-scoped fields like `hasPortalUnit` reflect the newly opened gate.
         viewModelScope.launch {
             runCatching { api.getSession() }.onSuccess { fresh ->
@@ -623,6 +636,7 @@ class SessionBootstrapViewModel(
             runCatching { onBeforeSignOut() }
             runCatching { api.signOut() }
             sessionStorage.clearSessionToken()
+            onWatchSignOut()
             val info = runCatching { api.getSession() }.getOrNull()
             _bootstrap.value = BootstrapState.Ready(AppRoute.SignIn, info)
             onWidgetSync()
@@ -672,6 +686,8 @@ class SessionBootstrapViewModel(
         }
 
         fun factory(container: AppContainer): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            private val watchSyncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
                 SessionBootstrapViewModel(
@@ -682,6 +698,20 @@ class SessionBootstrapViewModel(
                     ssoCallbacks = container.ssoCallbacks,
                     inviteLinks = container.inviteLinks,
                     onWidgetSync = { GateWidgetUpdater.enqueueSync(container.appContext) },
+                    onWatchSync = { gateName ->
+                        watchSyncScope.launch {
+                            WearPhoneSyncHelper.pushSessionToWatches(
+                                context = container.appContext,
+                                sessionStore = container.sessionStorage,
+                                gateName = gateName,
+                            )
+                        }
+                    },
+                    onWatchSignOut = {
+                        watchSyncScope.launch {
+                            WearPhoneSyncHelper.clearWatchSessions(container.appContext)
+                        }
+                    },
                     onBeforeSignOut = {
                         FirebaseHelper.unregisterCurrentDevice(
                             container.appContext,

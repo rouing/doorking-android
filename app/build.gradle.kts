@@ -36,8 +36,8 @@ android {
     applicationId = "com.doorking.gate"
     minSdk = 34
     targetSdk = 37
-    versionCode = 35
-    versionName = "1.0.34"
+    versionCode = 36
+    versionName = "1.0.35"
 
     val defaultServerUrl = keystoreProps.getProperty("defaultServerUrl")
       ?.trim()
@@ -165,6 +165,13 @@ dependencies {
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)
   androidTestImplementation(composeBom)
+
+  // Shared networking, auth & Wear sync protocol
+  implementation(project(":core-network"))
+
+  // Wear OS Data Layer (Phone <-> Watch session sync)
+  implementation(libs.play.services.wearable)
+  implementation(libs.kotlinx.coroutines.play.services)
 
   // Core Android & Coroutines
   implementation(libs.androidx.core.ktx)

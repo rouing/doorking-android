@@ -1,0 +1,9 @@
+com.doorking.gate.wear-pngs-0 /home/ubuntu/doorkings/android/wear/build/generated/res/pngs/release
+com.doorking.gate.wear-updated_navigation_xml-1 /home/ubuntu/doorkings/android/wear/build/generated/updated_navigation_xml/release
+com.doorking.gate.wear-packageReleaseResources-2 /home/ubuntu/doorkings/android/wear/build/intermediates/incremental/release/packageReleaseResources/merged.dir
+com.doorking.gate.wear-packageReleaseResources-3 /home/ubuntu/doorkings/android/wear/build/intermediates/incremental/release/packageReleaseResources/stripped.dir
+com.doorking.gate.wear-merged-not-compiled-resources-4 /home/ubuntu/doorkings/android/wear/build/intermediates/merged-not-compiled-resources/release
+com.doorking.gate.wear-release-5 /home/ubuntu/doorkings/android/wear/build/intermediates/merged_res/release/mergeReleaseResources
+com.doorking.gate.wear-main-6 /home/ubuntu/doorkings/android/wear/src/main/res
+com.doorking.gate.wear-release-7 /home/ubuntu/doorkings/android/wear/src/release/res
+gradleHome-0 /home/ubuntu/.gradle

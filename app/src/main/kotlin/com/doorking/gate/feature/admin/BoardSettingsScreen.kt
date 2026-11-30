@@ -932,8 +932,9 @@ fun BoardSettingsScreen(
                                         StatusPill(if (dirty) "Unsaved" else "Not sent", tone = if (dirty) PillTone.Primary else PillTone.Success)
                                     }
                                 }
-                                if (!setting.note.isNullOrBlank()) {
-                                    Text(setting.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val apbNote = setting.note
+                                if (!apbNote.isNullOrBlank()) {
+                                    Text(apbNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 when (setting.key) {
                                     "apbMode" -> {
@@ -1024,9 +1025,10 @@ fun BoardSettingsScreen(
                                         )
                                     }
                                     else -> if (setting.editable) {
+                                        val apbMaxLen = setting.maxLength
                                         OutlinedTextField(
                                             value = cur,
-                                            onValueChange = { edit(setting, if (setting.maxLength != null) it.take(setting.maxLength) else it) },
+                                            onValueChange = { edit(setting, if (apbMaxLen != null) it.take(apbMaxLen) else it) },
                                             singleLine = true,
                                             enabled = !readOnly,
                                             modifier = Modifier.fillMaxWidth(),
@@ -1103,8 +1105,9 @@ fun BoardSettingsScreen(
                                         StatusPill(if (dirty) "Unsaved" else "Not sent", tone = if (dirty) PillTone.Primary else PillTone.Success)
                                     }
                                 }
-                                if (!setting.note.isNullOrBlank()) {
-                                    Text(setting.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val sysNote = setting.note
+                                if (!sysNote.isNullOrBlank()) {
+                                    Text(sysNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 if (setting.editable) {
                                     when (setting.key) {
@@ -1130,7 +1133,8 @@ fun BoardSettingsScreen(
                                             value = cur,
                                             onValueChange = { next ->
                                                 val ascii = next.filter { ch -> ch in ' '..'~' }
-                                                edit(setting, if (setting.maxLength != null) ascii.take(setting.maxLength) else ascii)
+                                                val maxLen = setting.maxLength
+                                                edit(setting, if (maxLen != null) ascii.take(maxLen) else ascii)
                                             },
                                             singleLine = true,
                                             enabled = !readOnly,

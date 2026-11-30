@@ -1,0 +1,1731 @@
+androidx.compose.foundation.OverscrollModifierElement
+com.doorking.gate.core.network.SendPreviewDto
+com.doorking.gate.core.network.FcmTokensReply
+androidx.compose.ui.draw.DrawWithContentElement
+com.google.android.gms.common.GooglePlayServicesManifestException
+androidx.compose.foundation.gestures.ScrollableElement
+com.doorking.gate.core.network.PasskeysReply
+androidx.core.app.RemoteActionCompatParcelizer
+com.doorking.gate.core.network.HistoryRevertedByDto
+androidx.graphics.path.PathIteratorPreApi34Impl
+com.doorking.gate.core.network.WorkingCopyCacheDto
+com.doorking.gate.core.network.GateAddStatusReply
+com.doorking.gate.core.network.ResidentsReply
+com.doorking.gate.core.network.GoogleNonceRequest
+com.doorking.gate.core.network.PasswordResetRequest
+com.google.android.gms.common.api.GoogleApiActivity
+com.doorking.gate.core.network.LoginAuditReply
+kotlin.coroutines.Continuation
+androidx.compose.ui.draw.DrawBehindElement
+com.doorking.gate.core.network.GatesReply
+androidx.compose.foundation.layout.LayoutWeightElement
+com.doorking.gate.core.network.PullArchiveDiffReply
+com.doorking.gate.core.network.TransactionRowDto
+com.doorking.gate.core.network.ScheduleDto
+com.doorking.gate.wear.ui.WearMainActivity
+com.doorking.gate.core.network.CameraSettingsDto
+com.doorking.gate.core.network.ShareGateRequest
+androidx.compose.ui.layout.LayoutElement
+com.doorking.gate.core.network.SettingsReply
+androidx.compose.foundation.layout.SizeElement
+androidx.emoji2.text.EmojiCompatInitializer
+com.doorking.gate.core.network.PortalActivityReply
+androidx.compose.foundation.layout.ConsumedInsetsModifierElement
+com.doorking.gate.core.network.TestPushReply
+androidx.window.layout.adapter.sidecar.DistinctElementSidecarCallback
+com.doorking.gate.core.network.UnknownCardActivityDto
+com.doorking.gate.core.network.RelayDto
+com.doorking.gate.core.network.RegisterFcmRequest
+androidx.lifecycle.ReportFragment
+androidx.compose.foundation.ClickableElement
+com.doorking.gate.core.network.PullArchiveReply
+com.doorking.gate.core.network.DeleteSnapshotsReply
+androidx.compose.ui.input.pointer.SuspendPointerInputElement
+androidx.compose.animation.AnimatedContentTransitionScopeImpl$SizeModifierElement
+com.doorking.gate.core.network.RespondPasskeyApprovalRequest
+com.doorking.gate.core.network.BiometricChallengeResponse
+com.doorking.gate.core.network.AiClientGateRelaysDto
+androidx.compose.foundation.layout.WrapContentElement
+androidx.compose.foundation.IndicationModifierElement
+com.doorking.gate.core.wear.WearSessionSyncPayload
+com.doorking.gate.core.network.PortalMeReply
+com.doorking.gate.core.network.InstructionsPdfRequest
+com.doorking.gate.core.network.AccessAuditReply
+androidx.compose.foundation.FocusableElement
+com.doorking.gate.core.network.WebhookInfoDto
+com.doorking.gate.core.network.CreateGateUserRequest
+androidx.wear.compose.material3.PainterElement
+com.doorking.gate.core.network.GoogleNonceResponse
+androidx.compose.foundation.CombinedClickableElement
+androidx.compose.foundation.text.modifiers.SelectableTextAnnotatedStringElement
+androidx.compose.ui.input.key.KeyInputElement
+com.doorking.gate.core.network.StepUpResponse
+com.doorking.gate.core.network.DataReply
+com.doorking.gate.core.network.RegisterBiometricKeyRequest
+com.doorking.gate.core.network.OpenGateRequest
+com.doorking.gate.core.network.GateLoginUpdateRequest
+com.doorking.gate.core.network.JobEventPayload
+com.doorking.gate.core.network.MessageResponse
+com.google.android.gms.wearable.AppTheme
+androidx.window.reflection.Consumer2
+androidx.compose.foundation.text.modifiers.TextAnnotatedStringElement
+androidx.window.reflection.Predicate2
+androidx.core.app.CoreComponentFactory
+androidx.core.graphics.drawable.IconCompat
+androidx.compose.foundation.layout.IntrinsicWidthElement
+com.doorking.gate.core.network.GatePhoneSyncDto
+com.doorking.gate.core.network.SettingsSaveReply
+com.doorking.gate.core.network.AcceptInviteRequest
+com.google.android.gms.common.api.internal.zzd
+com.doorking.gate.core.network.PortalUnitDto
+androidx.versionedparcelable.CustomVersionedParcelable
+com.doorking.gate.core.network.GateUsersReply
+com.doorking.gate.core.network.StepUpPasswordRequest
+com.doorking.gate.core.network.PortalGateDto
+com.doorking.gate.core.network.GoogleIdTokenRequest
+androidx.compose.ui.graphics.BlockGraphicsLayerElement
+com.doorking.gate.core.network.UnregisterFcmRequest
+com.google.android.gms.common.GooglePlayServicesIncorrectManifestValueException
+com.doorking.gate.core.network.WebhooksReply
+androidx.core.graphics.drawable.IconCompatParcelizer
+com.doorking.gate.core.network.FcmTokenInfoDto
+com.doorking.gate.core.network.PendingPasskeyApprovalsReply
+androidx.compose.foundation.layout.FillElement
+com.doorking.gate.core.network.EntryCodeUsageDto
+com.google.android.gms.common.util.DynamiteApi
+androidx.lifecycle.ProcessLifecycleOwner$attach$1
+androidx.profileinstaller.ProfileInstallReceiver
+androidx.core.app.RemoteActionCompat
+com.doorking.gate.core.network.AiClientsReply
+androidx.compose.foundation.layout.PaddingValuesElement
+android.support.v4.graphics.drawable.IconCompatParcelizer
+androidx.compose.ui.semantics.AppendedSemanticsElement
+androidx.compose.foundation.ExcludeFromSystemGestureElement
+com.doorking.gate.core.network.NativeSsoExchangeRequest
+com.doorking.gate.core.network.CameraChannelDto
+com.doorking.gate.core.network.PortalUnitSummaryDto
+com.google.android.gms.auth.api.signin.GoogleSignInAccount
+androidx.window.area.reflectionguard.ExtensionWindowAreaStatusRequirements
+com.doorking.gate.core.network.GateUserDto
+com.doorking.gate.core.network.ConfirmRequest
+androidx.compose.foundation.BorderModifierNodeElement
+com.doorking.gate.core.network.LinkedUnitPhoneDto
+androidx.compose.animation.ZIndexModifierElement
+com.doorking.gate.core.network.PortalRequestsReply
+com.doorking.gate.core.network.SsoStartRequest
+com.doorking.gate.core.network.SendFieldChangeDto
+androidx.compose.foundation.text.modifiers.SelectionModifierElement
+com.doorking.gate.core.network.GatePrefsDto
+com.doorking.gate.core.network.SessionResponse
+com.doorking.gate.core.network.OkResponse
+com.doorking.gate.core.network.CameraTestChannelDto
+com.doorking.gate.core.network.ApiErrorResponse
+androidx.lifecycle.ProcessLifecycleOwner$attach$1$onActivityPreCreated$1
+androidx.compose.material3.MinimumInteractiveModifier
+androidx.fragment.app.DialogFragment
+com.doorking.gate.core.network.AuditTrafficDto
+com.doorking.gate.wear.WearSyncListenerService
+com.doorking.gate.core.network.ChangePasswordRequest
+com.doorking.gate.core.network.GateConfigDto
+com.doorking.gate.core.network.HistoryDetailDto
+com.doorking.gate.core.network.InviteCheckResponse
+com.doorking.gate.core.network.BiometricChallengeRequest
+com.doorking.gate.core.network.ConflictDecisionRequest
+okhttp3.internal.publicsuffix.PublicSuffixDatabase
+com.doorking.gate.core.network.PortalRerollStatusDto
+androidx.compose.ui.graphics.GraphicsLayerElement
+androidx.lifecycle.ReportFragment$LifecycleCallbacks
+com.doorking.gate.core.network.TransactionsPageDto
+com.doorking.gate.core.network.MeProfileDto
+com.doorking.gate.core.network.BiometricKeyInfoDto
+com.doorking.gate.core.network.DeviceRangeDto
+com.doorking.gate.core.network.SnapshotsReply
+androidx.compose.foundation.BackgroundElement
+androidx.compose.foundation.layout.BoxChildDataElement
+com.doorking.gate.core.network.CreateResidentRequestBody
+com.doorking.gate.core.network.DormantEntryDto
+com.doorking.gate.wear.widget.DoorkingWearWidgetService
+androidx.compose.foundation.layout.PaddingElement
+com.doorking.gate.wear.widget.WearWidgetBuzzReceiver
+com.google.android.gms.common.GooglePlayServicesMissingManifestValueException
+com.doorking.gate.core.network.JobDto
+androidx.compose.ui.platform.AndroidComposeView$root$1$1
+androidx.wear.compose.material3.DynamicHeightElement
+com.doorking.gate.core.network.PasskeyInfoDto
+androidx.wear.compose.foundation.HierarchicalFocusCoordinatorModifierElement
+com.doorking.gate.core.network.SnapshotRunRequest
+com.google.android.gms.common.api.Status
+com.doorking.gate.core.network.SsoStartResponse
+androidx.window.area.reflectionguard.ExtensionWindowAreaPresentationRequirements
+com.doorking.gate.core.network.PortalGateRelaysDto
+androidx.compose.ui.draw.PainterElement
+com.doorking.gate.core.network.BuzzResponse
+com.doorking.gate.core.network.PullArchiveEntryDto
+androidx.compose.foundation.layout.UnspecifiedConstraintsElement
+com.doorking.gate.core.network.GateLoginDto
+retrofit2.Response
+androidx.lifecycle.ProcessLifecycleInitializer
+com.doorking.gate.core.network.GateInfoDto
+com.doorking.gate.core.network.AiClientRelayItemDto
+androidx.compose.foundation.relocation.BringIntoViewRequesterElement
+com.doorking.gate.core.network.RelayTimerDto
+com.doorking.gate.core.network.PortalCodeRequest
+com.doorking.gate.core.network.ReviewResidentRequestBody
+androidx.window.area.reflectionguard.WindowAreaComponentApi3Requirements
+com.doorking.gate.core.network.GenericJsonBody
+com.google.android.gms.common.SupportErrorDialogFragment
+com.doorking.gate.core.network.LoginResponse
+androidx.startup.InitializationProvider
+com.google.android.gms.common.api.internal.zza
+com.doorking.gate.core.network.SuspiciousReportDto
+com.doorking.gate.core.network.CameraTestReply
+com.doorking.gate.core.network.CreateApiKeyResponse
+com.doorking.gate.core.network.GateSettingRowDto
+com.doorking.gate.core.network.ResidentRowDto
+com.google.android.gms.common.ErrorDialogFragment
+androidx.compose.foundation.text.modifiers.TextStringSimpleElement
+androidx.compose.ui.draganddrop.AndroidDragAndDropManager$modifier$1
+androidx.compose.material3.internal.ChildSemanticsNodeElement
+androidx.annotation.Keep
+com.doorking.gate.core.network.ResolveReportRequest
+androidx.wear.compose.foundation.lazy.layout.LazyLayoutItemAnimator$DisplayingDisappearingItemsElement
+androidx.wear.compose.material3.ScrollAwayModifierElement
+androidx.compose.animation.EnterExitTransitionElement
+com.doorking.gate.core.network.PortalCardDto
+com.doorking.gate.core.network.PortalRerollResponse
+com.doorking.gate.core.network.PasskeyAssertionRequest
+com.doorking.gate.core.network.SendChangeDto
+com.doorking.gate.core.network.TestFcmReply
+com.doorking.gate.core.network.ResidentRequestDto
+com.doorking.gate.core.network.SsoProviderInfo
+com.doorking.gate.core.network.BiometricKeysReply
+com.doorking.gate.core.network.WebPushSubDto
+com.doorking.gate.core.network.PortalRelayOptionDto
+com.doorking.gate.core.network.PasskeyRegistrationRequest
+androidx.compose.foundation.OldBorderModifierNodeElement
+androidx.compose.ui.focus.FocusRequesterElement
+androidx.compose.animation.VeilModifierElement
+com.doorking.gate.core.network.AiClientSessionDto
+androidx.graphics.path.ConicConverter
+androidx.compose.foundation.gestures.DraggableElement
+androidx.wear.compose.foundation.rotary.FocusTargetWithSemanticsElement
+androidx.wear.compose.foundation.rotary.RotaryHandlerElement
+com.doorking.gate.core.network.PortalReportRequest
+com.doorking.gate.core.network.LoginRequest
+androidx.wear.compose.foundation.BasicCurvedTextKt
+com.google.android.gms.common.data.DataHolder
+com.google.android.gms.common.api.internal.BasePendingResult
+androidx.lifecycle.LifecycleDispatcher$DispatcherActivityCallback
+com.google.android.gms.wearable.Term
+androidx.compose.ui.tooling.PreviewActivity
+androidx.lifecycle.SavedStateHandlesVM
+androidx.window.layout.adapter.extensions.MulticastConsumer
+com.google.android.gms.dynamite.DynamiteModule$DynamiteLoaderClassLoader
+com.doorking.gate.core.network.DoorkingApi
+androidx.loader.app.LoaderManagerImpl$LoaderViewModel
+androidx.versionedparcelable.ParcelImpl
+com.doorking.gate.core.network.WebPushReply
+com.doorking.gate.core.network.BuzzRelayLabelDto
+com.doorking.gate.core.network.UpdateRoleRequest
+com.google.android.gms.wearable.ConnectionConfiguration
+androidx.compose.foundation.HoverableElement
+com.doorking.gate.core.network.PortalCapabilitiesDto
+androidx.wear.compose.foundation.lazy.LazyLayoutSemanticsModifierElement
+androidx.wear.compose.material3.ScaleAndAlignContentElement
+androidx.lifecycle.LegacySavedStateHandleController$OnRecreation
+com.doorking.gate.core.network.BuzzRequest
+com.doorking.gate.core.network.CameraSettingsReply
+com.doorking.gate.core.network.HistoryEventDto
+com.doorking.gate.core.network.ResidentPortalPrefsDto
+com.google.android.gms.wearable.internal.DataItemAssetParcelable
+com.doorking.gate.core.network.HistoryReply
+kotlinx.coroutines.internal.StackTraceRecoveryKt
+androidx.compose.ui.input.pointer.PointerInputEventHandler
+com.doorking.gate.core.network.SnapshotRunDto
+com.doorking.gate.core.network.InviteCheckRequest
+com.doorking.gate.core.network.ConflictViewDto
+com.doorking.gate.core.network.LoginAuditEntryDto
+com.doorking.gate.core.network.HolidayItemDto
+com.doorking.gate.core.network.PendingPasskeyApprovalDto
+com.doorking.gate.core.network.SnapshotProgressDto
+androidx.compose.ui.focus.FocusOwnerImpl$modifier$1
+com.doorking.gate.wear.WearDoorkingApp
+com.doorking.gate.core.network.StepUpBiometricSignedRequest
+kotlin.coroutines.jvm.internal.BaseContinuationImpl
+com.doorking.gate.core.network.AddGateRequest
+com.doorking.gate.core.network.ApiKeyInfoDto
+com.doorking.gate.core.network.CreateWebhookRequest
+com.doorking.gate.core.network.SuspiciousReportsReply
+com.doorking.gate.core.network.PullRequest
+com.doorking.gate.core.network.SchedulesReply
+com.doorking.gate.core.network.ScheduleInputDto
+androidx.compose.ui.platform.LifecycleRetainedValuesStoreOwner
+androidx.compose.foundation.lazy.layout.TraversablePrefetchStateModifierElement
+com.doorking.gate.core.network.GateTrackerDto
+androidx.compose.ui.input.pointer.PointerHoverIconModifierElement
+com.doorking.gate.core.network.PortalStatusReply
+com.doorking.gate.core.network.RelaysReply
+com.doorking.gate.core.network.ApiKeysReply
+androidx.profileinstaller.ProfileInstallerInitializer
+com.google.android.gms.common.internal.ReflectedParcelable
+androidx.window.layout.adapter.sidecar.SidecarCompat$TranslatingCallback
+androidx.window.reflection.JFunction2
+android.support.v4.app.RemoteActionCompatParcelizer
+com.google.android.gms.common.annotation.KeepName
+com.doorking.gate.core.network.SnapshotMinuteDto
+com.google.android.gms.common.api.Scope
+com.doorking.gate.core.network.CreateApiKeyRequest
+com.doorking.gate.core.network.ResidentNoteRequest
+androidx.wear.compose.foundation.lazy.MinimumVerticalContentPaddingElement
+kotlinx.coroutines.EventLoopImplBase$DelayedTask: java.lang.Object _heap
+com.doorking.gate.core.network.PortalRerollResponse: com.doorking.gate.core.network.PortalRerollResponse$Companion Companion
+com.doorking.gate.core.network.WebPushSubDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.concurrent.futures.AbstractResolvableFuture: java.lang.Object value
+androidx.savedstate.serialization.serializers.SavedStateListValue: androidx.savedstate.serialization.serializers.SavedStateListValue$Companion Companion
+kotlinx.coroutines.android.HandlerDispatcherKt: android.view.Choreographer choreographer
+com.doorking.gate.core.network.ScheduleInputDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.PasskeyInfoDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.PasskeyRegistrationRequest: com.doorking.gate.core.network.PasskeyRegistrationRequest$Companion Companion
+androidx.datastore.preferences.PreferencesProto$StringSet: androidx.datastore.preferences.protobuf.Parser PARSER
+kotlinx.coroutines.scheduling.CoroutineScheduler$Worker: int indexInArray
+com.doorking.gate.core.network.SsoStartRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.wear.ui.WearEntryCodeRoute: com.doorking.gate.wear.ui.WearEntryCodeRoute INSTANCE
+com.doorking.gate.core.network.StepUpPasswordRequest: com.doorking.gate.core.network.StepUpPasswordRequest$Companion Companion
+com.doorking.gate.core.network.GateConfigDto: com.doorking.gate.core.network.GateConfigDto$Companion Companion
+com.doorking.gate.core.network.PortalUnitSummaryDto: com.doorking.gate.core.network.PortalUnitSummaryDto$Companion Companion
+com.doorking.gate.core.network.GateUserDto: com.doorking.gate.core.network.GateUserDto$Companion Companion
+com.doorking.gate.core.network.GateLoginUpdateRequest: com.doorking.gate.core.network.GateLoginUpdateRequest$Companion Companion
+androidx.activity.result.IntentSenderRequest: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.TestPushReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+kotlinx.coroutines.DefaultExecutor: java.lang.Thread _thread
+androidx.savedstate.serialization.serializers.CharSequenceArrayValue$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.AcceptInviteRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.PortalStatusReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.glance.wear.parcel.ActiveWearWidgetHandleParcel: android.os.Parcelable$Creator CREATOR
+com.google.android.gms.wearable.AppTheme$Icon: android.os.Parcelable$Creator CREATOR
+androidx.lifecycle.ReportFragment$LifecycleCallbacks: androidx.lifecycle.ReportFragment$LifecycleCallbacks$Companion Companion
+androidx.savedstate.serialization.serializers.StringListValue$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.datastore.preferences.PreferencesProto$PreferenceMap: androidx.datastore.preferences.protobuf.Parser PARSER
+com.doorking.gate.core.network.SessionResponse$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+kotlinx.coroutines.UndispatchedCoroutine: boolean threadLocalIsSet
+com.doorking.gate.core.network.StepUpBiometricSignedRequest: com.doorking.gate.core.network.StepUpBiometricSignedRequest$Companion Companion
+kotlinx.coroutines.channels.BufferedChannel: java.lang.Object sendSegment$volatile
+com.doorking.gate.core.network.SnapshotProgressDto: com.doorking.gate.core.network.SnapshotProgressDto$Companion Companion
+com.google.android.gms.wearable.internal.zzj: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.BiometricChallengeResponse$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.ResidentPortalPrefsDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.savedstate.serialization.serializers.IntListValue: androidx.savedstate.serialization.serializers.IntListValue$Companion Companion
+com.doorking.gate.core.network.UnregisterFcmRequest: com.doorking.gate.core.network.UnregisterFcmRequest$Companion Companion
+com.doorking.gate.core.network.ResidentRequestDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.GatesReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.ResolveReportRequest: com.doorking.gate.core.network.ResolveReportRequest$Companion Companion
+com.doorking.gate.core.network.CreateGateUserRequest: com.doorking.gate.core.network.CreateGateUserRequest$Companion Companion
+kotlinx.coroutines.JobSupport$Finishing: int _isCompleting$volatile
+kotlinx.coroutines.scheduling.WorkQueue: int blockingTasksInBuffer$volatile
+com.doorking.gate.core.network.AddGateRequest: com.doorking.gate.core.network.AddGateRequest$Companion Companion
+com.doorking.gate.core.network.PullArchiveReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.wearable.internal.zzhk: android.os.Parcelable$Creator CREATOR
+kotlinx.coroutines.scheduling.CoroutineScheduler$Worker: java.lang.Object nextParkedWorker
+androidx.datastore.preferences.PreferencesProto$Value: int BOOLEAN_FIELD_NUMBER
+com.doorking.gate.core.network.TransactionRowDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.SettingsSaveReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.wearable.internal.zzfp: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.LoginRequest: com.doorking.gate.core.network.LoginRequest$Companion Companion
+com.google.android.gms.wearable.internal.zzgf: android.os.Parcelable$Creator CREATOR
+kotlinx.coroutines.AwaitAll$AwaitAllNode: java.lang.Object _disposer$volatile
+com.google.android.gms.wearable.internal.zzel: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.PendingPasskeyApprovalsReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.CameraTestReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.wearable.internal.zzea: android.os.Parcelable$Creator CREATOR
+androidx.savedstate.serialization.serializers.StringListValue: androidx.savedstate.serialization.serializers.StringListValue$Companion Companion
+com.doorking.gate.core.network.DeviceRangeDto: com.doorking.gate.core.network.DeviceRangeDto$Companion Companion
+com.google.android.gms.wearable.internal.zzfr: android.os.Parcelable$Creator CREATOR
+androidx.savedstate.serialization.serializers.DoubleValue$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.savedstate.serialization.serializers.LongArrayValue$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.PendingPasskeyApprovalsReply: com.doorking.gate.core.network.PendingPasskeyApprovalsReply$Companion Companion
+kotlinx.serialization.json.JsonNull: kotlinx.serialization.json.JsonNull INSTANCE
+com.doorking.gate.core.network.RelayTimerDto: com.doorking.gate.core.network.RelayTimerDto$Companion Companion
+com.doorking.gate.core.network.ResidentPortalPrefsDto: com.doorking.gate.core.network.ResidentPortalPrefsDto$Companion Companion
+com.doorking.gate.core.network.InviteCheckRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.wearable.internal.zzil: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.JobEventPayload$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.savedstate.serialization.serializers.SavedStateValue$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.CreateGateUserRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.savedstate.serialization.serializers.CharArrayValue: androidx.savedstate.serialization.serializers.CharArrayValue$Companion Companion
+kotlinx.serialization.json.JsonObject: kotlinx.serialization.json.JsonObject$Companion Companion
+kotlinx.coroutines.scheduling.WorkQueue: int producerIndex$volatile
+com.doorking.gate.core.network.HistoryReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.common.internal.MethodInvocation: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.EntryCodeUsageDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.savedstate.serialization.serializers.FloatArrayValue$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.savedstate.serialization.serializers.FloatValue$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.lifecycle.Lifecycle$Event: androidx.lifecycle.Lifecycle$Event ON_START
+com.google.android.gms.wearable.zzi: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.TestPushReply: com.doorking.gate.core.network.TestPushReply$Companion Companion
+androidx.savedstate.serialization.serializers.CharValue$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.datastore.preferences.protobuf.GeneratedMessageLite: int UNINITIALIZED_HASH_CODE
+com.doorking.gate.core.network.WorkingCopyCacheDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.datastore.preferences.PreferencesProto$Value: java.lang.Object value_
+com.doorking.gate.core.network.WebhooksReply: com.doorking.gate.core.network.WebhooksReply$Companion Companion
+androidx.savedstate.serialization.serializers.CharArrayValue$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.CreateApiKeyRequest: com.doorking.gate.core.network.CreateApiKeyRequest$Companion Companion
+androidx.lifecycle.Lifecycle$Event: androidx.lifecycle.Lifecycle$Event ON_STOP
+com.doorking.gate.core.network.ConfirmRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.glance.wear.parcel.legacy.TileAddEventData: android.os.Parcelable$Creator CREATOR
+androidx.savedstate.serialization.serializers.StringArrayValue$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.LoginRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.PortalRerollResponse$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.CameraSettingsReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.ConflictViewDto: com.doorking.gate.core.network.ConflictViewDto$Companion Companion
+com.doorking.gate.core.network.PasskeyAssertionRequest: com.doorking.gate.core.network.PasskeyAssertionRequest$Companion Companion
+com.google.android.gms.wearable.internal.zzck: android.os.Parcelable$Creator CREATOR
+androidx.concurrent.futures.AbstractResolvableFuture$Waiter: java.lang.Thread thread
+com.doorking.gate.core.network.PortalGateDto: com.doorking.gate.core.network.PortalGateDto$Companion Companion
+com.doorking.gate.core.network.DeviceRangeDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.savedstate.serialization.serializers.FloatArrayValue: androidx.savedstate.serialization.serializers.FloatArrayValue$Companion Companion
+androidx.fragment.app.BackStackRecordState: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.GateAddStatusReply: com.doorking.gate.core.network.GateAddStatusReply$Companion Companion
+com.doorking.gate.core.network.DormantEntryDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.BuzzRelayLabelDto: com.doorking.gate.core.network.BuzzRelayLabelDto$Companion Companion
+kotlinx.coroutines.channels.BufferedChannel: java.lang.Object receiveSegment$volatile
+com.google.android.gms.wearable.internal.zzu: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.ShareGateRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.concurrent.futures.AbstractResolvableFuture: androidx.concurrent.futures.AbstractResolvableFuture$Listener listeners
+kotlinx.coroutines.DispatchedCoroutine: int _decision$volatile
+com.doorking.gate.core.network.GatePhoneSyncDto: com.doorking.gate.core.network.GatePhoneSyncDto$Companion Companion
+com.google.android.gms.wearable.internal.zzew: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.LinkedUnitPhoneDto: com.doorking.gate.core.network.LinkedUnitPhoneDto$Companion Companion
+com.doorking.gate.core.network.CreateWebhookRequest: com.doorking.gate.core.network.CreateWebhookRequest$Companion Companion
+com.doorking.gate.wear.ui.WearHomeRoute: com.doorking.gate.wear.ui.WearHomeRoute INSTANCE
+com.doorking.gate.core.network.BiometricKeyInfoDto: com.doorking.gate.core.network.BiometricKeyInfoDto$Companion Companion
+com.doorking.gate.core.network.AiClientSessionDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.savedstate.serialization.serializers.IntValue$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.savedstate.serialization.serializers.IntArrayValue: androidx.savedstate.serialization.serializers.IntArrayValue$Companion Companion
+com.doorking.gate.core.network.UnknownCardActivityDto: com.doorking.gate.core.network.UnknownCardActivityDto$Companion Companion
+com.doorking.gate.core.network.LinkedUnitPhoneDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.PortalUnitDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.signin.internal.zak: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.ChangePasswordRequest: com.doorking.gate.core.network.ChangePasswordRequest$Companion Companion
+kotlinx.coroutines.sync.SemaphoreAndMutexImpl: int _availablePermits$volatile
+com.doorking.gate.core.network.PortalMeReply: com.doorking.gate.core.network.PortalMeReply$Companion Companion
+kotlinx.coroutines.channels.BufferedChannel: java.lang.Object closeHandler$volatile
+androidx.datastore.preferences.protobuf.AbstractMessageLite: int memoizedHashCode
+com.doorking.gate.core.network.WebPushSubDto: com.doorking.gate.core.network.WebPushSubDto$Companion Companion
+com.doorking.gate.core.network.AiClientRelayItemDto: com.doorking.gate.core.network.AiClientRelayItemDto$Companion Companion
+com.doorking.gate.core.network.LoginAuditReply: com.doorking.gate.core.network.LoginAuditReply$Companion Companion
+com.google.android.gms.wearable.internal.zziv: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.RespondPasskeyApprovalRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.datastore.preferences.PreferencesProto$StringSet: androidx.datastore.preferences.PreferencesProto$StringSet DEFAULT_INSTANCE
+com.doorking.gate.core.network.DormantEntryDto: com.doorking.gate.core.network.DormantEntryDto$Companion Companion
+com.doorking.gate.core.network.GoogleIdTokenRequest: com.doorking.gate.core.network.GoogleIdTokenRequest$Companion Companion
+com.doorking.gate.core.network.BuzzResponse$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.wearable.internal.zzij: android.os.Parcelable$Creator CREATOR
+androidx.compose.runtime.ParcelableSnapshotMutableFloatState: android.os.Parcelable$Creator CREATOR
+androidx.lifecycle.ProcessLifecycleOwner$attach$1: androidx.lifecycle.ProcessLifecycleOwner this$0
+com.doorking.gate.core.network.RelayTimerDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.PortalUnitSummaryDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.wearable.internal.zzfa: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.UnknownCardActivityDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.wearable.internal.zzfl: android.os.Parcelable$Creator CREATOR
+com.google.android.gms.wearable.internal.zzft: android.os.Parcelable$Creator CREATOR
+kotlinx.coroutines.sync.SemaphoreAndMutexImpl: java.lang.Object tail$volatile
+kotlinx.coroutines.sync.SemaphoreAndMutexImpl: long deqIdx$volatile
+com.google.android.gms.common.data.DataHolder: android.os.Parcelable$Creator CREATOR
+com.google.android.gms.signin.internal.zag: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.TestFcmReply: com.doorking.gate.core.network.TestFcmReply$Companion Companion
+com.doorking.gate.core.network.ResidentRowDto: com.doorking.gate.core.network.ResidentRowDto$Companion Companion
+com.doorking.gate.wear.WearGateSnapshot$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.PendingPasskeyApprovalDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.datastore.preferences.protobuf.GeneratedMessageLite: int memoizedSerializedSize
+com.doorking.gate.core.network.SnapshotRunRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.SuspiciousReportsReply: com.doorking.gate.core.network.SuspiciousReportsReply$Companion Companion
+kotlinx.coroutines.JobSupport: java.lang.Object _parentHandle$volatile
+com.doorking.gate.core.network.GateUserDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.wearable.internal.zzfb: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.LoginAuditEntryDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.CreateResidentRequestBody: com.doorking.gate.core.network.CreateResidentRequestBody$Companion Companion
+com.doorking.gate.core.network.NativeSsoExchangeRequest: com.doorking.gate.core.network.NativeSsoExchangeRequest$Companion Companion
+com.doorking.gate.core.network.SsoProviderInfo$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.savedstate.serialization.serializers.StringValue$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+kotlinx.coroutines.internal.LockFreeTaskQueueCore: long _state$volatile
+com.doorking.gate.core.network.PortalRelayOptionDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.FcmTokensReply: com.doorking.gate.core.network.FcmTokensReply$Companion Companion
+com.google.android.gms.wearable.AppTheme$Headline: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.ApiKeyInfoDto: com.doorking.gate.core.network.ApiKeyInfoDto$Companion Companion
+androidx.datastore.preferences.PreferencesProto$Value: int STRING_SET_FIELD_NUMBER
+com.doorking.gate.core.network.JobDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+kotlinx.coroutines.flow.StateFlowImpl: java.lang.Object _state$volatile
+com.doorking.gate.core.network.RespondPasskeyApprovalRequest: com.doorking.gate.core.network.RespondPasskeyApprovalRequest$Companion Companion
+com.doorking.gate.core.network.PasskeyAssertionRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.WorkingCopyCacheDto: com.doorking.gate.core.network.WorkingCopyCacheDto$Companion Companion
+com.doorking.gate.core.network.PortalCardDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.glance.wear.parcel.WearWidgetEventBatchParcel: android.os.Parcelable$Creator CREATOR
+androidx.datastore.preferences.PreferencesProto$PreferenceMap: androidx.datastore.preferences.PreferencesProto$PreferenceMap DEFAULT_INSTANCE
+androidx.datastore.preferences.PreferencesProto$Value: int BYTES_FIELD_NUMBER
+com.doorking.gate.core.network.ReviewResidentRequestBody: com.doorking.gate.core.network.ReviewResidentRequestBody$Companion Companion
+com.google.android.gms.wearable.internal.DataItemAssetParcelable: android.os.Parcelable$Creator CREATOR
+androidx.savedstate.serialization.serializers.IntListValue$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.lifecycle.Lifecycle$Event: androidx.lifecycle.Lifecycle$Event ON_PAUSE
+androidx.compose.runtime.ParcelableSnapshotMutableLongState: android.os.Parcelable$Creator CREATOR
+com.google.android.gms.wearable.internal.zzfn: android.os.Parcelable$Creator CREATOR
+com.google.android.gms.wearable.internal.zzid: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.RegisterBiometricKeyRequest: com.doorking.gate.core.network.RegisterBiometricKeyRequest$Companion Companion
+com.doorking.gate.wear.WearRelayItem$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.SsoProviderInfo: com.doorking.gate.core.network.SsoProviderInfo$Companion Companion
+androidx.savedstate.serialization.serializers.CharSequenceArrayValue: androidx.savedstate.serialization.serializers.CharSequenceArrayValue$Companion Companion
+com.google.android.gms.wearable.internal.zzco: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.StepUpPasswordRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.ApiKeyInfoDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.AiClientsReply: com.doorking.gate.core.network.AiClientsReply$Companion Companion
+com.doorking.gate.core.network.AiClientsReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.SessionResponse: com.doorking.gate.core.network.SessionResponse$Companion Companion
+com.doorking.gate.core.network.ResidentRequestDto: com.doorking.gate.core.network.ResidentRequestDto$Companion Companion
+com.doorking.gate.core.network.CameraSettingsReply: com.doorking.gate.core.network.CameraSettingsReply$Companion Companion
+com.doorking.gate.core.network.InstructionsPdfRequest: com.doorking.gate.core.network.InstructionsPdfRequest$Companion Companion
+com.doorking.gate.core.network.CameraSettingsDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.wearable.internal.zzgb: android.os.Parcelable$Creator CREATOR
+kotlinx.coroutines.scheduling.CoroutineScheduler$Worker: int workerCtl$volatile
+kotlinx.coroutines.internal.ThreadSafeHeap: int _size$volatile
+kotlinx.coroutines.JobSupport: java.lang.Object _state$volatile
+com.doorking.gate.core.network.ScheduleDto: com.doorking.gate.core.network.ScheduleDto$Companion Companion
+com.doorking.gate.core.network.PortalCapabilitiesDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.PortalGateRelaysDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.GatePrefsDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.JobEventPayload: com.doorking.gate.core.network.JobEventPayload$Companion Companion
+com.google.android.gms.wearable.internal.zzej: android.os.Parcelable$Creator CREATOR
+com.google.android.gms.wearable.internal.zzfz: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.DataReply: com.doorking.gate.core.network.DataReply$Companion Companion
+com.google.android.gms.wearable.internal.zzcs: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.RelayDto: com.doorking.gate.core.network.RelayDto$Companion Companion
+androidx.datastore.preferences.protobuf.GeneratedMessageLite: int UNINITIALIZED_SERIALIZED_SIZE
+com.doorking.gate.core.network.UnregisterFcmRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.glance.wear.parcel.WearWidgetRequestParcel: android.os.Parcelable$Creator CREATOR
+androidx.savedstate.serialization.serializers.CharSequenceValue$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.CreateApiKeyResponse$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.wearable.AppTheme: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.WebhookInfoDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.SchedulesReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+kotlinx.coroutines.channels.BufferedChannel: java.lang.Object _closeCause$volatile
+com.doorking.gate.core.network.SendPreviewDto: com.doorking.gate.core.network.SendPreviewDto$Companion Companion
+com.google.android.gms.common.ConnectionResult: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.AiClientSessionDto: com.doorking.gate.core.network.AiClientSessionDto$Companion Companion
+androidx.datastore.preferences.PreferencesProto$StringSet: int STRINGS_FIELD_NUMBER
+com.doorking.gate.core.network.GateSettingRowDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.HistoryRevertedByDto: com.doorking.gate.core.network.HistoryRevertedByDto$Companion Companion
+com.doorking.gate.core.network.PortalCardDto: com.doorking.gate.core.network.PortalCardDto$Companion Companion
+androidx.savedstate.serialization.serializers.SavedStateListValue$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.StepUpBiometricSignedRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.DeleteSnapshotsReply: com.doorking.gate.core.network.DeleteSnapshotsReply$Companion Companion
+com.doorking.gate.core.network.ApiErrorResponse$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.concurrent.futures.AbstractResolvableFuture: androidx.concurrent.futures.AbstractResolvableFuture$Waiter waiters
+com.google.android.gms.wearable.internal.zzey: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.GatesReply: com.doorking.gate.core.network.GatesReply$Companion Companion
+com.doorking.gate.core.network.PasswordResetRequest: com.doorking.gate.core.network.PasswordResetRequest$Companion Companion
+com.doorking.gate.core.network.AiClientGateRelaysDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+kotlinx.coroutines.internal.LockFreeTaskQueueCore: java.lang.Object _next$volatile
+androidx.savedstate.serialization.serializers.LongArrayValue: androidx.savedstate.serialization.serializers.LongArrayValue$Companion Companion
+androidx.compose.foundation.lazy.layout.DefaultLazyKey: android.os.Parcelable$Creator CREATOR
+androidx.savedstate.serialization.serializers.CharValue: androidx.savedstate.serialization.serializers.CharValue$Companion Companion
+com.doorking.gate.core.network.SnapshotRunDto: com.doorking.gate.core.network.SnapshotRunDto$Companion Companion
+com.doorking.gate.core.network.AuditTrafficDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.datastore.preferences.PreferencesProto$PreferenceMap: androidx.datastore.preferences.protobuf.MapFieldLite preferences_
+com.doorking.gate.core.wear.WearSessionSyncPayload: com.doorking.gate.core.wear.WearSessionSyncPayload$Companion Companion
+kotlinx.coroutines.channels.BufferedChannel: java.lang.Object bufferEndSegment$volatile
+com.google.android.gms.wearable.internal.zzef: android.os.Parcelable$Creator CREATOR
+com.google.android.gms.common.internal.GetServiceRequest: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.SnapshotMinuteDto: com.doorking.gate.core.network.SnapshotMinuteDto$Companion Companion
+com.doorking.gate.core.network.PullArchiveEntryDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+kotlinx.coroutines.scheduling.CoroutineScheduler: long parkedWorkersStack$volatile
+kotlinx.coroutines.internal.ResizableAtomicArray: java.util.concurrent.atomic.AtomicReferenceArray array
+com.doorking.gate.core.network.UpdateRoleRequest: com.doorking.gate.core.network.UpdateRoleRequest$Companion Companion
+com.doorking.gate.core.network.ScheduleInputDto: com.doorking.gate.core.network.ScheduleInputDto$Companion Companion
+com.doorking.gate.core.network.SsoStartResponse$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.wearable.internal.zzkg: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.RelayDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.activity.result.ActivityResult: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.MeProfileDto: com.doorking.gate.core.network.MeProfileDto$Companion Companion
+com.doorking.gate.core.network.BiometricKeyInfoDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.AccessAuditReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.wearable.AppTheme$CallToAction: android.os.Parcelable$Creator CREATOR
+androidx.datastore.preferences.PreferencesProto$Value: int INTEGER_FIELD_NUMBER
+com.doorking.gate.core.network.PortalActivityReply: com.doorking.gate.core.network.PortalActivityReply$Companion Companion
+androidx.savedstate.serialization.serializers.BooleanArrayValue: androidx.savedstate.serialization.serializers.BooleanArrayValue$Companion Companion
+com.doorking.gate.core.network.SnapshotMinuteDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.wearable.internal.zzfd: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.BiometricChallengeRequest: com.doorking.gate.core.network.BiometricChallengeRequest$Companion Companion
+com.doorking.gate.core.network.PortalRerollStatusDto: com.doorking.gate.core.network.PortalRerollStatusDto$Companion Companion
+com.doorking.gate.core.network.ResidentRowDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.navigation3.runtime.NavBackStack: androidx.navigation3.runtime.NavBackStack$Companion Companion
+com.doorking.gate.core.network.AiClientGateRelaysDto: com.doorking.gate.core.network.AiClientGateRelaysDto$Companion Companion
+com.doorking.gate.wear.ui.WearActivityRoute: com.doorking.gate.wear.ui.WearActivityRoute INSTANCE
+com.google.android.gms.common.internal.zzj: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.wear.WearGateSnapshot: com.doorking.gate.wear.WearGateSnapshot$Companion Companion
+kotlinx.serialization.json.JsonPrimitive: kotlinx.serialization.json.JsonPrimitive$Companion Companion
+com.doorking.gate.core.network.OkResponse: com.doorking.gate.core.network.OkResponse$Companion Companion
+androidx.compose.runtime.snapshots.SnapshotStateList: android.os.Parcelable$Creator CREATOR
+androidx.savedstate.serialization.serializers.BooleanValue$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.HolidayItemDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+kotlinx.coroutines.scheduling.CoroutineScheduler: int _isTerminated$volatile
+kotlinx.coroutines.AwaitAll: int notCompletedCount$volatile
+com.doorking.gate.core.network.LoginResponse: com.doorking.gate.core.network.LoginResponse$Companion Companion
+com.doorking.gate.core.network.HistoryRevertedByDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.savedstate.serialization.serializers.IntArrayValue$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.wearable.internal.zzb: android.os.Parcelable$Creator CREATOR
+androidx.savedstate.serialization.serializers.SavedStateValue: androidx.savedstate.serialization.serializers.SavedStateValue$Companion Companion
+com.google.android.gms.wearable.internal.zzcb: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.CreateApiKeyRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.StepUpResponse$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.PortalMeReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.SnapshotProgressDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.wearable.internal.zzip: android.os.Parcelable$Creator CREATOR
+androidx.glance.wear.parcel.WearWidgetRawContentParcel: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.CreateApiKeyResponse: com.doorking.gate.core.network.CreateApiKeyResponse$Companion Companion
+androidx.savedstate.serialization.serializers.CharSequenceListValue$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.SuspiciousReportDto: com.doorking.gate.core.network.SuspiciousReportDto$Companion Companion
+androidx.lifecycle.Lifecycle$Event: androidx.lifecycle.Lifecycle$Event$Companion Companion
+com.doorking.gate.core.network.BuzzResponse: com.doorking.gate.core.network.BuzzResponse$Companion Companion
+com.doorking.gate.core.network.ApiErrorResponse: com.doorking.gate.core.network.ApiErrorResponse$Companion Companion
+com.doorking.gate.core.network.PasskeysReply: com.doorking.gate.core.network.PasskeysReply$Companion Companion
+com.doorking.gate.core.network.SendFieldChangeDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.ConflictDecisionRequest: com.doorking.gate.core.network.ConflictDecisionRequest$Companion Companion
+com.doorking.gate.core.network.PasswordResetRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.ResidentNoteRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.GateLoginUpdateRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.datastore.preferences.PreferencesProto$Value: androidx.datastore.preferences.PreferencesProto$Value DEFAULT_INSTANCE
+com.google.android.gms.wearable.internal.zzer: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.ChangePasswordRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+kotlin.coroutines.SafeContinuation: java.lang.Object result
+com.doorking.gate.core.network.AccessAuditReply: com.doorking.gate.core.network.AccessAuditReply$Companion Companion
+kotlinx.coroutines.internal.Segment: int cleanedAndPointers$volatile
+com.doorking.gate.core.network.PullArchiveReply: com.doorking.gate.core.network.PullArchiveReply$Companion Companion
+com.doorking.gate.core.network.AcceptInviteRequest: com.doorking.gate.core.network.AcceptInviteRequest$Companion Companion
+com.doorking.gate.core.network.SsoStartRequest: com.doorking.gate.core.network.SsoStartRequest$Companion Companion
+com.doorking.gate.core.network.SnapshotRunRequest: com.doorking.gate.core.network.SnapshotRunRequest$Companion Companion
+com.doorking.gate.core.network.ApiKeysReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.lifecycle.Lifecycle$Event: androidx.lifecycle.Lifecycle$Event[] $VALUES
+com.doorking.gate.core.network.PullArchiveDiffReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.wearable.internal.zzfh: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.BuzzRelayLabelDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.wearable.internal.zzfx: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.ResolveReportRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.lifecycle.Lifecycle$Event: androidx.lifecycle.Lifecycle$Event ON_ANY
+com.google.android.gms.wearable.internal.zzl: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.GoogleNonceResponse: com.doorking.gate.core.network.GoogleNonceResponse$Companion Companion
+com.google.android.gms.wearable.internal.zzbq: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.GatePhoneSyncDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+kotlinx.coroutines.channels.BufferedChannel: long receivers$volatile
+com.doorking.gate.core.network.BiometricChallengeRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.wearable.internal.zzgd: android.os.Parcelable$Creator CREATOR
+androidx.fragment.app.FragmentState: android.os.Parcelable$Creator CREATOR
+kotlinx.serialization.json.JsonArray: kotlinx.serialization.json.JsonArray$Companion Companion
+com.doorking.gate.core.network.SnapshotsReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+kotlinx.coroutines.JobSupport$Finishing: java.lang.Object _exceptionsHolder$volatile
+com.doorking.gate.core.network.ScheduleDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.lifecycle.Lifecycle$Event: androidx.lifecycle.Lifecycle$Event ON_CREATE
+com.doorking.gate.core.network.PortalGateRelaysDto: com.doorking.gate.core.network.PortalGateRelaysDto$Companion Companion
+com.doorking.gate.core.network.CreateWebhookRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.TestFcmReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.MessageResponse: com.doorking.gate.core.network.MessageResponse$Companion Companion
+com.doorking.gate.core.network.PortalReportRequest: com.doorking.gate.core.network.PortalReportRequest$Companion Companion
+com.doorking.gate.core.network.GoogleIdTokenRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+kotlin.SafePublicationLazyImpl: java.lang.Object _value
+kotlinx.coroutines.internal.DispatchedContinuation: java.lang.Object _reusableCancellableContinuation$volatile
+com.doorking.gate.core.network.GateSettingRowDto: com.doorking.gate.core.network.GateSettingRowDto$Companion Companion
+com.google.android.gms.wearable.internal.zzia: android.os.Parcelable$Creator CREATOR
+com.google.android.gms.common.internal.zav: android.os.Parcelable$Creator CREATOR
+kotlinx.coroutines.JobSupport$Finishing: java.lang.Object _rootCause$volatile
+com.doorking.gate.core.network.InviteCheckRequest: com.doorking.gate.core.network.InviteCheckRequest$Companion Companion
+androidx.savedstate.serialization.serializers.SparseArraySerializer$SparseArraySurrogate$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+kotlinx.coroutines.internal.ConcurrentLinkedListNode: java.lang.Object _prev$volatile
+com.doorking.gate.core.network.GoogleNonceRequest: com.doorking.gate.core.network.GoogleNonceRequest$Companion Companion
+com.doorking.gate.core.network.HistoryEventDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.savedstate.serialization.serializers.SerializableValue: androidx.savedstate.serialization.serializers.SerializableValue$Companion Companion
+androidx.datastore.preferences.protobuf.GeneratedMessageLite: androidx.datastore.preferences.protobuf.UnknownFieldSetLite unknownFields
+com.doorking.gate.core.network.HistoryEventDto: com.doorking.gate.core.network.HistoryEventDto$Companion Companion
+com.doorking.gate.core.network.GateConfigDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.savedstate.serialization.serializers.NullValue: androidx.savedstate.serialization.serializers.NullValue INSTANCE
+androidx.savedstate.serialization.serializers.CharSequenceValue: androidx.savedstate.serialization.serializers.CharSequenceValue$Companion Companion
+com.google.android.gms.wearable.internal.zzep: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.GoogleNonceRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.SettingsReply: com.doorking.gate.core.network.SettingsReply$Companion Companion
+com.doorking.gate.core.network.ConflictViewDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.wearable.internal.zzeh: android.os.Parcelable$Creator CREATOR
+androidx.glance.wear.parcel.WearWidgetUpdateRequestParcel: android.os.Parcelable$Creator CREATOR
+androidx.datastore.preferences.PreferencesProto$Value: int LONG_FIELD_NUMBER
+com.google.android.gms.wearable.Term: android.os.Parcelable$Creator CREATOR
+kotlinx.coroutines.sync.MutexImpl: java.lang.Object owner$volatile
+com.doorking.gate.core.network.ApiKeysReply: com.doorking.gate.core.network.ApiKeysReply$Companion Companion
+androidx.savedstate.serialization.serializers.FloatValue: androidx.savedstate.serialization.serializers.FloatValue$Companion Companion
+com.doorking.gate.core.network.BiometricKeysReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.AddGateRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.savedstate.serialization.serializers.LongValue: androidx.savedstate.serialization.serializers.LongValue$Companion Companion
+com.google.android.gms.wearable.internal.zzfv: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.wear.WearRelayItem: com.doorking.gate.wear.WearRelayItem$Companion Companion
+com.google.android.gms.common.api.Status: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.AiClientRelayItemDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.FcmTokensReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.SendChangeDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.TransactionsPageDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.wearable.zzg: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.GateInfoDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+kotlinx.coroutines.sync.SemaphoreAndMutexImpl: java.lang.Object head$volatile
+com.google.android.gms.wearable.internal.zzff: android.os.Parcelable$Creator CREATOR
+kotlinx.serialization.json.JsonElement: kotlinx.serialization.json.JsonElement$Companion Companion
+kotlinx.coroutines.EventLoopImplBase: java.lang.Object _delayed$volatile
+kotlinx.coroutines.scheduling.WorkQueue: java.lang.Object lastScheduledTask$volatile
+com.doorking.gate.core.network.PortalRequestsReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.PullArchiveDiffReply: com.doorking.gate.core.network.PullArchiveDiffReply$Companion Companion
+androidx.datastore.preferences.PreferencesProto$PreferenceMap: int PREFERENCES_FIELD_NUMBER
+kotlinx.coroutines.internal.LockFreeLinkedListNode: java.lang.Object _removedRef$volatile
+com.doorking.gate.core.network.GateInfoDto: com.doorking.gate.core.network.GateInfoDto$Companion Companion
+com.doorking.gate.core.network.GoogleNonceResponse$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.GateUsersReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.common.internal.zat: android.os.Parcelable$Creator CREATOR
+androidx.datastore.preferences.PreferencesProto$Value: int FLOAT_FIELD_NUMBER
+androidx.datastore.preferences.PreferencesProto$Value: androidx.datastore.preferences.protobuf.Parser PARSER
+com.google.android.gms.wearable.internal.zzn: android.os.Parcelable$Creator CREATOR
+com.google.android.gms.wearable.internal.zzir: android.os.Parcelable$Creator CREATOR
+com.google.android.gms.common.api.Scope: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.ShareGateRequest: com.doorking.gate.core.network.ShareGateRequest$Companion Companion
+androidx.lifecycle.ProcessLifecycleOwner$attach$1$onActivityPreCreated$1: androidx.lifecycle.ProcessLifecycleOwner this$0
+com.doorking.gate.core.network.SsoStartResponse: com.doorking.gate.core.network.SsoStartResponse$Companion Companion
+com.doorking.gate.core.network.RelaysReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.lifecycle.Lifecycle$Event: kotlin.enums.EnumEntries $ENTRIES
+com.doorking.gate.core.network.CreateResidentRequestBody$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.glance.wear.parcel.legacy.TileRemoveEventData: android.os.Parcelable$Creator CREATOR
+kotlinx.coroutines.internal.LockFreeLinkedListNode: java.lang.Object _prev$volatile
+com.doorking.gate.core.network.TransactionRowDto: com.doorking.gate.core.network.TransactionRowDto$Companion Companion
+com.google.android.gms.wearable.internal.zzkq: android.os.Parcelable$Creator CREATOR
+androidx.savedstate.serialization.serializers.DoubleValue: androidx.savedstate.serialization.serializers.DoubleValue$Companion Companion
+androidx.savedstate.serialization.serializers.CharSequenceListValue: androidx.savedstate.serialization.serializers.CharSequenceListValue$Companion Companion
+com.doorking.gate.core.network.StepUpResponse: com.doorking.gate.core.network.StepUpResponse$Companion Companion
+androidx.savedstate.serialization.serializers.SavedStateArrayValue: androidx.savedstate.serialization.serializers.SavedStateArrayValue$Companion Companion
+com.doorking.gate.core.network.PortalRerollStatusDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.PortalReportRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+kotlinx.coroutines.selects.SelectImplementation: java.lang.Object state$volatile
+com.doorking.gate.core.network.LoginAuditEntryDto: com.doorking.gate.core.network.LoginAuditEntryDto$Companion Companion
+com.doorking.gate.core.network.RegisterFcmRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.savedstate.serialization.serializers.DoubleArrayValue: androidx.savedstate.serialization.serializers.DoubleArrayValue$Companion Companion
+com.doorking.gate.core.network.CameraTestChannelDto: com.doorking.gate.core.network.CameraTestChannelDto$Companion Companion
+kotlinx.coroutines.internal.ConcurrentLinkedListNode: java.lang.Object _next$volatile
+com.doorking.gate.core.network.SuspiciousReportsReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.wearable.internal.zzci: android.os.Parcelable$Creator CREATOR
+com.google.android.gms.signin.internal.zaa: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.GateLoginDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.PortalCodeRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.fragment.app.FragmentManager$LaunchedFragmentInfo: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.PortalRelayOptionDto: com.doorking.gate.core.network.PortalRelayOptionDto$Companion Companion
+com.doorking.gate.core.network.OkResponse$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.GenericJsonBody: com.doorking.gate.core.network.GenericJsonBody$Companion Companion
+androidx.savedstate.serialization.serializers.LongValue$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.wear.WearSessionSyncPayload$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.wearable.internal.zzit: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.DataReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.PortalCodeRequest: com.doorking.gate.core.network.PortalCodeRequest$Companion Companion
+kotlinx.coroutines.CancellableContinuationImpl: int _decisionAndIndex$volatile
+androidx.savedstate.serialization.serializers.BooleanValue: androidx.savedstate.serialization.serializers.BooleanValue$Companion Companion
+kotlinx.coroutines.internal.LockFreeTaskQueue: java.lang.Object _cur$volatile
+com.doorking.gate.core.network.LoginResponse$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.NativeSsoExchangeRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.datastore.preferences.protobuf.GeneratedMessageLite: java.util.Map defaultInstanceMap
+androidx.compose.runtime.ParcelableSnapshotMutableIntState: android.os.Parcelable$Creator CREATOR
+androidx.glance.wear.parcel.legacy.TileUpdateRequestData: android.os.Parcelable$Creator CREATOR
+com.google.android.gms.wearable.internal.zzh: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.BuzzRequest: com.doorking.gate.core.network.BuzzRequest$Companion Companion
+com.doorking.gate.core.network.CameraSettingsDto: com.doorking.gate.core.network.CameraSettingsDto$Companion Companion
+com.google.android.gms.wearable.zzk: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.GatePrefsDto: com.doorking.gate.core.network.GatePrefsDto$Companion Companion
+com.doorking.gate.core.network.HistoryReply: com.doorking.gate.core.network.HistoryReply$Companion Companion
+com.doorking.gate.core.network.MessageResponse$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.SnapshotRunDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+kotlinx.coroutines.channels.BufferedChannel: long sendersAndCloseStatus$volatile
+com.doorking.gate.core.network.PasskeyInfoDto: com.doorking.gate.core.network.PasskeyInfoDto$Companion Companion
+kotlinx.coroutines.EventLoopImplBase: int _isCompleted$volatile
+kotlinx.coroutines.scheduling.CoroutineScheduler: long controlState$volatile
+com.google.android.gms.wearable.ConnectionConfiguration: android.os.Parcelable$Creator CREATOR
+com.google.android.gms.wearable.internal.zzen: android.os.Parcelable$Creator CREATOR
+com.google.android.gms.signin.internal.zai: android.os.Parcelable$Creator CREATOR
+androidx.compose.ui.platform.ParcelableMapHolder: android.os.Parcelable$Creator CREATOR
+androidx.compose.runtime.snapshots.SnapshotStateSet: android.os.Parcelable$Creator CREATOR
+com.google.android.gms.wearable.internal.zzp: android.os.Parcelable$Creator CREATOR
+com.google.android.gms.wearable.internal.zzr: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.PortalStatusReply: com.doorking.gate.core.network.PortalStatusReply$Companion Companion
+com.doorking.gate.core.network.PortalRequestsReply: com.doorking.gate.core.network.PortalRequestsReply$Companion Companion
+androidx.versionedparcelable.ParcelImpl: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.PortalCapabilitiesDto: com.doorking.gate.core.network.PortalCapabilitiesDto$Companion Companion
+com.doorking.gate.core.network.SendPreviewDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.WebhooksReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+kotlinx.coroutines.flow.ChannelAsFlow: int consumed$volatile
+com.google.android.gms.wearable.internal.zzao: android.os.Parcelable$Creator CREATOR
+com.google.android.gms.wearable.internal.zzcq: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.WebPushReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.PasskeysReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+kotlinx.coroutines.InvokeOnCancelling: int _invoked$volatile
+com.doorking.gate.core.network.HolidayItemDto: com.doorking.gate.core.network.HolidayItemDto$Companion Companion
+com.doorking.gate.core.network.HistoryDetailDto: com.doorking.gate.core.network.HistoryDetailDto$Companion Companion
+com.doorking.gate.core.network.PortalGateDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.TransactionsPageDto: com.doorking.gate.core.network.TransactionsPageDto$Companion Companion
+com.google.android.gms.common.internal.TelemetryData: android.os.Parcelable$Creator CREATOR
+androidx.savedstate.serialization.serializers.SavedStateArrayValue$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.UpdateRoleRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.common.api.internal.BasePendingResult: com.google.android.gms.common.api.internal.zas resultGuardian
+com.doorking.gate.core.network.PullArchiveEntryDto: com.doorking.gate.core.network.PullArchiveEntryDto$Companion Companion
+com.doorking.gate.core.network.GateTrackerDto: com.doorking.gate.core.network.GateTrackerDto$Companion Companion
+com.doorking.gate.core.network.PortalUnitDto: com.doorking.gate.core.network.PortalUnitDto$Companion Companion
+com.doorking.gate.core.network.ResidentsReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.GateTrackerDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.common.internal.RootTelemetryConfiguration: android.os.Parcelable$Creator CREATOR
+com.google.android.gms.wearable.internal.zzed: android.os.Parcelable$Creator CREATOR
+com.google.android.gms.wearable.internal.zzet: android.os.Parcelable$Creator CREATOR
+com.google.android.gms.wearable.internal.zzif: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.OpenGateRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.savedstate.serialization.serializers.StringValue: androidx.savedstate.serialization.serializers.StringValue$Companion Companion
+com.doorking.gate.core.network.SendChangeDto: com.doorking.gate.core.network.SendChangeDto$Companion Companion
+com.google.android.gms.auth.api.signin.GoogleSignInAccount: android.os.Parcelable$Creator CREATOR
+kotlinx.coroutines.CancelledContinuation: int _resumed$volatile
+kotlinx.coroutines.channels.BufferedChannel: long completedExpandBuffersAndPauseFlag$volatile
+com.doorking.gate.core.network.SchedulesReply: com.doorking.gate.core.network.SchedulesReply$Companion Companion
+com.doorking.gate.core.network.GateLoginDto: com.doorking.gate.core.network.GateLoginDto$Companion Companion
+com.doorking.gate.core.network.FcmTokenInfoDto: com.doorking.gate.core.network.FcmTokenInfoDto$Companion Companion
+androidx.lifecycle.Lifecycle$Event: androidx.lifecycle.Lifecycle$Event ON_RESUME
+com.doorking.gate.core.network.OpenGateRequest: com.doorking.gate.core.network.OpenGateRequest$Companion Companion
+com.doorking.gate.core.network.AuditTrafficDto: com.doorking.gate.core.network.AuditTrafficDto$Companion Companion
+kotlinx.coroutines.internal.LockFreeLinkedListNode: java.lang.Object _next$volatile
+com.doorking.gate.core.network.ConfirmRequest: com.doorking.gate.core.network.ConfirmRequest$Companion Companion
+androidx.savedstate.serialization.serializers.BooleanArrayValue$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.CameraTestChannelDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.EntryCodeUsageDto: com.doorking.gate.core.network.EntryCodeUsageDto$Companion Companion
+com.doorking.gate.core.network.InstructionsPdfRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.wearable.AppTheme$Description: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.MeProfileDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+kotlinx.coroutines.internal.LimitedDispatcher: int runningWorkers$volatile
+kotlinx.coroutines.android.AndroidExceptionPreHandler: java.lang.Object _preHandler
+com.doorking.gate.core.network.GenericJsonBody$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.BuzzRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+kotlinx.coroutines.channels.BufferedChannel: long bufferEnd$volatile
+androidx.lifecycle.Lifecycle$Event: androidx.lifecycle.Lifecycle$Event ON_DESTROY
+com.google.android.gms.wearable.internal.zziz: android.os.Parcelable$Creator CREATOR
+androidx.savedstate.serialization.serializers.SparseArraySerializer$SparseArraySurrogate: androidx.savedstate.serialization.serializers.SparseArraySerializer$SparseArraySurrogate$Companion Companion
+com.doorking.gate.core.network.InviteCheckResponse$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.datastore.preferences.protobuf.GeneratedMessageLite: int MEMOIZED_SERIALIZED_SIZE_MASK
+androidx.datastore.preferences.protobuf.GeneratedMessageLite: int MUTABLE_FLAG_MASK
+androidx.datastore.preferences.PreferencesProto$Value: int valueCase_
+androidx.savedstate.serialization.serializers.StringArrayValue: androidx.savedstate.serialization.serializers.StringArrayValue$Companion Companion
+com.doorking.gate.core.network.GateUsersReply: com.doorking.gate.core.network.GateUsersReply$Companion Companion
+com.doorking.gate.core.network.PortalActivityReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.LoginAuditReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.datastore.preferences.PreferencesProto$Value: int STRING_FIELD_NUMBER
+com.doorking.gate.core.network.CameraChannelDto: com.doorking.gate.core.network.CameraChannelDto$Companion Companion
+com.doorking.gate.core.network.PullRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+kotlinx.coroutines.EventLoopImplBase: java.lang.Object _queue$volatile
+com.google.android.gms.dynamite.DynamiteModule$DynamiteLoaderClassLoader: java.lang.ClassLoader sClassLoader
+androidx.savedstate.serialization.serializers.DoubleArrayValue$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.ResidentsReply: com.doorking.gate.core.network.ResidentsReply$Companion Companion
+com.google.android.gms.common.Feature: android.os.Parcelable$Creator CREATOR
+androidx.savedstate.serialization.serializers.IntValue: androidx.savedstate.serialization.serializers.IntValue$Companion Companion
+com.doorking.gate.core.network.CameraTestReply: com.doorking.gate.core.network.CameraTestReply$Companion Companion
+com.doorking.gate.core.network.DeleteSnapshotsReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.fragment.app.BackStackState: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.BiometricChallengeResponse: com.doorking.gate.core.network.BiometricChallengeResponse$Companion Companion
+com.doorking.gate.core.network.InviteCheckResponse: com.doorking.gate.core.network.InviteCheckResponse$Companion Companion
+com.google.android.gms.wearable.internal.zzih: android.os.Parcelable$Creator CREATOR
+kotlinx.coroutines.scheduling.WorkQueue: int consumerIndex$volatile
+com.doorking.gate.core.network.RegisterBiometricKeyRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.SettingsSaveReply: com.doorking.gate.core.network.SettingsSaveReply$Companion Companion
+com.doorking.gate.core.network.BiometricKeysReply: com.doorking.gate.core.network.BiometricKeysReply$Companion Companion
+com.doorking.gate.core.network.ReviewResidentRequestBody$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.ResidentNoteRequest: com.doorking.gate.core.network.ResidentNoteRequest$Companion Companion
+com.google.android.gms.wearable.internal.zzf: android.os.Parcelable$Creator CREATOR
+kotlinx.coroutines.sync.SemaphoreAndMutexImpl: long enqIdx$volatile
+com.doorking.gate.core.network.SuspiciousReportDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.PullRequest: com.doorking.gate.core.network.PullRequest$Companion Companion
+kotlinx.coroutines.CancellableContinuationImpl: java.lang.Object _state$volatile
+com.google.android.gms.common.internal.ConnectionTelemetryConfiguration: android.os.Parcelable$Creator CREATOR
+androidx.datastore.preferences.PreferencesProto$Value: int DOUBLE_FIELD_NUMBER
+com.doorking.gate.core.network.RelaysReply: com.doorking.gate.core.network.RelaysReply$Companion Companion
+com.doorking.gate.core.network.WebPushReply: com.doorking.gate.core.network.WebPushReply$Companion Companion
+kotlinx.coroutines.DefaultExecutor: int debugStatus
+com.doorking.gate.core.network.ConflictDecisionRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.concurrent.futures.AbstractResolvableFuture$Waiter: androidx.concurrent.futures.AbstractResolvableFuture$Waiter next
+com.doorking.gate.core.network.CameraChannelDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.datastore.preferences.PreferencesProto$StringSet: androidx.datastore.preferences.protobuf.Internal$ProtobufList strings_
+com.doorking.gate.core.network.SettingsReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+kotlinx.coroutines.CompletedExceptionally: int _handled$volatile
+kotlinx.coroutines.CancellableContinuationImpl: java.lang.Object _parentHandle$volatile
+androidx.fragment.app.FragmentManagerState: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.SendFieldChangeDto: com.doorking.gate.core.network.SendFieldChangeDto$Companion Companion
+com.doorking.gate.core.network.RegisterFcmRequest: com.doorking.gate.core.network.RegisterFcmRequest$Companion Companion
+com.doorking.gate.core.network.GateAddStatusReply$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.google.android.gms.wearable.internal.zzfj: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.JobDto: com.doorking.gate.core.network.JobDto$Companion Companion
+com.doorking.gate.core.network.WebhookInfoDto: com.doorking.gate.core.network.WebhookInfoDto$Companion Companion
+com.doorking.gate.core.network.FcmTokenInfoDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.HistoryDetailDto$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+androidx.compose.runtime.ParcelableSnapshotMutableState: android.os.Parcelable$Creator CREATOR
+com.google.android.gms.wearable.internal.zzib: android.os.Parcelable$Creator CREATOR
+com.doorking.gate.core.network.PendingPasskeyApprovalDto: com.doorking.gate.core.network.PendingPasskeyApprovalDto$Companion Companion
+com.doorking.gate.core.network.SnapshotsReply: com.doorking.gate.core.network.SnapshotsReply$Companion Companion
+com.doorking.gate.core.network.PasskeyRegistrationRequest$$serializer: kotlinx.serialization.descriptors.SerialDescriptor descriptor
+com.doorking.gate.core.network.DeviceRangeDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.contentcapture.AndroidContentCaptureManager$TranslateStatus: androidx.compose.ui.contentcapture.AndroidContentCaptureManager$TranslateStatus valueOf(java.lang.String)
+androidx.savedstate.serialization.serializers.CharSequenceArrayValue$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.state.ToggleableState: androidx.compose.ui.state.ToggleableState valueOf(java.lang.String)
+com.doorking.gate.core.network.HistoryEventDto$Companion: kotlinx.serialization.KSerializer serializer()
+android.support.v4.graphics.drawable.IconCompatParcelizer: IconCompatParcelizer()
+com.doorking.gate.core.network.PortalMeReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.datastore.preferences.protobuf.FieldType: androidx.datastore.preferences.protobuf.FieldType valueOf(java.lang.String)
+androidx.compose.ui.platform.Api24Impl: android.view.PointerIcon toAndroidPointerIcon(android.content.Context,androidx.compose.ui.input.pointer.PointerIcon)
+androidx.compose.ui.node.NodeMeasuringIntrinsics$IntrinsicMinMax: androidx.compose.ui.node.NodeMeasuringIntrinsics$IntrinsicMinMax valueOf(java.lang.String)
+androidx.core.view.WindowInsetsCompat$Impl29: androidx.core.view.WindowInsetsCompat inset(int,int,int,int)
+com.doorking.gate.core.network.RelayDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.profileinstaller.FileSectionType: androidx.profileinstaller.FileSectionType valueOf(java.lang.String)
+androidx.core.view.WindowInsetsCompat$Impl21: boolean isConsumed()
+androidx.compose.ui.platform.AndroidComposeView: void getRoot$annotations()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.node.RootForTest getRootForTest()
+androidx.window.layout.adapter.sidecar.DistinctElementSidecarCallback: void onWindowLayoutChanged(android.os.IBinder,androidx.window.sidecar.SidecarWindowLayoutInfo)
+com.doorking.gate.core.network.NativeSsoExchangeRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl: void setRootViewData(androidx.core.graphics.Insets)
+kotlin.time.DurationUnit: kotlin.time.DurationUnit[] values()
+androidx.graphics.path.ConicConverter: int internalConicToQuadratics(float[],int,float[],float,float)
+androidx.core.view.WindowInsetsCompat$Impl20: boolean equals(java.lang.Object)
+androidx.compose.ui.platform.AndroidComposeView: void setComposeViewContext(androidx.compose.ui.platform.ComposeViewContext)
+androidx.window.reflection.Consumer2: void accept(java.lang.Object)
+androidx.lifecycle.ReportFragment$LifecycleCallbacks: void registerIn(android.app.Activity)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.input.pointer.PointerIconService getPointerIconService()
+com.doorking.gate.core.network.CameraTestReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.graphics.GraphicsContext getGraphicsContext()
+androidx.compose.ui.platform.AndroidComposeView: androidx.collection.MutableIntObjectMap getLayoutNodes()
+androidx.compose.ui.util.ListUtilsKt: void throwUnsupportedOperationException(java.lang.String)
+androidx.compose.remote.creation.compose.state.RemoteString$OperationKey: androidx.compose.remote.creation.compose.state.RemoteString$OperationKey[] values()
+androidx.wear.compose.material3.tokens.TypographyKeyTokens: androidx.wear.compose.material3.tokens.TypographyKeyTokens valueOf(java.lang.String)
+com.doorking.gate.core.network.HolidayItemDto$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.GateUserDto$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.SessionResponse$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl35: void initTypeBoundingRectsMaps()
+com.doorking.gate.core.network.GenericJsonBody$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl: void setOverriddenInsets(androidx.core.graphics.Insets[])
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.text.input.TextInputService getTextInputService()
+com.doorking.gate.core.network.DoorkingApi: java.lang.Object getPortalMe(java.lang.String,java.lang.String,kotlin.coroutines.Continuation)
+com.doorking.gate.core.network.DoorkingApi: java.lang.Object setRelays(java.lang.String,kotlinx.serialization.json.JsonObject,kotlin.coroutines.Continuation)
+com.doorking.gate.core.network.GateLoginDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.lifecycle.ReportFragment$LifecycleCallbacks: void onActivityResumed(android.app.Activity)
+androidx.compose.ui.input.pointer.PointerClassification: androidx.compose.ui.input.pointer.PointerClassification valueOf(java.lang.String)
+androidx.core.view.WindowInsetsCompat$Impl21: WindowInsetsCompat$Impl21(androidx.core.view.WindowInsetsCompat,androidx.core.view.WindowInsetsCompat$Impl21)
+androidx.compose.remote.creation.compose.state.RemoteColor$OperationKey: androidx.compose.remote.creation.compose.state.RemoteColor$OperationKey[] values()
+androidx.core.view.WindowInsetsCompat$Impl29: androidx.core.graphics.Insets getMandatorySystemGestureInsets()
+androidx.compose.ui.unit.ConstraintsKt: java.lang.Void throwInvalidConstraintsSizeException(int)
+com.doorking.gate.core.network.DoorkingApi: java.lang.Object getPortalActivity(java.lang.String,java.lang.String,kotlin.coroutines.Continuation)
+androidx.compose.ui.node.LayoutNode$UsageByParent: androidx.compose.ui.node.LayoutNode$UsageByParent valueOf(java.lang.String)
+androidx.lifecycle.ProcessLifecycleOwner$attach$1$onActivityPreCreated$1: void onActivityPostStarted(android.app.Activity)
+com.doorking.gate.core.auth.ThemeMode: com.doorking.gate.core.auth.ThemeMode valueOf(java.lang.String)
+androidx.core.view.WindowInsetsCompat$Impl28: androidx.core.view.DisplayCutoutCompat getDisplayCutout()
+androidx.compose.ui.autofill.AutofillType: androidx.compose.ui.autofill.AutofillType[] values()
+androidx.compose.ui.node.LayoutNode$LayoutState: androidx.compose.ui.node.LayoutNode$LayoutState valueOf(java.lang.String)
+androidx.compose.ui.node.NodeMeasuringIntrinsics$IntrinsicMinMax: androidx.compose.ui.node.NodeMeasuringIntrinsics$IntrinsicMinMax[] values()
+androidx.compose.ui.platform.AbstractComposeView: void setShowLayoutBounds(boolean)
+androidx.profileinstaller.ProfileInstallReceiver: ProfileInstallReceiver()
+androidx.wear.compose.material3.SlotsEnum: androidx.wear.compose.material3.SlotsEnum valueOf(java.lang.String)
+androidx.compose.ui.platform.AndroidComposeView: android.content.res.Configuration getConfiguration()
+androidx.lifecycle.ReportFragment$LifecycleCallbacks: void onActivityPrePaused(android.app.Activity)
+androidx.core.app.RemoteActionCompatParcelizer: RemoteActionCompatParcelizer()
+androidx.window.reflection.JFunction2: java.lang.Object apply(java.lang.Object)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.adaptive.UiMediaScopeImpl get_uiMediaScope$androidx_compose_ui_ui()
+androidx.compose.ui.contentcapture.AndroidContentCaptureManager$TranslateStatus: androidx.compose.ui.contentcapture.AndroidContentCaptureManager$TranslateStatus[] values()
+androidx.compose.remote.core.RcPlatformServices$LogCategory: androidx.compose.remote.core.RcPlatformServices$LogCategory valueOf(java.lang.String)
+androidx.compose.ui.platform.ComposeView: java.lang.CharSequence getAccessibilityClassName()
+androidx.compose.ui.platform.AndroidComposeView: void set_uiMediaScope$androidx_compose_ui_ui(androidx.compose.ui.adaptive.UiMediaScopeImpl)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.autofill.AutofillManager getAutofillManager()
+androidx.lifecycle.ReportFragment$LifecycleCallbacks: void onActivityStarted(android.app.Activity)
+android.support.v4.graphics.drawable.IconCompatParcelizer: void write(androidx.core.graphics.drawable.IconCompat,androidx.versionedparcelable.VersionedParcel)
+androidx.core.view.WindowInsetsCompat$Impl: boolean isConsumed()
+com.doorking.gate.core.network.MeProfileDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl30: androidx.core.graphics.Insets getInsets(int)
+androidx.compose.runtime.collection.MutableVectorKt: void throwNegativeIndexException(int)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.layout.WindowInsetsWatcher getInsetsWatcher()
+androidx.datastore.preferences.protobuf.WireFormat$FieldType: androidx.datastore.preferences.protobuf.WireFormat$FieldType valueOf(java.lang.String)
+androidx.wear.compose.material3.tokens.ColorSchemeKeyTokens: androidx.wear.compose.material3.tokens.ColorSchemeKeyTokens[] values()
+androidx.compose.animation.core.RepeatMode: androidx.compose.animation.core.RepeatMode valueOf(java.lang.String)
+com.doorking.gate.core.network.AcceptInviteRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.lifecycle.SavedStateHandlesVM: SavedStateHandlesVM()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.node.OwnerSnapshotObserver getSnapshotObserver()
+androidx.compose.ui.platform.AndroidComposeView: void setContentCaptureManager$androidx_compose_ui_ui(androidx.compose.ui.contentcapture.AndroidContentCaptureManager)
+androidx.compose.ui.platform.AbstractComposeView: void setViewCompositionStrategy(androidx.compose.ui.platform.ViewCompositionStrategy)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.input.indirect.IndirectPointerEventPrimaryDirectionalMotionAxis getPrimaryDirectionalMotionAxisOverride-dqNNBbU$androidx_compose_ui_ui()
+com.doorking.gate.core.network.DoorkingApi: java.lang.Object listGates(kotlin.coroutines.Continuation)
+androidx.graphics.path.PathIteratorPreApi34Impl: boolean internalPathIteratorHasNext(long)
+com.doorking.gate.core.network.DoorkingApi: java.lang.Object getRelays(java.lang.String,kotlin.coroutines.Continuation)
+androidx.graphics.path.PathIteratorPreApi34Impl: int internalPathIteratorNext(long,float[],int)
+androidx.core.view.WindowInsetsCompat$BuilderImpl: void setStableInsets(androidx.core.graphics.Insets)
+com.doorking.gate.core.network.ScheduleDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.AbstractComposeView: boolean getHasComposition()
+androidx.savedstate.serialization.serializers.BooleanArrayValue$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.datastore.preferences.protobuf.Writer$FieldOrder: androidx.datastore.preferences.protobuf.Writer$FieldOrder valueOf(java.lang.String)
+com.doorking.gate.core.network.LoginRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl34: void initDisplayShape(android.view.View)
+com.doorking.gate.core.network.RespondPasskeyApprovalRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.AndroidViewsHandler: java.util.HashMap getLayoutNodeToHolder()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.runtime.retain.RetainedValuesStore getRetainedValuesStore()
+androidx.core.view.WindowInsetsCompat$Impl34: boolean isVisible(int)
+androidx.startup.InitializationProvider: InitializationProvider()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.autofill.AndroidAutofillManager getAutofillManager()
+androidx.wear.compose.material3.tokens.ColorSchemeKeyTokens: androidx.wear.compose.material3.tokens.ColorSchemeKeyTokens valueOf(java.lang.String)
+androidx.graphics.path.PathIterator$ConicEvaluation: androidx.graphics.path.PathIterator$ConicEvaluation[] values()
+com.doorking.gate.core.network.FcmTokenInfoDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.lifecycle.LifecycleDispatcher$DispatcherActivityCallback: LifecycleDispatcher$DispatcherActivityCallback()
+androidx.wear.compose.material3.tokens.ArcTypographyKeyTokens: androidx.wear.compose.material3.tokens.ArcTypographyKeyTokens[] values()
+androidx.datastore.preferences.protobuf.ProtoSyntax: androidx.datastore.preferences.protobuf.ProtoSyntax valueOf(java.lang.String)
+androidx.core.view.WindowInsetsCompat$Impl29: androidx.core.graphics.Insets getTappableElementInsets()
+androidx.wear.compose.material3.tokens.ShapeKeyTokens: androidx.wear.compose.material3.tokens.ShapeKeyTokens[] values()
+androidx.core.view.WindowInsetsCompat$BuilderImpl31: WindowInsetsCompat$BuilderImpl31()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.draganddrop.AndroidDragAndDropManager getDragAndDropManager()
+com.doorking.gate.core.network.ResidentRequestDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.savedstate.serialization.serializers.IntListValue$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.AbstractComposeView: void setComposeViewContext$androidx_compose_ui_ui(androidx.compose.ui.platform.ComposeViewContext)
+com.doorking.gate.wear.WearRelayItem$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.text.input.TextInputServiceAndroid getLegacyTextInputServiceAndroid()
+androidx.datastore.preferences.protobuf.WireFormat$JavaType: androidx.datastore.preferences.protobuf.WireFormat$JavaType[] values()
+androidx.core.view.WindowInsetsCompat$Impl20: androidx.core.graphics.Insets getRootStableInsets()
+androidx.lifecycle.ReportFragment: ReportFragment()
+androidx.savedstate.serialization.serializers.FloatArrayValue$Companion: kotlinx.serialization.KSerializer serializer()
+okhttp3.internal.http2.ErrorCode: okhttp3.internal.http2.ErrorCode[] values()
+androidx.compose.remote.creation.compose.capture.headless.QuiescenceResult: androidx.compose.remote.creation.compose.capture.headless.QuiescenceResult[] values()
+androidx.compose.ui.text.style.ResolvedTextDirection: androidx.compose.ui.text.style.ResolvedTextDirection[] values()
+com.doorking.gate.core.network.CreateApiKeyResponse$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.fragment.app.FragmentContainerView: void setDrawDisappearingViewsLast(boolean)
+kotlin.DeprecationLevel: kotlin.DeprecationLevel[] values()
+androidx.window.core.VerificationMode: androidx.window.core.VerificationMode[] values()
+androidx.compose.ui.focus.CustomDestinationResult: androidx.compose.ui.focus.CustomDestinationResult[] values()
+androidx.compose.ui.platform.AndroidComposeView: androidx.collection.IntObjectMap getLayoutNodes()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.geometry.Rect getEmbeddedViewFocusRect()
+androidx.compose.ui.text.internal.InlineClassHelperKt: void throwIllegalStateException(java.lang.String)
+androidx.compose.ui.graphics.AndroidPath_androidKt: void throwIllegalStateException(java.lang.String)
+androidx.core.view.WindowInsetsCompat$Impl20: java.util.List getBoundingRects(int)
+com.squareup.wire.Syntax: com.squareup.wire.Syntax valueOf(java.lang.String)
+kotlinx.serialization.json.JsonNull: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.AndroidComposeView: long getMeasureIteration()
+okhttp3.internal.http2.ErrorCode: okhttp3.internal.http2.ErrorCode valueOf(java.lang.String)
+kotlinx.coroutines.scheduling.CoroutineScheduler$WorkerState: kotlinx.coroutines.scheduling.CoroutineScheduler$WorkerState valueOf(java.lang.String)
+androidx.savedstate.serialization.serializers.CharSequenceValue$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.ComposeView: void getShouldCreateCompositionOnAttachedToWindow$annotations()
+androidx.compose.ui.platform.Api35Impl: void setRequestedFrameRate(android.view.View,float)
+android.support.v4.app.RemoteActionCompatParcelizer: RemoteActionCompatParcelizer()
+androidx.core.view.WindowInsetsCompat$Impl28: WindowInsetsCompat$Impl28(androidx.core.view.WindowInsetsCompat,android.view.WindowInsets)
+androidx.fragment.app.strictmode.FragmentStrictMode$Flag: androidx.fragment.app.strictmode.FragmentStrictMode$Flag[] values()
+com.doorking.gate.core.network.SsoProviderInfo$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.AndroidComposeView: void getFontLoader$annotations()
+androidx.core.view.WindowInsetsCompat$BuilderImpl: void initTypeBoundingRects(androidx.core.view.WindowInsetsCompat)
+androidx.window.layout.adapter.sidecar.SidecarCompat$TranslatingCallback: void onWindowLayoutChanged(android.os.IBinder,androidx.window.sidecar.SidecarWindowLayoutInfo)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.platform.ViewTreeHostDefaultProvider getHostDefaultProvider()
+androidx.wear.compose.material3.SlotsEnum: androidx.wear.compose.material3.SlotsEnum[] values()
+com.doorking.gate.core.network.ReviewResidentRequestBody$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.remote.creation.compose.state.RemoteString$OperationKey: androidx.compose.remote.creation.compose.state.RemoteString$OperationKey valueOf(java.lang.String)
+com.doorking.gate.core.network.DoorkingApi: java.lang.Object getData(java.lang.String,java.lang.Long,kotlin.coroutines.Continuation)
+androidx.wear.compose.material3.tokens.ArcTypographyKeyTokens: androidx.wear.compose.material3.tokens.ArcTypographyKeyTokens valueOf(java.lang.String)
+androidx.core.view.WindowInsetsCompat$Impl20: void copyWindowDataInto(androidx.core.view.WindowInsetsCompat)
+androidx.compose.ui.autofill.AutofillType: androidx.compose.ui.autofill.AutofillType valueOf(java.lang.String)
+com.doorking.gate.core.network.SendPreviewDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.window.Api30Impl: void setFitInsetsSides(android.view.WindowManager$LayoutParams,int)
+com.doorking.gate.core.wear.WearSessionSyncPayload$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl: androidx.core.graphics.Insets getStableInsets()
+androidx.core.graphics.drawable.IconCompatParcelizer: androidx.core.graphics.drawable.IconCompat read(androidx.versionedparcelable.VersionedParcel)
+androidx.lifecycle.LegacySavedStateHandleController$OnRecreation: LegacySavedStateHandleController$OnRecreation()
+androidx.compose.animation.core.PreconditionsKt: void throwIllegalArgumentException(java.lang.String)
+androidx.datastore.preferences.protobuf.GeneratedMessageLite$MethodToInvoke: androidx.datastore.preferences.protobuf.GeneratedMessageLite$MethodToInvoke[] values()
+com.doorking.gate.core.network.InviteCheckResponse$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl: void setSystemUiVisibility(int)
+androidx.compose.ui.input.pointer.PointerEventPass: androidx.compose.ui.input.pointer.PointerEventPass[] values()
+androidx.compose.ui.platform.AndroidComposeView: android.view.View findViewByAccessibilityIdTraversal(int)
+com.doorking.gate.core.network.AccessAuditReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.lifecycle.ProcessLifecycleInitializer: ProcessLifecycleInitializer()
+androidx.compose.ui.graphics.InlineClassHelperKt: void throwIllegalArgumentException(java.lang.String)
+androidx.fragment.app.FragmentContainerView: void setLayoutTransition(android.animation.LayoutTransition)
+androidx.compose.remote.creation.compose.modifier.NonRepeatableModifier: androidx.compose.remote.creation.compose.modifier.NonRepeatableModifier[] values()
+androidx.compose.ui.platform.AndroidComposeView: void setLastMatrixRecalculationAnimationTime$androidx_compose_ui_ui(long)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.autofill.Autofill getAutofill()
+androidx.compose.ui.platform.AndroidComposeView: void setOnReadyForComposition(kotlin.jvm.functions.Function1)
+androidx.core.view.WindowInsetsCompat$Impl28: int hashCode()
+androidx.compose.ui.text.input.TextInputServiceAndroid$TextInputCommand: androidx.compose.ui.text.input.TextInputServiceAndroid$TextInputCommand[] values()
+androidx.compose.runtime.InvalidationResult: androidx.compose.runtime.InvalidationResult[] values()
+androidx.compose.runtime.collection.MutableVectorKt: void throwListIndexOutOfBoundsException(int,int)
+androidx.core.view.WindowInsetsCompat$BuilderImpl: WindowInsetsCompat$BuilderImpl(androidx.core.view.WindowInsetsCompat)
+com.doorking.gate.core.network.MessageResponse$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.CameraSettingsReply$Companion: kotlinx.serialization.KSerializer serializer()
+kotlinx.serialization.json.ClassDiscriminatorMode: kotlinx.serialization.json.ClassDiscriminatorMode valueOf(java.lang.String)
+androidx.wear.compose.foundation.lazy.MeasurementDirection: androidx.wear.compose.foundation.lazy.MeasurementDirection[] values()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.text.font.FontFamily$Resolver getFontFamilyResolver()
+androidx.core.view.ViewCompat$Api28Impl: java.lang.CharSequence getAccessibilityPaneTitle(android.view.View)
+kotlinx.serialization.json.JsonObject$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.AndroidComposeView: void setFrameEndScheduler$androidx_compose_ui_ui(androidx.compose.ui.platform.LifecycleRetainedValuesStoreOwner$FrameEndScheduler)
+androidx.core.view.WindowInsetsCompat$Impl20: java.util.List getBoundingRects(android.graphics.Rect[][],int)
+com.doorking.gate.core.network.ConflictViewDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.Api29Impl: void calculateMatrixToWindow-V2T6pWw(android.view.View,float[],android.graphics.Matrix,int[])
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.platform.ViewConfiguration getViewConfiguration()
+androidx.compose.runtime.ComposerKt: void composeImmediateRuntimeError(java.lang.String)
+com.doorking.gate.core.network.CameraTestChannelDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl20: void setRootViewData(androidx.core.graphics.Insets)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.platform.UriHandler getUriHandler()
+androidx.compose.remote.creation.compose.state.RemoteTextUnit$OperationKey: androidx.compose.remote.creation.compose.state.RemoteTextUnit$OperationKey[] values()
+androidx.compose.ui.node.NodeMeasuringIntrinsics$IntrinsicWidthHeight: androidx.compose.ui.node.NodeMeasuringIntrinsics$IntrinsicWidthHeight valueOf(java.lang.String)
+androidx.compose.ui.platform.Api29Impl: void disallowForceDark(android.view.View)
+androidx.compose.ui.graphics.Path$Direction: androidx.compose.ui.graphics.Path$Direction[] values()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.platform.DisposableSaveableStateRegistry getSavedStateRegistry()
+androidx.compose.ui.node.TraversableNode$Companion$TraverseDescendantsAction: androidx.compose.ui.node.TraversableNode$Companion$TraverseDescendantsAction[] values()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.platform.LifecycleRetainedValuesStoreOwner$FrameEndScheduler getFrameEndScheduler$androidx_compose_ui_ui()
+androidx.compose.remote.creation.compose.state.RemoteInt$OperationKey: androidx.compose.remote.creation.compose.state.RemoteInt$OperationKey[] values()
+androidx.compose.ui.platform.AndroidComposeView: void setPrimaryDirectionalMotionAxisOverride-r2epLt8$androidx_compose_ui_ui(androidx.compose.ui.input.indirect.IndirectPointerEventPrimaryDirectionalMotionAxis)
+androidx.compose.foundation.gestures.Orientation: androidx.compose.foundation.gestures.Orientation[] values()
+androidx.core.view.WindowInsetsCompat$Impl20: void copyRootViewBounds(android.view.View)
+com.doorking.gate.core.network.SuspiciousReportDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$TypeImpl34: int toPlatformType(int)
+androidx.core.view.WindowInsetsCompat$Impl: androidx.core.view.DisplayCutoutCompat getDisplayCutout()
+androidx.core.view.WindowInsetsCompat$Impl30: boolean isVisible(int)
+androidx.compose.ui.node.TraversableNode$Companion$TraverseDescendantsAction: androidx.compose.ui.node.TraversableNode$Companion$TraverseDescendantsAction valueOf(java.lang.String)
+com.doorking.gate.core.network.ScheduleInputDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$BuilderImpl36: WindowInsetsCompat$BuilderImpl36()
+androidx.fragment.app.DialogFragment: DialogFragment()
+androidx.compose.foundation.layout.IntrinsicSize: androidx.compose.foundation.layout.IntrinsicSize valueOf(java.lang.String)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.contentcapture.AndroidContentCaptureManager getContentCaptureManager$androidx_compose_ui_ui()
+androidx.compose.foundation.layout.internal.InlineClassHelperKt: void throwIllegalArgumentException(java.lang.String)
+com.doorking.gate.core.network.UnknownCardActivityDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.window.area.reflectionguard.WindowAreaComponentApi3Requirements: android.util.DisplayMetrics getRearDisplayMetrics()
+com.doorking.gate.core.network.AddGateRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.ViewCompat$Api30Impl: java.lang.CharSequence getStateDescription(android.view.View)
+androidx.compose.animation.core.PreconditionsKt: void throwIllegalStateException(java.lang.String)
+androidx.lifecycle.LifecycleDispatcher$DispatcherActivityCallback: void onActivityCreated(android.app.Activity,android.os.Bundle)
+androidx.fragment.app.SpecialEffectsController$Operation$LifecycleImpact: androidx.fragment.app.SpecialEffectsController$Operation$LifecycleImpact[] values()
+androidx.datastore.preferences.protobuf.FieldType$Collection: androidx.datastore.preferences.protobuf.FieldType$Collection valueOf(java.lang.String)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.platform.ClipboardManager getClipboardManager()
+com.doorking.gate.wear.widget.WearWidgetBuzzReceiver: WearWidgetBuzzReceiver()
+androidx.compose.ui.platform.AndroidComposeView: void getLastMatrixRecalculationAnimationTime$androidx_compose_ui_ui$annotations()
+androidx.lifecycle.ProcessLifecycleOwner$attach$1: ProcessLifecycleOwner$attach$1(androidx.lifecycle.ProcessLifecycleOwner)
+androidx.lifecycle.ReportFragment$LifecycleCallbacks: void onActivityPaused(android.app.Activity)
+androidx.core.view.WindowInsetsCompat$Impl: androidx.core.view.WindowInsetsCompat inset(int,int,int,int)
+androidx.core.view.WindowInsetsCompat$BuilderImpl35: WindowInsetsCompat$BuilderImpl35()
+androidx.window.area.reflectionguard.ExtensionWindowAreaPresentationRequirements: android.content.Context getPresentationContext()
+androidx.core.view.WindowInsetsCompat$Impl20: void setOverriddenInsets(androidx.core.graphics.Insets[])
+androidx.compose.remote.creation.compose.capture.CanvasOp$ElisionMode: androidx.compose.remote.creation.compose.capture.CanvasOp$ElisionMode[] values()
+androidx.compose.animation.EnterExitState: androidx.compose.animation.EnterExitState[] values()
+com.doorking.gate.core.network.SnapshotRunDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.unit.ConstraintsKt: void throwInvalidConstraintException(int,int)
+com.doorking.gate.core.network.WebPushSubDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.animation.core.MutatePriority: androidx.compose.animation.core.MutatePriority[] values()
+androidx.compose.ui.node.LookaheadPassDelegate$PlacedState: androidx.compose.ui.node.LookaheadPassDelegate$PlacedState[] values()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.platform.GraphicsResourceCache getGraphicsResourceCache()
+androidx.loader.app.LoaderManagerImpl$LoaderViewModel: LoaderManagerImpl$LoaderViewModel()
+androidx.compose.ui.contentcapture.ContentCaptureEventType: androidx.compose.ui.contentcapture.ContentCaptureEventType[] values()
+androidx.compose.ui.platform.AbstractComposeView: androidx.compose.ui.platform.ComposeViewContext getComposeViewContext$androidx_compose_ui_ui()
+androidx.lifecycle.ReportFragment$LifecycleCallbacks: void onActivitySaveInstanceState(android.app.Activity,android.os.Bundle)
+androidx.compose.ui.unit.InlineClassHelperKt: void throwIllegalArgumentException(java.lang.String)
+androidx.savedstate.serialization.serializers.StringValue$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.animation.MutationPhase: androidx.compose.animation.MutationPhase[] values()
+com.doorking.gate.core.network.SendFieldChangeDto$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.PasswordResetRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.window.area.reflectionguard.ExtensionWindowAreaStatusRequirements: int getWindowAreaStatus()
+kotlinx.coroutines.CoroutineStart: kotlinx.coroutines.CoroutineStart valueOf(java.lang.String)
+androidx.compose.ui.platform.AbstractComposeView: boolean getShouldCreateCompositionOnAttachedToWindow()
+kotlinx.coroutines.channels.BufferOverflow: kotlinx.coroutines.channels.BufferOverflow valueOf(java.lang.String)
+kotlin.DeprecationLevel: kotlin.DeprecationLevel valueOf(java.lang.String)
+androidx.compose.ui.platform.Api24Impl: boolean startDragAndDrop(android.view.View,androidx.compose.ui.draganddrop.DragAndDropTransferData,androidx.compose.ui.draganddrop.ComposeDragShadowBuilder)
+androidx.compose.runtime.composer.linkbuffer.changelist.ComposerChangeListWriterAddressMode: androidx.compose.runtime.composer.linkbuffer.changelist.ComposerChangeListWriterAddressMode[] values()
+androidx.compose.animation.MutationPhase: androidx.compose.animation.MutationPhase valueOf(java.lang.String)
+androidx.core.view.WindowInsetsCompat$Impl: java.util.List getBoundingRectsIgnoringVisibility(int)
+com.doorking.gate.core.network.StepUpPasswordRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.runtime.retain.impl.PreconditionsKt: void throwIllegalStateException(java.lang.String)
+com.doorking.gate.core.network.WorkingCopyCacheDto$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.AiClientGateRelaysDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$BuilderImpl: void setMandatorySystemGestureInsets(androidx.core.graphics.Insets)
+com.doorking.gate.core.network.TestFcmReply$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.wear.ui.WearHomeRoute: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$BuilderImpl: void setSystemWindowInsets(androidx.core.graphics.Insets)
+com.doorking.gate.core.network.WebPushReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.ViewCompat$Api30Impl: android.view.WindowInsets dispatchApplyWindowInsets(android.view.View,android.view.WindowInsets)
+androidx.core.view.WindowInsetsCompat$Impl20: void setSystemUiVisibility(int)
+androidx.core.view.WindowInsetsCompat$Impl20: void initDisplayShape(android.view.View)
+androidx.datastore.preferences.protobuf.Writer$FieldOrder: androidx.datastore.preferences.protobuf.Writer$FieldOrder[] values()
+androidx.core.view.WindowInsetsCompat$Impl20: androidx.core.graphics.Insets getInsets(int)
+com.doorking.gate.core.network.FcmTokensReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.spatial.RectManager getRectManager()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.hapticfeedback.HapticFeedback getHapticFeedBack()
+androidx.savedstate.serialization.serializers.SavedStateValue$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl35: java.util.List getBoundingRects(int)
+androidx.compose.ui.platform.AndroidComposeView: int getImportantForAutofill()
+androidx.wear.compose.material3.DialogVisibility: androidx.wear.compose.material3.DialogVisibility[] values()
+androidx.core.view.WindowInsetsCompat$Impl34: WindowInsetsCompat$Impl34(androidx.core.view.WindowInsetsCompat,android.view.WindowInsets)
+androidx.compose.ui.platform.AndroidComposeView: void setConfiguration(android.content.res.Configuration)
+com.doorking.gate.core.network.PortalRerollResponse$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$BuilderImpl: void applyInsetTypes()
+androidx.compose.remote.core.semantics.AccessibleComponent$Mode: androidx.compose.remote.core.semantics.AccessibleComponent$Mode[] values()
+androidx.compose.foundation.text.selection.DownResolution: androidx.compose.foundation.text.selection.DownResolution[] values()
+androidx.core.view.WindowInsetsCompat$Impl21: androidx.core.graphics.Insets getStableInsets()
+com.doorking.gate.core.network.BuzzResponse$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.GateInfoDto$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.wear.ui.WearActivityRoute: kotlinx.serialization.KSerializer serializer()
+androidx.savedstate.serialization.serializers.CharValue$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.Api36_1Impl: void dispatchOnScrollChanged(android.view.ViewTreeObserver)
+androidx.core.view.WindowInsetsCompat$Impl20: void setDisplayShape(androidx.core.view.DisplayShapeCompat)
+androidx.compose.remote.creation.compose.capture.RemoteDensityBehavior: androidx.compose.remote.creation.compose.capture.RemoteDensityBehavior valueOf(java.lang.String)
+androidx.window.area.reflectionguard.WindowAreaComponentApi3Requirements: void endRearDisplayPresentationSession()
+com.doorking.gate.wear.ui.WearEntryCodeRoute: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.node.Invalidation: androidx.compose.ui.node.Invalidation valueOf(java.lang.String)
+androidx.compose.foundation.MutatePriority: androidx.compose.foundation.MutatePriority valueOf(java.lang.String)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.platform.TaskDispatchers getTaskDispatchers()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.node.RootForTest$UncaughtExceptionHandler getUncaughtExceptionHandler$androidx_compose_ui_ui()
+androidx.compose.remote.creation.compose.state.RemoteBoolean$OperationKey: androidx.compose.remote.creation.compose.state.RemoteBoolean$OperationKey[] values()
+androidx.core.view.WindowInsetsCompat$Impl: androidx.core.graphics.Insets getInsetsIgnoringVisibility(int)
+androidx.window.area.reflectionguard.WindowAreaComponentApi3Requirements: void addRearDisplayStatusListener(androidx.window.extensions.core.util.function.Consumer)
+androidx.core.view.WindowInsetsCompat$Impl: void setDisplayShape(androidx.core.view.DisplayShapeCompat)
+androidx.compose.runtime.composer.gapbuffer.SlotTableKt: void throwConcurrentModificationException()
+androidx.compose.ui.graphics.GradientColorLongVerifier: android.graphics.RadialGradient createRadialGradientColorLong-8uybcMk(long,float,long[],float[],int)
+kotlin.coroutines.intrinsics.CoroutineSingletons: kotlin.coroutines.intrinsics.CoroutineSingletons[] values()
+androidx.core.view.WindowInsetsCompat$Impl20: android.graphics.Rect[] getBoundingRectsFromInsets(androidx.core.graphics.Insets)
+androidx.compose.ui.platform.AndroidComposeView: void setAttached(boolean)
+androidx.compose.ui.platform.AndroidComposeView: void setCoroutineContext(kotlin.coroutines.CoroutineContext)
+androidx.compose.ui.platform.AndroidComposeView: boolean getComposeViewContextIncrementedDuringInit$androidx_compose_ui_ui()
+androidx.lifecycle.Lifecycle$State: androidx.lifecycle.Lifecycle$State[] values()
+com.doorking.gate.core.network.StepUpBiometricSignedRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.layout.IntrinsicMinMax: androidx.compose.ui.layout.IntrinsicMinMax[] values()
+com.doorking.gate.core.network.DataReply$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.wear.WearSyncListenerService: WearSyncListenerService()
+androidx.compose.ui.platform.Api26Impl: void focusable(android.view.View,int,boolean)
+androidx.compose.ui.internal.InlineClassHelperKt: void throwIllegalArgumentException(java.lang.String)
+androidx.compose.foundation.internal.InlineClassHelperKt: java.lang.Void throwIllegalArgumentExceptionForNullCheck(java.lang.String)
+androidx.core.view.WindowInsetsCompat$BuilderImpl29: void setSystemWindowInsets(androidx.core.graphics.Insets)
+androidx.core.graphics.drawable.IconCompatParcelizer: IconCompatParcelizer()
+android.support.v4.app.RemoteActionCompatParcelizer: void write(androidx.core.app.RemoteActionCompat,androidx.versionedparcelable.VersionedParcel)
+androidx.compose.ui.platform.AbstractComposeView: boolean getShowLayoutBounds()
+com.doorking.gate.core.network.AiClientsReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.input.pointer.util.VelocityTracker1D$Strategy: androidx.compose.ui.input.pointer.util.VelocityTracker1D$Strategy[] values()
+androidx.core.view.WindowInsetsCompat$Impl35: WindowInsetsCompat$Impl35(androidx.core.view.WindowInsetsCompat,android.view.WindowInsets)
+androidx.compose.remote.creation.compose.action.HostAction$Type: androidx.compose.remote.creation.compose.action.HostAction$Type[] values()
+com.doorking.gate.core.auth.ThemeMode: com.doorking.gate.core.auth.ThemeMode[] values()
+androidx.core.view.WindowInsetsCompat$BuilderImpl36: WindowInsetsCompat$BuilderImpl36(androidx.core.view.WindowInsetsCompat)
+com.doorking.gate.core.network.ResidentRowDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.fragment.app.FragmentContainerView: androidx.fragment.app.Fragment getFragment()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.layout.Placeable$PlacementScope getPlacementScope()
+androidx.datastore.preferences.protobuf.FieldType: androidx.datastore.preferences.protobuf.FieldType[] values()
+androidx.datastore.preferences.protobuf.GeneratedMessageLite$MethodToInvoke: androidx.datastore.preferences.protobuf.GeneratedMessageLite$MethodToInvoke valueOf(java.lang.String)
+androidx.compose.animation.graphics.vector.compat.ValueType: androidx.compose.animation.graphics.vector.compat.ValueType[] values()
+com.doorking.gate.core.network.GateUsersReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.lifecycle.ReportFragment$LifecycleCallbacks: void onActivityDestroyed(android.app.Activity)
+androidx.compose.animation.EnterExitState: androidx.compose.animation.EnterExitState valueOf(java.lang.String)
+com.doorking.gate.core.network.GatesReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.graphics.WrapperVerificationHelperMethods: long getColor-vNxB06k(android.graphics.Paint)
+androidx.compose.foundation.layout.IntrinsicSize: androidx.compose.foundation.layout.IntrinsicSize[] values()
+androidx.core.view.WindowInsetsCompat$Impl: int hashCode()
+androidx.core.view.WindowInsetsCompat$Impl21: WindowInsetsCompat$Impl21(androidx.core.view.WindowInsetsCompat,android.view.WindowInsets)
+com.doorking.gate.core.network.ConfirmRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.adaptive.UiMediaScopeImpl getUiMediaScope()
+androidx.compose.ui.platform.AndroidComposeView: android.view.Window getWindow$androidx_compose_ui_ui()
+androidx.core.view.WindowInsetsCompat$Impl20: androidx.core.graphics.Insets getInsetsIgnoringVisibility(int)
+com.doorking.gate.core.network.BiometricChallengeResponse$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.runtime.PreconditionsKt: void throwIllegalStateException(java.lang.String)
+androidx.core.view.WindowInsetsCompat$BuilderImpl35: WindowInsetsCompat$BuilderImpl35(androidx.core.view.WindowInsetsCompat)
+androidx.compose.runtime.Recomposer$State: androidx.compose.runtime.Recomposer$State[] values()
+kotlinx.serialization.json.internal.WriteMode: kotlinx.serialization.json.internal.WriteMode[] values()
+androidx.core.view.WindowInsetsCompat$BuilderImpl30: WindowInsetsCompat$BuilderImpl30()
+androidx.lifecycle.ProcessLifecycleOwner$attach$1: void onActivityPaused(android.app.Activity)
+androidx.wear.compose.material3.DialogVisibility: androidx.wear.compose.material3.DialogVisibility valueOf(java.lang.String)
+androidx.compose.ui.window.Api28Impl: void setLayoutInDisplayCutout(android.view.WindowManager$LayoutParams)
+androidx.compose.foundation.gestures.IndirectPointerInputDragCycleDetector$DragDetectionState$AwaitDown$AwaitTouchSlop: androidx.compose.foundation.gestures.IndirectPointerInputDragCycleDetector$DragDetectionState$AwaitDown$AwaitTouchSlop[] values()
+androidx.graphics.path.PathSegment$Type: androidx.graphics.path.PathSegment$Type valueOf(java.lang.String)
+com.doorking.gate.core.network.SuspiciousReportsReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.fragment.app.FragmentContainerView: void setOnApplyWindowInsetsListener(android.view.View$OnApplyWindowInsetsListener)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.node.LayoutNodeDrawScope getSharedDrawScope()
+com.doorking.gate.core.network.JobDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.window.area.reflectionguard.WindowAreaComponentApi3Requirements: void endRearDisplaySession()
+androidx.compose.runtime.composer.linkbuffer.changelist.ComposerChangeListWriterAddressMode: androidx.compose.runtime.composer.linkbuffer.changelist.ComposerChangeListWriterAddressMode valueOf(java.lang.String)
+com.doorking.gate.core.network.PortalUnitDto$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.CameraChannelDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.remote.creation.compose.state.RemoteBoolean$OperationKey: androidx.compose.remote.creation.compose.state.RemoteBoolean$OperationKey valueOf(java.lang.String)
+androidx.window.area.reflectionguard.ExtensionWindowAreaPresentationRequirements: void setPresentationView(android.view.View)
+androidx.core.view.WindowInsetsCompat$BuilderImpl30: WindowInsetsCompat$BuilderImpl30(androidx.core.view.WindowInsetsCompat)
+com.google.android.gms.common.ErrorDialogFragment: ErrorDialogFragment()
+androidx.compose.runtime.PausedCompositionState: androidx.compose.runtime.PausedCompositionState[] values()
+androidx.savedstate.serialization.serializers.LongValue$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.AbstractComposeView: void setParentContext(androidx.compose.runtime.CompositionContext)
+kotlin.LazyThreadSafetyMode: kotlin.LazyThreadSafetyMode[] values()
+com.doorking.gate.core.network.AiClientRelayItemDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.animation.core.MutatePriority: androidx.compose.animation.core.MutatePriority valueOf(java.lang.String)
+androidx.compose.ui.text.AnnotationType: androidx.compose.ui.text.AnnotationType[] values()
+androidx.compose.remote.creation.compose.state.RemoteInt$OperationKey: androidx.compose.remote.creation.compose.state.RemoteInt$OperationKey valueOf(java.lang.String)
+androidx.compose.ui.window.Api30Impl: int getMaxDialogHeightExcludingSystemBarInsets(android.view.Window)
+androidx.fragment.app.SpecialEffectsController$Operation$State: androidx.fragment.app.SpecialEffectsController$Operation$State valueOf(java.lang.String)
+androidx.window.core.VerificationMode: androidx.window.core.VerificationMode valueOf(java.lang.String)
+androidx.compose.ui.window.SecureFlagPolicy: androidx.compose.ui.window.SecureFlagPolicy[] values()
+androidx.core.app.RemoteActionCompatParcelizer: androidx.core.app.RemoteActionCompat read(androidx.versionedparcelable.VersionedParcel)
+com.doorking.gate.core.network.TestPushReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.foundation.gestures.IndirectPointerInputDragCycleDetector$DragDetectionState$AwaitDown$AwaitTouchSlop: androidx.compose.foundation.gestures.IndirectPointerInputDragCycleDetector$DragDetectionState$AwaitDown$AwaitTouchSlop valueOf(java.lang.String)
+androidx.compose.remote.creation.compose.state.RemoteTextUnitType: androidx.compose.remote.creation.compose.state.RemoteTextUnitType[] values()
+com.doorking.gate.core.network.PortalCardDto$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.SnapshotMinuteDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.window.area.reflectionguard.WindowAreaComponentApi3Requirements: void addRearDisplayPresentationStatusListener(androidx.window.extensions.core.util.function.Consumer)
+com.doorking.gate.core.network.OkResponse$Companion: kotlinx.serialization.KSerializer serializer()
+com.squareup.wire.FieldEncoding: com.squareup.wire.FieldEncoding valueOf(java.lang.String)
+androidx.core.view.WindowInsetsCompat$Impl20: boolean systemBarVisibilityEquals(int,int)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.text.font.Font$ResourceLoader getFontLoader()
+androidx.compose.runtime.InvalidationResult: androidx.compose.runtime.InvalidationResult valueOf(java.lang.String)
+androidx.core.view.WindowInsetsCompat$BuilderImpl29: void setSystemGestureInsets(androidx.core.graphics.Insets)
+com.doorking.gate.wear.WearGateSnapshot$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.lifecycle.ReportFragment$LifecycleCallbacks: void onActivityPostResumed(android.app.Activity)
+androidx.core.view.WindowInsetsCompat$Impl: boolean equals(java.lang.Object)
+androidx.fragment.app.SpecialEffectsController$Operation$LifecycleImpact: androidx.fragment.app.SpecialEffectsController$Operation$LifecycleImpact valueOf(java.lang.String)
+com.google.android.gms.common.util.zzc: android.os.StrictMode$VmPolicy$Builder zza(android.os.StrictMode$VmPolicy$Builder)
+androidx.compose.ui.graphics.GradientColorLongVerifier: android.graphics.LinearGradient createLinearGradientColorLong-VjE6UOU(long,long,long[],float[],int)
+com.doorking.gate.core.network.PortalRequestsReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.AndroidComposeView: android.view.View getView()
+com.doorking.gate.core.network.BiometricKeyInfoDto$Companion: kotlinx.serialization.KSerializer serializer()
+com.google.android.gms.common.SupportErrorDialogFragment: SupportErrorDialogFragment()
+androidx.compose.remote.core.semantics.AccessibleComponent$Mode: androidx.compose.remote.core.semantics.AccessibleComponent$Mode valueOf(java.lang.String)
+androidx.core.view.WindowInsetsCompat$BuilderImpl: WindowInsetsCompat$BuilderImpl()
+com.doorking.gate.core.network.PasskeyRegistrationRequest$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.SnapshotRunRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.material3.ScaffoldLayoutContent: androidx.compose.material3.ScaffoldLayoutContent[] values()
+androidx.core.graphics.drawable.IconCompatParcelizer: void write(androidx.core.graphics.drawable.IconCompat,androidx.versionedparcelable.VersionedParcel)
+androidx.window.area.reflectionguard.WindowAreaComponentApi3Requirements: void startRearDisplaySession(android.app.Activity,androidx.window.extensions.core.util.function.Consumer)
+com.doorking.gate.core.network.PortalUnitSummaryDto$Companion: kotlinx.serialization.KSerializer serializer()
+kotlin.LazyThreadSafetyMode: kotlin.LazyThreadSafetyMode valueOf(java.lang.String)
+com.doorking.gate.core.network.PendingPasskeyApprovalsReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.AndroidComposeView: void getPlayNavigationSoundEffect$androidx_compose_ui_ui$annotations()
+com.doorking.gate.core.network.LoginResponse$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.AndroidComposeView: void setUncaughtExceptionHandler$androidx_compose_ui_ui(androidx.compose.ui.node.RootForTest$UncaughtExceptionHandler)
+androidx.core.view.ViewCompat$Api21Impl$1: android.view.WindowInsets onApplyWindowInsets(android.view.View,android.view.WindowInsets)
+androidx.compose.remote.creation.compose.state.RemoteColor$OperationKey: androidx.compose.remote.creation.compose.state.RemoteColor$OperationKey valueOf(java.lang.String)
+androidx.compose.remote.creation.compose.capture.headless.HeadlessSession$State: androidx.compose.remote.creation.compose.capture.headless.HeadlessSession$State valueOf(java.lang.String)
+androidx.lifecycle.ReportFragment$LifecycleCallbacks: void onActivityPostStarted(android.app.Activity)
+com.google.android.gms.common.api.internal.zza: zza()
+androidx.compose.remote.creation.compose.state.RemoteDp$OperationKey: androidx.compose.remote.creation.compose.state.RemoteDp$OperationKey[] values()
+androidx.core.view.WindowInsetsCompat$Impl30: WindowInsetsCompat$Impl30(androidx.core.view.WindowInsetsCompat,android.view.WindowInsets)
+kotlinx.coroutines.selects.TrySelectDetailedResult: kotlinx.coroutines.selects.TrySelectDetailedResult valueOf(java.lang.String)
+androidx.core.view.WindowInsetsCompat$Impl: void copyWindowDataInto(androidx.core.view.WindowInsetsCompat)
+androidx.compose.ui.platform.AndroidComposeView: void setPlayNavigationSoundEffect$androidx_compose_ui_ui(kotlin.jvm.functions.Function2)
+androidx.compose.remote.core.operations.layout.modifiers.DimensionModifierOperation$Type: androidx.compose.remote.core.operations.layout.modifiers.DimensionModifierOperation$Type[] values()
+androidx.datastore.preferences.protobuf.FieldType$Collection: androidx.datastore.preferences.protobuf.FieldType$Collection[] values()
+com.google.android.gms.common.api.internal.zzd: zzd()
+androidx.compose.ui.platform.AndroidComposeView: boolean getScrollCaptureInProgress()
+androidx.compose.ui.focus.FocusStateImpl: androidx.compose.ui.focus.FocusStateImpl valueOf(java.lang.String)
+androidx.compose.ui.graphics.GradientColorLongVerifier: android.graphics.SweepGradient createSweepGradientColorLong-9KIMszo(long,long[],float[])
+com.doorking.gate.core.network.WebhooksReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.graphics.CanvasHolder getCanvasHolder()
+androidx.core.view.WindowInsetsCompat$BuilderImpl34: WindowInsetsCompat$BuilderImpl34(androidx.core.view.WindowInsetsCompat)
+androidx.compose.ui.text.AnnotationType: androidx.compose.ui.text.AnnotationType valueOf(java.lang.String)
+androidx.compose.material3.ScaffoldLayoutContent: androidx.compose.material3.ScaffoldLayoutContent valueOf(java.lang.String)
+androidx.core.view.WindowInsetsCompat$BuilderImpl: void setTappableElementInsets(androidx.core.graphics.Insets)
+androidx.compose.ui.window.PopupLayout: void getParams$androidx_compose_ui_ui$annotations()
+androidx.compose.ui.platform.AndroidComposeView: void getUiMediaScope$annotations()
+androidx.core.view.WindowInsetsCompat$BuilderImpl29: void setMandatorySystemGestureInsets(androidx.core.graphics.Insets)
+androidx.compose.ui.platform.TextToolbarStatus: androidx.compose.ui.platform.TextToolbarStatus valueOf(java.lang.String)
+androidx.lifecycle.EmptyActivityLifecycleCallbacks: void onActivityResumed(android.app.Activity)
+androidx.glance.wear.GlanceWearWidgetManager$Api34Impl: java.lang.Object fetchActiveTiles(com.google.wear.services.tiles.TilesManager,kotlin.coroutines.Continuation)
+androidx.core.view.WindowInsetsCompat$Impl: void setTypeBoundingRectsMap(android.graphics.Rect[][])
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.semantics.SemanticsOwner getSemanticsOwner()
+androidx.compose.remote.creation.compose.layout.RemoteLayoutDirection: androidx.compose.remote.creation.compose.layout.RemoteLayoutDirection valueOf(java.lang.String)
+com.doorking.gate.core.network.PortalReportRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.remote.creation.compose.layout.RemoteLayoutDirection: androidx.compose.remote.creation.compose.layout.RemoteLayoutDirection[] values()
+androidx.compose.ui.platform.AndroidComposeView: void setShowLayoutBounds(boolean)
+com.doorking.gate.core.network.OpenGateRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.wear.compose.foundation.SwipeToDismissValue: androidx.wear.compose.foundation.SwipeToDismissValue[] values()
+androidx.window.layout.adapter.extensions.MulticastConsumer: void accept(androidx.window.extensions.layout.WindowLayoutInfo)
+androidx.graphics.path.PathIteratorPreApi34Impl: void destroyInternalPathIterator(long)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.input.InputModeManagerImpl getInputModeManager()
+com.doorking.gate.core.network.EntryCodeUsageDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.unit.LayoutDirection: androidx.compose.ui.unit.LayoutDirection valueOf(java.lang.String)
+androidx.lifecycle.EmptyActivityLifecycleCallbacks: void onActivityCreated(android.app.Activity,android.os.Bundle)
+androidx.savedstate.serialization.serializers.CharArrayValue$Companion: kotlinx.serialization.KSerializer serializer()
+com.squareup.wire.FieldEncoding: com.squareup.wire.FieldEncoding[] values()
+androidx.compose.foundation.layout.Direction: androidx.compose.foundation.layout.Direction valueOf(java.lang.String)
+androidx.compose.remote.creation.compose.state.RemoteDp$OperationKey: androidx.compose.remote.creation.compose.state.RemoteDp$OperationKey valueOf(java.lang.String)
+com.doorking.gate.core.network.CameraSettingsDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.AbstractComposeView: void setParentCompositionContext(androidx.compose.runtime.CompositionContext)
+androidx.compose.ui.internal.InlineClassHelperKt: void throwIllegalStateException(java.lang.String)
+androidx.compose.remote.creation.compose.state.FloatComparisonOp: androidx.compose.remote.creation.compose.state.FloatComparisonOp valueOf(java.lang.String)
+com.doorking.gate.wear.WearDoorkingApp: WearDoorkingApp()
+com.doorking.gate.core.network.PullArchiveDiffReply$Companion: kotlinx.serialization.KSerializer serializer()
+okhttp3.TlsVersion: okhttp3.TlsVersion valueOf(java.lang.String)
+androidx.core.view.WindowInsetsCompat$Impl20: WindowInsetsCompat$Impl20(androidx.core.view.WindowInsetsCompat,androidx.core.view.WindowInsetsCompat$Impl20)
+androidx.core.view.WindowInsetsCompat$Impl: androidx.core.graphics.Insets getSystemWindowInsets()
+com.doorking.gate.core.network.PortalStatusReply$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.AiClientSessionDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl29: WindowInsetsCompat$Impl29(androidx.core.view.WindowInsetsCompat,android.view.WindowInsets)
+androidx.compose.ui.unit.LayoutDirection: androidx.compose.ui.unit.LayoutDirection[] values()
+androidx.compose.remote.creation.compose.state.RemoteFloat$OperationKey: androidx.compose.remote.creation.compose.state.RemoteFloat$OperationKey valueOf(java.lang.String)
+androidx.core.view.WindowInsetsCompat$Impl20: androidx.core.view.WindowInsetsCompat inset(int,int,int,int)
+androidx.profileinstaller.ProfileInstallerInitializer: ProfileInstallerInitializer()
+com.doorking.gate.core.network.GateAddStatusReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.foundation.gestures.DragDetectionState$AwaitDown$AwaitTouchSlop: androidx.compose.foundation.gestures.DragDetectionState$AwaitDown$AwaitTouchSlop valueOf(java.lang.String)
+com.doorking.gate.core.network.HistoryReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl30: void copyRootViewBounds(android.view.View)
+androidx.core.view.WindowInsetsCompat$Impl28: WindowInsetsCompat$Impl28(androidx.core.view.WindowInsetsCompat,androidx.core.view.WindowInsetsCompat$Impl28)
+androidx.savedstate.serialization.serializers.FloatValue$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.savedstate.serialization.serializers.BooleanValue$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl: androidx.core.graphics.Insets getTappableElementInsets()
+android.support.v4.graphics.drawable.IconCompatParcelizer: androidx.core.graphics.drawable.IconCompat read(androidx.versionedparcelable.VersionedParcel)
+androidx.compose.ui.platform.Api21Impl: void calculateMatrixToWindow-qGEkDyk(android.view.View,float[],float[],int[])
+com.doorking.gate.core.network.SnapshotProgressDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.wear.compose.remote.material3.internal.RemoteColorSource: androidx.wear.compose.remote.material3.internal.RemoteColorSource[] values()
+androidx.compose.ui.platform.Api34Impl: android.view.MotionEvent obtainMotionEventWithClassification(long,long,int,int,android.view.MotionEvent$PointerProperties[],android.view.MotionEvent$PointerCoords[],int,int,float,float,int,int,int,int,int)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.unit.LayoutDirection getLayoutDirection()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.unit.Density getDensity()
+androidx.compose.runtime.PreconditionsKt: void throwIllegalArgumentException(java.lang.String)
+androidx.compose.animation.core.RepeatMode: androidx.compose.animation.core.RepeatMode[] values()
+androidx.compose.ui.node.LayoutNode$LayoutState: androidx.compose.ui.node.LayoutNode$LayoutState[] values()
+androidx.compose.ui.layout.IntrinsicWidthHeight: androidx.compose.ui.layout.IntrinsicWidthHeight valueOf(java.lang.String)
+androidx.lifecycle.ReportFragment$LifecycleCallbacks: void onActivityPreDestroyed(android.app.Activity)
+androidx.lifecycle.EmptyActivityLifecycleCallbacks: void onActivityStopped(android.app.Activity)
+androidx.core.app.NotificationCompat$BubbleMetadata$Api30Impl: android.app.Notification$BubbleMetadata toPlatform(androidx.core.app.NotificationCompat$BubbleMetadata)
+androidx.savedstate.serialization.serializers.SparseArraySerializer$SparseArraySurrogate$Companion: kotlinx.serialization.KSerializer serializer(kotlinx.serialization.KSerializer)
+androidx.compose.ui.platform.AbstractComposeView: void setPreviousAttachedWindowToken(android.os.IBinder)
+com.doorking.gate.core.network.InviteCheckRequest$Companion: kotlinx.serialization.KSerializer serializer()
+android.support.v4.app.RemoteActionCompatParcelizer: androidx.core.app.RemoteActionCompat read(androidx.versionedparcelable.VersionedParcel)
+com.doorking.gate.core.network.PortalCodeRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.node.LayoutNode: java.lang.String exceptionMessageForParentingOrOwnership(androidx.compose.ui.node.LayoutNode)
+androidx.lifecycle.ProcessLifecycleOwner$attach$1: void onActivityCreated(android.app.Activity,android.os.Bundle)
+com.doorking.gate.core.network.BiometricChallengeRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.lifecycle.ProcessLifecycleOwner$attach$1$onActivityPreCreated$1: ProcessLifecycleOwner$attach$1$onActivityPreCreated$1(androidx.lifecycle.ProcessLifecycleOwner)
+androidx.compose.ui.platform.AbstractComposeView: void setAutoClearFocusBehavior-17tfJxM(int)
+com.doorking.gate.core.network.ShareGateRequest$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.PortalCapabilitiesDto$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.LinkedUnitPhoneDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.graphics.WrapperVerificationHelperMethods: void setColor-4WTKRHQ(android.graphics.Paint,long)
+androidx.compose.ui.input.pointer.PointerInputEventHandler: java.lang.Object invoke(androidx.compose.ui.input.pointer.PointerInputScope,kotlin.coroutines.Continuation)
+androidx.compose.ui.input.pointer.PointerClassification: androidx.compose.ui.input.pointer.PointerClassification[] values()
+com.doorking.gate.core.network.GatePhoneSyncDto$Companion: kotlinx.serialization.KSerializer serializer()
+okhttp3.Protocol: okhttp3.Protocol valueOf(java.lang.String)
+androidx.compose.foundation.gestures.Orientation: androidx.compose.foundation.gestures.Orientation valueOf(java.lang.String)
+kotlinx.serialization.json.JsonElement$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$BuilderImpl29: void setStableInsets(androidx.core.graphics.Insets)
+androidx.core.view.WindowInsetsCompat$Impl30: androidx.core.graphics.Insets getInsetsIgnoringVisibility(int)
+androidx.core.view.WindowInsetsCompat$Impl: boolean isRound()
+androidx.compose.ui.node.LayoutNode$UsageByParent: androidx.compose.ui.node.LayoutNode$UsageByParent[] values()
+com.doorking.gate.core.network.JobEventPayload$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.savedstate.serialization.serializers.LongArrayValue$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.AndroidComposeView: void getTextInputService$annotations()
+com.doorking.gate.core.network.SettingsReply$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.ApiErrorResponse$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.ApiKeysReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.foundation.gestures.DragDetectionState$AwaitDown$AwaitTouchSlop: androidx.compose.foundation.gestures.DragDetectionState$AwaitDown$AwaitTouchSlop[] values()
+kotlin.coroutines.intrinsics.CoroutineSingletons: kotlin.coroutines.intrinsics.CoroutineSingletons valueOf(java.lang.String)
+androidx.compose.ui.platform.AndroidComposeView: void setComposeViewContextIncrementedDuringInit$androidx_compose_ui_ui(boolean)
+androidx.compose.foundation.MutatePriority: androidx.compose.foundation.MutatePriority[] values()
+androidx.compose.animation.graphics.vector.compat.ValueType: androidx.compose.animation.graphics.vector.compat.ValueType valueOf(java.lang.String)
+androidx.savedstate.serialization.serializers.StringArrayValue$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.runtime.composer.linkbuffer.SlotTableKt: void throwConcurrentModificationException()
+com.doorking.gate.core.network.BuzzRelayLabelDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl20: void setTypeMaxBoundingRectsMap(android.graphics.Rect[][])
+androidx.compose.ui.focus.FocusStateImpl: androidx.compose.ui.focus.FocusStateImpl[] values()
+androidx.lifecycle.ReportFragment$LifecycleCallbacks: void onActivityPostCreated(android.app.Activity,android.os.Bundle)
+androidx.core.view.WindowInsetsCompat$Impl35: WindowInsetsCompat$Impl35(androidx.core.view.WindowInsetsCompat,androidx.core.view.WindowInsetsCompat$Impl35)
+androidx.compose.animation.core.AnimationEndReason: androidx.compose.animation.core.AnimationEndReason valueOf(java.lang.String)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.focus.FocusOwner getFocusOwner()
+androidx.core.view.ViewCompat$Api21Impl: void setOnApplyWindowInsetsListener(android.view.View,androidx.core.view.OnApplyWindowInsetsListener)
+androidx.compose.ui.window.DialogApi31Impl: void setBlurBehindRadius(android.view.Window,int)
+androidx.compose.material3.ripple.RippleHostView: void setRippleState(boolean)
+androidx.compose.ui.layout.IntrinsicWidthHeight: androidx.compose.ui.layout.IntrinsicWidthHeight[] values()
+com.doorking.gate.core.network.PasskeysReply$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.GoogleIdTokenRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.ComposeView: void setContent(kotlin.jvm.functions.Function2)
+androidx.compose.ui.node.LookaheadPassDelegate$PlacedState: androidx.compose.ui.node.LookaheadPassDelegate$PlacedState valueOf(java.lang.String)
+androidx.compose.ui.platform.AndroidComposeView: void getAndroidViewsHandler$androidx_compose_ui_ui$annotations()
+androidx.compose.ui.text.font.FontWeightAdjustmentHelperApi31: int fontWeightAdjustment(android.content.Context)
+com.doorking.gate.core.network.GateConfigDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.graphics.PathSegment$Type: androidx.compose.ui.graphics.PathSegment$Type valueOf(java.lang.String)
+androidx.lifecycle.ReportFragment$LifecycleCallbacks: ReportFragment$LifecycleCallbacks()
+com.doorking.gate.core.network.ChangePasswordRequest$Companion: kotlinx.serialization.KSerializer serializer()
+kotlinx.serialization.json.JsonPrimitive$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.HistoryDetailDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.modifier.ModifierLocalManager getModifierLocalManager()
+androidx.compose.remote.creation.compose.state.RemoteFloat$OperationKey: androidx.compose.remote.creation.compose.state.RemoteFloat$OperationKey[] values()
+com.doorking.gate.core.network.SchedulesReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.savedstate.serialization.serializers.SavedStateArrayValue$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.RelayTimerDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.AbstractComposeView: void getShowLayoutBounds$annotations()
+androidx.window.layout.adapter.sidecar.DistinctElementSidecarCallback: void onDeviceStateChanged(androidx.window.sidecar.SidecarDeviceState)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.platform.ComposeViewContext getComposeViewContext()
+androidx.core.view.WindowInsetsCompat$Impl: androidx.core.graphics.Insets getInsets(int)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.layout.InsetsListener getInsetsListener()
+androidx.savedstate.serialization.serializers.StringListValue$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.graphics.path.PathIteratorPreApi34Impl: long createInternalPathIterator(android.graphics.Path,int,float)
+androidx.profileinstaller.FileSectionType: androidx.profileinstaller.FileSectionType[] values()
+com.doorking.gate.core.network.ResidentPortalPrefsDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.lifecycle.EmptyActivityLifecycleCallbacks: void onActivityPaused(android.app.Activity)
+androidx.core.app.CoreComponentFactory: CoreComponentFactory()
+androidx.fragment.app.strictmode.FragmentStrictMode$Flag: androidx.fragment.app.strictmode.FragmentStrictMode$Flag valueOf(java.lang.String)
+androidx.compose.ui.platform.AbstractComposeView: void getDisposeViewCompositionStrategy$annotations()
+androidx.core.view.WindowInsetsCompat$TypeImpl30: int toPlatformType(int)
+androidx.savedstate.serialization.serializers.IntArrayValue$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.AndroidComposeView: boolean getDerivedIsAttached()
+androidx.core.view.WindowInsetsCompat$Impl: void initTypeBoundingRectsMaps()
+androidx.compose.ui.text.internal.InlineClassHelperKt: void throwIllegalArgumentException(java.lang.String)
+kotlinx.coroutines.channels.BufferOverflow: kotlinx.coroutines.channels.BufferOverflow[] values()
+androidx.compose.ui.platform.AndroidViewsHandler: java.util.HashMap getHolderToLayoutNode()
+androidx.core.view.WindowInsetsCompat$BuilderImpl35: void initTypeBoundingRects(androidx.core.view.WindowInsetsCompat)
+com.doorking.gate.core.network.WebhookInfoDto$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.PortalActivityReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl35: java.util.List getBoundingRectsIgnoringVisibility(int)
+com.doorking.gate.core.network.GoogleNonceResponse$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.InstructionsPdfRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$BuilderImpl: androidx.core.view.WindowInsetsCompat build()
+com.doorking.gate.core.network.DoorkingApi: java.lang.Object portalBuzz(java.lang.String,com.doorking.gate.core.network.BuzzRequest,java.lang.String,kotlin.coroutines.Continuation)
+com.doorking.gate.core.network.DoorkingApi: java.lang.Object getPortalStatus(java.lang.String,kotlin.coroutines.Continuation)
+androidx.datastore.preferences.PreferencesProto$Value$ValueCase: androidx.datastore.preferences.PreferencesProto$Value$ValueCase[] values()
+com.doorking.gate.core.network.RegisterBiometricKeyRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl28: androidx.core.view.WindowInsetsCompat consumeDisplayCutout()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.platform.SoundEffect getSoundEffect()
+com.doorking.gate.core.network.SsoStartRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.remote.creation.compose.state.IntComparisonOp: androidx.compose.remote.creation.compose.state.IntComparisonOp[] values()
+androidx.compose.ui.platform.AndroidComposeView: long getLastMatrixRecalculationAnimationTime$androidx_compose_ui_ui()
+androidx.compose.ui.focus.CustomDestinationResult: androidx.compose.ui.focus.CustomDestinationResult valueOf(java.lang.String)
+androidx.core.view.WindowInsetsCompat$Impl: java.util.List getBoundingRects(int)
+androidx.compose.ui.internal.InlineClassHelperKt: void throwIndexOutOfBoundsException(java.lang.String)
+androidx.compose.ui.platform.AbstractComposeView: void setTransitionGroup(boolean)
+androidx.compose.ui.contentcapture.ContentCaptureEventType: androidx.compose.ui.contentcapture.ContentCaptureEventType valueOf(java.lang.String)
+androidx.core.view.WindowInsetsCompat$Impl20: androidx.core.view.DisplayShapeCompat createDisplayShape(android.view.View)
+com.doorking.gate.core.network.PendingPasskeyApprovalDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl20: androidx.core.graphics.Insets getVisibleInsets(android.view.View)
+androidx.datastore.preferences.PreferencesProto$Value$ValueCase: androidx.datastore.preferences.PreferencesProto$Value$ValueCase valueOf(java.lang.String)
+com.doorking.gate.core.network.GateTrackerDto$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.PortalGateRelaysDto$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.HistoryRevertedByDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.savedstate.serialization.serializers.NullValue: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.GoogleNonceRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.material.ripple.RippleHostView: void setRippleState(boolean)
+androidx.savedstate.serialization.serializers.CharSequenceListValue$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl: void setRootWindowInsets(androidx.core.view.WindowInsetsCompat)
+androidx.core.view.WindowInsetsCompat$Impl20: boolean isTypeVisible(int)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.text.intl.LocaleList getLocaleList()
+androidx.compose.remote.creation.compose.capture.headless.HeadlessSession$State: androidx.compose.remote.creation.compose.capture.headless.HeadlessSession$State[] values()
+androidx.core.view.ViewCompat$Api29Impl: android.view.View$AccessibilityDelegate getAccessibilityDelegate(android.view.View)
+androidx.graphics.path.PathIteratorPreApi34Impl: int internalPathIteratorSize(long)
+androidx.compose.ui.internal.InlineClassHelperKt: java.lang.Void throwIllegalStateExceptionForNullCheck(java.lang.String)
+androidx.compose.remote.core.operations.layout.modifiers.DimensionModifierOperation$Type: androidx.compose.remote.core.operations.layout.modifiers.DimensionModifierOperation$Type valueOf(java.lang.String)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.node.OutOfFrameExecutor getOutOfFrameExecutor()
+androidx.core.view.WindowInsetsCompat$Impl: androidx.core.view.WindowInsetsCompat consumeDisplayCutout()
+androidx.activity.ComponentActivity: void setContentView(android.view.View)
+androidx.lifecycle.ReportFragment$LifecycleCallbacks: void onActivityPreStopped(android.app.Activity)
+androidx.core.view.WindowInsetsCompat$Impl34: androidx.core.graphics.Insets getInsetsIgnoringVisibility(int)
+androidx.core.view.WindowInsetsCompat$BuilderImpl: void setSystemGestureInsets(androidx.core.graphics.Insets)
+androidx.window.area.reflectionguard.WindowAreaComponentApi3Requirements: void removeRearDisplayPresentationStatusListener(androidx.window.extensions.core.util.function.Consumer)
+com.doorking.gate.core.network.GateSettingRowDto$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.GateLoginUpdateRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.AndroidComposeView: void setLayoutDirection(androidx.compose.ui.unit.LayoutDirection)
+androidx.core.view.WindowInsetsCompat$Impl21: androidx.core.view.WindowInsetsCompat consumeStableInsets()
+com.doorking.gate.core.network.PullRequest$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.PortalRerollStatusDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$BuilderImpl29: void setTappableElementInsets(androidx.core.graphics.Insets)
+androidx.datastore.preferences.protobuf.JavaType: androidx.datastore.preferences.protobuf.JavaType[] values()
+androidx.wear.compose.foundation.SwipeToDismissKeys: androidx.wear.compose.foundation.SwipeToDismissKeys valueOf(java.lang.String)
+androidx.compose.ui.platform.AndroidComposeView: void setLocaleList(androidx.compose.ui.text.intl.LocaleList)
+androidx.compose.foundation.internal.InlineClassHelperKt: void throwIllegalStateException(java.lang.String)
+androidx.datastore.preferences.protobuf.WireFormat$JavaType: androidx.datastore.preferences.protobuf.WireFormat$JavaType valueOf(java.lang.String)
+androidx.compose.ui.platform.CrossWindowBlur$Api31Impl: androidx.compose.ui.platform.CrossWindowBlur$Api31Impl$Registration registerListener(android.content.Context,kotlin.jvm.functions.Function1)
+androidx.wear.compose.material3.tokens.ShapeKeyTokens: androidx.wear.compose.material3.tokens.ShapeKeyTokens valueOf(java.lang.String)
+androidx.compose.ui.node.NodeMeasuringIntrinsics$IntrinsicWidthHeight: androidx.compose.ui.node.NodeMeasuringIntrinsics$IntrinsicWidthHeight[] values()
+androidx.compose.ui.platform.AndroidComposeView: void setUncaughtExceptionHandler(androidx.compose.ui.node.RootForTest$UncaughtExceptionHandler)
+androidx.core.view.WindowInsetsCompat$Impl20: void initTypeBoundingRectsMaps()
+com.doorking.gate.core.network.CreateResidentRequestBody$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.animation.graphics.vector.Ordering: androidx.compose.animation.graphics.vector.Ordering valueOf(java.lang.String)
+androidx.compose.ui.window.Api30Impl: void setFitInsetsTypes(android.view.WindowManager$LayoutParams,int)
+androidx.compose.remote.creation.compose.capture.CanvasOp$ElisionMode: androidx.compose.remote.creation.compose.capture.CanvasOp$ElisionMode valueOf(java.lang.String)
+kotlinx.coroutines.android.AndroidExceptionPreHandler: AndroidExceptionPreHandler()
+androidx.graphics.path.PathIteratorPreApi34Impl: int internalPathIteratorRawSize(long)
+androidx.fragment.app.SpecialEffectsController$Operation$State: androidx.fragment.app.SpecialEffectsController$Operation$State[] values()
+androidx.core.view.WindowInsetsCompat$BuilderImpl29: androidx.core.view.WindowInsetsCompat build()
+androidx.core.view.WindowInsetsCompat$BuilderImpl34: WindowInsetsCompat$BuilderImpl34()
+androidx.compose.material.ripple.RippleHostView: void setRippleState$lambda$1(androidx.compose.material.ripple.RippleHostView)
+androidx.core.view.WindowInsetsCompat$Impl20: boolean isVisible(int)
+com.doorking.gate.core.network.DormantEntryDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.remote.creation.compose.capture.headless.QuiescenceResult: androidx.compose.remote.creation.compose.capture.headless.QuiescenceResult valueOf(java.lang.String)
+com.doorking.gate.core.network.AuditTrafficDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl29: androidx.core.graphics.Insets getSystemGestureInsets()
+androidx.core.view.WindowInsetsCompat$Impl31: WindowInsetsCompat$Impl31(androidx.core.view.WindowInsetsCompat,android.view.WindowInsets)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.platform.AccessibilityManager getAccessibilityManager()
+androidx.compose.ui.layout.IntrinsicMinMax: androidx.compose.ui.layout.IntrinsicMinMax valueOf(java.lang.String)
+androidx.core.view.WindowInsetsCompat$Impl30: WindowInsetsCompat$Impl30(androidx.core.view.WindowInsetsCompat,androidx.core.view.WindowInsetsCompat$Impl30)
+androidx.compose.ui.platform.AbstractComposeView: int getAutoClearFocusBehavior-4UtRPd4()
+androidx.compose.ui.platform.Api30Impl: boolean isShowingLayoutBounds(android.view.View)
+androidx.compose.ui.platform.AndroidComposeView: void setDensity(androidx.compose.ui.unit.Density)
+androidx.core.view.ViewCompat$Api28Impl: boolean isScreenReaderFocusable(android.view.View)
+androidx.compose.ui.platform.TextToolbarStatus: androidx.compose.ui.platform.TextToolbarStatus[] values()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.platform.SoftwareKeyboardController getSoftwareKeyboardController()
+androidx.core.view.WindowInsetsCompat$Impl20: void setRootWindowInsets(androidx.core.view.WindowInsetsCompat)
+androidx.compose.remote.creation.compose.state.FloatComparisonOp: androidx.compose.remote.creation.compose.state.FloatComparisonOp[] values()
+com.doorking.gate.core.network.PortalRelayOptionDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.lifecycle.ProcessLifecycleOwner$attach$1: void onActivityStopped(android.app.Activity)
+androidx.compose.ui.platform.AndroidComposeView: void getWindowInfo$annotations()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.autofill.AutofillTree getAutofillTree()
+androidx.lifecycle.ReportFragment$LifecycleCallbacks: void onActivityStopped(android.app.Activity)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.autofill.AndroidAutofill getAutofill()
+com.doorking.gate.core.network.UpdateRoleRequest$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.ResidentNoteRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.material3.ripple.RippleHostView: void setRippleState$lambda$1(androidx.compose.material3.ripple.RippleHostView)
+androidx.lifecycle.ProcessLifecycleOwner$attach$1$onActivityPreCreated$1: void onActivityPostResumed(android.app.Activity)
+com.doorking.gate.core.network.CreateWebhookRequest$Companion: kotlinx.serialization.KSerializer serializer()
+okhttp3.Protocol: okhttp3.Protocol[] values()
+androidx.window.layout.adapter.sidecar.SidecarCompat$TranslatingCallback: void onDeviceStateChanged(androidx.window.sidecar.SidecarDeviceState)
+androidx.core.view.WindowInsetsCompat$Impl: androidx.core.graphics.Insets getMandatorySystemGestureInsets()
+androidx.lifecycle.EmptyActivityLifecycleCallbacks: void onActivitySaveInstanceState(android.app.Activity,android.os.Bundle)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.draganddrop.DragAndDropManager getDragAndDropManager()
+kotlinx.coroutines.selects.TrySelectDetailedResult: kotlinx.coroutines.selects.TrySelectDetailedResult[] values()
+androidx.compose.ui.platform.Api24Impl: void setPointerIcon(android.view.View,androidx.compose.ui.input.pointer.PointerIcon)
+androidx.compose.ui.text.style.ResolvedTextDirection: androidx.compose.ui.text.style.ResolvedTextDirection valueOf(java.lang.String)
+androidx.compose.foundation.layout.Direction: androidx.compose.foundation.layout.Direction[] values()
+androidx.wear.compose.foundation.SwipeToDismissValue: androidx.wear.compose.foundation.SwipeToDismissValue valueOf(java.lang.String)
+com.doorking.gate.core.network.ResolveReportRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl21: androidx.core.view.WindowInsetsCompat consumeSystemWindowInsets()
+androidx.window.area.reflectionguard.WindowAreaComponentApi3Requirements: void removeRearDisplayStatusListener(androidx.window.extensions.core.util.function.Consumer)
+androidx.savedstate.serialization.serializers.IntValue$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.lifecycle.EmptyActivityLifecycleCallbacks: void onActivityDestroyed(android.app.Activity)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.platform.AndroidComposeView getOutOfFrameExecutor()
+com.doorking.gate.core.network.SendChangeDto$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.UnregisterFcmRequest$Companion: kotlinx.serialization.KSerializer serializer()
+kotlinx.serialization.json.ClassDiscriminatorMode: kotlinx.serialization.json.ClassDiscriminatorMode[] values()
+androidx.compose.runtime.collection.MutableVectorKt: void throwReversedIndicesException(int,int)
+com.doorking.gate.core.network.BiometricKeysReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.datastore.preferences.protobuf.WireFormat$FieldType: androidx.datastore.preferences.protobuf.WireFormat$FieldType[] values()
+androidx.compose.ui.platform.CrossWindowBlur$Api31Impl: boolean isCrossWindowBlurEnabled(android.content.Context)
+com.doorking.gate.core.network.CreateApiKeyRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.graphics.Path$Direction: androidx.compose.ui.graphics.Path$Direction valueOf(java.lang.String)
+kotlinx.coroutines.flow.SharingCommand: kotlinx.coroutines.flow.SharingCommand[] values()
+androidx.core.view.WindowInsetsCompat$Impl: void setTypeMaxBoundingRectsMap(android.graphics.Rect[][])
+androidx.core.view.ViewCompat$Api28Impl: boolean isAccessibilityHeading(android.view.View)
+com.doorking.gate.core.network.RegisterFcmRequest$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.PasskeyAssertionRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.LifecycleRetainedValuesStoreOwner: LifecycleRetainedValuesStoreOwner()
+androidx.core.view.WindowInsetsCompat$Impl20: java.util.List getBoundingRectsIgnoringVisibility(int)
+androidx.compose.runtime.collection.MutableVectorKt: void throwOutOfRangeException(int,int)
+androidx.compose.animation.graphics.vector.Ordering: androidx.compose.animation.graphics.vector.Ordering[] values()
+androidx.compose.ui.platform.Api37_1Impl: int getFocusTraversalThreshold(android.view.ViewConfiguration,int,int,int)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.input.InputModeManager getInputModeManager()
+androidx.window.area.reflectionguard.ExtensionWindowAreaStatusRequirements: android.util.DisplayMetrics getWindowAreaDisplayMetrics()
+androidx.savedstate.serialization.serializers.DoubleValue$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.PullArchiveEntryDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.wear.compose.foundation.SwipeToDismissKeys: androidx.wear.compose.foundation.SwipeToDismissKeys[] values()
+androidx.core.view.WindowInsetsCompat$Impl20: boolean isRound()
+kotlinx.coroutines.scheduling.CoroutineScheduler$WorkerState: kotlinx.coroutines.scheduling.CoroutineScheduler$WorkerState[] values()
+com.doorking.gate.core.network.SettingsSaveReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.savedstate.serialization.serializers.DoubleArrayValue$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.BuzzRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl28: boolean equals(java.lang.Object)
+androidx.compose.remote.core.semantics.AccessibleComponent$Role: androidx.compose.remote.core.semantics.AccessibleComponent$Role[] values()
+androidx.window.area.reflectionguard.WindowAreaComponentApi3Requirements: androidx.window.extensions.area.ExtensionWindowAreaPresentation getRearDisplayPresentation()
+androidx.compose.ui.tooling.PreviewActivity: PreviewActivity()
+androidx.compose.ui.platform.Api31Impl: int getConstantForFocusDirection(int,boolean)
+androidx.datastore.preferences.protobuf.ProtoSyntax: androidx.datastore.preferences.protobuf.ProtoSyntax[] values()
+androidx.compose.ui.platform.AndroidAccessibilityManager$Api29Impl: int getRecommendedTimeoutMillis(android.view.accessibility.AccessibilityManager,int,int)
+androidx.compose.ui.graphics.PathIterator$ConicEvaluation: androidx.compose.ui.graphics.PathIterator$ConicEvaluation valueOf(java.lang.String)
+androidx.core.view.WindowInsetsCompat$Impl: void initDisplayShape(android.view.View)
+androidx.savedstate.serialization.serializers.SavedStateListValue$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.navigation3.runtime.NavBackStack$Companion: kotlinx.serialization.KSerializer serializer(kotlinx.serialization.KSerializer)
+kotlin.time.DurationUnit: kotlin.time.DurationUnit valueOf(java.lang.String)
+androidx.compose.foundation.layout.internal.InlineClassHelperKt: void throwIllegalStateException(java.lang.String)
+androidx.datastore.preferences.protobuf.JavaType: androidx.datastore.preferences.protobuf.JavaType valueOf(java.lang.String)
+androidx.lifecycle.ReportFragment$LifecycleCallbacks: void onActivityCreated(android.app.Activity,android.os.Bundle)
+androidx.core.view.WindowInsetsCompat$Impl: WindowInsetsCompat$Impl(androidx.core.view.WindowInsetsCompat)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.platform.AndroidViewsHandler getAndroidViewsHandler$androidx_compose_ui_ui()
+com.squareup.wire.Syntax: com.squareup.wire.Syntax[] values()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.platform.Clipboard getClipboard()
+androidx.compose.ui.platform.AndroidComposeView: boolean getHasPendingMeasureOrLayout()
+com.doorking.gate.core.network.ResidentsReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.graphics.path.PathIterator$ConicEvaluation: androidx.graphics.path.PathIterator$ConicEvaluation valueOf(java.lang.String)
+androidx.compose.ui.platform.Api29Impl: boolean isValidMotionEvent(android.view.MotionEvent,int)
+androidx.compose.ui.state.ToggleableState: androidx.compose.ui.state.ToggleableState[] values()
+com.doorking.gate.core.network.LoginAuditReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.input.pointer.util.VelocityTracker1D$Strategy: androidx.compose.ui.input.pointer.util.VelocityTracker1D$Strategy valueOf(java.lang.String)
+com.google.android.gms.common.api.GoogleApiActivity: GoogleApiActivity()
+com.google.android.gms.dynamite.DynamiteModule$DynamiteLoaderClassLoader: DynamiteModule$DynamiteLoaderClassLoader()
+androidx.compose.ui.graphics.PathSegment$Type: androidx.compose.ui.graphics.PathSegment$Type[] values()
+com.doorking.gate.core.network.ConflictDecisionRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.input.pointer.PointerEventPass: androidx.compose.ui.input.pointer.PointerEventPass valueOf(java.lang.String)
+kotlinx.coroutines.CoroutineStart: kotlinx.coroutines.CoroutineStart[] values()
+androidx.compose.remote.creation.compose.modifier.NonRepeatableModifier: androidx.compose.remote.creation.compose.modifier.NonRepeatableModifier valueOf(java.lang.String)
+androidx.core.view.WindowInsetsCompat$Impl: void copyRootViewBounds(android.view.View)
+com.doorking.gate.core.network.CreateGateUserRequest$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.runtime.ComposerKt: java.lang.Void composeRuntimeError(java.lang.String)
+com.doorking.gate.core.network.LoginAuditEntryDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.foundation.internal.InlineClassHelperKt: void throwIndexOutOfBoundsException(java.lang.String)
+androidx.compose.ui.platform.AndroidComposeView: void setAccessibilityEventBatchIntervalMillis(long)
+androidx.compose.ui.platform.AndroidComposeView: boolean getShowLayoutBounds()
+androidx.core.view.WindowInsetsCompat$Impl29: WindowInsetsCompat$Impl29(androidx.core.view.WindowInsetsCompat,androidx.core.view.WindowInsetsCompat$Impl29)
+androidx.compose.runtime.Recomposer$State: androidx.compose.runtime.Recomposer$State valueOf(java.lang.String)
+com.doorking.gate.core.network.PullArchiveReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.AndroidComposeView: void get_uiMediaScope$androidx_compose_ui_ui$annotations()
+androidx.core.view.WindowInsetsCompat$Impl20: WindowInsetsCompat$Impl20(androidx.core.view.WindowInsetsCompat,android.view.WindowInsets)
+androidx.compose.ui.graphics.PathIterator$ConicEvaluation: androidx.compose.ui.graphics.PathIterator$ConicEvaluation[] values()
+androidx.compose.foundation.text.selection.DownResolution: androidx.compose.foundation.text.selection.DownResolution valueOf(java.lang.String)
+androidx.compose.ui.platform.AndroidComposeView: kotlin.coroutines.CoroutineContext getCoroutineContext()
+androidx.core.view.WindowInsetsCompat$Impl20: androidx.core.graphics.Insets getInsetsForType(int,boolean)
+androidx.wear.compose.remote.material3.internal.RemoteColorSource: androidx.wear.compose.remote.material3.internal.RemoteColorSource valueOf(java.lang.String)
+com.doorking.gate.core.network.SnapshotsReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.animation.core.PreconditionsKt: java.lang.Void throwIllegalStateExceptionForNullCheck(java.lang.String)
+androidx.savedstate.serialization.serializers.SerializableValue$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.StepUpResponse$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl: androidx.core.view.WindowInsetsCompat consumeSystemWindowInsets()
+androidx.core.view.WindowInsetsCompat$Impl: boolean isVisible(int)
+androidx.compose.runtime.PausedCompositionState: androidx.compose.runtime.PausedCompositionState valueOf(java.lang.String)
+androidx.lifecycle.EmptyActivityLifecycleCallbacks: void onActivityStarted(android.app.Activity)
+androidx.graphics.path.PathIteratorPreApi34Impl: int internalPathIteratorPeek(long)
+androidx.compose.remote.core.semantics.AccessibleComponent$Role: androidx.compose.remote.core.semantics.AccessibleComponent$Role valueOf(java.lang.String)
+androidx.window.reflection.Predicate2: boolean test(java.lang.Object)
+com.doorking.gate.core.network.TransactionRowDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl34: WindowInsetsCompat$Impl34(androidx.core.view.WindowInsetsCompat,androidx.core.view.WindowInsetsCompat$Impl34)
+androidx.lifecycle.Lifecycle$Event: androidx.lifecycle.Lifecycle$Event[] values()
+com.doorking.gate.core.network.DeleteSnapshotsReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl: androidx.core.view.WindowInsetsCompat consumeStableInsets()
+androidx.compose.remote.creation.compose.action.HostAction$Type: androidx.compose.remote.creation.compose.action.HostAction$Type valueOf(java.lang.String)
+androidx.compose.ui.platform.Api31Impl: void setViewTranslationCallback(android.view.View)
+androidx.core.view.WindowInsetsCompat$BuilderImpl29: WindowInsetsCompat$BuilderImpl29(androidx.core.view.WindowInsetsCompat)
+androidx.compose.ui.platform.ComposeView: boolean getShouldCreateCompositionOnAttachedToWindow()
+androidx.core.view.WindowInsetsCompat$Impl20: androidx.core.graphics.Insets getSystemWindowInsets()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.platform.TextToolbar getTextToolbar()
+androidx.core.view.ViewCompat$Api23Impl: androidx.core.view.WindowInsetsCompat getRootWindowInsets(android.view.View)
+com.doorking.gate.core.network.TransactionsPageDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.text.internal.InlineClassHelperKt: java.lang.Void throwIllegalStateExceptionForNullCheck(java.lang.String)
+androidx.compose.ui.platform.AndroidComposeView: kotlin.jvm.functions.Function2 getPlayNavigationSoundEffect$androidx_compose_ui_ui()
+androidx.lifecycle.Lifecycle$Event: androidx.lifecycle.Lifecycle$Event valueOf(java.lang.String)
+androidx.window.area.reflectionguard.WindowAreaComponentApi3Requirements: void startRearDisplayPresentationSession(android.app.Activity,androidx.window.extensions.core.util.function.Consumer)
+androidx.compose.foundation.internal.InlineClassHelperKt: void throwIllegalArgumentException(java.lang.String)
+androidx.compose.ui.text.input.TextInputServiceAndroid$TextInputCommand: androidx.compose.ui.text.input.TextInputServiceAndroid$TextInputCommand valueOf(java.lang.String)
+androidx.core.view.WindowInsetsCompat$Impl: androidx.core.graphics.Insets getSystemGestureInsets()
+com.doorking.gate.wear.widget.DoorkingWearWidgetService: DoorkingWearWidgetService()
+androidx.core.view.WindowInsetsCompat$BuilderImpl29: WindowInsetsCompat$BuilderImpl29()
+androidx.compose.ui.text.internal.InlineClassHelperKt: java.lang.Void throwIllegalArgumentExceptionForNullCheck(java.lang.String)
+com.doorking.gate.core.network.ApiKeyInfoDto$Companion: kotlinx.serialization.KSerializer serializer()
+com.doorking.gate.core.network.PasskeyInfoDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.platform.WindowInfo getWindowInfo()
+androidx.compose.ui.platform.Api35Impl: void setContentSensitivity(android.view.View,boolean)
+androidx.compose.ui.window.SecureFlagPolicy: androidx.compose.ui.window.SecureFlagPolicy valueOf(java.lang.String)
+com.doorking.gate.core.network.PortalGateDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.animation.core.AnimationEndReason: androidx.compose.animation.core.AnimationEndReason[] values()
+kotlinx.serialization.json.JsonArray$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl31: WindowInsetsCompat$Impl31(androidx.core.view.WindowInsetsCompat,androidx.core.view.WindowInsetsCompat$Impl31)
+androidx.compose.ui.platform.Api31Impl: void clearViewTranslationCallback(android.view.View)
+com.doorking.gate.core.network.GatePrefsDto$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl34: androidx.core.graphics.Insets getInsets(int)
+androidx.core.view.WindowInsetsCompat$Impl20: void setTypeBoundingRectsMap(android.graphics.Rect[][])
+kotlinx.coroutines.flow.SharingCommand: kotlinx.coroutines.flow.SharingCommand valueOf(java.lang.String)
+kotlinx.serialization.json.internal.WriteMode: kotlinx.serialization.json.internal.WriteMode valueOf(java.lang.String)
+kotlinx.coroutines.android.AndroidDispatcherFactory: AndroidDispatcherFactory()
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.UiMediaScope getUiMediaScope()
+androidx.compose.remote.creation.compose.capture.RemoteDensityBehavior: androidx.compose.remote.creation.compose.capture.RemoteDensityBehavior[] values()
+okhttp3.TlsVersion: okhttp3.TlsVersion[] values()
+androidx.core.view.ViewCompat$Api21Impl$1: ViewCompat$Api21Impl$1(android.view.View,androidx.core.view.OnApplyWindowInsetsListener)
+androidx.core.view.WindowInsetsCompat$BuilderImpl31: WindowInsetsCompat$BuilderImpl31(androidx.core.view.WindowInsetsCompat)
+androidx.emoji2.text.EmojiCompatInitializer: EmojiCompatInitializer()
+androidx.compose.ui.platform.AndroidComposeView: void getPrimaryDirectionalMotionAxisOverride-dqNNBbU$androidx_compose_ui_ui$annotations()
+androidx.wear.compose.material3.tokens.TypographyKeyTokens: androidx.wear.compose.material3.tokens.TypographyKeyTokens[] values()
+androidx.compose.remote.creation.compose.state.RemoteTextUnit$OperationKey: androidx.compose.remote.creation.compose.state.RemoteTextUnit$OperationKey valueOf(java.lang.String)
+androidx.compose.ui.platform.AndroidComposeView: androidx.compose.ui.node.LayoutNode getRoot()
+androidx.lifecycle.Lifecycle$State: androidx.lifecycle.Lifecycle$State valueOf(java.lang.String)
+androidx.compose.ui.unit.InlineClassHelperKt: void throwIllegalStateException(java.lang.String)
+androidx.compose.remote.creation.compose.state.RemoteTextUnitType: androidx.compose.remote.creation.compose.state.RemoteTextUnitType valueOf(java.lang.String)
+androidx.compose.ui.node.Invalidation: androidx.compose.ui.node.Invalidation[] values()
+com.doorking.gate.wear.ui.WearMainActivity: WearMainActivity()
+androidx.lifecycle.ProcessLifecycleOwner$attach$1: void onActivityPreCreated(android.app.Activity,android.os.Bundle)
+androidx.wear.compose.foundation.lazy.MeasurementDirection: androidx.wear.compose.foundation.lazy.MeasurementDirection valueOf(java.lang.String)
+androidx.compose.ui.graphics.WrapperVerificationHelperMethods: void setBlendMode-GB0RdKg(android.graphics.Paint,int)
+com.doorking.gate.core.network.RelaysReply$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.compose.remote.core.RcPlatformServices$LogCategory: androidx.compose.remote.core.RcPlatformServices$LogCategory[] values()
+androidx.compose.remote.creation.compose.state.IntComparisonOp: androidx.compose.remote.creation.compose.state.IntComparisonOp valueOf(java.lang.String)
+com.doorking.gate.core.network.SsoStartResponse$Companion: kotlinx.serialization.KSerializer serializer()
+androidx.core.view.WindowInsetsCompat$Impl20: androidx.core.graphics.Insets getInsets(int,boolean)
+androidx.graphics.path.PathSegment$Type: androidx.graphics.path.PathSegment$Type[] values()
+androidx.core.app.RemoteActionCompatParcelizer: void write(androidx.core.app.RemoteActionCompat,androidx.versionedparcelable.VersionedParcel)

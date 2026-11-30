@@ -420,7 +420,8 @@ fun JobProgressDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (!job.error.isNullOrBlank()) ErrorBanner(job.error)
+                val jobError = job.error
+                if (!jobError.isNullOrBlank()) ErrorBanner(jobError)
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(

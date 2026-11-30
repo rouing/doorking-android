@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DoorKing Gate</string>
+    <string name="wear_widget_label">DoorKing Gate</string>
+    <string name="wear_widget_description">1-tap gate opener and live gate status on your watch.</string>
+</resources>

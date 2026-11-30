@@ -32,4 +32,4 @@ plugins {
 
 rootProject.name = "Doorking Gate"
 
-include(":app")
+include(":core-network", ":app", ":wear")

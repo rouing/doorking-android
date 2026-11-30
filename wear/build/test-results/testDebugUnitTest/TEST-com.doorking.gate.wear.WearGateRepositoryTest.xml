@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.doorking.gate.wear.WearGateRepositoryTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-11-30T09:14:00.919Z" hostname="cody-dev.callbox.net" time="0.44">
+  <properties/>
+  <testcase name="buzzPortalRelayHandlesSuccessCooldownAlreadyOpenAndStepUp" classname="com.doorking.gate.wear.WearGateRepositoryTest" time="0.317"/>
+  <testcase name="fallsBackToStaffRelaysAndDataWhenPortalUnitUnavailable" classname="com.doorking.gate.wear.WearGateRepositoryTest" time="0.061"/>
+  <testcase name="loadsPortalRelaysEntryCodeStatusAndActivity" classname="com.doorking.gate.wear.WearGateRepositoryTest" time="0.054"/>
+  <testcase name="handleSignOutClearsTokenAndCachedSnapshot" classname="com.doorking.gate.wear.WearGateRepositoryTest" time="0.003"/>
+  <testcase name="returnsUnlinkedAndClearsCacheWhenSignedOut" classname="com.doorking.gate.wear.WearGateRepositoryTest" time="0.002"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

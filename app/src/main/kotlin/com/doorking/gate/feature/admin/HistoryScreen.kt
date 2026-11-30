@@ -368,15 +368,17 @@ fun HistoryScreen(
                             StatusPill(formatLocalDateTime(entry.time), tone = PillTone.Neutral)
                             if (entry.result == "done") StatusPill("OK", tone = PillTone.Success)
                             if (failed) StatusPill("Failed", tone = PillTone.Error)
-                            if (entry.revertedBy != null) {
-                                StatusPill("Reverted by ${entry.revertedBy.user}", tone = PillTone.Warning)
+                            val revertedBy = entry.revertedBy
+                            if (revertedBy != null) {
+                                StatusPill("Reverted by ${revertedBy.user}", tone = PillTone.Warning)
                             }
                             if (entry.details.isNotEmpty()) {
                                 StatusPill(if (expanded) "Hide details" else "${entry.details.size} detail(s)", tone = PillTone.Neutral)
                             }
                         }
-                        if (failed && !entry.error.isNullOrBlank()) {
-                            Text(entry.error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        val entryError = entry.error
+                        if (failed && !entryError.isNullOrBlank()) {
+                            Text(entryError, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         }
                     }
                     if (entry.revertedBy == null && entry.revertible && !readOnly) {

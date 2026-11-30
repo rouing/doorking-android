@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -62,9 +63,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.doorking.gate.BuildConfig
 import com.doorking.gate.core.auth.BiometricKeyManager
 import com.doorking.gate.core.auth.BiometricUnlockManager
-import com.doorking.gate.core.auth.DEFAULT_SERVER_URL
 import com.doorking.gate.core.auth.PasskeyAuthenticator
 import com.doorking.gate.core.auth.PasskeyResult
 import com.doorking.gate.core.auth.SessionStorage
@@ -98,6 +99,7 @@ import com.doorking.gate.feature.auth.launchPinnedCustomTab
 import com.doorking.gate.feature.auth.validateNewPassword
 import com.doorking.gate.tile.GateRelayTileConfig
 import com.doorking.gate.tile.GateRelayTileManager
+import com.doorking.gate.wear.WearPhoneSyncHelper
 import com.doorking.gate.widget.GateWidgetUpdater
 import com.doorking.gate.widget.RelayWidgetPinHelper
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -167,6 +169,8 @@ fun AccountSettingsScreen(
     var aiClients by remember { mutableStateOf<List<AiClientSessionDto>>(emptyList()) }
     var aiBusyId by remember { mutableStateOf<String?>(null) }
     var fcmBusy by remember { mutableStateOf(false) }
+    var watchSyncBusy by remember { mutableStateOf(false) }
+    var watchSyncStatus by remember { mutableStateOf<String?>(null) }
     var notificationPermGranted by remember { mutableStateOf(false) }
     var deletePasskeyTarget by remember { mutableStateOf<PasskeyInfoDto?>(null) }
     var showAddPasskeyDialog by remember { mutableStateOf(false) }
@@ -194,7 +198,7 @@ fun AccountSettingsScreen(
             )
         }
     }
-    val serverUrl = sessionState?.serverUrl?.takeIf { it.isNotBlank() } ?: DEFAULT_SERVER_URL
+    val serverUrl = sessionState?.serverUrl?.takeIf { it.isNotBlank() } ?: BuildConfig.DEFAULT_SERVER_URL
     val privacyUrl = remember(serverUrl) {
         val candidate = "${serverUrl.trimEnd('/')}/privacy"
         candidate.takeIf { isValidExternalBrowserUrl(it) }
@@ -496,6 +500,48 @@ fun AccountSettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     ThemeModeSelector(mode = themeMode, onSelect = onSelectTheme)
+                }
+            }
+
+            if (sessionStorage != null) {
+                item(key = "wear_sync", contentType = "wear_sync") {
+                    SectionCard(title = "Wear OS Watch", tonal = true) {
+                        Text(
+                            text = watchSyncStatus ?: "Send your signed-in session to a paired Wear OS watch for 1-tap gate access.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FilledTonalButton(
+                            enabled = !watchSyncBusy,
+                            onClick = {
+                                watchSyncBusy = true
+                                scope.launch {
+                                    val activeGateName = profile?.portalRelays
+                                        ?.firstOrNull { it.phone == sessionState?.lastGatePhone }
+                                        ?.siteName
+                                        ?: profile?.portalRelays?.firstOrNull()?.siteName.orEmpty()
+                                    val count = WearPhoneSyncHelper.pushSessionToWatches(
+                                        context = context,
+                                        sessionStore = sessionStorage,
+                                        gateName = activeGateName,
+                                    )
+                                    val msg = if (count > 0) {
+                                        "Synced session to $count watch${if (count == 1) "" else "es"}"
+                                    } else {
+                                        "No paired Wear OS watch found"
+                                    }
+                                    watchSyncStatus = msg
+                                    watchSyncBusy = false
+                                    onMessage(msg)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.Rounded.Watch, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                            Text(if (watchSyncBusy) "Syncing…" else "Sync to Watch")
+                        }
+                    }
                 }
             }
 

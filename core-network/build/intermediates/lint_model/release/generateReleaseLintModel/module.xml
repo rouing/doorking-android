@@ -1,0 +1,20 @@
+<lint-module
+    format="1"
+    dir="/home/ubuntu/doorkings/android/core-network"
+    name=":core-network"
+    type="LIBRARY"
+    maven="Doorking Gate:core-network:unspecified"
+    agpVersion="9.5.0"
+    buildFolder="build"
+    bootClassPath="/home/ubuntu/Android/Sdk/platforms/android-37.1/android.jar:/home/ubuntu/Android/Sdk/build-tools/36.0.0/core-lambda-stubs.jar"
+    javaSourceLevel="21"
+    compileTarget="android-37.1"
+    neverShrinking="true"
+    highlightGradualR8Api="false">
+  <lintOptions
+      abortOnError="true"
+      absolutePaths="true"
+      checkReleaseBuilds="true"
+      explainIssues="true"/>
+  <variant name="release"/>
+</lint-module>

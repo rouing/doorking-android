@@ -348,8 +348,9 @@ private fun AddGateProgressCard(
         title = "Adding gate ${job.phoneNumber.orEmpty()}",
         trailing = { StatusPill(text = job.state.uppercase(), tone = tone) },
     ) {
-        if (!job.error.isNullOrBlank()) {
-            ErrorBanner(job.error)
+        val jobError = job.error
+        if (!jobError.isNullOrBlank()) {
+            ErrorBanner(jobError)
         }
         if (job.log.isNotEmpty()) {
             Surface(

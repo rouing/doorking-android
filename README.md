@@ -11,7 +11,8 @@ Native Kotlin + Jetpack Compose (Material 3) Android app for managing DoorKing t
 ## Features
 
 ### Resident & Staff Gate Access
-- **Buzz Me In Everywhere** — fast 1-tap gate opening (~1.5–2.2s non-blocking backend pulse) from the app, home-screen widgets, Quick Settings tiles, **Android Auto**, or **Android 16+ AppFunctions** voice assistants.
+- **Buzz Me In Everywhere** — fast 1-tap gate opening (~1.5–2.2s non-blocking backend pulse) from the phone app, **Wear OS** watch app and widgets, home-screen widgets, Quick Settings tiles, **Android Auto**, or **Android 16+ AppFunctions** voice assistants.
+- **Wear OS Companion App & Glance Wear Widgets (`:wear`)** — Wear Compose Material 3 (`androidx.wear.compose.material3` + `androidx.wear.compose.navigation3`) watch app with 1-tap Buzz Me In for named relays, 30-second auto-remasking Entry Code viewer (`WearEntryCodeScreen`), Recent Activity log (`WearActivityScreen`), Small and Large Glance Wear + Remote Compose widgets (`DoorkingWearWidget` & `WearWidgetBuzzReceiver`), and Option A Phone↔Watch Wearable Data Layer session sync (`WearSyncProtocol`, automatic push from phone on sign-in/gate selection, on-demand `"Sync from Phone"` / `"Sync to Watch"` in Account Settings, and remote watch wipe on phone sign-out).
 - **Freely Resizable Multi-Relay Widget & 1×1 Shortcuts** — Jetpack Glance `GateQuickWidget` (adapts from a compact 1×1 lock tile to a multi-relay grid showing all visible relays) plus dedicated 1×1 per-relay `RelaySingleWidget` shortcuts (`RelayWidgetConfigActivity`), concurrent `"Opening…"` widget & Quick Settings tile state updates during expedited WorkManager buzz jobs (`OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST`) with dedicated `WORK_COOLDOWN_SYNC` queue isolation and `buzzInFlight` guard for automatic post-cooldown UI recovery, instant offline Refresh feedback (`RefreshGateWidgetAction`), offline-safe widget state clearing on sign-out, live widget picker previews (`providePreview`, `previewLayout`, and `GlanceAppWidgetManager.setWidgetPreviews`), and one-tap home-screen pinning from User Settings.
 - **Android Quick Settings Tiles** — dynamic pull-down tiles (`GateRelayTile1Service`–`GateRelayTile4Service` managed by `GateRelayTileManager`, enabling one tile per visible relay), `onStartListening` session pre-warming when the Quick Settings shade opens for instant 1-tap response, lock-screen masked tile labels (`isDeviceLocked` privacy protection) with `unlockAndRun` support, and one-tap tile addition via `StatusBarManager.requestAddTileService`.
 - **Android 16+ AppFunctions (Gemini Voice Control)** — `androidx.appfunctions:1.0.0` + KSP (`DoorkingAppFunctionService` & `GateAppFunctionLogic`) exposing `listOpenableGateRelays`, `getGateStatus`, and `openGateRelay` (all gated by `biometricLockEnabled` when app lock is active) so on-device AI assistants can list entrances, check status, and buzz open gates.
@@ -38,11 +39,15 @@ Native Kotlin + Jetpack Compose (Material 3) Android app for managing DoorKing t
 
 ## Architecture Overview
 
-- **`DoorkingApp`, `MainActivity` & `CrashActivity`** — lightweight `AppContainer` dependency injection, on-demand WorkManager `Configuration.Provider`, isolated media `OkHttpClient` + shared authenticated Coil 3 `ImageLoader`, replay-protected deep link streams (`doorking://invite`, `doorking://sso/callback` via `ssoCallbacks`), `BiometricLockOverlay`, `PasskeyApprovalDialog`, `PlayInAppUpdateController`, and `:crash`-process `CrashActivity` (`CrashStore`).
-- **`core/auth/`** — `KeystoreTokenCipher` (AES-256-GCM), `EncryptedSessionStore` (DataStore, including `pushOptIn`), `BiometricUnlockManager`, `BiometricKeyManager` (AndroidKeyStore ECDSA P-256 `CryptoObject` signer), `AndroidPasskeyManager` (`androidx.credentials` passkeys + `GetSignInWithGoogleOption` native Google Sign-In), and `UiStepUpCoordinator`.
-- **`core/network/` & `core/media/`** — `DoorkingAuthInterceptor` (origin-bound `Bearer` header + `403 stepUp` / `mustChangePassword` handling), `DoorkingApi` (Retrofit + `kotlinx.serialization` + 90s camera test timeout), `GateSseClient` (foreground SSE streaming for gate and portal events, cancelled on `ON_STOP`), `MediaViewerDialog` (Coil 3 + lifecycle-aware Media3 ExoPlayer with bounded buffer and immediate codec release on background/photo toggle), `LiveCameraDialog` (`inBitmap`-pooled downsampled `RGB_565` MJPEG stream), and `PdfShareHelper`.
-- **`navigation/` & `feature/`** — Jetpack Navigation 3 (`NavDisplay`) driving `auth/`, `gates/`, `portal/` (`ResidentPortalScreen`), `staff/` (`StaffGateShell`, `DirectoryTab`, `TransactionsTab`, `GateControlSheet`), and `admin/` (`InsightsScreen`, `HistoryScreen`, `SchedulesScreen`, `BoardSettingsScreen`, `SystemSettingsScreen`, `AccountSettingsScreen`).
-- **`widget/`, `tile/`, `car/`, `ai/`** — Jetpack Glance widgets (`GateQuickWidget`, `RelaySingleWidget`, expedited `GateWidgetWorkers` with `WORK_COOLDOWN_SYNC` + `buzzInFlight` queue safety, and widget picker previews), Quick Settings tiles (`GateRelayTileService` with lock-screen label masking), Android Auto IoT (`DoorkingCarAppService`), and Android 16+ AppFunctions (`DoorkingAppFunctionService` gated by `biometricLockEnabled`).
+The repository is organized as a 3-module Gradle build (`settings.gradle.kts`):
+
+- **`:core-network`** — shared Android library (`com.doorking.gate.core.network`) containing `KeystoreTokenCipher` (AndroidKeyStore AES-256-GCM), `EncryptedSessionStore` (DataStore), `DoorkingAuthInterceptor` (origin-bound `Bearer` header + `403 stepUp` / `mustChangePassword` handling), `DoorkingApi` & `ApiClientFactory` (Retrofit + `kotlinx.serialization`), `GateSseClient`, and `WearSyncProtocol` (`WearSessionSyncPayload` over paths `/doorking/session_sync`, `/doorking/request_sync`, and `/doorking/sign_out`).
+- **`:app`** — phone, tablet, foldable, and Android Auto application (`com.doorking.gate`, `versionCode` `36`):
+  - **`DoorkingApp`, `MainActivity` & `CrashActivity`** — lightweight `AppContainer` dependency injection, on-demand WorkManager `Configuration.Provider`, isolated media `OkHttpClient` + shared authenticated Coil 3 `ImageLoader`, replay-protected deep link streams (`doorking://invite`, `doorking://sso/callback` via `ssoCallbacks`), `BiometricLockOverlay`, `PasskeyApprovalDialog`, `PlayInAppUpdateController`, and `:crash`-process `CrashActivity` (`CrashStore`).
+  - **`core/auth/` & `core/media/`** — `BiometricUnlockManager`, `BiometricKeyManager` (AndroidKeyStore ECDSA P-256 `CryptoObject` signer), `AndroidPasskeyManager` (`androidx.credentials` passkeys + `GetSignInWithGoogleOption` native Google Sign-In), `UiStepUpCoordinator`, `MediaViewerDialog` (Coil 3 + lifecycle-aware Media3 ExoPlayer), `LiveCameraDialog` (`inBitmap`-pooled downsampled `RGB_565` MJPEG stream), and `PdfShareHelper`.
+  - **`navigation/` & `feature/`** — Jetpack Navigation 3 (`NavDisplay`) driving `auth/`, `gates/`, `portal/` (`ResidentPortalScreen`), `staff/` (`StaffGateShell`, `DirectoryTab`, `TransactionsTab`, `GateControlSheet`), and `admin/` (`InsightsScreen`, `HistoryScreen`, `SchedulesScreen`, `BoardSettingsScreen`, `SystemSettingsScreen`, `AccountSettingsScreen` with manual `"Sync to Watch"`).
+  - **`wear/`, `widget/`, `tile/`, `car/`, `ai/`** — phone-side Wearable Data Layer sync (`WearPhoneSyncHelper` & `WearSessionSyncService`), Jetpack Glance widgets (`GateQuickWidget`, `RelaySingleWidget`, expedited `GateWidgetWorkers` with `WORK_COOLDOWN_SYNC` + `buzzInFlight` queue safety, and widget picker previews), Quick Settings tiles (`GateRelayTileService` with lock-screen label masking), Android Auto IoT (`DoorkingCarAppService`), and Android 16+ AppFunctions (`DoorkingAppFunctionService` gated by `biometricLockEnabled`).
+- **`:wear`** — standalone Wear OS companion application (`com.doorking.gate`, namespace `com.doorking.gate.wear`, `100000+` `versionCode` range) built with Wear Compose Material 3 (`AppScaffold`, `ScreenScaffold`, `TransformingLazyColumn`, `EdgeButton`, `SuccessConfirmationDialog` / `FailureConfirmationDialog`), Navigation 3 (`WearRoutes`), `WearGateRepository` (resident portal + staff relay fallback with `SharedPreferencesWearSnapshotCache`), Option A Wearable Data Layer sync (`WearSyncListenerService` & `WearSyncClient`), and Glance Wear + Remote Compose widgets (`DoorkingWearWidget`, `DoorkingWearWidgetService`, `WearWidgetBuzzReceiver`).
 
 ## Requirements
 
@@ -84,27 +89,30 @@ cd doorking-android
 ## Building & Testing
 
 ```bash
-# Run local unit tests
+# Run local unit tests across :core-network, :app, and :wear
 ./gradlew testDebugUnitTest
 
-# Build debug APK
+# Build debug APKs (:app and :wear)
 ./gradlew assembleDebug
 
-# Build signed, R8-optimized release APK & Play App Bundle (.aab)
+# Build signed, R8-optimized release APKs & Play App Bundles (.aab) for phone and Wear OS
 ./gradlew assembleRelease bundleRelease
 ```
 
 ### Publishing to Google Play (Optional)
 
 ```bash
-# Upload AAB to Internal Testing (and auto-sync Play-signed universal APK when configured)
-./gradlew publishReleaseBundle
+# Upload phone AAB to Internal Testing (and auto-sync Play-signed universal APK when configured)
+./gradlew :app:publishReleaseBundle
 
-# Promote Internal Testing release to Closed Testing - Alpha
-./gradlew promoteReleaseArtifact
+# Upload Wear OS AAB to the wear:internal track (or override via -PplayWearTrack=wear:alpha)
+./gradlew :wear:publishReleaseBundle
 
-# Or publish directly to a specific track
-./gradlew publishReleaseBundle -PplayTrack=alpha
+# Promote phone Internal Testing release to Closed Testing - Alpha
+./gradlew :app:promoteReleaseArtifact
+
+# Or publish the phone bundle directly to a specific track
+./gradlew :app:publishReleaseBundle -PplayTrack=alpha
 ```
 
 ## Server Verification (`assetlinks.json`)

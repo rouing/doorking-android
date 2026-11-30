@@ -1049,8 +1049,9 @@ private fun ApiKeysSectionContent(
                     Text(k.name, style = MaterialTheme.typography.titleSmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         StatusPill(k.role.replaceFirstChar(Char::uppercase), tone = if (k.role == "admin") PillTone.Primary else PillTone.Neutral)
-                        if (!k.scopes.isNullOrEmpty()) {
-                            StatusPill("Scoped (${k.scopes.size})", tone = PillTone.Primary)
+                        val keyScopes = k.scopes
+                        if (!keyScopes.isNullOrEmpty()) {
+                            StatusPill("Scoped (${keyScopes.size})", tone = PillTone.Primary)
                         }
                         StatusPill(formatLocalDate(k.lastUsedAt).takeIf { it.isNotBlank() }?.let { "Used $it" } ?: "Unused", tone = PillTone.Neutral)
                     }

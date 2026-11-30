@@ -1,0 +1,2 @@
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.**
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.wear.**

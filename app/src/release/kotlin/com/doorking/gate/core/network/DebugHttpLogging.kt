@@ -1,5 +1,5 @@
 package com.doorking.gate.core.network
 
-import okhttp3.OkHttpClient
+import okhttp3.Interceptor
 
-internal fun OkHttpClient.Builder.addDebugHttpLogging(): OkHttpClient.Builder = this
+internal fun createDebugHttpLoggingInterceptor(): Interceptor? = null

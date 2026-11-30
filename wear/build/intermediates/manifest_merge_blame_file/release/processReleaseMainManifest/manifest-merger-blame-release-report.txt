@@ -1,0 +1,271 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    package="com.doorking.gate"
+4    android:versionCode="100036"
+5    android:versionName="1.0.35" >
+6
+7    <uses-sdk
+7-->INJECTED
+8        android:minSdkVersion="34"
+8-->INJECTED
+9        android:targetSdkVersion="37" />
+9-->INJECTED
+10
+11    <uses-feature
+11-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:4:5-88
+12        android:name="android.hardware.type.watch"
+12-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:4:19-61
+13        android:required="true" />
+13-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:4:62-85
+14
+15    <uses-permission android:name="android.permission.INTERNET" />
+15-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:6:5-67
+15-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:6:22-64
+16    <uses-permission android:name="android.permission.VIBRATE" />
+16-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:7:5-66
+16-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:7:22-63
+17
+18    <queries>
+18-->[androidx.glance.wear:wear:1.0.0-alpha23] /home/ubuntu/.gradle/caches/9.9.2/transforms/c028faa2f8582d422390b61689349b35/transformed/wear-1.0.0-alpha23/AndroidManifest.xml:7:5-16:15
+19        <intent>
+19-->[androidx.glance.wear:wear:1.0.0-alpha23] /home/ubuntu/.gradle/caches/9.9.2/transforms/c028faa2f8582d422390b61689349b35/transformed/wear-1.0.0-alpha23/AndroidManifest.xml:8:9-10:18
+20            <action android:name="androidx.wear.tiles.action.BIND_UPDATE_REQUESTER" />
+20-->[androidx.glance.wear:wear:1.0.0-alpha23] /home/ubuntu/.gradle/caches/9.9.2/transforms/c028faa2f8582d422390b61689349b35/transformed/wear-1.0.0-alpha23/AndroidManifest.xml:9:13-87
+20-->[androidx.glance.wear:wear:1.0.0-alpha23] /home/ubuntu/.gradle/caches/9.9.2/transforms/c028faa2f8582d422390b61689349b35/transformed/wear-1.0.0-alpha23/AndroidManifest.xml:9:21-84
+21        </intent>
+22        <intent>
+22-->[androidx.glance.wear:wear:1.0.0-alpha23] /home/ubuntu/.gradle/caches/9.9.2/transforms/c028faa2f8582d422390b61689349b35/transformed/wear-1.0.0-alpha23/AndroidManifest.xml:11:9-13:18
+23            <action android:name="androidx.glance.wear.action.BIND_UPDATE_REQUESTER" />
+23-->[androidx.glance.wear:wear:1.0.0-alpha23] /home/ubuntu/.gradle/caches/9.9.2/transforms/c028faa2f8582d422390b61689349b35/transformed/wear-1.0.0-alpha23/AndroidManifest.xml:12:13-88
+23-->[androidx.glance.wear:wear:1.0.0-alpha23] /home/ubuntu/.gradle/caches/9.9.2/transforms/c028faa2f8582d422390b61689349b35/transformed/wear-1.0.0-alpha23/AndroidManifest.xml:12:21-85
+24        </intent>
+25
+26        <package android:name="com.google.android.wearable.protolayout.renderer" />
+26-->[androidx.glance.wear:wear:1.0.0-alpha23] /home/ubuntu/.gradle/caches/9.9.2/transforms/c028faa2f8582d422390b61689349b35/transformed/wear-1.0.0-alpha23/AndroidManifest.xml:15:9-84
+26-->[androidx.glance.wear:wear:1.0.0-alpha23] /home/ubuntu/.gradle/caches/9.9.2/transforms/c028faa2f8582d422390b61689349b35/transformed/wear-1.0.0-alpha23/AndroidManifest.xml:15:18-81
+27    </queries>
+28
+29    <permission
+29-->[androidx.core:core:1.19.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/a8370271831108e985dfa1f07be1df1e/transformed/core-1.19.0/AndroidManifest.xml:22:5-24:47
+30        android:name="com.doorking.gate.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+30-->[androidx.core:core:1.19.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/a8370271831108e985dfa1f07be1df1e/transformed/core-1.19.0/AndroidManifest.xml:23:9-81
+31        android:protectionLevel="signature" />
+31-->[androidx.core:core:1.19.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/a8370271831108e985dfa1f07be1df1e/transformed/core-1.19.0/AndroidManifest.xml:24:9-44
+32
+33    <uses-permission android:name="com.doorking.gate.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" />
+33-->[androidx.core:core:1.19.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/a8370271831108e985dfa1f07be1df1e/transformed/core-1.19.0/AndroidManifest.xml:26:5-97
+33-->[androidx.core:core:1.19.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/a8370271831108e985dfa1f07be1df1e/transformed/core-1.19.0/AndroidManifest.xml:26:22-94
+34
+35    <application
+35-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:9:5-61:19
+36        android:name="com.doorking.gate.wear.WearDoorkingApp"
+36-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:10:9-40
+37        android:allowBackup="false"
+37-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:11:9-36
+38        android:appComponentFactory="androidx.core.app.CoreComponentFactory"
+38-->[androidx.core:core:1.19.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/a8370271831108e985dfa1f07be1df1e/transformed/core-1.19.0/AndroidManifest.xml:28:18-86
+39        android:extractNativeLibs="false"
+39-->INJECTED
+40        android:icon="@mipmap/ic_launcher"
+40-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:12:9-43
+41        android:label="@string/app_name"
+41-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:14:9-41
+42        android:roundIcon="@mipmap/ic_launcher_round"
+42-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:13:9-54
+43        android:supportsRtl="true"
+43-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:15:9-35
+44        android:theme="@android:style/Theme.DeviceDefault"
+44-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:16:9-59
+45        android:usesCleartextTraffic="false" >
+45-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:17:9-45
+46        <meta-data
+46-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:19:9-21:36
+47            android:name="com.google.android.wearable.standalone"
+47-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:20:13-66
+48            android:value="true" />
+48-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:21:13-33
+49
+50        <activity
+50-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:23:9-32:20
+51            android:name="com.doorking.gate.wear.ui.WearMainActivity"
+51-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:24:13-48
+52            android:exported="true"
+52-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:25:13-36
+53            android:launchMode="singleTop"
+53-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:26:13-43
+54            android:taskAffinity="" >
+54-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:27:13-36
+55            <intent-filter>
+55-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:28:13-31:29
+56                <action android:name="android.intent.action.MAIN" />
+56-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:29:17-69
+56-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:29:25-66
+57
+58                <category android:name="android.intent.category.LAUNCHER" />
+58-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:30:17-77
+58-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:30:27-74
+59            </intent-filter>
+60        </activity>
+61
+62        <service
+62-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:34:9-44:19
+63            android:name="com.doorking.gate.wear.WearSyncListenerService"
+63-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:35:13-52
+64            android:exported="true" >
+64-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:36:13-36
+65            <intent-filter>
+65-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:37:13-43:29
+66                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+66-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:38:17-91
+66-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:38:25-88
+67
+68                <data
+68-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:39:17-42:55
+69                    android:host="*"
+69-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:41:21-37
+70                    android:pathPrefix="/doorking/"
+70-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:42:21-52
+71                    android:scheme="wear" />
+71-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:40:21-42
+72            </intent-filter>
+73        </service>
+74        <service
+74-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:46:9-56:19
+75            android:name="com.doorking.gate.wear.widget.DoorkingWearWidgetService"
+75-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:47:13-61
+76            android:exported="true"
+76-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:48:13-36
+77            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER" >
+77-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:49:13-91
+78            <intent-filter>
+78-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:50:13-52:29
+79                <action android:name="androidx.glance.wear.action.BIND_WIDGET_PROVIDER" />
+79-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:51:17-91
+79-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:51:25-88
+80            </intent-filter>
+81
+82            <meta-data
+82-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:53:13-55:69
+83                android:name="androidx.glance.wear.widget.provider"
+83-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:54:17-68
+84                android:resource="@xml/doorking_wear_widget_info" />
+84-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:55:17-66
+85        </service>
+86
+87        <receiver
+87-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:58:9-60:40
+88            android:name="com.doorking.gate.wear.widget.WearWidgetBuzzReceiver"
+88-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:59:13-58
+89            android:exported="false" />
+89-->/home/ubuntu/doorkings/android/wear/src/main/AndroidManifest.xml:60:13-37
+90
+91        <uses-library
+91-->[androidx.wear.compose:compose-foundation:1.7.2] /home/ubuntu/.gradle/caches/9.9.2/transforms/9b8ac430bcb0862c31653dd4eed9733b/transformed/compose-foundation-1.7.2/AndroidManifest.xml:23:9-25:40
+92            android:name="wear-sdk"
+92-->[androidx.wear.compose:compose-foundation:1.7.2] /home/ubuntu/.gradle/caches/9.9.2/transforms/9b8ac430bcb0862c31653dd4eed9733b/transformed/compose-foundation-1.7.2/AndroidManifest.xml:24:13-36
+93            android:required="false" />
+93-->[androidx.wear.compose:compose-foundation:1.7.2] /home/ubuntu/.gradle/caches/9.9.2/transforms/9b8ac430bcb0862c31653dd4eed9733b/transformed/compose-foundation-1.7.2/AndroidManifest.xml:25:13-37
+94
+95        <activity
+95-->[androidx.compose.ui:ui-tooling-android:1.13.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/62c0479c86ad696b1551dc3e259a84f5/transformed/ui-tooling/AndroidManifest.xml:23:9-25:39
+96            android:name="androidx.compose.ui.tooling.PreviewActivity"
+96-->[androidx.compose.ui:ui-tooling-android:1.13.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/62c0479c86ad696b1551dc3e259a84f5/transformed/ui-tooling/AndroidManifest.xml:24:13-71
+97            android:exported="true" />
+97-->[androidx.compose.ui:ui-tooling-android:1.13.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/62c0479c86ad696b1551dc3e259a84f5/transformed/ui-tooling/AndroidManifest.xml:25:13-36
+98        <activity
+98-->[com.google.android.gms:play-services-base:18.5.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/57a44c17f66de4f310aeeb6d96c5a6f8/transformed/play-services-base-18.5.0/AndroidManifest.xml:5:9-173
+99            android:name="com.google.android.gms.common.api.GoogleApiActivity"
+99-->[com.google.android.gms:play-services-base:18.5.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/57a44c17f66de4f310aeeb6d96c5a6f8/transformed/play-services-base-18.5.0/AndroidManifest.xml:5:19-85
+100            android:exported="false"
+100-->[com.google.android.gms:play-services-base:18.5.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/57a44c17f66de4f310aeeb6d96c5a6f8/transformed/play-services-base-18.5.0/AndroidManifest.xml:5:146-170
+101            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+101-->[com.google.android.gms:play-services-base:18.5.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/57a44c17f66de4f310aeeb6d96c5a6f8/transformed/play-services-base-18.5.0/AndroidManifest.xml:5:86-145
+102
+103        <uses-library
+103-->[androidx.window:window:1.5.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/2b73aaa8235c9392fecc0e4a39422110/transformed/window-1.5.0/AndroidManifest.xml:23:9-25:40
+104            android:name="androidx.window.extensions"
+104-->[androidx.window:window:1.5.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/2b73aaa8235c9392fecc0e4a39422110/transformed/window-1.5.0/AndroidManifest.xml:24:13-54
+105            android:required="false" />
+105-->[androidx.window:window:1.5.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/2b73aaa8235c9392fecc0e4a39422110/transformed/window-1.5.0/AndroidManifest.xml:25:13-37
+106        <uses-library
+106-->[androidx.window:window:1.5.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/2b73aaa8235c9392fecc0e4a39422110/transformed/window-1.5.0/AndroidManifest.xml:26:9-28:40
+107            android:name="androidx.window.sidecar"
+107-->[androidx.window:window:1.5.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/2b73aaa8235c9392fecc0e4a39422110/transformed/window-1.5.0/AndroidManifest.xml:27:13-51
+108            android:required="false" />
+108-->[androidx.window:window:1.5.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/2b73aaa8235c9392fecc0e4a39422110/transformed/window-1.5.0/AndroidManifest.xml:28:13-37
+109
+110        <provider
+110-->[androidx.emoji2:emoji2:1.7.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/7e5f5040d42bb4cff2c317ed9ac6d1e1/transformed/emoji2-1.7.0/AndroidManifest.xml:24:9-32:20
+111            android:name="androidx.startup.InitializationProvider"
+111-->[androidx.emoji2:emoji2:1.7.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/7e5f5040d42bb4cff2c317ed9ac6d1e1/transformed/emoji2-1.7.0/AndroidManifest.xml:25:13-67
+112            android:authorities="com.doorking.gate.androidx-startup"
+112-->[androidx.emoji2:emoji2:1.7.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/7e5f5040d42bb4cff2c317ed9ac6d1e1/transformed/emoji2-1.7.0/AndroidManifest.xml:26:13-68
+113            android:exported="false" >
+113-->[androidx.emoji2:emoji2:1.7.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/7e5f5040d42bb4cff2c317ed9ac6d1e1/transformed/emoji2-1.7.0/AndroidManifest.xml:27:13-37
+114            <meta-data
+114-->[androidx.emoji2:emoji2:1.7.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/7e5f5040d42bb4cff2c317ed9ac6d1e1/transformed/emoji2-1.7.0/AndroidManifest.xml:29:13-31:52
+115                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+115-->[androidx.emoji2:emoji2:1.7.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/7e5f5040d42bb4cff2c317ed9ac6d1e1/transformed/emoji2-1.7.0/AndroidManifest.xml:30:17-75
+116                android:value="androidx.startup" />
+116-->[androidx.emoji2:emoji2:1.7.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/7e5f5040d42bb4cff2c317ed9ac6d1e1/transformed/emoji2-1.7.0/AndroidManifest.xml:31:17-49
+117            <meta-data
+117-->[androidx.lifecycle:lifecycle-process:2.10.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/1cf659645d0688a895bda3ac9610be71/transformed/lifecycle-process-2.10.0/AndroidManifest.xml:29:13-31:52
+118                android:name="androidx.lifecycle.ProcessLifecycleInitializer"
+118-->[androidx.lifecycle:lifecycle-process:2.10.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/1cf659645d0688a895bda3ac9610be71/transformed/lifecycle-process-2.10.0/AndroidManifest.xml:30:17-78
+119                android:value="androidx.startup" />
+119-->[androidx.lifecycle:lifecycle-process:2.10.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/1cf659645d0688a895bda3ac9610be71/transformed/lifecycle-process-2.10.0/AndroidManifest.xml:31:17-49
+120            <meta-data
+120-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/60b581afa09b01f6e57c156a1bff484a/transformed/profileinstaller-1.4.0/AndroidManifest.xml:29:13-31:52
+121                android:name="androidx.profileinstaller.ProfileInstallerInitializer"
+121-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/60b581afa09b01f6e57c156a1bff484a/transformed/profileinstaller-1.4.0/AndroidManifest.xml:30:17-85
+122                android:value="androidx.startup" />
+122-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/60b581afa09b01f6e57c156a1bff484a/transformed/profileinstaller-1.4.0/AndroidManifest.xml:31:17-49
+123        </provider>
+124
+125        <receiver
+125-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/60b581afa09b01f6e57c156a1bff484a/transformed/profileinstaller-1.4.0/AndroidManifest.xml:34:9-52:20
+126            android:name="androidx.profileinstaller.ProfileInstallReceiver"
+126-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/60b581afa09b01f6e57c156a1bff484a/transformed/profileinstaller-1.4.0/AndroidManifest.xml:35:13-76
+127            android:directBootAware="false"
+127-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/60b581afa09b01f6e57c156a1bff484a/transformed/profileinstaller-1.4.0/AndroidManifest.xml:36:13-44
+128            android:enabled="true"
+128-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/60b581afa09b01f6e57c156a1bff484a/transformed/profileinstaller-1.4.0/AndroidManifest.xml:37:13-35
+129            android:exported="true"
+129-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/60b581afa09b01f6e57c156a1bff484a/transformed/profileinstaller-1.4.0/AndroidManifest.xml:38:13-36
+130            android:permission="android.permission.DUMP" >
+130-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/60b581afa09b01f6e57c156a1bff484a/transformed/profileinstaller-1.4.0/AndroidManifest.xml:39:13-57
+131            <intent-filter>
+131-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/60b581afa09b01f6e57c156a1bff484a/transformed/profileinstaller-1.4.0/AndroidManifest.xml:40:13-42:29
+132                <action android:name="androidx.profileinstaller.action.INSTALL_PROFILE" />
+132-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/60b581afa09b01f6e57c156a1bff484a/transformed/profileinstaller-1.4.0/AndroidManifest.xml:41:17-91
+132-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/60b581afa09b01f6e57c156a1bff484a/transformed/profileinstaller-1.4.0/AndroidManifest.xml:41:25-88
+133            </intent-filter>
+134            <intent-filter>
+134-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/60b581afa09b01f6e57c156a1bff484a/transformed/profileinstaller-1.4.0/AndroidManifest.xml:43:13-45:29
+135                <action android:name="androidx.profileinstaller.action.SKIP_FILE" />
+135-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/60b581afa09b01f6e57c156a1bff484a/transformed/profileinstaller-1.4.0/AndroidManifest.xml:44:17-85
+135-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/60b581afa09b01f6e57c156a1bff484a/transformed/profileinstaller-1.4.0/AndroidManifest.xml:44:25-82
+136            </intent-filter>
+137            <intent-filter>
+137-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/60b581afa09b01f6e57c156a1bff484a/transformed/profileinstaller-1.4.0/AndroidManifest.xml:46:13-48:29
+138                <action android:name="androidx.profileinstaller.action.SAVE_PROFILE" />
+138-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/60b581afa09b01f6e57c156a1bff484a/transformed/profileinstaller-1.4.0/AndroidManifest.xml:47:17-88
+138-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/60b581afa09b01f6e57c156a1bff484a/transformed/profileinstaller-1.4.0/AndroidManifest.xml:47:25-85
+139            </intent-filter>
+140            <intent-filter>
+140-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/60b581afa09b01f6e57c156a1bff484a/transformed/profileinstaller-1.4.0/AndroidManifest.xml:49:13-51:29
+141                <action android:name="androidx.profileinstaller.action.BENCHMARK_OPERATION" />
+141-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/60b581afa09b01f6e57c156a1bff484a/transformed/profileinstaller-1.4.0/AndroidManifest.xml:50:17-95
+141-->[androidx.profileinstaller:profileinstaller:1.4.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/60b581afa09b01f6e57c156a1bff484a/transformed/profileinstaller-1.4.0/AndroidManifest.xml:50:25-92
+142            </intent-filter>
+143        </receiver>
+144
+145        <meta-data
+145-->[com.google.android.gms:play-services-basement:18.9.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/85837affa2e700f7b82613b23c2f7d6f/transformed/play-services-basement-18.9.0/AndroidManifest.xml:21:9-23:69
+146            android:name="com.google.android.gms.version"
+146-->[com.google.android.gms:play-services-basement:18.9.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/85837affa2e700f7b82613b23c2f7d6f/transformed/play-services-basement-18.9.0/AndroidManifest.xml:22:13-58
+147            android:value="@integer/google_play_services_version" />
+147-->[com.google.android.gms:play-services-basement:18.9.0] /home/ubuntu/.gradle/caches/9.9.2/transforms/85837affa2e700f7b82613b23c2f7d6f/transformed/play-services-basement-18.9.0/AndroidManifest.xml:23:13-66
+148    </application>
+149
+150</manifest>

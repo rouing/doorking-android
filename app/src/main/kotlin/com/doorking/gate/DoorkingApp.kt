@@ -13,16 +13,23 @@ import coil3.disk.directory
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.doorking.gate.core.auth.AndroidPasskeyManager
+import com.doorking.gate.core.auth.BiometricKeyManager
 import com.doorking.gate.core.auth.EncryptedSessionStore
 import com.doorking.gate.core.auth.PasskeyAuthenticator
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.auth.UiStepUpCoordinator
+import com.doorking.gate.core.media.PdfShareHelper
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthEventBus
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.DoorkingAuthInterceptor
 import com.doorking.gate.core.network.GateSseClient
+import com.doorking.gate.core.network.createDebugHttpLoggingInterceptor
 import com.doorking.gate.core.push.FirebaseHelper
+import com.doorking.gate.tile.GateRelayTileManager
+import com.doorking.gate.wear.WearPhoneSyncHelper
+import com.doorking.gate.widget.GateWidgetSnapshot
+import com.doorking.gate.widget.GateWidgetUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,7 +45,22 @@ class AppContainer(
     onSessionCleared: () -> Unit = {},
 ) {
     val appContext: Context = context.applicationContext
-    val sessionStorage: SessionStorage = EncryptedSessionStore(context)
+    val sessionStorage: SessionStorage = EncryptedSessionStore(
+        context = context,
+        defaultServerUrl = BuildConfig.DEFAULT_SERVER_URL,
+        onSessionCleared = {
+            runCatching { BiometricKeyManager.deleteLocalKey() }
+            runCatching { GateWidgetUpdater.writeSnapshotToAll(appContext, GateWidgetSnapshot()) }
+            runCatching { GateRelayTileManager.clearAll(appContext) }
+            runCatching { PdfShareHelper.clearExports(appContext) }
+            runCatching { WearPhoneSyncHelper.clearWatchSessions(appContext) }
+            runCatching {
+                val loader = SingletonImageLoader.get(appContext)
+                loader.memoryCache?.clear()
+                loader.diskCache?.clear()
+            }
+        },
+    )
     val authEvents = AuthEventBus()
     val ssoCallbacks = MutableSharedFlow<Uri>(replay = 1, extraBufferCapacity = 2)
     val inviteLinks = MutableSharedFlow<Uri>(replay = 1, extraBufferCapacity = 2)
@@ -53,11 +75,15 @@ class AppContainer(
         onSessionCleared = onSessionCleared,
         stepUpCoordinator = stepUpCoordinator,
     )
+    private val debugLoggingInterceptor by lazy {
+        if (BuildConfig.DEBUG) createDebugHttpLoggingInterceptor() else null
+    }
+
     val okHttpClient: OkHttpClient by lazy {
         ApiClientFactory.createOkHttp(
             sessionStorage = sessionStorage,
             authEvents = authEvents,
-            debugLogging = BuildConfig.DEBUG,
+            debugLoggingInterceptor = debugLoggingInterceptor,
             authInterceptor = authInterceptor,
         )
     }
@@ -67,7 +93,7 @@ class AppContainer(
         ApiClientFactory.createStepUpOkHttp(
             sessionStorage = sessionStorage,
             authEvents = authEvents,
-            debugLogging = BuildConfig.DEBUG,
+            debugLoggingInterceptor = debugLoggingInterceptor,
             onSessionCleared = onSessionCleared,
         )
     }

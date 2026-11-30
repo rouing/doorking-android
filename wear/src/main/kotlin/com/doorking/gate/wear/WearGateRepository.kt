@@ -1,0 +1,410 @@
+package com.doorking.gate.wear
+
+import android.content.Context
+import android.content.SharedPreferences
+import com.doorking.gate.core.auth.SessionStorage
+import com.doorking.gate.core.network.ApiClientFactory
+import com.doorking.gate.core.network.ApiErrorResponse
+import com.doorking.gate.core.network.BuzzRequest
+import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.PortalStatusReply
+import com.doorking.gate.core.network.TransactionRowDto
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import retrofit2.HttpException
+
+@Serializable
+data class WearRelayItem(
+    val gatePhone: String,
+    val relay: Int,
+    val name: String,
+    val unitCode: String? = null,
+    val isPortal: Boolean = true,
+    val stateLabel: String = "",
+)
+
+@Serializable
+data class WearGateSnapshot(
+    val linked: Boolean = false,
+    val gatePhone: String = "",
+    val gateName: String = "",
+    val statusText: String = "",
+    val isBusy: Boolean = false,
+    val cooldownSeconds: Int = 0,
+    val requirePasskeyForBuzz: Boolean = false,
+    val unitLabel: String = "",
+    val entryCode: String = "",
+    val relays: List<WearRelayItem> = emptyList(),
+    val updatedAtMs: Long = 0L,
+)
+
+data class WearActivityItem(
+    val eventType: String,
+    val access: String,
+    val date: String,
+    val time: String,
+    val relay: String,
+    val name: String = "",
+)
+
+sealed interface WearLoadResult {
+    data object Unlinked : WearLoadResult
+    data class Loaded(
+        val snapshot: WearGateSnapshot,
+        val activity: List<WearActivityItem>,
+    ) : WearLoadResult
+    data class Error(
+        val message: String,
+        val cached: WearGateSnapshot? = null,
+    ) : WearLoadResult
+}
+
+sealed interface WearBuzzResult {
+    data class Opened(
+        val message: String,
+        val alreadyOpen: Boolean = false,
+        val cooldownSeconds: Int? = null,
+    ) : WearBuzzResult
+    data object RequiresPhonePasskey : WearBuzzResult
+    data class Failed(val message: String) : WearBuzzResult
+}
+
+interface WearSnapshotCache {
+    fun read(): WearGateSnapshot
+    fun write(snapshot: WearGateSnapshot)
+    fun clear()
+}
+
+class SharedPreferencesWearSnapshotCache(context: Context) : WearSnapshotCache {
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    override fun read(): WearGateSnapshot {
+        val raw = prefs.getString(KEY_SNAPSHOT, null) ?: return WearGateSnapshot()
+        return runCatching {
+            ApiClientFactory.json.decodeFromString<WearGateSnapshot>(raw)
+        }.getOrDefault(WearGateSnapshot())
+    }
+
+    override fun write(snapshot: WearGateSnapshot) {
+        val encoded = ApiClientFactory.json.encodeToString(snapshot)
+        prefs.edit().putString(KEY_SNAPSHOT, encoded).apply()
+    }
+
+    override fun clear() {
+        prefs.edit().remove(KEY_SNAPSHOT).apply()
+    }
+
+    private companion object {
+        const val PREFS_NAME = "doorking_wear_cache"
+        const val KEY_SNAPSHOT = "gate_snapshot_v1"
+    }
+}
+
+class WearGateRepository(
+    private val sessionStorage: SessionStorage,
+    private val api: DoorkingApi,
+    private val cache: WearSnapshotCache,
+    private val clockMs: () -> Long = { System.currentTimeMillis() },
+) {
+    fun readCachedSnapshot(): WearGateSnapshot = cache.read()
+
+    fun seedLinkedGate(gatePhone: String, gateName: String) {
+        val existing = cache.read()
+        cache.write(
+            existing.copy(
+                linked = true,
+                gatePhone = gatePhone.ifBlank { existing.gatePhone },
+                gateName = gateName.ifBlank { existing.gateName.ifBlank { gatePhone } },
+                updatedAtMs = clockMs(),
+            ),
+        )
+    }
+
+    suspend fun loadGateData(): WearLoadResult {
+        val stored = sessionStorage.awaitLoaded()
+        if (stored.sessionToken.isNullOrBlank()) {
+            cache.clear()
+            return WearLoadResult.Unlinked
+        }
+
+        val gates = try {
+            api.listGates().gates
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (http: HttpException) {
+            if (http.code() == 401) {
+                handleSignOut()
+                return WearLoadResult.Unlinked
+            }
+            return WearLoadResult.Error(
+                message = ApiClientFactory.parseErrorMessage(http),
+                cached = cache.read().takeIf { it.linked },
+            )
+        } catch (err: Throwable) {
+            return WearLoadResult.Error(
+                message = ApiClientFactory.parseErrorMessage(err),
+                cached = cache.read().takeIf { it.linked },
+            )
+        }
+
+        val preferredPhone = stored.lastGatePhone?.takeIf { it.isNotBlank() }
+        val selectedGate = gates.firstOrNull { it.phoneNumber == preferredPhone } ?: gates.firstOrNull()
+        val gatePhone = selectedGate?.phoneNumber ?: preferredPhone
+        if (gatePhone.isNullOrBlank()) {
+            val emptySnapshot = WearGateSnapshot(
+                linked = true,
+                gateName = "DoorKing Gate",
+                statusText = "No gates assigned",
+                updatedAtMs = clockMs(),
+            )
+            cache.write(emptySnapshot)
+            return WearLoadResult.Loaded(snapshot = emptySnapshot, activity = emptyList())
+        }
+
+        val fallbackGateName = selectedGate?.siteName?.ifBlank { gatePhone } ?: gatePhone
+
+        val (portalMe, portalStatus, portalActivity) = coroutineScope {
+            val meDef = async {
+                runCatching { api.getPortalMe(gatePhone) }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
+            }
+            val statusDef = async {
+                runCatching { api.getPortalStatus(gatePhone) }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
+            }
+            val activityDef = async {
+                runCatching { api.getPortalActivity(gatePhone) }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
+            }
+            Triple(meDef.await(), statusDef.await(), activityDef.await())
+        }
+
+        if (portalMe != null) {
+            val gateName = portalMe.gate.siteName.ifBlank { fallbackGateName }
+            val unitCode = portalMe.unit.directoryCode.ifBlank { null }
+            val unitLabel = formatUnitLabel(portalMe.unit.directoryCode, portalMe.unit.name)
+            val relays = if (portalMe.portal.buzzEnabled) {
+                portalMe.portal.buzzRelayLabels.map { label ->
+                    WearRelayItem(
+                        gatePhone = gatePhone,
+                        relay = label.relay,
+                        name = label.name.ifBlank { "Gate ${label.relay + 1}" },
+                        unitCode = unitCode,
+                        isPortal = true,
+                    )
+                }
+            } else {
+                emptyList()
+            }
+
+            val resolvedStatus = resolvePortalStatus(
+                requirePasskey = portalMe.portal.requirePasskeyForBuzz,
+                status = portalStatus,
+            )
+
+            val snapshot = WearGateSnapshot(
+                linked = true,
+                gatePhone = gatePhone,
+                gateName = gateName,
+                statusText = resolvedStatus.statusText,
+                isBusy = resolvedStatus.isBusy,
+                cooldownSeconds = resolvedStatus.cooldownSeconds,
+                requirePasskeyForBuzz = portalMe.portal.requirePasskeyForBuzz,
+                unitLabel = unitLabel,
+                entryCode = portalMe.unit.entryCode.trim(),
+                relays = relays,
+                updatedAtMs = clockMs(),
+            )
+            cache.write(snapshot)
+            val activity = portalActivity?.rows.orEmpty().take(MAX_ACTIVITY_ITEMS).map { it.toWearActivity() }
+            return WearLoadResult.Loaded(snapshot = snapshot, activity = activity)
+        }
+
+        // Staff-only fallback when the account has gate access without a resident portal unit.
+        val (relaysReply, dataReply) = coroutineScope {
+            val relaysDef = async {
+                runCatching { api.getRelays(gatePhone) }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
+            }
+            val dataDef = async {
+                runCatching { api.getData(gatePhone) }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
+            }
+            relaysDef.await() to dataDef.await()
+        }
+
+        if (relaysReply != null) {
+            val relays = relaysReply.relays.map { r ->
+                WearRelayItem(
+                    gatePhone = gatePhone,
+                    relay = r.relay,
+                    name = r.name.ifBlank { "Relay ${r.relay}" },
+                    unitCode = null,
+                    isPortal = false,
+                    stateLabel = r.state,
+                )
+            }
+            val snapshot = WearGateSnapshot(
+                linked = true,
+                gatePhone = gatePhone,
+                gateName = fallbackGateName,
+                statusText = if (relays.isEmpty()) "No relays" else "Ready",
+                isBusy = false,
+                cooldownSeconds = 0,
+                requirePasskeyForBuzz = false,
+                unitLabel = "",
+                entryCode = "",
+                relays = relays,
+                updatedAtMs = clockMs(),
+            )
+            cache.write(snapshot)
+            val activity = dataReply?.transactions?.rows.orEmpty()
+                .take(MAX_ACTIVITY_ITEMS)
+                .map { it.toWearActivity() }
+            return WearLoadResult.Loaded(snapshot = snapshot, activity = activity)
+        }
+
+        return WearLoadResult.Error(
+            message = "Unable to load gate details",
+            cached = cache.read().takeIf { it.linked },
+        )
+    }
+
+    suspend fun buzzRelay(
+        gatePhone: String,
+        relay: Int,
+        unitCode: String? = null,
+        isPortal: Boolean = true,
+        relayLabel: String? = null,
+    ): WearBuzzResult {
+        val label = relayLabel?.takeIf { it.isNotBlank() } ?: "Gate ${relay + 1}"
+        if (isPortal) {
+            return runCatching {
+                val res = api.portalBuzz(
+                    phone = gatePhone,
+                    body = BuzzRequest(relay = relay, code = unitCode),
+                    noInteractiveStepUp = "1",
+                )
+                if (!res.isSuccessful) {
+                    val raw = res.errorBody()?.string().orEmpty()
+                    val parsed = runCatching {
+                        ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw)
+                    }.getOrNull()
+                    if (res.code() == 403 && parsed?.stepUp == true) {
+                        return WearBuzzResult.RequiresPhonePasskey
+                    }
+                    return WearBuzzResult.Failed(parsed?.error ?: "Failed (HTTP ${res.code()})")
+                }
+                val body = res.body()
+                val alreadyOpen = body?.alreadyOpen == true
+                val cooldown = body?.cooldownSeconds?.coerceAtLeast(0)
+                if (cooldown != null && cooldown > 0) {
+                    val existing = cache.read()
+                    if (existing.gatePhone == gatePhone) {
+                        cache.write(
+                            existing.copy(
+                                statusText = "Wait ${cooldown}s",
+                                cooldownSeconds = cooldown,
+                                updatedAtMs = clockMs(),
+                            ),
+                        )
+                    }
+                }
+                WearBuzzResult.Opened(
+                    message = if (alreadyOpen) "$label already open" else "$label opened",
+                    alreadyOpen = alreadyOpen,
+                    cooldownSeconds = cooldown,
+                )
+            }.getOrElse { err ->
+                if (err is CancellationException) throw err
+                WearBuzzResult.Failed(ApiClientFactory.parseErrorMessage(err))
+            }
+        }
+
+        return runCatching {
+            val body = buildJsonObject {
+                put("relay", JsonPrimitive(relay))
+                put("action", JsonPrimitive("open"))
+            }
+            val res = api.setRelays(gatePhone, body)
+            if (!res.isSuccessful) {
+                val raw = res.errorBody()?.string().orEmpty()
+                val parsed = runCatching {
+                    ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw)
+                }.getOrNull()
+                if (res.code() == 403 && parsed?.stepUp == true) {
+                    return WearBuzzResult.RequiresPhonePasskey
+                }
+                return WearBuzzResult.Failed(parsed?.error ?: "Failed (HTTP ${res.code()})")
+            }
+            WearBuzzResult.Opened(message = "$label opened")
+        }.getOrElse { err ->
+            if (err is CancellationException) throw err
+            WearBuzzResult.Failed(ApiClientFactory.parseErrorMessage(err))
+        }
+    }
+
+    suspend fun handleSignOut() {
+        sessionStorage.clearSessionToken()
+        cache.clear()
+    }
+
+    private data class ResolvedStatus(
+        val statusText: String,
+        val isBusy: Boolean,
+        val cooldownSeconds: Int,
+    )
+
+    private fun resolvePortalStatus(
+        requirePasskey: Boolean,
+        status: PortalStatusReply?,
+    ): ResolvedStatus {
+        val isBusy = status != null && !status.available
+        val cooldown = status?.cooldownSeconds?.coerceAtLeast(0) ?: 0
+        val text = when {
+            requirePasskey -> "Passkey on phone"
+            isBusy -> {
+                val pct = status.percent?.let { " $it%" } ?: ""
+                "Busy$pct"
+            }
+            cooldown > 0 -> "Wait ${cooldown}s"
+            else -> "Ready"
+        }
+        return ResolvedStatus(
+            statusText = text,
+            isBusy = isBusy,
+            cooldownSeconds = cooldown,
+        )
+    }
+
+    private fun formatUnitLabel(directoryCode: String, name: String): String {
+        val codePart = directoryCode.trim().takeIf { it.isNotEmpty() }?.let { "Unit #$it" }
+        val namePart = name.trim().takeIf { it.isNotEmpty() }
+        return listOfNotNull(codePart, namePart).joinToString(" · ")
+    }
+
+    private fun TransactionRowDto.toWearActivity(): WearActivityItem =
+        WearActivityItem(
+            eventType = eventType.ifBlank { "Access" },
+            access = access,
+            date = date,
+            time = time,
+            relay = relay,
+            name = name,
+        )
+
+    private companion object {
+        const val MAX_ACTIVITY_ITEMS = 10
+    }
+}

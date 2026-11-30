@@ -1,0 +1,20 @@
+{
+    "logs": [
+        {
+            "outputFile": "com.doorking.gate.wear-mergeDebugResources-64:/values-hdpi-v4/values-hdpi-v4.xml",
+            "map": [
+                {
+                    "source": "/home/ubuntu/.gradle/caches/9.9.2/transforms/f1b7c9c453ebccdfb230fc4198004541/transformed/appcompat-1.7.0/res/values-hdpi-v4/values-hdpi-v4.xml",
+                    "from": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endLines": "6",
+                        "endColumns": "13",
+                        "endOffsets": "327"
+                    }
+                }
+            ]
+        }
+    ]
+}
