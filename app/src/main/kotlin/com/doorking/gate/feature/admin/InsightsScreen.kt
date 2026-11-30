@@ -52,6 +52,7 @@ import com.doorking.gate.core.ui.components.FullScreenLoading
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.SectionCard
 import com.doorking.gate.core.ui.components.StatusPill
+import com.doorking.gate.core.ui.formatLocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -292,7 +293,7 @@ fun InsightsScreen(
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         StatusPill(item.type, tone = PillTone.Neutral)
                                         if (item.entryCode.isNotBlank()) StatusPill("#${item.entryCode}", tone = PillTone.Success)
-                                        StatusPill(item.lastSeen?.take(10)?.let { "Last seen $it" } ?: "Never seen", tone = PillTone.Warning)
+                                        StatusPill(formatLocalDate(item.lastSeen).takeIf { it.isNotBlank() }?.let { "Last seen $it" } ?: "Never seen", tone = PillTone.Warning)
                                     }
                                 }
                             }
@@ -318,7 +319,8 @@ fun InsightsScreen(
                                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         if (item.admits > 0) StatusPill("${item.admits} admit", tone = PillTone.Success)
                                         if (item.denies > 0) StatusPill("${item.denies} deny", tone = PillTone.Error)
-                                        if (item.lastSeen.isNotBlank()) StatusPill("Last ${item.lastSeen.take(10)}", tone = PillTone.Neutral)
+                                        val formattedLastSeen = formatLocalDate(item.lastSeen)
+                                        if (formattedLastSeen.isNotBlank()) StatusPill("Last $formattedLastSeen", tone = PillTone.Neutral)
                                     }
                                 }
                             }

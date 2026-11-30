@@ -18,6 +18,7 @@ import com.doorking.gate.core.network.PortalStatusReply
 import com.doorking.gate.core.network.ResidentRequestDto
 import com.doorking.gate.core.network.SseHttpException
 import com.doorking.gate.core.network.TransactionRowDto
+import com.doorking.gate.core.ui.formatLocalDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -228,7 +229,7 @@ class ResidentPortalViewModel(
                 res.body() ?: error("Empty response from server")
             }
                 .onSuccess { reply ->
-                    val eta = reply.nextScheduledSend?.let { " Next scheduled sync: $it." } ?: ""
+                    val eta = formatLocalDateTime(reply.nextScheduledSend).takeIf { it.isNotBlank() }?.let { " Next scheduled sync: $it." } ?: ""
                     val msg = "New entry code saved (${reply.remainingToday} change(s) left today).$eta"
                     val currentMe = _uiState.value.me
                     val updatedMe = currentMe?.copy(

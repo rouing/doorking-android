@@ -84,6 +84,8 @@ import com.doorking.gate.core.ui.components.FullScreenLoading
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
+import com.doorking.gate.core.ui.formatLocalDate
+import com.doorking.gate.core.ui.formatLocalDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -719,7 +721,7 @@ fun SystemSettingsScreen(
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     StatusPill(e.method, tone = PillTone.Primary)
                                     if (e.ip.isNotBlank()) StatusPill(e.ip, tone = PillTone.Neutral)
-                                    StatusPill(e.createdAt.take(16).replace('T', ' '), tone = PillTone.Neutral)
+                                    StatusPill(formatLocalDateTime(e.createdAt), tone = PillTone.Neutral)
                                 }
                             }
                         }
@@ -1050,7 +1052,7 @@ private fun ApiKeysSectionContent(
                         if (!k.scopes.isNullOrEmpty()) {
                             StatusPill("Scoped (${k.scopes.size})", tone = PillTone.Primary)
                         }
-                        StatusPill(k.lastUsedAt?.take(10)?.let { "Used $it" } ?: "Unused", tone = PillTone.Neutral)
+                        StatusPill(formatLocalDate(k.lastUsedAt).takeIf { it.isNotBlank() }?.let { "Used $it" } ?: "Unused", tone = PillTone.Neutral)
                     }
                 }
                 OutlinedButton(

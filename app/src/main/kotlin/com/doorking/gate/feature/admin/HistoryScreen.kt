@@ -47,6 +47,8 @@ import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
+import com.doorking.gate.core.ui.formatLocalDate
+import com.doorking.gate.core.ui.formatLocalDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -150,7 +152,7 @@ fun HistoryScreen(
         AlertDialog(
             onDismissRequest = { restoreTarget = null },
             title = { Text("Restore archived pull #${pull.id}?") },
-            text = { Text("Replaces the working copy with this archived pull (${pull.pulledAt.take(19).replace('T', ' ')}). The gate is unchanged until Send to gate.") },
+            text = { Text("Replaces the working copy with this archived pull (${formatLocalDateTime(pull.pulledAt)}). The gate is unchanged until Send to gate.") },
             confirmButton = {
                 Button(
                     colors = ButtonDefaults.buttonColors(
@@ -263,7 +265,7 @@ fun HistoryScreen(
                                     StatusPill(u.role.replaceFirstChar(Char::uppercase), tone = roleTone)
                                 }
                                 Text(
-                                    text = u.lastSignIn?.take(10) ?: "Never",
+                                    text = formatLocalDate(u.lastSignIn).ifBlank { "Never" },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -287,7 +289,7 @@ fun HistoryScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    StatusPill(pull.pulledAt.take(16).replace('T', ' '), tone = PillTone.Neutral)
+                                    StatusPill(formatLocalDateTime(pull.pulledAt), tone = PillTone.Neutral)
                                     StatusPill(pull.actor, tone = PillTone.Neutral)
                                     StatusPill("${pull.residentsCount} entries", tone = PillTone.Primary)
                                     StatusPill("${pull.cardsCount} cards", tone = PillTone.Neutral)
@@ -363,7 +365,7 @@ fun HistoryScreen(
                         ) {
                             StatusPill(ACTION_LABELS[entry.action] ?: entry.action, tone = PillTone.Primary)
                             if (entry.user.isNotBlank()) StatusPill(entry.user, tone = PillTone.Neutral)
-                            StatusPill(entry.time.take(16).replace('T', ' '), tone = PillTone.Neutral)
+                            StatusPill(formatLocalDateTime(entry.time), tone = PillTone.Neutral)
                             if (entry.result == "done") StatusPill("OK", tone = PillTone.Success)
                             if (failed) StatusPill("Failed", tone = PillTone.Error)
                             if (entry.revertedBy != null) {

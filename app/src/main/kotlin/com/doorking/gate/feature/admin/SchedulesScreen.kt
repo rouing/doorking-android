@@ -55,6 +55,7 @@ import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.TimePickerField
 import com.doorking.gate.core.ui.components.rememberExpandedModalSheetState
+import com.doorking.gate.core.ui.formatLocalDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -236,9 +237,10 @@ fun SchedulesScreen(
                             StatusPill(ACTION_OPTIONS.firstOrNull { it.first == a }?.second ?: a, tone = PillTone.Neutral)
                         }
                     }
-                    if (!sch.nextRun.isNullOrBlank()) {
+                    val formattedNextRun = formatLocalDateTime(sch.nextRun)
+                    if (formattedNextRun.isNotBlank()) {
                         Text(
-                            "Next run: ${sch.nextRun.take(16).replace('T', ' ')}",
+                            "Next run: $formattedNextRun",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

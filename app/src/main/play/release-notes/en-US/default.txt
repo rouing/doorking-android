@@ -1,4 +1,2 @@
-• Manage & revoke Fingerprint step-up keys right in Account Settings
-• Faster cold startup, smoother Board Settings & lower camera/video memory use
-• Lock-screen privacy on Quick Settings tiles & AppFunctions app-lock protection
-• More reliable widgets, resilient live SSE reconnects & better battery life
+• Fixed Passkey, Fingerprint, and Password step-up confirmation in release builds
+• Converted Login Audit, History, Past Pulls, Schedules, Access Insights, Push/Biometric keys, and Connected AI Clients timestamps from UTC to your device's local time zone

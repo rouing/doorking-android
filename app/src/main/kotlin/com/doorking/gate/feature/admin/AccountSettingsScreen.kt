@@ -91,6 +91,8 @@ import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.SectionCard
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.ThemeModeSelector
+import com.doorking.gate.core.ui.formatLocalDate
+import com.doorking.gate.core.ui.formatLocalDateTime
 import com.doorking.gate.feature.auth.isValidExternalBrowserUrl
 import com.doorking.gate.feature.auth.launchPinnedCustomTab
 import com.doorking.gate.feature.auth.validateNewPassword
@@ -824,7 +826,7 @@ fun AccountSettingsScreen(
                                         StatusPill("Android", tone = PillTone.Primary)
                                     }
                                     Text(
-                                        dev.lastUsedAt?.let { "Last delivered ${it.take(16).replace('T', ' ')}" } ?: "Registered",
+                                        formatLocalDateTime(dev.lastUsedAt).takeIf { it.isNotBlank() }?.let { "Last delivered $it" } ?: "Registered",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -889,7 +891,7 @@ fun AccountSettingsScreen(
                                         StatusPill("Browser", tone = PillTone.Neutral)
                                     }
                                     Text(
-                                        sub.lastUsedAt?.let { "Last delivered ${it.take(16).replace('T', ' ')}" } ?: "Registered",
+                                        formatLocalDateTime(sub.lastUsedAt).takeIf { it.isNotBlank() }?.let { "Last delivered $it" } ?: "Registered",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -1027,8 +1029,8 @@ fun AccountSettingsScreen(
                         biometricKeys.forEach { key ->
                             val isThisDevice = !sessionState?.biometricKeyId.isNullOrBlank() &&
                                 key.id == sessionState?.biometricKeyId
-                            val created = key.createdAt.take(10).takeIf { it.isNotBlank() }
-                            val lastUsed = key.lastUsedAt?.take(16)?.replace('T', ' ')?.takeIf { it.isNotBlank() }
+                            val created = formatLocalDate(key.createdAt).takeIf { it.isNotBlank() }
+                            val lastUsed = formatLocalDateTime(key.lastUsedAt).takeIf { it.isNotBlank() }
                             val keyMeta = buildList {
                                 if (created != null) add("Added $created")
                                 if (lastUsed != null) add("Last used $lastUsed")
@@ -1154,7 +1156,7 @@ fun AccountSettingsScreen(
                                             }
                                         }
                                         Text(
-                                            text = "Connected ${client.createdAt.take(16).replace('T', ' ')}",
+                                            text = formatLocalDateTime(client.createdAt).takeIf { it.isNotBlank() }?.let { "Connected $it" } ?: "Connected",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )

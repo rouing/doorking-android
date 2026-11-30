@@ -1,0 +1,57 @@
+package com.doorking.gate.core.ui
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val SAME_YEAR_DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("MMM d, h:mm a", Locale.US)
+private val OTHER_YEAR_DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("MMM d, yyyy · h:mm a", Locale.US)
+private val LOCAL_DATE_FORMATTER = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
+
+private fun parseIsoInstant(raw: String): Instant? =
+    runCatching { Instant.parse(raw) }.getOrNull()
+        ?: runCatching { OffsetDateTime.parse(raw).toInstant() }.getOrNull()
+
+/**
+ * Formats a server ISO-8601 UTC/offset timestamp into the device's local timezone.
+ *
+ * Uses `MMM d, h:mm a` when the local timestamp falls in the same calendar year as [now] in [zone],
+ * and `MMM d, yyyy · h:mm a` otherwise. Returns `""` for null/blank inputs, and falls back to the
+ * trimmed input without throwing for plain dates (`YYYY-MM-DD`) or unparseable strings.
+ */
+fun formatLocalDateTime(
+    iso: String?,
+    zone: ZoneId = ZoneId.systemDefault(),
+    now: Instant = Instant.now(),
+    locale: Locale = Locale.getDefault(),
+): String {
+    val trimmed = iso?.trim().orEmpty()
+    if (trimmed.isEmpty()) return ""
+    val instant = parseIsoInstant(trimmed) ?: return trimmed
+    val local = instant.atZone(zone)
+    val nowYear = now.atZone(zone).year
+    val formatter = (if (local.year == nowYear) SAME_YEAR_DATE_TIME_FORMATTER else OTHER_YEAR_DATE_TIME_FORMATTER)
+        .withLocale(locale)
+    return local.format(formatter)
+}
+
+/**
+ * Formats a server ISO-8601 UTC/offset timestamp (or plain `YYYY-MM-DD` date) as a local calendar
+ * date (`MMM d, yyyy`). Plain dates are parsed directly via [LocalDate.parse] without timezone
+ * shifting. Returns `""` for null/blank inputs and falls back to the trimmed input if unparseable.
+ */
+fun formatLocalDate(
+    iso: String?,
+    zone: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault(),
+): String {
+    val trimmed = iso?.trim().orEmpty()
+    if (trimmed.isEmpty()) return ""
+    val localDate = parseIsoInstant(trimmed)?.atZone(zone)?.toLocalDate()
+        ?: runCatching { LocalDate.parse(trimmed) }.getOrNull()
+        ?: return trimmed
+    return localDate.format(LOCAL_DATE_FORMATTER.withLocale(locale))
+}
