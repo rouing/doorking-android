@@ -121,17 +121,33 @@ class MainActivity : FragmentActivity() {
                     var pendingApprovals by remember { mutableStateOf<List<PendingPasskeyApprovalDto>>(emptyList()) }
                     var approvalToast by remember { mutableStateOf<String?>(null) }
                     var pendingCrashServerUrl by remember { mutableStateOf<String?>(null) }
+                    var crashUsesFirebase by remember { mutableStateOf(false) }
                     var showCrashReportDialog by remember { mutableStateOf(false) }
                     var sendingCrashReport by remember { mutableStateOf(false) }
                     var crashReportError by remember { mutableStateOf<String?>(null) }
 
-                    // Check for a saved crash trace off the main thread so startup never blocks on disk I/O.
+                    // Check for unsent crash reports off the main thread so startup never blocks on disk I/O.
                     LaunchedEffect(Unit) {
-                        val previousCrash = withContext(Dispatchers.IO) { CrashStore.read(this@MainActivity) }
-                        if (previousCrash != null && !isFinishing && !isDestroyed) {
-                            val loaded = container.sessionStorage.awaitLoaded()
+                        val loaded = container.sessionStorage.awaitLoaded()
+                        val firebaseAvailable = FirebaseHelper.isAvailable(this@MainActivity) && !BuildConfig.DEBUG
+                        val hasLocalCrash = withContext(Dispatchers.IO) { CrashStore.read(this@MainActivity) != null }
+                        if (firebaseAvailable) {
+                            if (loaded.crashlyticsEnabled) {
+                                // Automatic Crashlytics collection is already opted in and uploads on launch.
+                                if (hasLocalCrash) {
+                                    withContext(Dispatchers.IO) { CrashStore.clear(this@MainActivity) }
+                                }
+                            } else {
+                                val hasUnsent = FirebaseHelper.hasUnsentCrashlyticsReports(this@MainActivity)
+                                if ((hasUnsent || hasLocalCrash) && !isFinishing && !isDestroyed) {
+                                    crashUsesFirebase = true
+                                    showCrashReportDialog = true
+                                }
+                            }
+                        } else if (hasLocalCrash && !isFinishing && !isDestroyed) {
                             val url = loaded.serverUrl.trim().takeIf { it.isNotBlank() }
                             if (url != null) {
+                                crashUsesFirebase = false
                                 pendingCrashServerUrl = url
                                 showCrashReportDialog = true
                             } else {
@@ -312,6 +328,7 @@ class MainActivity : FragmentActivity() {
                                                 showCrashReportDialog = false
                                                 crashReportError = null
                                                 scope.launch(Dispatchers.IO) {
+                                                    FirebaseHelper.deleteUnsentCrashlyticsReports(this@MainActivity)
                                                     CrashStore.clear(this@MainActivity)
                                                 }
                                             }
@@ -320,7 +337,7 @@ class MainActivity : FragmentActivity() {
                                         text = {
                                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 Text(
-                                                    "DoorKing Gate closed unexpectedly the last time it ran. Would you like to send an anonymous crash report to help fix the issue? Passwords, gate codes, and personal info are removed automatically.",
+                                                    "DoorKing Gate closed unexpectedly the last time it ran. Would you like to send a one-time crash report to help fix the issue? Passwords, gate codes, and personal info are not included.",
                                                 )
                                                 val sendErr = crashReportError
                                                 if (sendErr != null) {
@@ -339,6 +356,7 @@ class MainActivity : FragmentActivity() {
                                                     showCrashReportDialog = false
                                                     crashReportError = null
                                                     scope.launch(Dispatchers.IO) {
+                                                        FirebaseHelper.deleteUnsentCrashlyticsReports(this@MainActivity)
                                                         CrashStore.clear(this@MainActivity)
                                                     }
                                                 },
@@ -350,6 +368,16 @@ class MainActivity : FragmentActivity() {
                                             Button(
                                                 enabled = !sendingCrashReport,
                                                 onClick = {
+                                                    if (crashUsesFirebase) {
+                                                        showCrashReportDialog = false
+                                                        crashReportError = null
+                                                        scope.launch(Dispatchers.IO) {
+                                                            FirebaseHelper.sendUnsentCrashlyticsReports(this@MainActivity)
+                                                            CrashStore.clear(this@MainActivity)
+                                                        }
+                                                        approvalToast = "Crash report sent. Thank you!"
+                                                        return@Button
+                                                    }
                                                     val targetUrl = pendingCrashServerUrl
                                                     if (targetUrl.isNullOrBlank()) {
                                                         showCrashReportDialog = false

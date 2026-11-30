@@ -432,6 +432,8 @@ class SessionBootstrapViewModelTest {
 
             val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
             advanceUntilIdle()
+            server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
+            advanceUntilIdle()
 
             // Unsolicited callback without pendingSsoVerifier must be ignored (no spoofed error banner).
             vm.handleSsoCallbackParams(code = null, errParam = "Call fake support 555-0199 now!")

@@ -1,1 +1,1 @@
-• Replaced the full-screen crash log view with a Material 3 "Send crash report?" confirmation dialog (Yes / No) so you can keep using the app right away and optionally send an anonymized crash report
+• Wired the "Send crash report?" dialog (Yes / No) directly to Firebase Crashlytics one-time opt-in (sendUnsentReports / deleteUnsentReports) so you can send a single crash report on demand when automatic diagnostics are off, while users who opted in upload automatically without a duplicate prompt

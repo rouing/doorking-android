@@ -23,6 +23,7 @@ import com.google.firebase.perf.metrics.HttpMetric
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -82,6 +83,7 @@ object FirebaseHelper {
                 if (effective) {
                     crashlytics.setCustomKey("app_version", BuildConfig.VERSION_NAME)
                     crashlytics.setCustomKey("version_code", BuildConfig.VERSION_CODE)
+                    crashlytics.sendUnsentReports()
                 }
             }.onFailure { err ->
                 Log.d(TAG, "Crashlytics opt-in update skipped: ${err.message}")
@@ -190,6 +192,43 @@ object FirebaseHelper {
         if (!crashlyticsOptedIn || !isAvailable(context)) return
         runCatching {
             FirebaseCrashlytics.getInstance().recordException(throwable)
+        }
+    }
+
+    /**
+     * Returns true when Firebase Crashlytics has an unsent crash report held on disk (which occurs
+     * when automatic crash collection is disabled). Always returns false if Firebase is unavailable
+     * or automatic collection is already enabled.
+     */
+    suspend fun hasUnsentCrashlyticsReports(context: Context): Boolean = withContext(Dispatchers.IO) {
+        if (!isAvailable(context) || BuildConfig.DEBUG) return@withContext false
+        runCatching {
+            withTimeoutOrNull(3_000L) {
+                FirebaseCrashlytics.getInstance().checkForUnsentReports().await()
+            } ?: false
+        }.getOrDefault(false)
+    }
+
+    /**
+     * One-time opt-in upload of held Crashlytics crash reports even while automatic data collection
+     * remains disabled.
+     */
+    fun sendUnsentCrashlyticsReports(context: Context): Boolean {
+        if (!isAvailable(context) || BuildConfig.DEBUG) return false
+        return runCatching {
+            val crashlytics = FirebaseCrashlytics.getInstance()
+            crashlytics.setCustomKey("app_version", BuildConfig.VERSION_NAME)
+            crashlytics.setCustomKey("version_code", BuildConfig.VERSION_CODE)
+            crashlytics.sendUnsentReports()
+            true
+        }.getOrDefault(false)
+    }
+
+    /** Deletes any held Crashlytics crash reports without uploading them. */
+    fun deleteUnsentCrashlyticsReports(context: Context) {
+        if (!isAvailable(context)) return
+        runCatching {
+            FirebaseCrashlytics.getInstance().deleteUnsentReports()
         }
     }
 
