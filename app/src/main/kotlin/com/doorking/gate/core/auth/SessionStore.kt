@@ -1,13 +1,13 @@
 package com.doorking.gate.core.auth
 
 import android.content.Context
+import android.os.Trace
 import coil3.SingletonImageLoader
 import com.doorking.gate.BuildConfig
 import com.doorking.gate.core.media.PdfShareHelper
 import com.doorking.gate.tile.GateRelayTileManager
 import com.doorking.gate.widget.GateWidgetSnapshot
 import com.doorking.gate.widget.GateWidgetUpdater
-import com.doorking.gate.widget.RelaySingleWidget
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.util.concurrent.atomic.AtomicInteger
 
 const val DEFAULT_SERVER_URL = BuildConfig.DEFAULT_SERVER_URL
 
@@ -40,6 +41,7 @@ data class StoredAuthState(
     val tokenServerOrigin: String? = null,
     val crashlyticsEnabled: Boolean = false,
     val pushOptIn: Boolean = false,
+    val fcmTokenId: String? = null,
 )
 
 /**
@@ -60,6 +62,7 @@ interface SessionStorage {
     suspend fun setBiometricKeyId(keyId: String?)
     suspend fun setCrashlyticsEnabled(enabled: Boolean) {}
     suspend fun setPushOptIn(enabled: Boolean) {}
+    suspend fun setFcmTokenId(id: String?) {}
 }
 
 fun normalizeServerUrl(raw: String): String {
@@ -92,37 +95,51 @@ class EncryptedSessionStore(
 
     init {
         scope.launch {
-            dataStore.data.collect { prefs ->
-                val encrypted = prefs[KEY_SESSION_TOKEN]
-                val decrypted = if (encrypted == null) {
-                    cachedDecryptedToken = null
-                    null
-                } else {
-                    val cached = cachedDecryptedToken
-                    if (cached != null && cached.first == encrypted) {
-                        cached.second
+            val traceCookie = loadTraceCookie.getAndIncrement()
+            var tracingInitialLoad = true
+            runCatching { Trace.beginAsyncSection("Doorking:SessionStore.initialLoad", traceCookie) }
+            try {
+                dataStore.data.collect { prefs ->
+                    val encrypted = prefs[KEY_SESSION_TOKEN]
+                    val decrypted = if (encrypted == null) {
+                        cachedDecryptedToken = null
+                        null
                     } else {
-                        cipher.decrypt(encrypted)?.also { plain ->
-                            cachedDecryptedToken = encrypted to plain
+                        val cached = cachedDecryptedToken
+                        if (cached != null && cached.first == encrypted) {
+                            cached.second
+                        } else {
+                            cipher.decrypt(encrypted)?.also { plain ->
+                                cachedDecryptedToken = encrypted to plain
+                            }
                         }
                     }
+                    val server = normalizeServerUrl(prefs[KEY_SERVER_URL] ?: DEFAULT_SERVER_URL)
+                    val mode = prefs[KEY_THEME_MODE]?.let { name ->
+                        ThemeMode.entries.firstOrNull { it.name == name }
+                    } ?: ThemeMode.SYSTEM
+                    _state.value = StoredAuthState(
+                        serverUrl = server,
+                        sessionToken = decrypted,
+                        lastGatePhone = prefs[KEY_LAST_GATE],
+                        themeMode = mode,
+                        biometricLockEnabled = prefs[KEY_BIOMETRIC_LOCK] == true,
+                        biometricKeyId = prefs[KEY_BIOMETRIC_KEY_ID],
+                        loaded = true,
+                        tokenServerOrigin = prefs[KEY_TOKEN_SERVER_ORIGIN],
+                        crashlyticsEnabled = prefs[KEY_CRASHLYTICS_ENABLED] == true,
+                        pushOptIn = prefs[KEY_PUSH_OPT_IN] == true,
+                        fcmTokenId = prefs[KEY_FCM_TOKEN_ID],
+                    )
+                    if (tracingInitialLoad) {
+                        tracingInitialLoad = false
+                        runCatching { Trace.endAsyncSection("Doorking:SessionStore.initialLoad", traceCookie) }
+                    }
                 }
-                val server = normalizeServerUrl(prefs[KEY_SERVER_URL] ?: DEFAULT_SERVER_URL)
-                val mode = prefs[KEY_THEME_MODE]?.let { name ->
-                    ThemeMode.entries.firstOrNull { it.name == name }
-                } ?: ThemeMode.SYSTEM
-                _state.value = StoredAuthState(
-                    serverUrl = server,
-                    sessionToken = decrypted,
-                    lastGatePhone = prefs[KEY_LAST_GATE],
-                    themeMode = mode,
-                    biometricLockEnabled = prefs[KEY_BIOMETRIC_LOCK] == true,
-                    biometricKeyId = prefs[KEY_BIOMETRIC_KEY_ID],
-                    loaded = true,
-                    tokenServerOrigin = prefs[KEY_TOKEN_SERVER_ORIGIN],
-                    crashlyticsEnabled = prefs[KEY_CRASHLYTICS_ENABLED] == true,
-                    pushOptIn = prefs[KEY_PUSH_OPT_IN] == true,
-                )
+            } finally {
+                if (tracingInitialLoad) {
+                    runCatching { Trace.endAsyncSection("Doorking:SessionStore.initialLoad", traceCookie) }
+                }
             }
         }
     }
@@ -157,6 +174,7 @@ class EncryptedSessionStore(
             it.remove(KEY_BIOMETRIC_LOCK)
             it.remove(KEY_BIOMETRIC_KEY_ID)
             it.remove(KEY_PUSH_OPT_IN)
+            it.remove(KEY_FCM_TOKEN_ID)
         }
         _state.value = _state.value.copy(
             sessionToken = null,
@@ -165,13 +183,13 @@ class EncryptedSessionStore(
             biometricLockEnabled = false,
             biometricKeyId = null,
             pushOptIn = false,
+            fcmTokenId = null,
             loaded = true,
         )
         withContext(Dispatchers.IO) {
             runCatching { BiometricKeyManager.deleteLocalKey() }
             runCatching { GateWidgetUpdater.writeSnapshotToAll(appContext, GateWidgetSnapshot()) }
             runCatching { GateRelayTileManager.clearAll(appContext) }
-            runCatching { RelaySingleWidget.clearAll(appContext) }
             runCatching { PdfShareHelper.clearExports(appContext) }
             runCatching {
                 val loader = SingletonImageLoader.get(appContext)
@@ -221,7 +239,15 @@ class EncryptedSessionStore(
         _state.value = _state.value.copy(pushOptIn = enabled)
     }
 
+    override suspend fun setFcmTokenId(id: String?) {
+        dataStore.edit {
+            if (id.isNullOrBlank()) it.remove(KEY_FCM_TOKEN_ID) else it[KEY_FCM_TOKEN_ID] = id
+        }
+        _state.value = _state.value.copy(fcmTokenId = id?.ifBlank { null })
+    }
+
     private companion object {
+        val loadTraceCookie = AtomicInteger(1)
         val KEY_SERVER_URL = stringPreferencesKey("server_url")
         val KEY_SESSION_TOKEN = stringPreferencesKey("session_token_enc")
         val KEY_TOKEN_SERVER_ORIGIN = stringPreferencesKey("token_server_origin")
@@ -231,5 +257,6 @@ class EncryptedSessionStore(
         val KEY_BIOMETRIC_KEY_ID = stringPreferencesKey("biometric_key_id")
         val KEY_CRASHLYTICS_ENABLED = booleanPreferencesKey("crashlytics_enabled")
         val KEY_PUSH_OPT_IN = booleanPreferencesKey("push_opt_in")
+        val KEY_FCM_TOKEN_ID = stringPreferencesKey("fcm_token_id")
     }
 }

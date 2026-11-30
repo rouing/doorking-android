@@ -1,6 +1,7 @@
 package com.doorking.gate.widget
 
 import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.os.Build
 import androidx.glance.GlanceId
@@ -19,11 +20,13 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.doorking.gate.BuildConfig
 import com.doorking.gate.DoorkingApp
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.tile.GateRelayTileConfig
 import com.doorking.gate.tile.GateRelayTileManager
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -44,14 +47,49 @@ class GateQuickWidgetReceiver : GlanceAppWidgetReceiver() {
         appWidgetIds: IntArray,
     ) {
         super.onUpdate(context, appWidgetManager, appWidgetIds)
+        val ownIds = runCatching {
+            appWidgetManager.getAppWidgetIds(ComponentName(context, javaClass)).toSet()
+        }.getOrDefault(emptySet())
+        if (appWidgetIds.none { it in ownIds }) return
         GateWidgetUpdater.enqueueSync(context, ExistingWorkPolicy.KEEP)
     }
 }
 
 object GateWidgetUpdater {
     private const val WORK_SYNC = "doorking_widget_sync"
+    private const val WORK_COOLDOWN_SYNC = "doorking_widget_cooldown_sync"
     private const val WORK_BUZZ = "doorking_widget_buzz"
+    private const val PREFS_WIDGET_META = "doorking_widget_meta"
+    private const val KEY_PREVIEWS_VERSION_CODE = "previews_version_code"
     private val previewsPublished = AtomicBoolean(false)
+    internal val buzzInFlight = AtomicBoolean(false)
+    private val syncDeferredDuringBuzz = AtomicBoolean(false)
+
+    internal fun resolveSyncQueue(
+        delaySeconds: Long,
+        policy: ExistingWorkPolicy,
+    ): Pair<String, ExistingWorkPolicy> = if (delaySeconds > 0L) {
+        val effectivePolicy = if (policy == ExistingWorkPolicy.APPEND_OR_REPLACE) {
+            ExistingWorkPolicy.APPEND_OR_REPLACE
+        } else {
+            ExistingWorkPolicy.REPLACE
+        }
+        WORK_COOLDOWN_SYNC to effectivePolicy
+    } else {
+        WORK_SYNC to policy
+    }
+
+    internal fun shouldDeferSyncForBuzz(): Boolean {
+        if (!buzzInFlight.get()) return false
+        syncDeferredDuringBuzz.set(true)
+        return true
+    }
+
+    internal fun consumeDeferredSync(): Boolean = syncDeferredDuringBuzz.getAndSet(false)
+
+    fun cancelCooldownSync(context: Context) {
+        WorkManager.getInstance(context.applicationContext).cancelUniqueWork(WORK_COOLDOWN_SYNC)
+    }
 
     fun enqueueSync(
         context: Context,
@@ -59,7 +97,9 @@ object GateWidgetUpdater {
         requireNetwork: Boolean = true,
         delaySeconds: Long = 0L,
     ) {
+        val (workName, effectivePolicy) = resolveSyncQueue(delaySeconds, policy)
         val builder = OneTimeWorkRequestBuilder<SyncGateWidgetWorker>()
+            .setInputData(workDataOf(DATA_COOLDOWN_FOLLOWUP to (delaySeconds > 0L)))
         if (requireNetwork) {
             builder.setConstraints(
                 Constraints.Builder()
@@ -71,8 +111,8 @@ object GateWidgetUpdater {
             builder.setInitialDelay(delaySeconds, TimeUnit.SECONDS)
         }
         WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
-            WORK_SYNC,
-            policy,
+            workName,
+            effectivePolicy,
             builder.build(),
         )
     }
@@ -144,7 +184,22 @@ object GateWidgetUpdater {
     private suspend fun publishWidgetPreviewsOnce(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
         if (!previewsPublished.compareAndSet(false, true)) return
-        val manager = GlanceAppWidgetManager(context)
+        val appContext = context.applicationContext
+        val currentVersion = BuildConfig.VERSION_CODE
+        val alreadyPublished = try {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    appContext.getSharedPreferences(PREFS_WIDGET_META, Context.MODE_PRIVATE)
+                        .getInt(KEY_PREVIEWS_VERSION_CODE, -1) == currentVersion
+                }.getOrDefault(false)
+            }
+        } catch (ce: CancellationException) {
+            previewsPublished.set(false)
+            throw ce
+        }
+        if (alreadyPublished) return
+
+        val manager = GlanceAppWidgetManager(appContext)
         val quickOk = runCatching {
             manager.setWidgetPreviews(GateQuickWidgetReceiver::class)
         }.onFailure { err ->
@@ -161,7 +216,16 @@ object GateWidgetUpdater {
                 throw err
             }
         }.isSuccess
-        if (!quickOk || !singleOk) {
+        if (quickOk && singleOk) {
+            withContext(Dispatchers.IO + NonCancellable) {
+                runCatching {
+                    appContext.getSharedPreferences(PREFS_WIDGET_META, Context.MODE_PRIVATE)
+                        .edit()
+                        .putInt(KEY_PREVIEWS_VERSION_CODE, currentVersion)
+                        .apply()
+                }
+            }
+        } else {
             previewsPublished.set(false)
         }
     }
@@ -170,6 +234,7 @@ object GateWidgetUpdater {
     internal const val DATA_RELAY = "relay"
     internal const val DATA_RELAY_NAME = "relay_name"
     internal const val DATA_UNIT_CODE = "unit_code"
+    internal const val DATA_COOLDOWN_FOLLOWUP = "cooldown_followup"
 }
 
 class SyncGateWidgetWorker(
@@ -179,15 +244,20 @@ class SyncGateWidgetWorker(
     override suspend fun doWork(): Result {
         val app = applicationContext as? DoorkingApp ?: return Result.failure()
         if (app.startupCrash != null) return Result.failure()
+        if (GateWidgetUpdater.shouldDeferSyncForBuzz()) return Result.success()
         val snapshot = GateWidgetRepository.fetchSnapshot(app.container.sessionStorage, app.container.api)
+        if (GateWidgetUpdater.shouldDeferSyncForBuzz()) return Result.success()
         GateWidgetUpdater.writeSnapshotToAll(applicationContext, snapshot)
+        val isCooldownFollowup = inputData.getBoolean(GateWidgetUpdater.DATA_COOLDOWN_FOLLOWUP, false)
         if (snapshot.cooldownSeconds > 0) {
             GateWidgetUpdater.enqueueSync(
                 applicationContext,
-                policy = ExistingWorkPolicy.REPLACE,
+                policy = if (isCooldownFollowup) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE,
                 requireNetwork = true,
                 delaySeconds = snapshot.cooldownSeconds + 1L,
             )
+        } else if (!isCooldownFollowup) {
+            GateWidgetUpdater.cancelCooldownSync(applicationContext)
         }
         return Result.success()
     }
@@ -214,6 +284,7 @@ class BuzzGateWidgetWorker(
         val widget = GateQuickWidget()
         val manager = GlanceAppWidgetManager(applicationContext)
         var refreshed = false
+        GateWidgetUpdater.buzzInFlight.set(true)
         try {
             // Update widget to "Opening…" concurrently so the HTTP buzz leaves immediately.
             val outcome = coroutineScope {
@@ -297,10 +368,13 @@ class BuzzGateWidgetWorker(
                         requireNetwork = true,
                         delaySeconds = remaining + 1L,
                     )
+                } else {
+                    GateWidgetUpdater.cancelCooldownSync(applicationContext)
                 }
             } else {
                 // Legacy server or error path: refresh live cooldown/status from the server.
                 delay(3_000L)
+                GateWidgetUpdater.consumeDeferredSync()
                 val fresh = GateWidgetRepository.fetchSnapshot(app.container.sessionStorage, app.container.api)
                 GateWidgetUpdater.writeSnapshotToAll(applicationContext, fresh)
                 refreshed = true
@@ -311,6 +385,8 @@ class BuzzGateWidgetWorker(
                         requireNetwork = true,
                         delaySeconds = fresh.cooldownSeconds + 1L,
                     )
+                } else {
+                    GateWidgetUpdater.cancelCooldownSync(applicationContext)
                 }
             }
         } finally {
@@ -331,6 +407,10 @@ class BuzzGateWidgetWorker(
                         }.onFailure { if (it is CancellationException) throw it }
                     }
                 }
+            }
+            GateWidgetUpdater.buzzInFlight.set(false)
+            if (GateWidgetUpdater.consumeDeferredSync()) {
+                GateWidgetUpdater.enqueueSync(applicationContext, ExistingWorkPolicy.KEEP)
             }
         }
         return Result.success()

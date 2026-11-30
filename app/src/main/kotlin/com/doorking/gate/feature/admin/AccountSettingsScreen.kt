@@ -41,6 +41,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -61,6 +62,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.doorking.gate.core.auth.BiometricKeyManager
 import com.doorking.gate.core.auth.BiometricUnlockManager
 import com.doorking.gate.core.auth.DEFAULT_SERVER_URL
 import com.doorking.gate.core.auth.PasskeyAuthenticator
@@ -70,6 +72,7 @@ import com.doorking.gate.core.auth.ThemeMode
 import com.doorking.gate.core.network.AiClientSessionDto
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ApiErrorResponse
+import com.doorking.gate.core.network.BiometricKeyInfoDto
 import com.doorking.gate.core.network.ChangePasswordRequest
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.FcmTokenInfoDto
@@ -105,9 +108,15 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 
+private data class DeviceCapabilities(
+    val canPinWidget: Boolean = false,
+    val biometricAvailable: Boolean = false,
+)
+
 private data class AccountLoadBundle(
     val me: MeProfileDto,
     val passkeys: List<PasskeyInfoDto>,
+    val biometricKeys: List<BiometricKeyInfoDto>,
     val fcm: FcmTokensReply?,
     val webPush: List<WebPushSubDto>,
     val aiClients: List<AiClientSessionDto>,
@@ -148,6 +157,8 @@ fun AccountSettingsScreen(
     var refreshing by remember { mutableStateOf(false) }
     var profile by remember { mutableStateOf<MeProfileDto?>(null) }
     var passkeys by remember { mutableStateOf<List<PasskeyInfoDto>>(emptyList()) }
+    var biometricKeys by remember { mutableStateOf<List<BiometricKeyInfoDto>>(emptyList()) }
+    var biometricKeyBusyId by remember { mutableStateOf<String?>(null) }
     var fcmServerEnabled by remember { mutableStateOf(false) }
     var fcmTokens by remember { mutableStateOf<List<FcmTokenInfoDto>>(emptyList()) }
     var webPushSubs by remember { mutableStateOf<List<WebPushSubDto>>(emptyList()) }
@@ -173,11 +184,13 @@ fun AccountSettingsScreen(
         null
     }
     val firebaseReady = remember(context) { FirebaseHelper.isAvailable(context) }
-    val canPinWidget by produceState(initialValue = false, context) {
-        value = withContext(Dispatchers.IO) { RelayWidgetPinHelper.canPin(context) }
-    }
-    val biometricAvailable by produceState(initialValue = false, context) {
-        value = withContext(Dispatchers.IO) { BiometricUnlockManager.isAvailable(context) }
+    val deviceCaps by produceState(initialValue = DeviceCapabilities(), context) {
+        value = withContext(Dispatchers.IO) {
+            DeviceCapabilities(
+                canPinWidget = RelayWidgetPinHelper.canPin(context),
+                biometricAvailable = BiometricUnlockManager.isAvailable(context),
+            )
+        }
     }
     val serverUrl = sessionState?.serverUrl?.takeIf { it.isNotBlank() } ?: DEFAULT_SERVER_URL
     val privacyUrl = remember(serverUrl) {
@@ -212,12 +225,14 @@ fun AccountSettingsScreen(
             coroutineScope {
                 val meDef = async { api.getMe() }
                 val pksDef = async { safeAccountCall { api.listPasskeys().passkeys } ?: emptyList() }
+                val bioKeysDef = async { safeAccountCall { api.listBiometricKeys().keys } ?: emptyList() }
                 val fcmDef = async { safeAccountCall { api.getFcmTokens() } }
                 val webPushDef = async { safeAccountCall { api.getWebPushSubscriptions().subscriptions } ?: emptyList() }
                 val aiDef = async { safeAccountCall { api.listAiClients().clients } ?: emptyList() }
                 AccountLoadBundle(
                     me = meDef.await(),
                     passkeys = pksDef.await(),
+                    biometricKeys = bioKeysDef.await(),
                     fcm = fcmDef.await(),
                     webPush = webPushDef.await(),
                     aiClients = aiDef.await(),
@@ -228,6 +243,7 @@ fun AccountSettingsScreen(
                 profile = bundle.me
                 syncTilesFromProfile(bundle.me)
                 passkeys = bundle.passkeys
+                biometricKeys = bundle.biometricKeys
                 if (bundle.fcm != null) {
                     fcmServerEnabled = bundle.fcm.enabled
                     fcmTokens = bundle.fcm.tokens
@@ -252,27 +268,49 @@ fun AccountSettingsScreen(
         fcmBusy = true
         error = null
         scope.launch {
+            val previousIds = fcmTokens.map { it.id }.toSet()
+            val deviceLabel = FirebaseHelper.defaultDeviceLabel()
             runCatching {
                 sessionStorage?.setPushOptIn(true)
                 FirebaseHelper.enablePushAutoInit(context)
                 val token = FirebaseHelper.fetchFcmToken(context)
                     ?: error("Firebase push token is unavailable on this build/device.")
                 val res = api.registerFcmToken(
-                    RegisterFcmRequest(token = token, label = FirebaseHelper.defaultDeviceLabel()),
+                    RegisterFcmRequest(token = token, label = deviceLabel),
                 )
                 if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Could not enable push"))
-                res.body()
+                res.body() ?: safeAccountCall { api.getFcmTokens() }
             }
                 .onSuccess { reply ->
-                    fcmBusy = false
                     if (reply != null) {
                         fcmServerEnabled = reply.enabled
                         fcmTokens = reply.tokens
+                        val matchedId = reply.tokens.firstOrNull {
+                            it.id !in previousIds && it.label.equals(deviceLabel, ignoreCase = true)
+                        }?.id
+                            ?: reply.tokens.firstOrNull { it.id !in previousIds }?.id
+                            ?: sessionStorage?.state?.value?.fcmTokenId?.takeIf { id -> reply.tokens.any { it.id == id } }
+                            ?: reply.tokens
+                                .filter { it.label.equals(deviceLabel, ignoreCase = true) }
+                                .maxByOrNull { it.createdAt }
+                                ?.id
+                        if (matchedId != null) {
+                            sessionStorage?.setFcmTokenId(matchedId)
+                        }
                     }
+                    fcmBusy = false
                     onMessage("Push notifications enabled on this device.")
                 }
                 .onFailure { err ->
-                    fcmBusy = false
+                    if (err is CancellationException) throw err
+                    try {
+                        if (sessionStorage != null) {
+                            FirebaseHelper.disablePushOptIn(context, sessionStorage)
+                            sessionStorage.setFcmTokenId(null)
+                        }
+                    } finally {
+                        fcmBusy = false
+                    }
                     error = err.message ?: "Could not enable push"
                 }
         }
@@ -533,7 +571,7 @@ fun AccountSettingsScreen(
                                             )
                                         }
                                     }
-                                    if (canPinWidget) {
+                                    if (deviceCaps.canPinWidget) {
                                         IconButton(
                                             onClick = {
                                                 scope.launch {
@@ -804,13 +842,18 @@ fun AccountSettingsScreen(
                                                 .onSuccess { reply ->
                                                     val remaining = reply?.tokens ?: fcmTokens.filterNot { it.id == dev.id }
                                                     fcmTokens = remaining
+                                                    val storedTokenId = sessionStorage?.state?.value?.fcmTokenId
                                                     val thisDeviceLabel = FirebaseHelper.defaultDeviceLabel()
-                                                    val removedThisDevice = remaining.isEmpty() ||
-                                                        (dev.label.equals(thisDeviceLabel, ignoreCase = true) &&
-                                                            remaining.none { it.label.equals(thisDeviceLabel, ignoreCase = true) })
+                                                    val removedThisDevice = when {
+                                                        remaining.isEmpty() -> true
+                                                        storedTokenId != null -> dev.id == storedTokenId
+                                                        else -> dev.label.equals(thisDeviceLabel, ignoreCase = true) &&
+                                                            remaining.none { it.label.equals(thisDeviceLabel, ignoreCase = true) }
+                                                    }
                                                     try {
                                                         if (sessionStorage != null && removedThisDevice) {
                                                             FirebaseHelper.disablePushOptIn(context, sessionStorage)
+                                                            sessionStorage.setFcmTokenId(null)
                                                         }
                                                     } finally {
                                                         fcmBusy = false
@@ -898,7 +941,7 @@ fun AccountSettingsScreen(
                         },
                     ) {
                         Text(
-                            text = if (biometricAvailable) {
+                            text = if (deviceCaps.biometricAvailable) {
                                 "Prompt immediately for your fingerprint or device screen lock when opening the app. Works with any sign-in method (Google SSO, password, or passkey)."
                             } else {
                                 "Set up a fingerprint or screen lock in Android Settings to enable biometric unlock."
@@ -911,7 +954,7 @@ fun AccountSettingsScreen(
                                 .fillMaxWidth()
                                 .toggleable(
                                     value = sessionState.biometricLockEnabled,
-                                    enabled = biometricAvailable,
+                                    enabled = deviceCaps.biometricAvailable,
                                     role = Role.Switch,
                                     onValueChange = { wantEnable ->
                                         if (!wantEnable) {
@@ -951,9 +994,113 @@ fun AccountSettingsScreen(
                             )
                             Switch(
                                 checked = sessionState.biometricLockEnabled,
-                                enabled = biometricAvailable,
+                                enabled = deviceCaps.biometricAvailable,
                                 onCheckedChange = null,
                             )
+                        }
+                    }
+                }
+            }
+
+            item(key = "biometric_keys", contentType = "biometric_keys") {
+                SectionCard(
+                    title = "Fingerprint step-up keys",
+                    tonal = true,
+                    trailing = if (biometricKeys.isNotEmpty()) {
+                        { StatusPill("${biometricKeys.size}", tone = PillTone.Primary) }
+                    } else {
+                        null
+                    },
+                ) {
+                    Text(
+                        text = "Hardware-backed Android signing keys used for fingerprint step-up confirmations and passkey approvals. Revoking a key removes it from your account.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (biometricKeys.isEmpty()) {
+                        Text(
+                            text = "No fingerprint step-up keys registered.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        biometricKeys.forEach { key ->
+                            val isThisDevice = !sessionState?.biometricKeyId.isNullOrBlank() &&
+                                key.id == sessionState?.biometricKeyId
+                            val created = key.createdAt.take(10).takeIf { it.isNotBlank() }
+                            val lastUsed = key.lastUsedAt?.take(16)?.replace('T', ' ')?.takeIf { it.isNotBlank() }
+                            val keyMeta = buildList {
+                                if (created != null) add("Added $created")
+                                if (lastUsed != null) add("Last used $lastUsed")
+                            }.joinToString(" · ").ifBlank { "Registered" }
+                            BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = key.label.ifBlank { "Android device" },
+                                                style = MaterialTheme.typography.titleSmall,
+                                            )
+                                            if (isThisDevice) {
+                                                StatusPill("This device", tone = PillTone.Primary)
+                                            }
+                                        }
+                                        Text(
+                                            text = keyMeta,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        enabled = biometricKeyBusyId == null,
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            contentColor = MaterialTheme.colorScheme.error,
+                                        ),
+                                        onClick = {
+                                            biometricKeyBusyId = key.id
+                                            error = null
+                                            scope.launch {
+                                                runCatching {
+                                                    val res = api.deleteBiometricKey(key.id)
+                                                    if (!res.isSuccessful) {
+                                                        error(
+                                                            parseAccountApiError(
+                                                                res.errorBody()?.string(),
+                                                                res.code(),
+                                                                "Could not revoke biometric key",
+                                                            ),
+                                                        )
+                                                    }
+                                                }
+                                                    .onSuccess {
+                                                        biometricKeys = biometricKeys.filterNot { it.id == key.id }
+                                                        if (sessionStorage != null && key.id == sessionStorage.state.value.biometricKeyId) {
+                                                            BiometricKeyManager.deleteLocalKey()
+                                                            sessionStorage.setBiometricKeyId(null)
+                                                        }
+                                                        biometricKeyBusyId = null
+                                                        onMessage("Revoked ${key.label.ifBlank { "fingerprint key" }}.")
+                                                    }
+                                                    .onFailure { err ->
+                                                        if (err is CancellationException) throw err
+                                                        biometricKeyBusyId = null
+                                                        error = err.message ?: "Could not revoke biometric key"
+                                                    }
+                                            }
+                                        },
+                                    ) { Text("Revoke") }
+                                }
+                            }
                         }
                     }
                 }
@@ -1168,10 +1315,13 @@ fun AccountSettingsScreen(
                         enabled = privacyUrl != null,
                         onClick = {
                             privacyUrl?.let { url ->
-                                runCatching {
-                                    launchPinnedCustomTab(context, url)
-                                }.onFailure { err ->
-                                    error = err.message ?: "Could not open privacy policy"
+                                scope.launch {
+                                    runCatching {
+                                        launchPinnedCustomTab(context, url)
+                                    }.onFailure { err ->
+                                        if (err is CancellationException) throw err
+                                        error = err.message ?: "Could not open privacy policy"
+                                    }
                                 }
                             }
                         },

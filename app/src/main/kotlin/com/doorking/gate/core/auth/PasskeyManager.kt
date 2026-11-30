@@ -101,6 +101,8 @@ class AndroidPasskeyManager : PasskeyAuthenticator {
             PasskeyResult.Error("No passkey for this DoorKing server was found on this device.")
         } catch (err: GetCredentialException) {
             PasskeyResult.Error(err.errorMessage?.toString() ?: err.message ?: "Passkey confirmation failed.")
+        } catch (err: CancellationException) {
+            throw err
         } catch (err: Throwable) {
             PasskeyResult.Error(err.message ?: "Passkey confirmation failed.")
         }
@@ -118,6 +120,8 @@ class AndroidPasskeyManager : PasskeyAuthenticator {
             PasskeyResult.Cancelled
         } catch (err: CreateCredentialException) {
             PasskeyResult.Error(err.errorMessage?.toString() ?: err.message ?: "Could not save passkey on this device.")
+        } catch (err: CancellationException) {
+            throw err
         } catch (err: Throwable) {
             PasskeyResult.Error(err.message ?: "Could not save passkey on this device.")
         }

@@ -171,19 +171,20 @@ fun AcceptInviteScreen(
         )
     }
 
-    LaunchedEffect(serverUrl, token, confirmedSignOut) {
-        if (!confirmedSignOut) return@LaunchedEffect
-        checking = true
-        error = null
-        onCheckInvite(serverUrl, token)
-            .onSuccess { info ->
-                inviteInfo = info
-                checking = false
-            }
-            .onFailure { err ->
-                error = err.message ?: "This invitation link is invalid or expired."
-                checking = false
-            }
+    if (confirmedSignOut) {
+        LaunchedEffect(serverUrl, token) {
+            checking = true
+            error = null
+            onCheckInvite(serverUrl, token)
+                .onSuccess { info ->
+                    inviteInfo = info
+                    checking = false
+                }
+                .onFailure { err ->
+                    error = err.message ?: "This invitation link is invalid or expired."
+                    checking = false
+                }
+        }
     }
 
     val submit: () -> Unit = {

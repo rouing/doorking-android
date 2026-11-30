@@ -19,6 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.BufferedReader
+import java.io.IOException
 import java.io.StringReader
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -71,7 +72,7 @@ class GateSseClientTest {
     }
 
     @Test
-    fun streamGateEventsDecodesJobAndStatusFramesWithAuthAndInfiniteReadTimeout() = runBlocking {
+    fun streamGateEventsDecodesJobAndStatusFramesWithAuthAndBoundedTimeouts() = runBlocking {
         val baseUrl = server.url("/").toString().trimEnd('/')
         val token = "dks_${"a".repeat(64)}"
         val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = token)
@@ -80,7 +81,8 @@ class GateSseClientTest {
         val mediaClient = ApiClientFactory.createMediaOkHttp(baseClient, storage, events)
         val sseClient = GateSseClient(baseClient = mediaClient, baseUrl = "$baseUrl/")
 
-        assertEquals(0, sseClient.streamingClient.readTimeoutMillis)
+        assertEquals(55_000, sseClient.streamingClient.readTimeoutMillis)
+        assertEquals(30_000, sseClient.streamingClient.pingIntervalMillis)
 
         val sseBody = buildString {
             append(": connected\n\n")
@@ -204,5 +206,39 @@ class GateSseClientTest {
         } finally {
             releaseServer.countDown()
         }
+    }
+
+    @Test
+    fun non2xxSseResponseThrowsSseHttpExceptionWithStatusCode() = runBlocking {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"d".repeat(64)}")
+        val events = AuthEventBus()
+        val mediaClient = ApiClientFactory.createMediaOkHttp(
+            ApiClientFactory.createOkHttp(storage, events),
+            storage,
+            events,
+        )
+        val sseClient = GateSseClient(baseClient = mediaClient, baseUrl = "$baseUrl/")
+
+        server.enqueue(MockResponse().setResponseCode(404).setBody("Not Found"))
+
+        val failure = runCatching {
+            sseClient.streamPortalEvents("2145550100").toList()
+        }.exceptionOrNull()
+
+        assertTrue("Expected SseHttpException, got $failure", failure is SseHttpException)
+        assertEquals(404, (failure as SseHttpException).code)
+    }
+
+    @Test
+    fun parseSseStreamRejectsPayloadsExceeding256KiB() = runBlocking {
+        val oversized = "x".repeat(MAX_SSE_EVENT_BYTES + 1)
+        val raw = "event: status\ndata: $oversized\n\n"
+
+        val failure = runCatching {
+            parseSseStream(BufferedReader(StringReader(raw))) { }
+        }.exceptionOrNull()
+
+        assertTrue("Expected IOException for oversized SSE event, got $failure", failure is IOException)
     }
 }

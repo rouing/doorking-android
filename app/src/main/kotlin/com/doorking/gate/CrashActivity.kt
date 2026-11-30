@@ -134,7 +134,7 @@ object CrashStore {
                     .build()
                 client.newCall(req).execute().use { res ->
                     if (res.isSuccessful) {
-                        runCatching { pendingFile.delete() }
+                        clear(appContext)
                         "Crash report sent."
                     } else {
                         "Upload failed (HTTP ${res.code})."

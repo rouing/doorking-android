@@ -1,5 +1,6 @@
 package com.doorking.gate.feature.staff
 
+import android.os.Trace
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -25,6 +26,7 @@ import com.doorking.gate.core.network.SendPreviewDto
 import com.doorking.gate.core.network.SnapshotMinuteDto
 import com.doorking.gate.core.network.SnapshotRunDto
 import com.doorking.gate.core.network.SnapshotRunRequest
+import com.doorking.gate.core.network.SseHttpException
 import com.doorking.gate.core.network.TransactionRowDto
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +43,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import java.security.SecureRandom
+import java.util.concurrent.atomic.AtomicInteger
 
 data class StaffGateUiState(
     val loading: Boolean = true,
@@ -84,16 +87,15 @@ class StaffGateViewModel(
     private var sseJob: Job? = null
     private var jobPoll: Job? = null
     private var snapPoll: Job? = null
-    private var active: Boolean = true
+    private var active: Boolean = false
+    private var sseDisabled: Boolean = false
     private var sseFallbackPollingAllowed: Boolean = (sseClient == null)
     private var expectingJobStart: Boolean = false
+    private var hasLoadedOnce: Boolean = false
     private var lastJobRefreshMs: Long = Long.MIN_VALUE
 
     init {
         loadAll(initial = true)
-        if (sseClient != null) {
-            startGateSse()
-        }
     }
 
     fun setActive(isActive: Boolean) {
@@ -107,14 +109,16 @@ class StaffGateViewModel(
             snapPoll?.cancel()
             snapPoll = null
         } else if (!wasActive) {
-            if (sseClient != null) {
+            if (sseClient != null && !sseDisabled) {
                 startGateSse()
+            } else if (sseDisabled) {
+                sseFallbackPollingAllowed = true
             }
             val resumeJob = _uiState.value.job?.state == "running"
             val resumeSnap = _uiState.value.snapRun?.state == "running"
             if (resumeJob && sseFallbackPollingAllowed) startJobPolling()
             if (resumeSnap) startSnapPolling()
-            if (!resumeJob && !resumeSnap) {
+            if (!resumeJob && !resumeSnap && hasLoadedOnce) {
                 val elapsed = if (lastJobRefreshMs == Long.MIN_VALUE) {
                     Long.MAX_VALUE
                 } else {
@@ -131,64 +135,71 @@ class StaffGateViewModel(
 
     fun loadAll(initial: Boolean = false) {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(
-                loading = initial,
-                refreshing = !initial,
-                error = null,
-            )
-            runCatchingNonFatal {
-                coroutineScope {
-                    val resDeferred = async { runCatchingNonFatal { api.getResidents(gatePhone) }.getOrNull() }
-                    val dataDeferred = async { runCatchingNonFatal { api.getData(gatePhone) }.getOrNull() }
-                    val prefsDeferred = async { runCatchingNonFatal { api.getPrefs(gatePhone) }.getOrDefault(GatePrefsDto()) }
-                    val camsDeferred = async { runCatchingNonFatal { api.getCameras(gatePhone).settings }.getOrNull() }
-                    val snapsDeferred = async { runCatchingNonFatal { api.getSnapshots(gatePhone) }.getOrNull() }
-                    val jobDeferred = async { runCatchingNonFatal { api.getJob(gatePhone) }.getOrNull() }
-                    val data = dataDeferred.await()
-                    val snapsReply = snapsDeferred.await()
-                    val rawTransactions = data?.transactions?.rows.orEmpty()
-                    val visibleTransactions = withContext(Dispatchers.Default) {
-                        hidePortalHoldNoise(rawTransactions)
+            val traceCookie = TRACE_COOKIE.incrementAndGet()
+            runCatching { Trace.beginAsyncSection("Doorking:StaffLoadAll", traceCookie) }
+            try {
+                _uiState.value = _uiState.value.copy(
+                    loading = initial,
+                    refreshing = !initial,
+                    error = null,
+                )
+                runCatchingNonFatal {
+                    coroutineScope {
+                        val resDeferred = async { runCatchingNonFatal { api.getResidents(gatePhone) }.getOrNull() }
+                        val dataDeferred = async { runCatchingNonFatal { api.getData(gatePhone) }.getOrNull() }
+                        val prefsDeferred = async { runCatchingNonFatal { api.getPrefs(gatePhone) }.getOrDefault(GatePrefsDto()) }
+                        val camsDeferred = async { runCatchingNonFatal { api.getCameras(gatePhone).settings }.getOrNull() }
+                        val snapsDeferred = async { runCatchingNonFatal { api.getSnapshots(gatePhone) }.getOrNull() }
+                        val jobDeferred = async { runCatchingNonFatal { api.getJob(gatePhone) }.getOrNull() }
+                        val data = dataDeferred.await()
+                        val snapsReply = snapsDeferred.await()
+                        val rawTransactions = data?.transactions?.rows.orEmpty()
+                        val visibleTransactions = withContext(Dispatchers.Default) {
+                            hidePortalHoldNoise(rawTransactions)
+                        }
+                        LoadedGateBundle(
+                            resDeferred.await(),
+                            rawTransactions,
+                            visibleTransactions,
+                            data?.transactions?.next,
+                            prefsDeferred.await(),
+                            camsDeferred.await(),
+                            snapsReply?.snapshots.orEmpty(),
+                            snapsReply?.run,
+                            jobDeferred.await(),
+                        )
                     }
-                    LoadedGateBundle(
-                        resDeferred.await(),
-                        rawTransactions,
-                        visibleTransactions,
-                        data?.transactions?.next,
-                        prefsDeferred.await(),
-                        camsDeferred.await(),
-                        snapsReply?.snapshots.orEmpty(),
-                        snapsReply?.run,
-                        jobDeferred.await(),
-                    )
                 }
+                    .onSuccess { b ->
+                        hasLoadedOnce = true
+                        lastJobRefreshMs = clockMs()
+                        expectingJobStart = false
+                        _uiState.value = _uiState.value.copy(
+                            loading = false,
+                            refreshing = false,
+                            residentsReply = b.residents,
+                            transactions = b.transactions,
+                            visibleTransactions = b.visibleTransactions,
+                            txNextBefore = b.txNextBefore,
+                            prefs = b.prefs,
+                            cameras = b.cameras,
+                            snapshots = b.snapshots,
+                            snapRun = b.snapRun,
+                            job = b.job,
+                        )
+                        if (b.job?.state == "running" && sseFallbackPollingAllowed) startJobPolling()
+                        if (b.snapRun?.state == "running") startSnapPolling()
+                    }
+                    .onFailure { err ->
+                        _uiState.value = _uiState.value.copy(
+                            loading = false,
+                            refreshing = false,
+                            error = ApiClientFactory.parseErrorMessage(err),
+                        )
+                    }
+            } finally {
+                runCatching { Trace.endAsyncSection("Doorking:StaffLoadAll", traceCookie) }
             }
-                .onSuccess { b ->
-                    lastJobRefreshMs = clockMs()
-                    expectingJobStart = false
-                    _uiState.value = _uiState.value.copy(
-                        loading = false,
-                        refreshing = false,
-                        residentsReply = b.residents,
-                        transactions = b.transactions,
-                        visibleTransactions = b.visibleTransactions,
-                        txNextBefore = b.txNextBefore,
-                        prefs = b.prefs,
-                        cameras = b.cameras,
-                        snapshots = b.snapshots,
-                        snapRun = b.snapRun,
-                        job = b.job,
-                    )
-                    if (b.job?.state == "running" && sseFallbackPollingAllowed) startJobPolling()
-                    if (b.snapRun?.state == "running") startSnapPolling()
-                }
-                .onFailure { err ->
-                    _uiState.value = _uiState.value.copy(
-                        loading = false,
-                        refreshing = false,
-                        error = ApiClientFactory.parseErrorMessage(err),
-                    )
-                }
         }
     }
 
@@ -599,14 +610,24 @@ class StaffGateViewModel(
     private fun startGateSse() {
         val client = sseClient ?: return
         if (!active) return
+        if (sseDisabled) {
+            sseFallbackPollingAllowed = true
+            return
+        }
         if (sseJob?.isActive == true) return
         sseFallbackPollingAllowed = false
         sseJob = viewModelScope.launch {
             var attempt = 0
+            var consecutiveErrors = 0
             while (isActive && active) {
+                val startedAtMs = clockMs()
+                var failed = false
                 try {
                     client.streamGateEvents(gatePhone).collect { event ->
-                        attempt = 0
+                        if (clockMs() - startedAtMs >= MIN_SSE_HEALTHY_MS) {
+                            attempt = 0
+                            consecutiveErrors = 0
+                        }
                         if (sseFallbackPollingAllowed) {
                             sseFallbackPollingAllowed = false
                             jobPoll?.cancel()
@@ -627,13 +648,34 @@ class StaffGateViewModel(
                     }
                 } catch (ce: CancellationException) {
                     throw ce
+                } catch (http: SseHttpException) {
+                    if (http.code in SSE_STOP_HTTP_CODES) {
+                        sseDisabled = true
+                        sseFallbackPollingAllowed = true
+                        if ((_uiState.value.job?.state == "running" || expectingJobStart) && jobPoll?.isActive != true) {
+                            startJobPolling()
+                        }
+                        break
+                    }
+                    failed = true
                 } catch (_: Throwable) {
                     // SSE disconnected or failed; fall back to polling while reconnecting.
+                    failed = true
                 }
                 if (!isActive || !active) break
+                val lifetimeMs = clockMs() - startedAtMs
+                if (failed || lifetimeMs < MIN_SSE_HEALTHY_MS) {
+                    consecutiveErrors += 1
+                } else {
+                    consecutiveErrors = 0
+                    attempt = 0
+                }
                 sseFallbackPollingAllowed = true
                 if ((_uiState.value.job?.state == "running" || expectingJobStart) && jobPoll?.isActive != true) {
                     startJobPolling()
+                }
+                if (consecutiveErrors >= MAX_SSE_ERRORS) {
+                    break
                 }
                 val backoffMs = (sseReconnectBaseMs * (1L shl attempt.coerceAtMost(4)))
                     .coerceAtMost(MAX_POLL_BACKOFF_MS)
@@ -712,7 +754,11 @@ class StaffGateViewModel(
 
     companion object {
         private const val MAX_POLL_ERRORS = 5
+        private const val MAX_SSE_ERRORS = 5
+        private const val MIN_SSE_HEALTHY_MS = 3_000L
         private const val MAX_POLL_BACKOFF_MS = 30_000L
+        private val SSE_STOP_HTTP_CODES = setOf(404, 405, 401, 403)
+        private val TRACE_COOKIE = AtomicInteger(0)
         private val RNG = SecureRandom()
 
         /** Generates a non-weak, non-colliding 4-digit entry code (mirrors `generateSafeEntryCode` in `src/shared.ts`). */

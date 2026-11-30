@@ -131,6 +131,7 @@ fun DirectoryTab(
     canEdit: Boolean,
     editingTarget: ResidentRowDto?,
     showAddSheet: Boolean,
+    preFilteredRows: List<ResidentRowDto>? = null,
     serverUrl: String = "",
     gatePhone: String = "",
     okHttpClient: OkHttpClient? = null,
@@ -171,8 +172,10 @@ fun DirectoryTab(
 
     val allRows = state.residentsReply?.rows.orEmpty()
     val existingEntryCodes = remember(allRows) { allRows.map { it.entryCode } }
-    val kindRows = remember(allRows, isVendor) {
-        allRows.filter { isVisibleDirectoryRow(it) && (it.type.equals("Vendor", ignoreCase = true)) == isVendor }
+    val kindRows = remember(preFilteredRows, allRows, isVendor) {
+        preFilteredRows ?: allRows.filter {
+            isVisibleDirectoryRow(it) && (it.type.equals("Vendor", ignoreCase = true)) == isVendor
+        }
     }
     val filtered = remember(kindRows, query, sort) {
         val q = query.trim().lowercase()
@@ -586,31 +589,19 @@ private fun ResidentRecentTransactionsSection(
                             val activeSnap = state.snapshots[tx.minute]?.takeIf { it.status != "removed" }
                             val allFiles = activeSnap?.files.orEmpty()
                             val hasVideoFile = allFiles.any { it.endsWith(".mp4", ignoreCase = true) }
-                            val displayFiles = if (isVideoMode && hasVideoFile) {
-                                allFiles.filter { it.endsWith(".mp4", ignoreCase = true) }
-                            } else {
-                                allFiles
-                            }
-                            val hasReadyMedia = canOpenMedia && hasCamera && displayFiles.isNotEmpty() && (!isVideoMode || hasVideoFile)
-                            val mediaEntries = displayFiles.map { file ->
-                                MediaItemEntry(
-                                    label = file.substringBefore('.').uppercase(),
-                                    url = "$base/api/gates/$gatePhone/snapshots/${tx.minute}/$file",
-                                    isVideo = file.endsWith(".mp4", ignoreCase = true),
-                                )
-                            }
-                            val thumbUrl = if (hasReadyMedia) {
-                                if (hasVideoFile) {
-                                    displayFiles.firstOrNull { it.endsWith(".mp4", ignoreCase = true) }?.let { mp4 ->
+                            val hasReadyMedia = canOpenMedia && hasCamera && allFiles.isNotEmpty() && (!isVideoMode || hasVideoFile)
+                            val thumbUrl = remember(hasReadyMedia, tx.minute, allFiles, hasVideoFile, base, gatePhone) {
+                                if (!hasReadyMedia) {
+                                    null
+                                } else if (hasVideoFile) {
+                                    allFiles.firstOrNull { it.endsWith(".mp4", ignoreCase = true) }?.let { mp4 ->
                                         "$base/api/gates/$gatePhone/snapshots/${tx.minute}/${mp4.replace(DIR_MP4_EXT_REGEX, ".jpg")}"
                                     }
                                 } else {
-                                    displayFiles.firstOrNull { it.endsWith(".jpg", ignoreCase = true) }?.let { jpg ->
+                                    allFiles.firstOrNull { it.endsWith(".jpg", ignoreCase = true) }?.let { jpg ->
                                         "$base/api/gates/$gatePhone/snapshots/${tx.minute}/$jpg"
                                     }
                                 }
-                            } else {
-                                null
                             }
 
                             Surface(
@@ -659,7 +650,21 @@ private fun ResidentRecentTransactionsSection(
                                                 .clickable(
                                                     role = Role.Button,
                                                     onClickLabel = if (hasVideoFile) "Play gate video" else "View gate snapshot",
-                                                ) { onOpenMedia(tx, mediaEntries) },
+                                                ) {
+                                                    val displayFiles = if (isVideoMode && hasVideoFile) {
+                                                        allFiles.filter { it.endsWith(".mp4", ignoreCase = true) }
+                                                    } else {
+                                                        allFiles
+                                                    }
+                                                    val mediaEntries = displayFiles.map { file ->
+                                                        MediaItemEntry(
+                                                            label = file.substringBefore('.').uppercase(),
+                                                            url = "$base/api/gates/$gatePhone/snapshots/${tx.minute}/$file",
+                                                            isVideo = file.endsWith(".mp4", ignoreCase = true),
+                                                        )
+                                                    }
+                                                    onOpenMedia(tx, mediaEntries)
+                                                },
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             if (thumbUrl != null) {

@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -209,17 +210,18 @@ class SessionBootstrapViewModel(
             _ssoError.value = mapSsoErrorMessage(errParam)
             return
         }
-        if (code.isNullOrBlank()) {
+        val cleanCode = code?.trim().orEmpty()
+        if (!SSO_CODE_RE.matches(cleanCode)) {
             _ssoError.value = "Single sign-in session could not be verified. Try again."
             return
         }
-        pendingSsoVerifier = null
         _ssoError.value = null
         _bootstrap.value = BootstrapState.Loading
         runCatching {
-            val res = api.exchangeNativeSso(NativeSsoExchangeRequest(code = code, verifier = verifier))
+            val res = api.exchangeNativeSso(NativeSsoExchangeRequest(code = cleanCode, verifier = verifier))
             if (!res.isSuccessful) error(parseErrorBody(res.errorBody()?.string(), res.code(), "SSO sign-in failed"))
             val token = res.body()?.sessionToken ?: error("Server did not return a native session token.")
+            pendingSsoVerifier = null
             sessionStorage.saveSessionToken(token)
             val session = api.getSession()
             _bootstrap.value = BootstrapState.Ready(resolveStartRoute(session, session.gate?.phoneNumber), session)
@@ -629,6 +631,7 @@ class SessionBootstrapViewModel(
 
     companion object {
         private val refreshTraceCookie = AtomicInteger(1)
+        private val SSO_CODE_RE = Regex("^[A-Za-z0-9_-]{8,128}$")
 
         internal fun defaultPasskeyLabel(): String =
             listOfNotNull(Build.MANUFACTURER?.trim(), Build.MODEL?.trim())
@@ -705,7 +708,7 @@ fun DoorkingNavRoot(container: AppContainer) {
 
     ReportDrawnWhen { bootstrap !is BootstrapState.Loading }
 
-    LaunchedEffect(bootstrap) {
+    SideEffect(bootstrap) {
         when (val state = bootstrap) {
             BootstrapState.Loading -> {
                 if (backStack.lastOrNull() != AppRoute.Splash) {
@@ -723,8 +726,8 @@ fun DoorkingNavRoot(container: AppContainer) {
         }
     }
 
-    LaunchedEffect(currentSession?.loggedIn, currentSession?.user) {
-        if (currentSession?.loggedIn == true) {
+    if (currentSession?.loggedIn == true) {
+        LaunchedEffect(currentSession.user) {
             FirebaseHelper.registerCurrentDevice(
                 context = container.appContext,
                 api = container.api,

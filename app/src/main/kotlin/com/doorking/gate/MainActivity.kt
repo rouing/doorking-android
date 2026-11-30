@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
+import android.os.Trace
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.ReportDrawn
 import androidx.activity.compose.setContent
@@ -55,6 +56,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.doorking.gate.core.auth.BiometricKeyManager
 import com.doorking.gate.core.auth.BiometricUnlockManager
@@ -92,228 +94,257 @@ class MainActivity : FragmentActivity() {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-
-        val app = application as DoorkingApp
-        val startupCrash = app.startupCrash
-        if (startupCrash != null) {
-            CrashStore.showInlineCrashView(this, startupCrash, serverUrl = null) { recreate() }
-            return
-        }
-
-        handleSsoCallbackIntent(app, intent)
-
+        Trace.beginSection("Doorking:MainActivity.onCreate")
         try {
-            enableEdgeToEdge()
-            val container = app.container
-            val updateController = PlayInAppUpdateController(this, inAppUpdateLauncher).also {
-                playUpdateController = it
+            super.onCreate(savedInstanceState)
+
+            val app = application as DoorkingApp
+            val startupCrash = app.startupCrash
+            if (startupCrash != null) {
+                CrashStore.showInlineCrashView(this, startupCrash, serverUrl = null) { recreate() }
+                return
             }
-            setContent {
-                val authState by container.sessionStorage.state.collectAsStateWithLifecycle()
-                val updateReady by updateController.updateReadyToInstall.collectAsStateWithLifecycle()
-                val isUnlocked by biometricUnlocked.collectAsStateWithLifecycle()
-                val currentResumeTick by resumeTick.collectAsStateWithLifecycle()
-                val scope = rememberCoroutineScope()
-                var pendingApprovals by remember { mutableStateOf<List<PendingPasskeyApprovalDto>>(emptyList()) }
-                var approvalToast by remember { mutableStateOf<String?>(null) }
 
-                // Check for a saved crash trace off the main thread so startup never blocks on disk I/O.
-                LaunchedEffect(Unit) {
-                    val previousCrash = withContext(Dispatchers.IO) { CrashStore.read(this@MainActivity) }
-                    if (previousCrash != null && !isFinishing && !isDestroyed) {
-                        val loaded = container.sessionStorage.awaitLoaded()
-                        CrashStore.showInlineCrashView(
-                            activity = this@MainActivity,
-                            trace = previousCrash,
-                            serverUrl = loaded.serverUrl,
-                        ) { recreate() }
-                    }
-                }
+            handleSsoCallbackIntent(app, intent)
 
-                val darkTheme = when (authState.themeMode) {
-                    ThemeMode.SYSTEM -> isSystemInDarkTheme()
-                    ThemeMode.LIGHT -> false
-                    ThemeMode.DARK -> true
-                }
-                SideEffect(darkTheme) {
-                    enableEdgeToEdge(
-                        statusBarStyle = SystemBarStyle.auto(
-                            lightScrim = Color.TRANSPARENT,
-                            darkScrim = Color.TRANSPARENT,
-                            detectDarkMode = { darkTheme },
-                        ),
-                        navigationBarStyle = SystemBarStyle.auto(
-                            lightScrim = Color.argb(0xe6, 0xFF, 0xFF, 0xFF),
-                            darkScrim = Color.argb(0x80, 0x1b, 0x1b, 0x1b),
-                            detectDarkMode = { darkTheme },
-                        ),
-                    )
-                }
+            try {
+                enableEdgeToEdge()
+                val container = app.container
+                setContent {
+                    val authState by container.sessionStorage.state.collectAsStateWithLifecycle()
+                    var updateController by remember { mutableStateOf<PlayInAppUpdateController?>(null) }
+                    val emptyUpdateReady = remember { MutableStateFlow(false) }
+                    val updateReady by (updateController?.updateReadyToInstall ?: emptyUpdateReady)
+                        .collectAsStateWithLifecycle()
+                    val isUnlocked by biometricUnlocked.collectAsStateWithLifecycle()
+                    val scope = rememberCoroutineScope()
+                    var pendingApprovals by remember { mutableStateOf<List<PendingPasskeyApprovalDto>>(emptyList()) }
+                    var approvalToast by remember { mutableStateOf<String?>(null) }
 
-                // Only mark unlocked once DataStore has loaded; prevents cold-start race where initial
-                // empty StoredAuthState(loaded = false) would prematurely unlock before reading prefs.
-                val hasSession = !authState.sessionToken.isNullOrBlank()
-                SideEffect(authState.loaded, hasSession, authState.biometricLockEnabled) {
-                    if (authState.loaded && (!hasSession || !authState.biometricLockEnabled) && !biometricUnlocked.value) {
-                        biometricUnlocked.value = true
-                    }
-                }
-
-                val locked = shouldRequireBiometricUnlock(
-                    loaded = authState.loaded,
-                    hasSession = hasSession,
-                    biometricLockEnabled = authState.biometricLockEnabled,
-                    alreadyUnlocked = isUnlocked,
-                )
-
-                suspend fun fetchPendingApprovals(prioritizeId: String? = null) {
-                    val now = SystemClock.elapsedRealtime()
-                    if (prioritizeId.isNullOrBlank() && lastApprovalFetchMs > 0L &&
-                        now - lastApprovalFetchMs < APPROVAL_FETCH_MIN_INTERVAL_MS
-                    ) {
-                        return
-                    }
-                    lastApprovalFetchMs = now
-                    val list = runCatching { container.api.getPendingPasskeyApprovals().requests }
-                        .getOrNull() ?: return
-                    pendingApprovals = if (!prioritizeId.isNullOrBlank()) {
-                        val hit = list.firstOrNull { it.id == prioritizeId }
-                        if (hit != null) listOf(hit) + list.filterNot { it.id == prioritizeId } else list
-                    } else {
-                        list
-                    }
-                }
-
-                if (hasSession && !locked) {
-                    LaunchedEffect(currentResumeTick) {
-                        fetchPendingApprovals()
-                    }
-
+                    // Check for a saved crash trace off the main thread so startup never blocks on disk I/O.
                     LaunchedEffect(Unit) {
-                        container.passkeyApprovalRequests.collect { reqId ->
-                            fetchPendingApprovals(prioritizeId = reqId)
-                            container.passkeyApprovalRequests.resetReplayCache()
+                        val previousCrash = withContext(Dispatchers.IO) { CrashStore.read(this@MainActivity) }
+                        if (previousCrash != null && !isFinishing && !isDestroyed) {
+                            val loaded = container.sessionStorage.awaitLoaded()
+                            CrashStore.showInlineCrashView(
+                                activity = this@MainActivity,
+                                trace = previousCrash,
+                                serverUrl = loaded.serverUrl,
+                            ) { recreate() }
                         }
                     }
-                } else if (pendingApprovals.isNotEmpty()) {
-                    SideEffect(hasSession, locked) {
-                        pendingApprovals = emptyList()
-                    }
-                }
 
-                if (approvalToast != null) {
-                    LaunchedEffect(approvalToast) {
-                        delay(3_500L)
-                        approvalToast = null
+                    // Defer Play Core in-app update controller creation & Binder IPC until after first frame.
+                    if (authState.loaded) {
+                        LaunchedEffect(Unit) {
+                            val controller = playUpdateController
+                                ?: PlayInAppUpdateController(this@MainActivity, inAppUpdateLauncher).also {
+                                    playUpdateController = it
+                                }
+                            updateController = controller
+                            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                                controller.onStart()
+                                checkedUpdateInOnStart = true
+                            }
+                        }
                     }
-                }
 
-                DoorkingTheme(darkTheme = darkTheme) {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        if (!authState.loaded) {
-                            Surface(
-                                modifier = Modifier.fillMaxSize(),
-                                color = MaterialTheme.colorScheme.surface,
-                            ) {}
-                        } else if (locked) {
-                            BiometricLockOverlay(
-                                activity = this@MainActivity,
-                                onUnlocked = { biometricUnlocked.value = true },
-                                onSignOut = {
-                                    scope.launch {
-                                        runCatching {
-                                            FirebaseHelper.unregisterCurrentDevice(
-                                                this@MainActivity,
-                                                container.api,
-                                                container.sessionStorage,
-                                            )
-                                        }
-                                        runCatching { container.api.signOut() }
-                                        container.sessionStorage.clearSessionToken()
-                                        container.authEvents.emit(AuthEvent.SessionExpired)
-                                        biometricUnlocked.value = true
-                                    }
-                                },
-                            )
+                    val darkTheme = when (authState.themeMode) {
+                        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                        ThemeMode.LIGHT -> false
+                        ThemeMode.DARK -> true
+                    }
+                    SideEffect(darkTheme) {
+                        enableEdgeToEdge(
+                            statusBarStyle = SystemBarStyle.auto(
+                                lightScrim = Color.TRANSPARENT,
+                                darkScrim = Color.TRANSPARENT,
+                                detectDarkMode = { darkTheme },
+                            ),
+                            navigationBarStyle = SystemBarStyle.auto(
+                                lightScrim = Color.argb(0xe6, 0xFF, 0xFF, 0xFF),
+                                darkScrim = Color.argb(0x80, 0x1b, 0x1b, 0x1b),
+                                detectDarkMode = { darkTheme },
+                            ),
+                        )
+                    }
+
+                    // Only mark unlocked once DataStore has loaded; prevents cold-start race where initial
+                    // empty StoredAuthState(loaded = false) would prematurely unlock before reading prefs.
+                    val hasSession = !authState.sessionToken.isNullOrBlank()
+                    SideEffect(authState.loaded, hasSession, authState.biometricLockEnabled) {
+                        if (authState.loaded && (!hasSession || !authState.biometricLockEnabled) && !biometricUnlocked.value) {
+                            biometricUnlocked.value = true
+                        }
+                    }
+
+                    val locked = shouldRequireBiometricUnlock(
+                        loaded = authState.loaded,
+                        hasSession = hasSession,
+                        biometricLockEnabled = authState.biometricLockEnabled,
+                        alreadyUnlocked = isUnlocked,
+                    )
+
+                    suspend fun fetchPendingApprovals(prioritizeId: String? = null) {
+                        val now = SystemClock.elapsedRealtime()
+                        val minIntervalMs = if (prioritizeId.isNullOrBlank()) {
+                            APPROVAL_FETCH_MIN_INTERVAL_MS
                         } else {
-                            DoorkingNavRoot(container = container)
-                            val activeApproval = pendingApprovals.firstOrNull()
-                            if (activeApproval != null && hasSession) {
-                                PasskeyApprovalDialog(
+                            APPROVAL_PRIORITY_FETCH_MIN_INTERVAL_MS
+                        }
+                        if (lastApprovalFetchMs > 0L && now - lastApprovalFetchMs < minIntervalMs) {
+                            return
+                        }
+                        lastApprovalFetchMs = now
+                        val list = runCatching { container.api.getPendingPasskeyApprovals().requests }
+                            .getOrNull() ?: return
+                        pendingApprovals = if (!prioritizeId.isNullOrBlank()) {
+                            val hit = list.firstOrNull { it.id == prioritizeId }
+                            if (hit != null) listOf(hit) + list.filterNot { it.id == prioritizeId } else list
+                        } else {
+                            list
+                        }
+                    }
+
+                    if (hasSession && !locked) {
+                        LaunchedEffect(Unit) {
+                            launch {
+                                container.passkeyApprovalRequests.collect { reqId ->
+                                    fetchPendingApprovals(prioritizeId = reqId)
+                                    container.passkeyApprovalRequests.resetReplayCache()
+                                }
+                            }
+                            var firstTick = true
+                            resumeTick.collect {
+                                if (firstTick) {
+                                    firstTick = false
+                                    delay(500L)
+                                }
+                                fetchPendingApprovals()
+                            }
+                        }
+                    } else if (pendingApprovals.isNotEmpty()) {
+                        SideEffect(hasSession, locked) {
+                            pendingApprovals = emptyList()
+                        }
+                    }
+
+                    if (approvalToast != null) {
+                        LaunchedEffect(approvalToast) {
+                            delay(3_500L)
+                            approvalToast = null
+                        }
+                    }
+
+                    DoorkingTheme(darkTheme = darkTheme) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            if (!authState.loaded) {
+                                Surface(
+                                    modifier = Modifier.fillMaxSize(),
+                                    color = MaterialTheme.colorScheme.surface,
+                                ) {}
+                            } else if (locked) {
+                                BiometricLockOverlay(
                                     activity = this@MainActivity,
-                                    request = activeApproval,
-                                    biometricKeyId = authState.biometricKeyId,
-                                    onRespond = { body ->
-                                        val res = container.api.respondPasskeyApproval(activeApproval.id, body)
-                                        if (!res.isSuccessful) {
-                                            val raw = res.errorBody()?.string().orEmpty()
-                                            val parsed = runCatching {
-                                                ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw)
-                                            }.getOrNull()
-                                            val msg = parsed?.error?.takeIf { it.isNotBlank() }
-                                                ?: "Request failed (HTTP ${res.code()})"
-                                            if (res.code() == 404 || res.code() == 410) {
-                                                pendingApprovals = pendingApprovals.filterNot { it.id == activeApproval.id }
+                                    onUnlocked = { biometricUnlocked.value = true },
+                                    onSignOut = {
+                                        scope.launch {
+                                            runCatching {
+                                                FirebaseHelper.unregisterCurrentDevice(
+                                                    this@MainActivity,
+                                                    container.api,
+                                                    container.sessionStorage,
+                                                )
                                             }
-                                            error(msg)
+                                            runCatching { container.api.signOut() }
+                                            container.sessionStorage.clearSessionToken()
+                                            container.authEvents.emit(AuthEvent.SessionExpired)
+                                            biometricUnlocked.value = true
                                         }
-                                        val tag = "passkey-approval-${activeApproval.id}"
-                                        NotificationManagerCompat.from(this@MainActivity).cancel(tag, tag.hashCode())
-                                        pendingApprovals = pendingApprovals.filterNot { it.id == activeApproval.id }
-                                        approvalToast = if (body.decision == "approve") {
-                                            "Passkey approval sent."
-                                        } else {
-                                            "Passkey request denied."
-                                        }
-                                    },
-                                    onDismissLocal = {
-                                        pendingApprovals = pendingApprovals.filterNot { it.id == activeApproval.id }
                                     },
                                 )
-                            }
-                            if (approvalToast != null) {
-                                Snackbar(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .navigationBarsPadding()
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                ) {
-                                    Text(approvalToast!!)
+                            } else {
+                                DoorkingNavRoot(container = container)
+                                val activeApproval = pendingApprovals.firstOrNull()
+                                if (activeApproval != null && hasSession) {
+                                    PasskeyApprovalDialog(
+                                        activity = this@MainActivity,
+                                        request = activeApproval,
+                                        biometricKeyId = authState.biometricKeyId,
+                                        onRespond = { body ->
+                                            val res = container.api.respondPasskeyApproval(activeApproval.id, body)
+                                            if (!res.isSuccessful) {
+                                                val raw = res.errorBody()?.string().orEmpty()
+                                                val parsed = runCatching {
+                                                    ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw)
+                                                }.getOrNull()
+                                                val msg = parsed?.error?.takeIf { it.isNotBlank() }
+                                                    ?: "Request failed (HTTP ${res.code()})"
+                                                if (res.code() == 404 || res.code() == 410) {
+                                                    pendingApprovals = pendingApprovals.filterNot { it.id == activeApproval.id }
+                                                }
+                                                error(msg)
+                                            }
+                                            val tag = "passkey-approval-${activeApproval.id}"
+                                            NotificationManagerCompat.from(this@MainActivity).cancel(tag, tag.hashCode())
+                                            pendingApprovals = pendingApprovals.filterNot { it.id == activeApproval.id }
+                                            approvalToast = if (body.decision == "approve") {
+                                                "Passkey approval sent."
+                                            } else {
+                                                "Passkey request denied."
+                                            }
+                                        },
+                                        onDismissLocal = {
+                                            pendingApprovals = pendingApprovals.filterNot { it.id == activeApproval.id }
+                                        },
+                                    )
                                 }
-                            }
-                            if (updateReady) {
-                                Snackbar(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .navigationBarsPadding()
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                    action = {
-                                        TextButton(
-                                            onClick = { updateController.completeUpdate() },
-                                            colors = ButtonDefaults.textButtonColors(
-                                                contentColor = MaterialTheme.colorScheme.inversePrimary,
-                                            ),
-                                        ) {
-                                            Text("Restart")
-                                        }
-                                    },
-                                    dismissAction = {
-                                        IconButton(onClick = { updateController.dismissReadyBanner() }) {
-                                            Icon(Icons.Rounded.Close, contentDescription = "Dismiss update banner")
-                                        }
-                                    },
-                                ) {
-                                    Text("Update downloaded — restart to install")
+                                if (approvalToast != null) {
+                                    Snackbar(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .navigationBarsPadding()
+                                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    ) {
+                                        Text(approvalToast!!)
+                                    }
+                                }
+                                val activeUpdateController = updateController
+                                if (updateReady && activeUpdateController != null) {
+                                    Snackbar(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .navigationBarsPadding()
+                                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                                        action = {
+                                            TextButton(
+                                                onClick = { activeUpdateController.completeUpdate() },
+                                                colors = ButtonDefaults.textButtonColors(
+                                                    contentColor = MaterialTheme.colorScheme.inversePrimary,
+                                                ),
+                                            ) {
+                                                Text("Restart")
+                                            }
+                                        },
+                                        dismissAction = {
+                                            IconButton(onClick = { activeUpdateController.dismissReadyBanner() }) {
+                                                Icon(Icons.Rounded.Close, contentDescription = "Dismiss update banner")
+                                            }
+                                        },
+                                    ) {
+                                        Text("Update downloaded — restart to install")
+                                    }
                                 }
                             }
                         }
                     }
                 }
+            } catch (t: Throwable) {
+                val trace = CrashStore.record(this, Thread.currentThread().name, t)
+                CrashStore.showInlineCrashView(this, trace, serverUrl = null) { recreate() }
             }
-        } catch (t: Throwable) {
-            val trace = CrashStore.record(this, Thread.currentThread().name, t)
-            CrashStore.showInlineCrashView(this, trace, serverUrl = null) { recreate() }
+        } finally {
+            Trace.endSection()
         }
     }
 
@@ -336,8 +367,11 @@ class MainActivity : FragmentActivity() {
                 biometricUnlocked.value = false
             }
         }
-        playUpdateController?.onStart()
-        checkedUpdateInOnStart = true
+        val controller = playUpdateController
+        if (controller != null) {
+            controller.onStart()
+            checkedUpdateInOnStart = true
+        }
     }
 
     override fun onResume() {
@@ -391,6 +425,7 @@ class MainActivity : FragmentActivity() {
 
     private companion object {
         const val APPROVAL_FETCH_MIN_INTERVAL_MS = 15_000L
+        const val APPROVAL_PRIORITY_FETCH_MIN_INTERVAL_MS = 3_000L
         val APPROVAL_REQUEST_ID_RE = Regex("^[A-Za-z0-9_-]{8,128}$")
     }
 }
@@ -561,8 +596,7 @@ private fun BiometricLockOverlay(
     var promptTrigger by remember { mutableIntStateOf(0) }
     val currentOnUnlocked by rememberUpdatedState(onUnlocked)
 
-    LaunchedEffect(promptTrigger) {
-        error = null
+    SideEffect(promptTrigger) {
         BiometricUnlockManager.authenticate(
             activity = activity,
             onSuccess = { currentOnUnlocked() },
@@ -605,7 +639,10 @@ private fun BiometricLockOverlay(
             }
             Spacer(Modifier.height(24.dp))
             Button(
-                onClick = { promptTrigger++ },
+                onClick = {
+                    error = null
+                    promptTrigger++
+                },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(Icons.Rounded.Fingerprint, contentDescription = null)

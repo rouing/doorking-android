@@ -8,6 +8,7 @@ import com.doorking.gate.core.network.GateStreamEvent
 import com.doorking.gate.core.network.JobDto
 import com.doorking.gate.core.network.PortalStatusReply
 import com.doorking.gate.core.network.ResidentRowDto
+import com.doorking.gate.core.network.SseHttpException
 import com.doorking.gate.core.network.TransactionRowDto
 import com.doorking.gate.fakes.FakeSessionStorage
 import kotlinx.coroutines.Dispatchers
@@ -253,6 +254,7 @@ class StaffGateViewModelTest {
         )
 
         val vm = StaffGateViewModel("2145550100", api, storage, pollIntervalMs = 15L, snapPollIntervalMs = 15L).also { activeViewModels += it }
+        vm.setActive(true)
         withTimeout(5_000) { vm.uiState.first { !it.loading && it.job?.state == "running" } }
 
         vm.setActive(false)
@@ -466,6 +468,11 @@ class StaffGateViewModelTest {
         ).also { activeViewModels += it }
 
         withTimeout(5_000) { vm.uiState.first { !it.loading } }
+        // SSE must NOT open eagerly in init before setActive(true).
+        delay(50L)
+        assertFalse(sseSubscribed.get())
+
+        vm.setActive(true)
         withTimeout(5_000) {
             while (!sseSubscribed.get()) delay(10L)
         }
@@ -553,9 +560,134 @@ class StaffGateViewModelTest {
             pollIntervalMs = 20L,
             sseReconnectBaseMs = 5_000L,
         ).also { activeViewModels += it }
+        vm.setActive(true)
 
         val completed = withTimeout(5_000) { vm.uiState.first { !it.loading && it.job?.state == "done" } }
         assertEquals("done", completed.job?.state)
         assertTrue(jobCalls.get() >= 3)
+    }
+
+    @Test
+    fun sseStopsImmediatelyOn404AndCapsFastDisconnects() = runBlocking {
+        val jobCalls = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/gates/2145550100/residents" -> json(
+                    200,
+                    """{"rows":[],"cache":{"exists":true,"edited":false,"conflicts":[]}}""",
+                )
+                request.path!!.startsWith("/api/gates/2145550100/data") -> json(
+                    200,
+                    """{"transactions":{"updated":"2026-11-24T12:00:00Z","rows":[],"next":null}}""",
+                )
+                request.path == "/api/gates/2145550100/prefs" -> json(200, """{}""")
+                request.path == "/api/gates/2145550100/cameras" -> json(200, """{"settings":null}""")
+                request.path == "/api/gates/2145550100/snapshots" -> json(200, """{"snapshots":{}}""")
+                request.path == "/api/gates/2145550100/job" -> {
+                    val n = jobCalls.incrementAndGet()
+                    if (n <= 2) {
+                        json(200, """{"state":"running","what":"residents","log":["Working…"]}""")
+                    } else {
+                        json(200, """{"state":"done","what":"residents","log":["Session Complete: Success"]}""")
+                    }
+                }
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+
+        val sse404Attempts = AtomicInteger(0)
+        val sse404 = object : GateEventStream {
+            override fun streamGateEvents(phone: String): Flow<GateStreamEvent> = flow {
+                sse404Attempts.incrementAndGet()
+                throw SseHttpException(404, "SSE failed (HTTP 404)")
+            }
+
+            override fun streamPortalEvents(phone: String): Flow<PortalStatusReply> = emptyFlow()
+        }
+
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"a".repeat(64)}")
+        val api = ApiClientFactory.createApi(
+            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+            baseUrl = "$baseUrl/",
+        )
+
+        val vm404 = StaffGateViewModel(
+            gatePhone = "2145550100",
+            api = api,
+            sessionStorage = storage,
+            sseClient = sse404,
+            pollIntervalMs = 15L,
+            sseReconnectBaseMs = 10L,
+        ).also { activeViewModels += it }
+        withTimeout(5_000) { vm404.uiState.first { !it.loading } }
+        vm404.setActive(true)
+
+        val done = withTimeout(5_000) { vm404.uiState.first { it.job?.state == "done" } }
+        assertEquals("done", done.job?.state)
+        delay(80L)
+        assertEquals(1, sse404Attempts.get())
+
+        // Fast disconnects (< 3s lifetime) without exception must cap at 5 attempts.
+        val fastAttempts = AtomicInteger(0)
+        val fastClosingSse = object : GateEventStream {
+            override fun streamGateEvents(phone: String): Flow<GateStreamEvent> = flow {
+                fastAttempts.incrementAndGet()
+            }
+
+            override fun streamPortalEvents(phone: String): Flow<PortalStatusReply> = emptyFlow()
+        }
+        val vmFast = StaffGateViewModel(
+            gatePhone = "2145550100",
+            api = api,
+            sessionStorage = storage,
+            sseClient = fastClosingSse,
+            pollIntervalMs = 20L,
+            sseReconnectBaseMs = 5L,
+            clockMs = { 1_000L },
+        ).also { activeViewModels += it }
+        withTimeout(5_000) { vmFast.uiState.first { !it.loading } }
+        vmFast.setActive(true)
+        withTimeout(5_000) {
+            while (fastAttempts.get() < 5) delay(10L)
+        }
+        delay(120L)
+        assertEquals(5, fastAttempts.get())
+    }
+
+    @Test
+    fun hidePortalHoldNoiseIndexesBucketBoundariesMinuteFallbackAndLargeLists() {
+        val boundaryTs = 90_000L * 20_000_000L
+        val boundaryRows = listOf(
+            // Crosses 90s bucket boundary: portal at exact multiple, Hold Begin in bucket-1, Hold End in bucket
+            TransactionRowDto(ts = boundaryTs, minute = "20261124-1200", eventType = "Portal Open", access = "Admit", relay = "Entry", source = "portal"),
+            TransactionRowDto(ts = boundaryTs - 1_000L, minute = "20261124-1159", eventType = "Hold Begin", access = "Hold", relay = "Entry"),
+            TransactionRowDto(ts = boundaryTs + 1_000L, minute = "20261124-1200", eventType = "Hold End", access = "Rels", relay = "Entry"),
+            // Minute-only fallback (ts == 0)
+            TransactionRowDto(ts = 0L, minute = "20261124-1205", eventType = "Portal Open", access = "Admit", relay = "Exit", source = "portal"),
+            TransactionRowDto(ts = 0L, minute = "20261124-1205", eventType = "Hold Begin", access = "Hold", relay = "Exit"),
+            TransactionRowDto(ts = 0L, minute = "20261124-1205", eventType = "Hold End", access = "Rels", relay = "Exit"),
+            // Mismatched relay stays visible
+            TransactionRowDto(ts = boundaryTs, minute = "20261124-1200", eventType = "Hold Begin", access = "Hold", relay = "Exit"),
+            TransactionRowDto(ts = boundaryTs + 1_000L, minute = "20261124-1200", eventType = "Hold End", access = "Rels", relay = "Exit"),
+        )
+        val filteredBoundary = hidePortalHoldNoise(boundaryRows)
+        assertEquals(4, filteredBoundary.size)
+        assertEquals("Portal Open", filteredBoundary[0].eventType)
+        assertEquals("Portal Open", filteredBoundary[1].eventType)
+        assertEquals("Exit", filteredBoundary[2].relay)
+        assertEquals("Exit", filteredBoundary[3].relay)
+
+        // Large list (3,000 rows: 1,000 portal opens + 2,000 matching hold rows)
+        val large = ArrayList<TransactionRowDto>(3_000)
+        for (i in 0 until 1_000) {
+            val t = boundaryTs + i * 300_000L
+            large.add(TransactionRowDto(ts = t, minute = "m$i", eventType = "Portal Open", access = "Admit", relay = "Entry", source = "portal"))
+            large.add(TransactionRowDto(ts = t - 10_000L, minute = "m$i", eventType = "Hold Begin", access = "Hold", relay = "Entry"))
+            large.add(TransactionRowDto(ts = t - 5_000L, minute = "m$i", eventType = "Hold End", access = "Rels", relay = "Entry"))
+        }
+        val filteredLarge = hidePortalHoldNoise(large)
+        assertEquals(1_000, filteredLarge.size)
+        assertTrue(filteredLarge.all { it.eventType == "Portal Open" })
     }
 }

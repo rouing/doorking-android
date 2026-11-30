@@ -9,8 +9,6 @@ Lcom/doorking/gate/DoorkingApp$*;
 HSPLcom/doorking/gate/DoorkingApp$*;->**(**)**
 Lcom/doorking/gate/AppContainer;
 HSPLcom/doorking/gate/AppContainer;->**(**)**
-Lcom/doorking/gate/AppContainer$*;
-HSPLcom/doorking/gate/AppContainer$*;->**(**)**
 Lcom/doorking/gate/MainActivity;
 HSPLcom/doorking/gate/MainActivity;->**(**)**
 Lcom/doorking/gate/MainActivity$*;
@@ -31,8 +29,6 @@ Lcom/doorking/gate/core/auth/StoredAuthState*;
 HSPLcom/doorking/gate/core/auth/StoredAuthState*;->**(**)**
 Lcom/doorking/gate/core/auth/ThemeMode*;
 HSPLcom/doorking/gate/core/auth/ThemeMode*;->**(**)**
-Lcom/doorking/gate/core/auth/CryptoBox*;
-HSPLcom/doorking/gate/core/auth/CryptoBox*;->**(**)**
 Lcom/doorking/gate/core/auth/TokenCipher*;
 HSPLcom/doorking/gate/core/auth/TokenCipher*;->**(**)**
 Lcom/doorking/gate/core/auth/KeystoreTokenCipher*;
@@ -40,16 +36,31 @@ HSPLcom/doorking/gate/core/auth/KeystoreTokenCipher*;->**(**)**
 
 # Cold-start theming & navigation
 Lcom/doorking/gate/core/ui/theme/**;
-HSPLcom/doorking/gate/core/ui/theme/**->**(**)**
-Lcom/doorking/gate/navigation/**;
-HSPLcom/doorking/gate/navigation/**->**(**)**
+HSPLcom/doorking/gate/core/ui/theme/**;->**(**)**
+Lcom/doorking/gate/navigation/AppRoute$Splash;
+HSPLcom/doorking/gate/navigation/AppRoute$Splash;->**(**)**
+Lcom/doorking/gate/navigation/BootstrapState*;
+HSPLcom/doorking/gate/navigation/BootstrapState*;->**(**)**
+Lcom/doorking/gate/navigation/SessionBootstrapViewModel;
+HSPLcom/doorking/gate/navigation/SessionBootstrapViewModel;->**(**)**
+Lcom/doorking/gate/navigation/AppNavigationKt;
+HSPLcom/doorking/gate/navigation/AppNavigationKt;->**(**)**
 
 # Post-startup hot paths (no S flag)
-HPLcom/doorking/gate/core/auth/**->**(**)**
-HPLcom/doorking/gate/core/network/**->**(**)**
-HPLcom/doorking/gate/core/ui/components/**->**(**)**
-HPLcom/doorking/gate/feature/auth/**->**(**)**
-HPLcom/doorking/gate/feature/gates/**->**(**)**
-HPLcom/doorking/gate/feature/portal/**->**(**)**
-HPLcom/doorking/gate/feature/staff/**->**(**)**
-HPLcom/doorking/gate/widget/**->**(**)**
+HPLcom/doorking/gate/navigation/**;->**(**)**
+HPLcom/doorking/gate/core/auth/**;->**(**)**
+HPLcom/doorking/gate/core/network/ApiClientFactory*;->**(**)**
+HPLcom/doorking/gate/core/network/DoorkingAuthInterceptor*;->**(**)**
+HPLcom/doorking/gate/core/network/AuthEventBus*;->**(**)**
+HPLcom/doorking/gate/core/network/DoorkingApi*;->**(**)**
+HPLcom/doorking/gate/core/network/GateSseClient*;->**(**)**
+HPLcom/doorking/gate/core/network/SessionResponse*;->**(**)**
+HPLcom/doorking/gate/core/network/PortalStatusReply*;->**(**)**
+HPLcom/doorking/gate/core/network/PortalMeReply*;->**(**)**
+HPLcom/doorking/gate/core/network/BuzzResponse*;->**(**)**
+HPLcom/doorking/gate/core/ui/components/**;->**(**)**
+HPLcom/doorking/gate/feature/auth/**;->**(**)**
+HPLcom/doorking/gate/feature/gates/**;->**(**)**
+HPLcom/doorking/gate/feature/portal/**;->**(**)**
+HPLcom/doorking/gate/feature/staff/**;->**(**)**
+HPLcom/doorking/gate/widget/**;->**(**)**

@@ -64,7 +64,7 @@ class GateQuickWidget : GlanceAppWidget() {
     override val stateDefinition: GlanceStateDefinition<*> = PreferencesGlanceStateDefinition
     override val sizeMode: SizeMode = SizeMode.Exact
     override val previewSizeMode: PreviewSizeMode = SizeMode.Responsive(
-        setOf(DpSize(180.dp, 110.dp), DpSize(250.dp, 110.dp)),
+        setOf(DpSize(110.dp, 80.dp), DpSize(250.dp, 140.dp)),
     )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -232,25 +232,28 @@ private fun GateWidgetContent(
             TinyTileStyle.ACTIVE -> GlanceTheme.colors.onPrimaryContainer
             TinyTileStyle.MUTED -> GlanceTheme.colors.onSurfaceVariant
         }
-        val action = if (!isPreview && snapshot.signedIn && snapshot.canBuzz && snapshot.gatePhone.isNotBlank() && !snapshot.busy) {
-            actionRunCallback<BuzzGateWidgetAction>(
-                actionParametersOf(
-                    BuzzGateWidgetAction.KEY_PHONE to snapshot.gatePhone,
-                    BuzzGateWidgetAction.KEY_RELAY to snapshot.buzzRelay,
-                    BuzzGateWidgetAction.KEY_RELAY_NAME to snapshot.buzzRelayName,
-                    BuzzGateWidgetAction.KEY_UNIT_CODE to snapshot.unitCode.orEmpty(),
-                ),
-            )
-        } else {
-            actionStartActivity<MainActivity>()
+        val action = when {
+            snapshot.busy -> null
+            !isPreview && snapshot.signedIn && snapshot.canBuzz && snapshot.gatePhone.isNotBlank() -> {
+                actionRunCallback<BuzzGateWidgetAction>(
+                    actionParametersOf(
+                        BuzzGateWidgetAction.KEY_PHONE to snapshot.gatePhone,
+                        BuzzGateWidgetAction.KEY_RELAY to snapshot.buzzRelay,
+                        BuzzGateWidgetAction.KEY_RELAY_NAME to snapshot.buzzRelayName,
+                        BuzzGateWidgetAction.KEY_UNIT_CODE to snapshot.unitCode.orEmpty(),
+                    ),
+                )
+            }
+            else -> actionStartActivity<MainActivity>()
         }
+        val tileModifier = GlanceModifier
+            .fillMaxSize()
+            .appWidgetBackground()
+            .background(tileBg)
+            .let { if (action != null) it.clickable(action) else it }
+            .padding(6.dp)
         Column(
-            modifier = GlanceModifier
-                .fillMaxSize()
-                .appWidgetBackground()
-                .background(tileBg)
-                .clickable(action)
-                .padding(6.dp),
+            modifier = tileModifier,
             verticalAlignment = Alignment.Vertical.CenterVertically,
             horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
         ) {

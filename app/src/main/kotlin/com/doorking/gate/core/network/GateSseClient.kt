@@ -17,6 +17,11 @@ import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
+class SseHttpException(
+    val code: Int,
+    message: String,
+) : IOException(message)
+
 data class SseEvent(
     val event: String,
     val data: String,
@@ -34,9 +39,10 @@ interface GateEventStream {
 
 /**
  * Lightweight OkHttp-backed Server-Sent Events client for foreground gate/portal updates.
- * Derives a streaming client from `mediaOkHttpClient` with `readTimeout = 0` so long-lived
- * streams stay open without timing out or contending with interactive API calls, and cancels
- * the underlying OkHttp `Call` immediately when the collecting coroutine is cancelled.
+ * Derives a streaming client from `mediaOkHttpClient` with a bounded 55-second read timeout and
+ * 30-second HTTP/2 ping interval so dead half-open sockets are detected quickly without contending
+ * with interactive API calls, and cancels the underlying OkHttp `Call` immediately when the
+ * collecting coroutine is cancelled.
  */
 class GateSseClient(
     baseClient: OkHttpClient,
@@ -45,7 +51,8 @@ class GateSseClient(
 ) : GateEventStream {
 
     internal val streamingClient: OkHttpClient = baseClient.newBuilder()
-        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .readTimeout(55, TimeUnit.SECONDS)
+        .pingInterval(30, TimeUnit.SECONDS)
         .build()
 
     override fun streamGateEvents(phone: String): Flow<GateStreamEvent> {
@@ -107,7 +114,7 @@ class GateSseClient(
                 val response = call.execute()
                 response.use { res ->
                     if (!res.isSuccessful) {
-                        close(IOException("SSE failed (HTTP ${res.code})"))
+                        close(SseHttpException(res.code, "SSE failed (HTTP ${res.code})"))
                         return@launch
                     }
                     val body = res.body ?: run {
@@ -137,12 +144,15 @@ class GateSseClient(
     }
 }
 
+internal const val MAX_SSE_EVENT_BYTES = 256 * 1024
+
 internal suspend fun parseSseStream(
     reader: BufferedReader,
     onEvent: suspend (SseEvent) -> Unit,
 ) {
     var eventName = ""
     val dataLines = ArrayList<String>(4)
+    var dataBytes = 0
     while (true) {
         val line = reader.readLine() ?: break
         if (line.isEmpty()) {
@@ -153,9 +163,11 @@ internal suspend fun parseSseStream(
                 )
                 eventName = ""
                 dataLines.clear()
+                dataBytes = 0
                 onEvent(event)
             } else {
                 eventName = ""
+                dataBytes = 0
             }
             continue
         }
@@ -173,7 +185,14 @@ internal suspend fun parseSseStream(
         }
         when (field) {
             "event" -> eventName = value
-            "data" -> dataLines.add(value)
+            "data" -> {
+                val lineBytes = value.toByteArray(Charsets.UTF_8).size + if (dataLines.isNotEmpty()) 1 else 0
+                dataBytes += lineBytes
+                if (dataBytes > MAX_SSE_EVENT_BYTES) {
+                    throw IOException("SSE event exceeded maximum size of $MAX_SSE_EVENT_BYTES bytes")
+                }
+                dataLines.add(value)
+            }
         }
     }
 }

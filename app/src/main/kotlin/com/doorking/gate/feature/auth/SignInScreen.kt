@@ -1,6 +1,7 @@
 package com.doorking.gate.feature.auth
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.ReportDrawn
 import androidx.browser.customtabs.CustomTabsClient
@@ -67,7 +68,9 @@ import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.SectionCard
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.navigation.GoogleSsoOutcome
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.net.URI
 
 /**
@@ -89,14 +92,30 @@ fun isValidExternalBrowserUrl(
     return scheme == "https" || (allowLocalHttp && scheme == "http" && isLocal)
 }
 
-fun launchPinnedCustomTab(context: Context, url: String) {
-    val customTabsPkg = CustomTabsClient.getPackageName(context, null)
+private val PREFERRED_CUSTOM_TABS_PACKAGES = listOf(
+    "com.android.chrome",
+    "com.chrome.beta",
+    "com.chrome.dev",
+    "com.sec.android.app.sbrowser",
+    "org.mozilla.firefox",
+    "com.microsoft.emmx",
+    "com.brave.browser",
+)
+
+suspend fun launchPinnedCustomTab(context: Context, url: String) {
+    val trimmed = url.trim()
+    val customTabsPkg = withContext(Dispatchers.IO) {
+        CustomTabsClient.getPackageName(context, PREFERRED_CUSTOM_TABS_PACKAGES)
+    }
     val tabsIntent = CustomTabsIntent.Builder().build().apply {
+        intent.addCategory(Intent.CATEGORY_BROWSABLE)
         if (!customTabsPkg.isNullOrBlank()) {
             intent.setPackage(customTabsPkg)
         }
     }
-    tabsIntent.launchUrl(context, Uri.parse(url))
+    withContext(Dispatchers.Main.immediate) {
+        tabsIntent.launchUrl(context, Uri.parse(trimmed))
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -129,8 +148,8 @@ fun SignInScreen(
     val context = LocalContext.current
 
     // Fetch server capabilities (emailEnabled, SSO providers) on first render.
-    LaunchedEffect(initialServerUrl) {
-        if (serverInfo == null) {
+    if (serverInfo == null) {
+        LaunchedEffect(initialServerUrl) {
             onProbeServer(serverUrl).onSuccess { serverInfo = it }
         }
     }
@@ -398,8 +417,10 @@ fun SignInScreen(
                     if (!isValidExternalBrowserUrl(privacyUrl)) {
                         error = "Privacy Policy requires an HTTPS server URL."
                     } else {
-                        runCatching { launchPinnedCustomTab(context, privacyUrl) }
-                            .onFailure { err -> error = err.message ?: "Could not open Privacy Policy" }
+                        scope.launch {
+                            runCatching { launchPinnedCustomTab(context, privacyUrl) }
+                                .onFailure { err -> error = err.message ?: "Could not open Privacy Policy" }
+                        }
                     }
                 },
                 modifier = Modifier.align(Alignment.CenterHorizontally),

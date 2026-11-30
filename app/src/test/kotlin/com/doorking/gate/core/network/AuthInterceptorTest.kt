@@ -411,4 +411,118 @@ class AuthInterceptorTest {
         assertEquals(403, res.code())
         assertEquals(0, stepUpPrompted)
     }
+
+    @Test
+    fun on401InvokesOnSessionClearedCallback() = runTest {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val token = "dks_${"7".repeat(64)}"
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = token, initialPushOptIn = true)
+        val events = AuthEventBus()
+        var clearedCallbacks = 0
+        val interceptor = DoorkingAuthInterceptor(
+            sessionStorage = storage,
+            authEvents = events,
+            json = ApiClientFactory.json,
+            onSessionCleared = { clearedCallbacks++ },
+        )
+        val client = ApiClientFactory.createOkHttp(storage, events, authInterceptor = interceptor)
+        val api = ApiClientFactory.createApi(client, baseUrl = "$baseUrl/")
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .addHeader("Content-Type", "application/json")
+                .setBody("""{"error":"Session expired"}"""),
+        )
+
+        events.events.test {
+            assertTrue(runCatching { api.listGates() }.isFailure)
+            assertEquals(AuthEvent.SessionExpired, awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+        assertEquals(1, clearedCallbacks)
+        assertNull(storage.currentSessionToken())
+    }
+
+    @Test
+    fun declinedStepUpReturnsReadableReconstructed403WithoutRetrying() = runTest {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val token = "dks_${"8".repeat(64)}"
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = token)
+        val events = AuthEventBus()
+        var prompted = 0
+        val interceptor = DoorkingAuthInterceptor(storage, events, ApiClientFactory.json) {
+            prompted++
+            false
+        }
+        val client = ApiClientFactory.createOkHttp(storage, events, authInterceptor = interceptor)
+        val api = ApiClientFactory.createApi(client, baseUrl = "$baseUrl/")
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(403)
+                .addHeader("Content-Type", "application/json")
+                .setBody("""{"stepUp":true,"hasPasskey":true,"error":"Confirm with passkey"}"""),
+        )
+
+        val res = api.portalBuzz("2145550100", BuzzRequest(relay = 0))
+        assertEquals(403, res.code())
+        assertEquals(1, prompted)
+        assertEquals(1, server.requestCount)
+        val bodyText = res.errorBody()?.string().orEmpty()
+        assertTrue(bodyText.contains("Confirm with passkey"))
+    }
+
+    @Test
+    fun trafficTagsClassifySseAndLiveCameraPathsDistinctly() {
+        assertEquals(
+            DoorkingAuthInterceptor.TAG_SSE,
+            DoorkingAuthInterceptor.tagForPath("/api/gates/2145550100/events"),
+        )
+        assertEquals(
+            DoorkingAuthInterceptor.TAG_SSE,
+            DoorkingAuthInterceptor.tagForPath("/api/portal/gates/2145550100/events"),
+        )
+        assertEquals(
+            DoorkingAuthInterceptor.TAG_LIVE_CAMERA,
+            DoorkingAuthInterceptor.tagForPath("/api/gates/2145550100/cameras/live/1"),
+        )
+        assertEquals(
+            DoorkingAuthInterceptor.TAG_MEDIA,
+            DoorkingAuthInterceptor.tagForPath("/api/gates/2145550100/cameras"),
+        )
+    }
+
+    @Test
+    fun biometricKeyEndpointsListAndDeleteKeys() = runTest {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"a".repeat(64)}")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("Content-Type", "application/json")
+                .setBody("""{"keys":[{"id":"bk-1","keyId":"kid-1","label":"Pixel 9","createdAt":"2026-11-01T00:00:00Z","lastUsedAt":"2026-11-29T12:00:00Z"}]}"""),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("Content-Type", "application/json")
+                .setBody("""{"ok":true}"""),
+        )
+
+        val reply = api.listBiometricKeys()
+        assertEquals(1, reply.keys.size)
+        assertEquals("bk-1", reply.keys[0].id)
+        assertEquals("kid-1", reply.keys[0].keyId)
+        assertEquals("Pixel 9", reply.keys[0].label)
+
+        val delRes = api.deleteBiometricKey("bk-1")
+        assertTrue(delRes.isSuccessful)
+        assertEquals("/api/me/biometric-keys", server.takeRequest().path)
+        val delReq = server.takeRequest()
+        assertEquals("DELETE", delReq.method)
+        assertEquals("/api/me/biometric-keys/bk-1", delReq.path)
+    }
 }

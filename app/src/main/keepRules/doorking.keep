@@ -1,12 +1,12 @@
 # Targeted R8 Full Mode (AGP 9) keep rules for reflectively instantiated AndroidX classes.
 # Note: ListenableWorker, InputMerger, and androidx.startup.Initializer are covered by AAR consumer rules.
 
-# Room / WorkManager internal RoomDatabase subclass no-arg constructor
--keepclassmembers class * extends androidx.room.RoomDatabase {
+# Room / WorkManager internal WorkDatabase_Impl no-arg constructor
+-keepclassmembers class androidx.work.impl.WorkDatabase_Impl {
     public <init>();
 }
 
 # Glance ActionCallback public no-arg constructors (mandated by glance-appwidget-updates-and-memory)
--keep class * implements androidx.glance.appwidget.action.ActionCallback {
+-keep class com.doorking.gate.widget.* implements androidx.glance.appwidget.action.ActionCallback {
     public <init>();
 }

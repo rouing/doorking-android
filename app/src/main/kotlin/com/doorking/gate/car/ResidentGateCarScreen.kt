@@ -35,6 +35,12 @@ import kotlinx.coroutines.withContext
 class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val lockIconCache = HashMap<CarColor, CarIcon>(4)
+    private val refreshIcon: CarIcon by lazy {
+        CarIcon.Builder(
+            IconCompat.createWithResource(carContext, R.drawable.ic_widget_refresh),
+        ).build()
+    }
     private var uiState: CarGateUiState = CarGateUiState.Loading
     private var pollJob: Job? = null
     private var syncJob: Job? = null
@@ -136,9 +142,6 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
                     }
                     listBuilder.addItem(itemBuilder.build())
                 }
-                val refreshIcon = CarIcon.Builder(
-                    IconCompat.createWithResource(carContext, R.drawable.ic_widget_refresh),
-                ).build()
                 val actionStrip = ActionStrip.Builder()
                     .addAction(
                         Action.Builder()
@@ -157,9 +160,9 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
         }
     }
 
-    private fun relayLockIcon(tint: CarColor): CarIcon {
+    private fun relayLockIcon(tint: CarColor): CarIcon = lockIconCache.getOrPut(tint) {
         val icon = IconCompat.createWithResource(carContext, R.drawable.ic_widget_lock)
-        return CarIcon.Builder(icon).setTint(tint).build()
+        CarIcon.Builder(icon).setTint(tint).build()
     }
 
     private fun startPolling() {
@@ -212,9 +215,15 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
                                 val latest = uiState
                                 if (latest is CarGateUiState.Ready && latest.buzzingKey == null) {
                                     val ticked = CarGateRepository.tickLocalCooldown(latest, 1)
-                                    if (ticked != latest) {
+                                    val changedRemaining = latest.relays.zip(ticked.relays)
+                                        .filter { (prev, next) -> prev.cooldownSeconds != next.cooldownSeconds }
+                                        .map { (_, next) -> next.cooldownSeconds }
+                                    val isFirstTick = localCooldownTicks == 0
+                                    if (changedRemaining.isNotEmpty()) {
                                         uiState = ticked
-                                        invalidate()
+                                        if (shouldInvalidateCooldownTick(isFirstTick, changedRemaining)) {
+                                            invalidate()
+                                        }
                                     }
                                     localCooldownTicks++
                                     val cooldownFinished = ticked.relays.none { it.cooldownSeconds > 0 }
@@ -227,7 +236,10 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
 
                             else -> {
                                 localCooldownTicks = 0
-                                delay(IDLE_POLL_MS)
+                                val pushOptIn = (carContext.applicationContext as? DoorkingApp)
+                                    ?.takeIf { it.startupCrash == null }
+                                    ?.container?.sessionStorage?.state?.value?.pushOptIn == true
+                                delay(idlePollIntervalMs(pushOptIn))
                                 val latest = uiState
                                 if (latest is CarGateUiState.Ready && latest.buzzingKey == null) {
                                     idleTicks++
@@ -388,12 +400,25 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
     internal companion object {
         const val COOLDOWN_TICK_MS = 1_000L
         const val COOLDOWN_RESYNC_TICKS = 10
+        const val COOLDOWN_UI_STEP_SECONDS = 5
         const val FAST_POLL_MS = 2_000L
         const val IDLE_POLL_MS = 45_000L
+        const val IDLE_POLL_WITH_PUSH_MS = 120_000L
         const val FULL_REFRESH_EVERY_IDLE_TICKS = 6
         const val ERROR_BACKOFF_BASE_MS = 10_000L
         const val ERROR_BACKOFF_MAX_MS = 60_000L
         const val MAX_POLL_ERRORS = 5
+
+        fun idlePollIntervalMs(pushOptIn: Boolean): Long =
+            if (pushOptIn) IDLE_POLL_WITH_PUSH_MS else IDLE_POLL_MS
+
+        fun shouldInvalidateCooldownTick(
+            isFirstTick: Boolean,
+            remainingSeconds: List<Int>,
+        ): Boolean {
+            if (isFirstTick) return true
+            return remainingSeconds.any { s -> s == 0 || s % COOLDOWN_UI_STEP_SECONDS == 0 }
+        }
 
         fun shouldStopErrorPolling(consecutiveErrors: Int): Boolean =
             consecutiveErrors >= MAX_POLL_ERRORS

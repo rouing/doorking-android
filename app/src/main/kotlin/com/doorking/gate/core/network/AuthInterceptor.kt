@@ -15,6 +15,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import java.util.concurrent.atomic.AtomicBoolean
 
 sealed interface AuthEvent {
@@ -49,6 +50,7 @@ class DoorkingAuthInterceptor(
     private val sessionStorage: SessionStorage,
     private val authEvents: AuthEventBus,
     private val json: Json,
+    private val onSessionCleared: () -> Unit = {},
     @Volatile var stepUpCoordinator: StepUpCoordinator? = null,
 ) : Interceptor {
 
@@ -100,6 +102,7 @@ class DoorkingAuthInterceptor(
                     try {
                         if (sessionStorage.currentSessionToken() != null) {
                             sessionStorage.clearSessionToken()
+                            runCatching { onSessionCleared() }
                             authEvents.emit(AuthEvent.SessionExpired)
                         }
                     } finally {
@@ -119,11 +122,21 @@ class DoorkingAuthInterceptor(
             val coordinator = stepUpCoordinator
             val skipInteractive = noInteractiveStepUp || path in STEP_UP_PATHS
             if (errorBody?.stepUp == true && !skipInteractive && coordinator != null) {
+                if (chain.call().isCanceled()) {
+                    return response
+                }
+                val rawErrorBytes = runCatching {
+                    response.peekBody(MAX_ERROR_PEEK_BYTES).bytes()
+                }.getOrDefault(ByteArray(0))
+                val errorMediaType = response.body?.contentType()
+                response.close()
                 val confirmed = runBlocking { coordinator.confirmStepUp(errorBody) }
-                if (confirmed) {
-                    response.close()
+                if (confirmed && !chain.call().isCanceled()) {
                     return proceedTagged(chain, request, trafficTag)
                 }
+                return response.newBuilder()
+                    .body(rawErrorBytes.toResponseBody(errorMediaType))
+                    .build()
             }
         }
 
@@ -205,10 +218,16 @@ class DoorkingAuthInterceptor(
         internal const val TAG_STAFF = 0x444B03
         internal const val TAG_MEDIA = 0x444B04
         internal const val TAG_ADMIN = 0x444B05
+        internal const val TAG_SSE = 0x444B07
+        internal const val TAG_LIVE_CAMERA = 0x444B08
 
         internal fun tagForPath(path: String): Int {
             val p = path.lowercase()
             return when {
+                p.endsWith("/events") && (p.startsWith("/api/gates/") || p.startsWith("/api/portal/gates/")) -> TAG_SSE
+
+                p.contains("/cameras/live") -> TAG_LIVE_CAMERA
+
                 p.startsWith("/api/session") ||
                     p.startsWith("/api/me") ||
                     p.startsWith("/api/passkey") ||

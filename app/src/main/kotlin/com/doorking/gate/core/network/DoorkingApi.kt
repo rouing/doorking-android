@@ -133,6 +133,12 @@ interface DoorkingApi {
     @POST("api/me/biometric-keys")
     suspend fun registerBiometricKey(@Body body: RegisterBiometricKeyRequest): Response<BiometricKeysReply>
 
+    @GET("api/me/biometric-keys")
+    suspend fun listBiometricKeys(): BiometricKeysReply
+
+    @DELETE("api/me/biometric-keys/{id}")
+    suspend fun deleteBiometricKey(@Path("id") id: String): Response<OkResponse>
+
     @GET("api/me/ai-clients")
     suspend fun listAiClients(): AiClientsReply
 

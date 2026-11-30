@@ -1,5 +1,6 @@
 package com.doorking.gate.widget
 
+import androidx.work.ExistingWorkPolicy
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthEventBus
 import com.doorking.gate.core.network.DoorkingAuthInterceptor
@@ -17,6 +18,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -24,6 +26,7 @@ import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class GateWidgetRepositoryTest {
 
@@ -545,5 +548,138 @@ class GateWidgetRepositoryTest {
             listOf(WidgetRelayEntry(0, "Main Gate"), WidgetRelayEntry(1, "Walk Gate")),
             preview.relays,
         )
+    }
+
+    @Test
+    fun fetchSnapshotFetchesPortalMeAndStatusInParallel() = runBlocking {
+        val bothInFlight = CountDownLatch(2)
+        val ranConcurrently = AtomicBoolean(true)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/session" -> json(
+                    200,
+                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident"}}""",
+                )
+                request.path!!.startsWith("/api/portal/gates/2145550100/me") -> {
+                    bothInFlight.countDown()
+                    if (!bothInFlight.await(3, TimeUnit.SECONDS)) {
+                        ranConcurrently.set(false)
+                        json(504, """{"error":"getPortalStatus did not run in parallel"}""")
+                    } else {
+                        json(
+                            200,
+                            """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge"},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
+                        )
+                    }
+                }
+                request.path == "/api/portal/gates/2145550100/status" -> {
+                    bothInFlight.countDown()
+                    if (!bothInFlight.await(3, TimeUnit.SECONDS)) {
+                        ranConcurrently.set(false)
+                        json(504, """{"error":"getPortalMe did not run in parallel"}""")
+                    } else {
+                        json(200, """{"available":true,"cooldownSeconds":0}""")
+                    }
+                }
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"1".repeat(64)}")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+
+        val snap = GateWidgetRepository.fetchSnapshot(storage, api)
+        assertTrue("getPortalMe and getPortalStatus must run concurrently", ranConcurrently.get())
+        assertEquals(0L, bothInFlight.count)
+        assertTrue(snap.signedIn)
+        assertTrue(snap.canBuzz)
+        assertEquals("Oakridge", snap.gateName)
+        assertEquals("Ready", snap.statusText)
+    }
+
+    @Test
+    fun fetchSnapshotSurvivesPortalStatusErrorWhenMeSucceedsInParallel() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/session" -> json(
+                    200,
+                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident"}}""",
+                )
+                request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
+                    200,
+                    """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge"},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
+                )
+                request.path == "/api/portal/gates/2145550100/status" -> json(
+                    500,
+                    """{"error":"transient error"}""",
+                )
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"2".repeat(64)}")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+
+        val snap = GateWidgetRepository.fetchSnapshot(storage, api)
+        assertTrue(snap.signedIn)
+        assertTrue(snap.canBuzz)
+        assertEquals("Ready", snap.statusText)
+        assertEquals(0, snap.cooldownSeconds)
+    }
+
+    @Test
+    fun resolveSyncQueueSeparatesImmediateSyncFromDelayedCooldownSync() {
+        val (immediateKeepName, immediateKeepPolicy) = GateWidgetUpdater.resolveSyncQueue(
+            delaySeconds = 0L,
+            policy = ExistingWorkPolicy.KEEP,
+        )
+        assertEquals("doorking_widget_sync", immediateKeepName)
+        assertEquals(ExistingWorkPolicy.KEEP, immediateKeepPolicy)
+
+        val (immediateReplaceName, immediateReplacePolicy) = GateWidgetUpdater.resolveSyncQueue(
+            delaySeconds = 0L,
+            policy = ExistingWorkPolicy.REPLACE,
+        )
+        assertEquals("doorking_widget_sync", immediateReplaceName)
+        assertEquals(ExistingWorkPolicy.REPLACE, immediateReplacePolicy)
+
+        val (cooldownName, cooldownPolicy) = GateWidgetUpdater.resolveSyncQueue(
+            delaySeconds = 15L,
+            policy = ExistingWorkPolicy.KEEP,
+        )
+        assertEquals("doorking_widget_cooldown_sync", cooldownName)
+        assertEquals(ExistingWorkPolicy.REPLACE, cooldownPolicy)
+        assertNotEquals(immediateKeepName, cooldownName)
+
+        val (followupName, followupPolicy) = GateWidgetUpdater.resolveSyncQueue(
+            delaySeconds = 5L,
+            policy = ExistingWorkPolicy.APPEND_OR_REPLACE,
+        )
+        assertEquals("doorking_widget_cooldown_sync", followupName)
+        assertEquals(ExistingWorkPolicy.APPEND_OR_REPLACE, followupPolicy)
+    }
+
+    @Test
+    fun buzzInFlightDefersConcurrentSyncAndConsumesDeferredFlagOnce() {
+        GateWidgetUpdater.buzzInFlight.set(false)
+        GateWidgetUpdater.consumeDeferredSync()
+        try {
+            assertFalse(GateWidgetUpdater.shouldDeferSyncForBuzz())
+            assertFalse(GateWidgetUpdater.consumeDeferredSync())
+
+            GateWidgetUpdater.buzzInFlight.set(true)
+            assertTrue(GateWidgetUpdater.shouldDeferSyncForBuzz())
+            assertTrue(GateWidgetUpdater.shouldDeferSyncForBuzz())
+
+            GateWidgetUpdater.buzzInFlight.set(false)
+            assertFalse(GateWidgetUpdater.shouldDeferSyncForBuzz())
+            assertTrue("Deferred sync must be consumed after buzz finishes", GateWidgetUpdater.consumeDeferredSync())
+            assertFalse("Deferred sync flag must clear once consumed", GateWidgetUpdater.consumeDeferredSync())
+        } finally {
+            GateWidgetUpdater.buzzInFlight.set(false)
+            GateWidgetUpdater.consumeDeferredSync()
+        }
     }
 }

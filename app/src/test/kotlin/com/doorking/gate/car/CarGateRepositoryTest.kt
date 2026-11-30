@@ -399,9 +399,19 @@ class CarGateRepositoryTest {
     @Test
     fun carScreenUsesReducedIdlePollingAndCapsErrorRetries() {
         assertEquals(45_000L, ResidentGateCarScreen.IDLE_POLL_MS)
+        assertEquals(120_000L, ResidentGateCarScreen.IDLE_POLL_WITH_PUSH_MS)
+        assertEquals(45_000L, ResidentGateCarScreen.idlePollIntervalMs(pushOptIn = false))
+        assertEquals(120_000L, ResidentGateCarScreen.idlePollIntervalMs(pushOptIn = true))
         assertEquals(5, ResidentGateCarScreen.MAX_POLL_ERRORS)
         assertFalse(ResidentGateCarScreen.shouldStopErrorPolling(0))
         assertFalse(ResidentGateCarScreen.shouldStopErrorPolling(4))
         assertTrue(ResidentGateCarScreen.shouldStopErrorPolling(5))
+
+        // Cooldown UI invalidation fires on first tick, 5-second boundaries, and 0s completion only.
+        assertTrue(ResidentGateCarScreen.shouldInvalidateCooldownTick(isFirstTick = true, remainingSeconds = listOf(19)))
+        assertFalse(ResidentGateCarScreen.shouldInvalidateCooldownTick(isFirstTick = false, remainingSeconds = listOf(19)))
+        assertFalse(ResidentGateCarScreen.shouldInvalidateCooldownTick(isFirstTick = false, remainingSeconds = listOf(16)))
+        assertTrue(ResidentGateCarScreen.shouldInvalidateCooldownTick(isFirstTick = false, remainingSeconds = listOf(15)))
+        assertTrue(ResidentGateCarScreen.shouldInvalidateCooldownTick(isFirstTick = false, remainingSeconds = listOf(0)))
     }
 }

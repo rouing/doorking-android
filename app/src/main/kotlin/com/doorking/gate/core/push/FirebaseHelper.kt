@@ -54,32 +54,36 @@ object FirebaseHelper {
         manager.createNotificationChannel(channel)
     }
 
-    fun enablePushAutoInit(context: Context) {
-        if (!isAvailable(context)) return
-        runCatching {
-            FirebaseMessaging.getInstance().isAutoInitEnabled = true
-        }.onFailure { err ->
-            Log.d(TAG, "FCM auto-init enable skipped: ${err.message}")
+    suspend fun enablePushAutoInit(context: Context) {
+        withContext(Dispatchers.IO) {
+            if (!isAvailable(context)) return@withContext
+            runCatching {
+                FirebaseMessaging.getInstance().isAutoInitEnabled = true
+            }.onFailure { err ->
+                Log.d(TAG, "FCM auto-init enable skipped: ${err.message}")
+            }
         }
     }
 
-    fun setCrashlyticsOptIn(context: Context, enabled: Boolean) {
+    suspend fun setCrashlyticsOptIn(context: Context, enabled: Boolean) {
         val effective = enabled && !BuildConfig.DEBUG
         crashlyticsOptedIn = effective
-        if (!isAvailable(context)) return
-        runCatching {
-            val crashlytics = FirebaseCrashlytics.getInstance()
-            crashlytics.isCrashlyticsCollectionEnabled = effective
-            if (effective) {
-                crashlytics.setCustomKey("app_version", BuildConfig.VERSION_NAME)
-                crashlytics.setCustomKey("version_code", BuildConfig.VERSION_CODE)
+        withContext(Dispatchers.IO) {
+            if (!isAvailable(context)) return@withContext
+            runCatching {
+                val crashlytics = FirebaseCrashlytics.getInstance()
+                crashlytics.isCrashlyticsCollectionEnabled = effective
+                if (effective) {
+                    crashlytics.setCustomKey("app_version", BuildConfig.VERSION_NAME)
+                    crashlytics.setCustomKey("version_code", BuildConfig.VERSION_CODE)
+                }
+            }.onFailure { err ->
+                Log.d(TAG, "Crashlytics opt-in update skipped: ${err.message}")
             }
-        }.onFailure { err ->
-            Log.d(TAG, "Crashlytics opt-in update skipped: ${err.message}")
         }
     }
 
-    fun configureCrashlytics(context: Context, enabled: Boolean = false) {
+    suspend fun configureCrashlytics(context: Context, enabled: Boolean = false) {
         setCrashlyticsOptIn(context, enabled)
     }
 
@@ -130,8 +134,16 @@ object FirebaseHelper {
         if (stored.sessionToken.isNullOrBlank()) return false
         enablePushAutoInit(context)
         val fcmToken = fetchFcmToken(context) ?: return false
+        val label = defaultDeviceLabel()
         return runCatching {
-            val res = api.registerFcmToken(RegisterFcmRequest(token = fcmToken, label = defaultDeviceLabel()))
+            val res = api.registerFcmToken(RegisterFcmRequest(token = fcmToken, label = label))
+            if (res.isSuccessful) {
+                val registeredId = res.body()?.tokens?.firstOrNull { it.label == label }?.id
+                    ?: res.body()?.tokens?.firstOrNull()?.id
+                if (registeredId != null) {
+                    sessionStorage.setFcmTokenId(registeredId)
+                }
+            }
             res.isSuccessful
         }.getOrDefault(false)
     }
@@ -147,10 +159,13 @@ object FirebaseHelper {
         sessionStorage: SessionStorage? = null,
     ) {
         if (!isAvailable(context)) return
-        val optedIn = sessionStorage?.awaitLoaded()?.pushOptIn == true
-        val autoInitEnabled = runCatching {
-            FirebaseMessaging.getInstance().isAutoInitEnabled
-        }.getOrDefault(false)
+        val stored = sessionStorage?.awaitLoaded()
+        val optedIn = stored?.pushOptIn == true
+        val autoInitEnabled = withContext(Dispatchers.IO) {
+            runCatching {
+                FirebaseMessaging.getInstance().isAutoInitEnabled
+            }.getOrDefault(false)
+        }
         if (!optedIn && !autoInitEnabled) return
 
         val fcmToken = fetchFcmToken(context)
@@ -158,7 +173,15 @@ object FirebaseHelper {
             runCatching {
                 api.unregisterFcmToken(UnregisterFcmRequest(token = fcmToken))
             }
+        } else {
+            val savedId = stored?.fcmTokenId?.takeIf { it.isNotBlank() }
+            if (savedId != null) {
+                runCatching {
+                    api.unregisterFcmToken(UnregisterFcmRequest(id = savedId))
+                }
+            }
         }
+        sessionStorage?.setFcmTokenId(null)
         deleteFcmTokenAndDisableAutoInit(context)
     }
 
@@ -171,6 +194,7 @@ object FirebaseHelper {
         sessionStorage: SessionStorage,
     ) {
         sessionStorage.setPushOptIn(false)
+        sessionStorage.setFcmTokenId(null)
         deleteFcmTokenAndDisableAutoInit(context)
     }
 

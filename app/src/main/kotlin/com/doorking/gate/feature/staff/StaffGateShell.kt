@@ -652,6 +652,7 @@ fun StaffGateShell(
                     canEdit = canEdit,
                     editingTarget = editingResident,
                     showAddSheet = showAddResident,
+                    preFilteredRows = rowsForTab,
                     serverUrl = vm.serverUrl(),
                     gatePhone = gatePhone,
                     okHttpClient = container.mediaOkHttpClient,

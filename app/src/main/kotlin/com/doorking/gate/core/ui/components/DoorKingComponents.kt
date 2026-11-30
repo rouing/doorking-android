@@ -17,7 +17,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.delete
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
@@ -778,8 +780,27 @@ fun PasswordOutlinedField(
     val isVisible = visible ?: localVisible
     val latestValue by rememberUpdatedState(value)
     val latestOnValueChange by rememberUpdatedState(onValueChange)
-    val latestDigitsOnly by rememberUpdatedState(digitsOnly)
-    val latestMaxLength by rememberUpdatedState(maxLength)
+    val inputTransformation = remember(digitsOnly, maxLength) {
+        if (!digitsOnly && maxLength == null) {
+            null
+        } else {
+            InputTransformation {
+                if (digitsOnly) {
+                    val text = asCharSequence()
+                    var i = text.length - 1
+                    while (i >= 0) {
+                        if (!text[i].isDigit()) {
+                            delete(i, i + 1)
+                        }
+                        i--
+                    }
+                }
+                if (maxLength != null && length > maxLength) {
+                    delete(maxLength, length)
+                }
+            }
+        }
+    }
 
     SideEffect(value) {
         if (state.text.toString() != value) {
@@ -788,14 +809,8 @@ fun PasswordOutlinedField(
     }
     LaunchedEffect(state) {
         snapshotFlow { state.text.toString() }.collect { current ->
-            val filtered = if (latestDigitsOnly) current.filter(Char::isDigit) else current
-            val maxLen = latestMaxLength
-            val capped = if (maxLen != null) filtered.take(maxLen) else filtered
-            if (capped != current) {
-                state.setTextAndPlaceCursorAtEnd(capped)
-            }
-            if (capped != latestValue) {
-                latestOnValueChange(capped)
+            if (current != latestValue) {
+                latestOnValueChange(current)
             }
         }
     }
@@ -804,6 +819,7 @@ fun PasswordOutlinedField(
         state = state,
         enabled = enabled,
         label = { Text(label) },
+        inputTransformation = inputTransformation,
         textObfuscationMode = if (isVisible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
         keyboardOptions = KeyboardOptions(
             keyboardType = if (digitsOnly) KeyboardType.NumberPassword else KeyboardType.Password,

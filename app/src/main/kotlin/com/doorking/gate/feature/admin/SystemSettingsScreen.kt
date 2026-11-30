@@ -290,6 +290,7 @@ fun SystemSettingsScreen(
     val gateRelays = remember(prefs.tracker) { openableRelayIndices(prefs.tracker) }
 
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     suspend fun refreshPrefs() {
         safeSystemCall { api.getPrefs(gatePhone) }?.let { loaded ->
@@ -703,7 +704,8 @@ fun SystemSettingsScreen(
                 // 4. Login Audit Log
                 item(key = "audit", contentType = "section_audit") {
                     CollapsibleSection("Login Audit Log (${audit.size})", openAudit, { openAudit = !openAudit }) {
-                        audit.take(25).forEach { e ->
+                        val recentAudit = remember(audit) { audit.take(25) }
+                        recentAudit.forEach { e ->
                             val tone = when (e.outcome) {
                                 "success" -> PillTone.Success
                                 "failed", "rate_limited" -> PillTone.Error
@@ -735,6 +737,7 @@ fun SystemSettingsScreen(
                         ApiKeysSectionContent(
                             gatePhone = gatePhone,
                             api = api,
+                            context = context,
                             apiKeys = apiKeys,
                             createdKey = createdKey,
                             onCreatedKeyChange = { createdKey = it },
@@ -1002,6 +1005,7 @@ private fun GateUsersSectionContent(
 private fun ApiKeysSectionContent(
     gatePhone: String,
     api: DoorkingApi,
+    context: Context,
     apiKeys: List<ApiKeyInfoDto>,
     createdKey: Pair<String, String>?,
     onCreatedKeyChange: (Pair<String, String>?) -> Unit,
@@ -1014,7 +1018,6 @@ private fun ApiKeysSectionContent(
     var keyRole by remember(gatePhone) { mutableStateOf("readonly") }
     var keyScopePreset by remember(gatePhone) { mutableStateOf("full") }
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
 
     if (createdKey != null) {
         BubbleCard(containerColor = MaterialTheme.colorScheme.primaryContainer) {

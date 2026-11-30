@@ -1061,7 +1061,8 @@ data class RegisterBiometricKeyRequest(
 
 @Serializable
 data class BiometricKeyInfoDto(
-    val id: String,
+    val id: String = "",
+    val keyId: String = "",
     val label: String = "",
     val createdAt: String = "",
     val lastUsedAt: String? = null,

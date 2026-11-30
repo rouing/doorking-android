@@ -1,5 +1,6 @@
 package com.doorking.gate.feature.portal
 
+import android.os.Trace
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -15,6 +16,7 @@ import com.doorking.gate.core.network.PortalMeReply
 import com.doorking.gate.core.network.PortalReportRequest
 import com.doorking.gate.core.network.PortalStatusReply
 import com.doorking.gate.core.network.ResidentRequestDto
+import com.doorking.gate.core.network.SseHttpException
 import com.doorking.gate.core.network.TransactionRowDto
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +31,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
+import java.util.concurrent.atomic.AtomicInteger
 
 data class ResidentPortalUiState(
     val loading: Boolean = true,
@@ -55,15 +58,20 @@ class ResidentPortalViewModel(
     private val cooldownTickMs: Long = 1_000L,
     private val cooldownResyncIntervalMs: Long = 15_000L,
     private val sseReconnectBaseMs: Long = 2_000L,
+    private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ResidentPortalUiState())
     val uiState: StateFlow<ResidentPortalUiState> = _uiState.asStateFlow()
 
+    private val _status = MutableStateFlow(PortalStatusReply())
+    val status: StateFlow<PortalStatusReply> = _status.asStateFlow()
+
     private var statusSseJob: Job? = null
     private var statusPollJob: Job? = null
     private var cooldownTickJob: Job? = null
     private var statusPollingEnabled: Boolean = false
+    private var sseDisabled: Boolean = false
     private var sseFallbackPollingAllowed: Boolean = (sseClient == null)
     private var hasLoadedOnce: Boolean = false
 
@@ -83,17 +91,20 @@ class ResidentPortalViewModel(
             cooldownTickJob = null
             return
         }
-        if (sseClient != null) {
+        if (sseClient != null && !sseDisabled) {
             startStatusSse()
-            syncCooldownTicker(_uiState.value.status)
+            syncCooldownTicker(_status.value)
             return
+        }
+        if (sseDisabled) {
+            sseFallbackPollingAllowed = true
         }
         if (!wasEnabled) {
             if (hasLoadedOnce) {
                 startStatusPolling(immediateRefresh = true)
             }
         } else {
-            val current = _uiState.value.status
+            val current = _status.value
             syncCooldownTicker(current)
             if (needsStatusPolling(current) && statusPollJob?.isActive != true) {
                 startStatusPolling(immediateRefresh = false)
@@ -109,59 +120,66 @@ class ResidentPortalViewModel(
 
     fun loadAll(initial: Boolean = false, codeOverride: String? = _uiState.value.selectedUnitCode) {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(
-                loading = initial,
-                refreshing = !initial,
-                error = null,
-            )
-            runCatchingNonFatal {
-                val me = api.getPortalMe(gatePhone, codeOverride)
-                val activeCode = codeOverride ?: me.unit.directoryCode
-                coroutineScope {
-                    val statusDeferred = async {
-                        runCatchingNonFatal { api.getPortalStatus(gatePhone) }.getOrDefault(PortalStatusReply())
+            val traceCookie = TRACE_COOKIE.incrementAndGet()
+            runCatching { Trace.beginAsyncSection("Doorking:PortalLoadAll", traceCookie) }
+            try {
+                _uiState.value = _uiState.value.copy(
+                    loading = initial,
+                    refreshing = !initial,
+                    error = null,
+                )
+                runCatchingNonFatal {
+                    val me = api.getPortalMe(gatePhone, codeOverride)
+                    val activeCode = codeOverride ?: me.unit.directoryCode
+                    coroutineScope {
+                        val statusDeferred = async {
+                            runCatchingNonFatal { api.getPortalStatus(gatePhone) }.getOrDefault(PortalStatusReply())
+                        }
+                        val actDeferred = async {
+                            runCatchingNonFatal { api.getPortalActivity(gatePhone, activeCode) }.getOrNull()
+                        }
+                        val reqsDeferred = async {
+                            runCatchingNonFatal { api.getPortalRequests(gatePhone).requests }.getOrDefault(emptyList())
+                        }
+                        Triple(me, statusDeferred.await(), Pair(actDeferred.await(), reqsDeferred.await()))
                     }
-                    val actDeferred = async {
-                        runCatchingNonFatal { api.getPortalActivity(gatePhone, activeCode) }.getOrNull()
-                    }
-                    val reqsDeferred = async {
-                        runCatchingNonFatal { api.getPortalRequests(gatePhone).requests }.getOrDefault(emptyList())
-                    }
-                    Triple(me, statusDeferred.await(), Pair(actDeferred.await(), reqsDeferred.await()))
                 }
+                    .onSuccess { (me, status, extra) ->
+                        val (act, reqs) = extra
+                        hasLoadedOnce = true
+                        _status.value = status
+                        _uiState.value = _uiState.value.copy(
+                            loading = false,
+                            refreshing = false,
+                            selectedUnitCode = me.unit.directoryCode,
+                            me = me,
+                            status = status,
+                            activity = act?.rows.orEmpty(),
+                            showSnapshots = act?.showSnapshots == true,
+                            requests = reqs,
+                            error = null,
+                        )
+                        syncCooldownTicker(status)
+                        if (statusPollingEnabled && sseClient != null && !sseDisabled) {
+                            startStatusSse()
+                        }
+                        if (statusPollingEnabled && sseFallbackPollingAllowed && needsStatusPolling(status)) {
+                            startStatusPolling(immediateRefresh = false)
+                        } else {
+                            statusPollJob?.cancel()
+                            statusPollJob = null
+                        }
+                    }
+                    .onFailure { err ->
+                        _uiState.value = _uiState.value.copy(
+                            loading = false,
+                            refreshing = false,
+                            error = ApiClientFactory.parseErrorMessage(err),
+                        )
+                    }
+            } finally {
+                runCatching { Trace.endAsyncSection("Doorking:PortalLoadAll", traceCookie) }
             }
-                .onSuccess { (me, status, extra) ->
-                    val (act, reqs) = extra
-                    hasLoadedOnce = true
-                    _uiState.value = _uiState.value.copy(
-                        loading = false,
-                        refreshing = false,
-                        selectedUnitCode = me.unit.directoryCode,
-                        me = me,
-                        status = status,
-                        activity = act?.rows.orEmpty(),
-                        showSnapshots = act?.showSnapshots == true,
-                        requests = reqs,
-                        error = null,
-                    )
-                    syncCooldownTicker(status)
-                    if (statusPollingEnabled && sseClient != null) {
-                        startStatusSse()
-                    }
-                    if (statusPollingEnabled && sseFallbackPollingAllowed && needsStatusPolling(status)) {
-                        startStatusPolling(immediateRefresh = false)
-                    } else {
-                        statusPollJob?.cancel()
-                        statusPollJob = null
-                    }
-                }
-                .onFailure { err ->
-                    _uiState.value = _uiState.value.copy(
-                        loading = false,
-                        refreshing = false,
-                        error = ApiClientFactory.parseErrorMessage(err),
-                    )
-                }
         }
     }
 
@@ -179,8 +197,9 @@ class ResidentPortalViewModel(
                     val alreadyOpen = body?.alreadyOpen == true
                     val msg = if (alreadyOpen) "$relayName is already open." else "$relayName opened!"
                     val nextStatus = body?.cooldownSeconds?.let { cd ->
-                        _uiState.value.status.copy(available = true, cooldownSeconds = cd.coerceAtLeast(0))
-                    } ?: _uiState.value.status
+                        _status.value.copy(available = true, cooldownSeconds = cd.coerceAtLeast(0))
+                    } ?: _status.value
+                    _status.value = nextStatus
                     _uiState.value = _uiState.value.copy(
                         buzzingRelay = null,
                         bannerMessage = msg,
@@ -339,10 +358,10 @@ class ResidentPortalViewModel(
         cooldownTickJob = viewModelScope.launch {
             while (isActive && statusPollingEnabled) {
                 delay(cooldownTickMs)
-                val current = _uiState.value.status
+                val current = _status.value
                 if (!current.available || current.cooldownSeconds <= 0) break
                 val next = (current.cooldownSeconds - 1).coerceAtLeast(0)
-                _uiState.value = _uiState.value.copy(status = current.copy(cooldownSeconds = next))
+                _status.value = current.copy(cooldownSeconds = next)
                 if (next == 0) {
                     cooldownTickJob = null
                     if (statusPollingEnabled && sseFallbackPollingAllowed) {
@@ -357,31 +376,62 @@ class ResidentPortalViewModel(
     private fun startStatusSse() {
         val client = sseClient ?: return
         if (!statusPollingEnabled) return
+        if (sseDisabled) {
+            sseFallbackPollingAllowed = true
+            return
+        }
         if (statusSseJob?.isActive == true) return
         sseFallbackPollingAllowed = false
         statusSseJob = viewModelScope.launch {
             var attempt = 0
+            var consecutiveErrors = 0
             while (isActive && statusPollingEnabled) {
+                val startedAtMs = clockMs()
+                var failed = false
                 try {
                     client.streamPortalEvents(gatePhone).collect { status ->
-                        attempt = 0
+                        if (clockMs() - startedAtMs >= MIN_SSE_HEALTHY_MS) {
+                            attempt = 0
+                            consecutiveErrors = 0
+                        }
                         if (sseFallbackPollingAllowed) {
                             sseFallbackPollingAllowed = false
                             statusPollJob?.cancel()
                             statusPollJob = null
                         }
-                        _uiState.value = _uiState.value.copy(status = status)
+                        _status.value = status
                         syncCooldownTicker(status)
                     }
                 } catch (ce: CancellationException) {
                     throw ce
+                } catch (http: SseHttpException) {
+                    if (http.code in SSE_STOP_HTTP_CODES) {
+                        sseDisabled = true
+                        sseFallbackPollingAllowed = true
+                        if (needsStatusPolling(_status.value) && statusPollJob?.isActive != true) {
+                            startStatusPolling(immediateRefresh = false)
+                        }
+                        break
+                    }
+                    failed = true
                 } catch (_: Throwable) {
                     // SSE disconnected or failed; fall back to polling while reconnecting.
+                    failed = true
                 }
                 if (!isActive || !statusPollingEnabled) break
+                val lifetimeMs = clockMs() - startedAtMs
+                if (failed || lifetimeMs < MIN_SSE_HEALTHY_MS) {
+                    consecutiveErrors += 1
+                } else {
+                    consecutiveErrors = 0
+                    attempt = 0
+                }
                 sseFallbackPollingAllowed = true
-                if (needsStatusPolling(_uiState.value.status) && statusPollJob?.isActive != true) {
+                if (needsStatusPolling(_status.value) && statusPollJob?.isActive != true) {
                     startStatusPolling(immediateRefresh = false)
+                }
+                if (consecutiveErrors >= MAX_SSE_ERRORS) {
+                    break
                 }
                 val backoffMs = (sseReconnectBaseMs * (1L shl attempt.coerceAtMost(4)))
                     .coerceAtMost(MAX_POLL_BACKOFF_MS)
@@ -396,11 +446,11 @@ class ResidentPortalViewModel(
         statusPollJob?.cancel()
         statusPollJob = viewModelScope.launch {
             var consecutiveErrors = 0
-            var delayBeforeNext = if (immediateRefresh) 0L else nextPollDelayMs(_uiState.value.status)
+            var delayBeforeNext = if (immediateRefresh) 0L else nextPollDelayMs(_status.value)
             while (isActive && statusPollingEnabled) {
                 if (delayBeforeNext > 0L) {
                     delay(delayBeforeNext)
-                    if (consecutiveErrors == 0 && !needsStatusPolling(_uiState.value.status)) break
+                    if (consecutiveErrors == 0 && !needsStatusPolling(_status.value)) break
                 }
                 if (!statusPollingEnabled) break
                 val fetched = try {
@@ -412,7 +462,7 @@ class ResidentPortalViewModel(
                 }
                 if (fetched != null) {
                     consecutiveErrors = 0
-                    _uiState.value = _uiState.value.copy(status = fetched)
+                    _status.value = fetched
                     syncCooldownTicker(fetched)
                     if (!needsStatusPolling(fetched)) break
                     delayBeforeNext = nextPollDelayMs(fetched)
@@ -444,7 +494,11 @@ class ResidentPortalViewModel(
 
     companion object {
         private const val MAX_POLL_ERRORS = 5
+        private const val MAX_SSE_ERRORS = 5
+        private const val MIN_SSE_HEALTHY_MS = 3_000L
         private const val MAX_POLL_BACKOFF_MS = 30_000L
+        private val SSE_STOP_HTTP_CODES = setOf(404, 405, 401, 403)
+        private val TRACE_COOKIE = AtomicInteger(0)
 
         fun factory(container: AppContainer, gatePhone: String): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {

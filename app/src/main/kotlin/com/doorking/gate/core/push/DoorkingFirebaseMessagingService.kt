@@ -14,13 +14,10 @@ import com.doorking.gate.core.network.RegisterFcmRequest
 import com.doorking.gate.tile.GateRelayTileManager
 import com.doorking.gate.widget.GateQuickWidget
 import com.doorking.gate.widget.GateWidgetUpdater
+import com.doorking.gate.widget.RelaySingleWidget
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -29,21 +26,31 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 class DoorkingFirebaseMessagingService : FirebaseMessagingService() {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     override fun onNewToken(token: String) {
         super.onNewToken(token)
         val app = application as? DoorkingApp ?: return
         if (app.startupCrash != null) return
-        scope.launch {
-            val stored = app.container.sessionStorage.awaitLoaded()
-            if (!stored.pushOptIn) return@launch
-            if (stored.sessionToken.isNullOrBlank()) return@launch
-            if (!FirebaseHelper.hasNotificationPermission(this@DoorkingFirebaseMessagingService)) return@launch
-            runCatching {
-                app.container.api.registerFcmToken(
-                    RegisterFcmRequest(token = token, label = FirebaseHelper.defaultDeviceLabel()),
-                )
+        runCatching {
+            runBlocking(Dispatchers.IO) {
+                withTimeoutOrNull(10_000L) {
+                    val stored = app.container.sessionStorage.awaitLoaded()
+                    if (!stored.pushOptIn) return@withTimeoutOrNull
+                    if (stored.sessionToken.isNullOrBlank()) return@withTimeoutOrNull
+                    if (!FirebaseHelper.hasNotificationPermission(this@DoorkingFirebaseMessagingService)) {
+                        return@withTimeoutOrNull
+                    }
+                    val label = FirebaseHelper.defaultDeviceLabel()
+                    val res = app.container.api.registerFcmToken(
+                        RegisterFcmRequest(token = token, label = label),
+                    )
+                    if (res.isSuccessful) {
+                        val registeredId = res.body()?.tokens?.firstOrNull { it.label == label }?.id
+                            ?: res.body()?.tokens?.firstOrNull()?.id
+                        if (registeredId != null) {
+                            app.container.sessionStorage.setFcmTokenId(registeredId)
+                        }
+                    }
+                }
             }
         }
     }
@@ -56,26 +63,32 @@ class DoorkingFirebaseMessagingService : FirebaseMessagingService() {
             val gatePhone = message.data["gatePhone"].orEmpty().filter(Char::isDigit)
             val app = application as? DoorkingApp
             if (app != null && app.startupCrash == null) {
-                app.container.gateSyncEvents.tryEmit(gatePhone)
                 runCatching {
                     runBlocking(Dispatchers.IO) {
                         withTimeoutOrNull(5_000L) {
                             val stored = app.container.sessionStorage.awaitLoaded()
-                            if (stored.sessionToken.isNullOrBlank()) return@withTimeoutOrNull
+                            if (!stored.pushOptIn || stored.sessionToken.isNullOrBlank()) return@withTimeoutOrNull
+                            app.container.gateSyncEvents.tryEmit(gatePhone)
+                            val glanceManager = GlanceAppWidgetManager(this@DoorkingFirebaseMessagingService)
                             val hasQuickWidget = runCatching {
-                                GlanceAppWidgetManager(this@DoorkingFirebaseMessagingService)
-                                    .getGlanceIds(GateQuickWidget::class.java)
-                                    .isNotEmpty()
+                                glanceManager.getGlanceIds(GateQuickWidget::class.java).isNotEmpty()
                             }.getOrDefault(false)
-                            val hasTileSlots = if (hasQuickWidget) {
+                            val hasSingleWidget = if (hasQuickWidget) {
+                                false
+                            } else {
+                                runCatching {
+                                    glanceManager.getGlanceIds(RelaySingleWidget::class.java).isNotEmpty()
+                                }.getOrDefault(false)
+                            }
+                            val hasTileSlots = if (hasQuickWidget || hasSingleWidget) {
                                 true
                             } else {
                                 GateRelayTileManager.loadSlots(this@DoorkingFirebaseMessagingService).isNotEmpty()
                             }
-                            if (hasQuickWidget || hasTileSlots) {
+                            if (hasQuickWidget || hasSingleWidget || hasTileSlots) {
                                 GateWidgetUpdater.enqueueSync(
                                     applicationContext,
-                                    ExistingWorkPolicy.KEEP,
+                                    ExistingWorkPolicy.APPEND_OR_REPLACE,
                                 )
                             }
                         }
@@ -88,11 +101,19 @@ class DoorkingFirebaseMessagingService : FirebaseMessagingService() {
         if (message.data["type"] == "passkey_approval") {
             val requestId = message.data["requestId"].orEmpty()
             if (!PASSKEY_APPROVAL_ID_RE.matches(requestId)) return
+            val app = application as? DoorkingApp ?: return
+            if (app.startupCrash != null) return
+            val authorized = runCatching {
+                runBlocking(Dispatchers.IO) {
+                    withTimeoutOrNull(5_000L) {
+                        val stored = app.container.sessionStorage.awaitLoaded()
+                        stored.pushOptIn && !stored.sessionToken.isNullOrBlank()
+                    } ?: false
+                }
+            }.getOrDefault(false)
+            if (!authorized) return
             val deviceLabel = message.data["deviceLabel"].orEmpty().ifBlank { "Another device" }
-            val app = application as? DoorkingApp
-            if (app != null && app.startupCrash == null) {
-                app.container.passkeyApprovalRequests.tryEmit(requestId)
-            }
+            app.container.passkeyApprovalRequests.tryEmit(requestId)
             if (!FirebaseHelper.hasNotificationPermission(this)) return
             FirebaseHelper.ensureNotificationChannel(this)
 
@@ -154,11 +175,6 @@ class DoorkingFirebaseMessagingService : FirebaseMessagingService() {
             .build()
 
         NotificationManagerCompat.from(this).notify(tag, tag.hashCode(), notification)
-    }
-
-    override fun onDestroy() {
-        scope.cancel()
-        super.onDestroy()
     }
 
     companion object {

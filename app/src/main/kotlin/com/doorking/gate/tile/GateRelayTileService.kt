@@ -189,8 +189,13 @@ abstract class BaseGateRelayTileService(private val slotIndex: Int) : TileServic
                     tile.updateTile()
                     return@withContext
                 }
-                tile.label = cfg.relayName.ifBlank { "Relay ${cfg.relay}" }
-                tile.subtitle = cfg.gateName.ifBlank { "Tap to open" }
+                if (isLocked && isSecure) {
+                    tile.label = "Gate"
+                    tile.subtitle = "Unlock to open"
+                } else {
+                    tile.label = cfg.relayName.ifBlank { "Relay ${cfg.relay}" }
+                    tile.subtitle = cfg.gateName.ifBlank { "Tap to open" }
+                }
                 tile.icon = Icon.createWithResource(this@BaseGateRelayTileService, R.drawable.ic_widget_lock)
                 tile.state = Tile.STATE_INACTIVE
                 tile.updateTile()

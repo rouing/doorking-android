@@ -6,6 +6,7 @@ import com.doorking.gate.core.auth.PasskeyAuthenticator
 import com.doorking.gate.core.auth.PasskeyResult
 import com.doorking.gate.core.auth.UiStepUpCoordinator
 import com.doorking.gate.core.auth.isGenuineUserCancellation
+import com.doorking.gate.core.media.PdfShareHelper
 import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.push.FirebaseHelper
 import com.doorking.gate.fakes.FakeSessionStorage
@@ -70,19 +71,33 @@ class SignInAndStepUpTest {
     }
 
     @Test
-    fun sessionStorageTracksAndResetsPushOptIn() = runTest {
+    fun sessionStorageTracksAndResetsPushOptInAndFcmTokenId() = runTest {
         val storage = FakeSessionStorage(initialToken = "dks_${"1".repeat(64)}")
         assertFalse(storage.awaitLoaded().pushOptIn)
+        assertNull(storage.awaitLoaded().fcmTokenId)
 
         storage.setPushOptIn(true)
+        storage.setFcmTokenId("fcm-id-123")
         assertTrue(storage.awaitLoaded().pushOptIn)
+        assertEquals("fcm-id-123", storage.awaitLoaded().fcmTokenId)
 
         FirebaseHelper.disablePushOptIn(ContextWrapper(null), storage)
         assertFalse(storage.awaitLoaded().pushOptIn)
+        assertNull(storage.awaitLoaded().fcmTokenId)
 
         storage.setPushOptIn(true)
+        storage.setFcmTokenId("fcm-id-456")
         storage.clearSessionToken()
         assertFalse(storage.awaitLoaded().pushOptIn)
+        assertNull(storage.awaitLoaded().fcmTokenId)
+    }
+
+    @Test
+    fun pdfShareHelperStripsLeadingDotsWhenSanitizingFilenames() {
+        assertEquals("secret.pdf", PdfShareHelper.sanitizeFilename("...secret.pdf", "fallback.pdf"))
+        assertEquals("fallback.pdf", PdfShareHelper.sanitizeFilename("...", "fallback.pdf"))
+        assertEquals("_residents_2026.csv", PdfShareHelper.sanitizeFilename("../residents/2026.csv", "export.csv"))
+        assertFalse(PdfShareHelper.sanitizeFilename("..hidden.csv", "export.csv").startsWith("."))
     }
 
     @Test

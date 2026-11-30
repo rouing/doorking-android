@@ -43,12 +43,15 @@ object PdfShareHelper {
         return File(subdir, safeName)
     }
 
+    internal fun sanitizeFilename(filename: String, fallback: String): String =
+        filename.replace(Regex("[^A-Za-z0-9._-]"), "_").trimStart('.').ifBlank { fallback }
+
     suspend fun sharePdfBytes(
         context: Context,
         filename: String,
         bytes: ByteArray,
     ): Result<Unit> = try {
-        val safeName = filename.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "ResidentInstructions.pdf" }
+        val safeName = sanitizeFilename(filename, "ResidentInstructions.pdf")
         val uri = withContext(Dispatchers.IO) {
             val file = prepareExportFile(context, safeName).apply { writeBytes(bytes) }
             FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
@@ -105,7 +108,7 @@ object PdfShareHelper {
         subject: String,
         contentProvider: () -> String,
     ): Result<Unit> = try {
-        val safeName = filename.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "export.csv" }
+        val safeName = sanitizeFilename(filename, "export.csv")
         val uri = withContext(Dispatchers.IO) {
             val csvContent = contentProvider()
             val file = prepareExportFile(context, safeName).apply { writeText(csvContent, Charsets.UTF_8) }

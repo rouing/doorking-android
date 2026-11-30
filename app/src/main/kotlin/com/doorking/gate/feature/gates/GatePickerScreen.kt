@@ -52,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,6 +80,7 @@ import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.rememberExpandedModalSheetState
 import com.doorking.gate.feature.auth.isValidExternalBrowserUrl
 import com.doorking.gate.feature.auth.launchPinnedCustomTab
+import kotlinx.coroutines.launch
 
 private val MEMORY_SIZE_OPTIONS = listOf("1000", "2000", "3000")
 private val AREA_CODE_OPTIONS = listOf("10 Area Codes", "255 Area Codes")
@@ -101,6 +103,7 @@ fun GatePickerScreen(
     var showAddSheet by remember { mutableStateOf(false) }
     var privacyError by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     ReportDrawnWhen { !state.loading }
 
@@ -261,8 +264,10 @@ fun GatePickerScreen(
                                 if (!isValidExternalBrowserUrl(privacyUrl)) {
                                     privacyError = "Privacy Policy requires an HTTPS server URL."
                                 } else {
-                                    runCatching { launchPinnedCustomTab(context, privacyUrl) }
-                                        .onFailure { err -> privacyError = err.message ?: "Could not open Privacy Policy" }
+                                    scope.launch {
+                                        runCatching { launchPinnedCustomTab(context, privacyUrl) }
+                                            .onFailure { err -> privacyError = err.message ?: "Could not open Privacy Policy" }
+                                    }
                                 }
                             },
                         ) {

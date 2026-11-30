@@ -62,7 +62,6 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
@@ -110,6 +109,7 @@ fun LiveCameraDialog(
             error = null
             val call = streamingClient.newCall(Request.Builder().url(streamUrl).get().build())
             val cancelHandle = currentCoroutineContext().job.invokeOnCompletion { call.cancel() }
+            val decoder = MjpegFrameDecoder()
             try {
                 withContext(Dispatchers.IO) {
                     val response = call.execute()
@@ -130,11 +130,11 @@ fun LiveCameraDialog(
                             if (lastFrameMs != Long.MIN_VALUE && now - lastFrameMs < MIN_FRAME_INTERVAL_MS) {
                                 return@readMjpegFrames isActive
                             }
-                            val imageBitmap = decodeDownsampledImageBitmap(bytes, length)
+                            val imageBitmap = decoder.decode(bytes, length)
                             if (imageBitmap != null) {
                                 lastFrameMs = now
                                 currentFrame = imageBitmap
-                                connecting = false
+                                if (connecting) connecting = false
                             }
                             isActive
                         }
@@ -152,6 +152,7 @@ fun LiveCameraDialog(
                 cancelHandle.dispose()
                 call.cancel()
                 currentFrame = null
+                decoder.clear()
             }
         }
     }
@@ -300,74 +301,147 @@ private fun LiveFrameImage(
     )
 }
 
-private class AccessibleByteArrayOutputStream(initialSize: Int) : ByteArrayOutputStream(initialSize) {
-    val backingBuffer: ByteArray get() = buf
-    val length: Int get() = count
+private class MjpegFrameBuffer(initialCapacity: Int = 65536) {
+    var data: ByteArray = ByteArray(initialCapacity)
+        private set
+    var size: Int = 0
+        private set
+
+    fun startWithSoi() {
+        if (data.size < 2) data = ByteArray(65536)
+        data[0] = 0xFF.toByte()
+        data[1] = 0xD8.toByte()
+        size = 2
+    }
+
+    fun append(src: ByteArray, offset: Int, len: Int): Boolean {
+        if (len <= 0) return true
+        val needed = size + len
+        if (needed > MAX_MJPEG_FRAME_BYTES) {
+            size = 0
+            return false
+        }
+        if (needed > data.size) {
+            var nextCap = data.size
+            while (nextCap < needed) {
+                nextCap = (nextCap shl 1).coerceAtMost(MAX_MJPEG_FRAME_BYTES)
+            }
+            data = data.copyOf(nextCap)
+        }
+        System.arraycopy(src, offset, data, size, len)
+        size = needed
+        return true
+    }
 }
 
-private fun decodeDownsampledImageBitmap(
-    bytes: ByteArray,
-    length: Int,
-    maxDimensionPx: Int = MAX_DECODE_DIMENSION_PX,
-): ImageBitmap? {
-    Trace.beginSection("Doorking:MjpegDecode")
-    return try {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, length, bounds)
-        val srcWidth = bounds.outWidth
-        val srcHeight = bounds.outHeight
-        if (srcWidth <= 0 || srcHeight <= 0) return null
+private class MjpegFrameDecoder(
+    private val maxDimensionPx: Int = MAX_DECODE_DIMENSION_PX,
+) {
+    private val boundsOpts = BitmapFactory.Options().apply {
+        inJustDecodeBounds = true
+    }
+    private val decodeOpts = BitmapFactory.Options().apply {
+        inPreferredConfig = Bitmap.Config.RGB_565
+        inMutable = true
+    }
+    private val pool = arrayOfNulls<Bitmap>(2)
+    private var nextSlot = 0
 
-        var sampleSize = 1
-        while ((srcWidth / sampleSize) > maxDimensionPx || (srcHeight / sampleSize) > maxDimensionPx) {
-            sampleSize *= 2
+    fun decode(bytes: ByteArray, length: Int): ImageBitmap? {
+        Trace.beginSection("Doorking:MjpegDecode")
+        return try {
+            boundsOpts.outWidth = 0
+            boundsOpts.outHeight = 0
+            BitmapFactory.decodeByteArray(bytes, 0, length, boundsOpts)
+            val srcWidth = boundsOpts.outWidth
+            val srcHeight = boundsOpts.outHeight
+            if (srcWidth <= 0 || srcHeight <= 0) return null
+
+            var sampleSize = 1
+            while ((srcWidth / sampleSize) > maxDimensionPx || (srcHeight / sampleSize) > maxDimensionPx) {
+                sampleSize *= 2
+            }
+            val targetWidth = (srcWidth / sampleSize).coerceAtLeast(1)
+            val targetHeight = (srcHeight / sampleSize).coerceAtLeast(1)
+
+            val slot = nextSlot
+            val candidate = pool[slot]?.takeIf { bmp ->
+                !bmp.isRecycled &&
+                    bmp.isMutable &&
+                    bmp.config == Bitmap.Config.RGB_565 &&
+                    bmp.width == targetWidth &&
+                    bmp.height == targetHeight
+            }
+
+            decodeOpts.inSampleSize = sampleSize
+            decodeOpts.inPreferredConfig = Bitmap.Config.RGB_565
+            decodeOpts.inMutable = true
+            decodeOpts.inBitmap = candidate
+
+            val decoded = try {
+                BitmapFactory.decodeByteArray(bytes, 0, length, decodeOpts)
+            } catch (_: IllegalArgumentException) {
+                decodeOpts.inBitmap = null
+                BitmapFactory.decodeByteArray(bytes, 0, length, decodeOpts)
+            } finally {
+                decodeOpts.inBitmap = null
+            } ?: return null
+
+            if (decoded.isMutable && decoded.config == Bitmap.Config.RGB_565) {
+                pool[slot] = decoded
+                nextSlot = (slot + 1) and 1
+            }
+            decoded.asImageBitmap()
+        } finally {
+            Trace.endSection()
         }
-        val decodeOpts = BitmapFactory.Options().apply {
-            inSampleSize = sampleSize
-            inPreferredConfig = Bitmap.Config.RGB_565
-        }
-        val bmp = BitmapFactory.decodeByteArray(bytes, 0, length, decodeOpts) ?: return null
-        bmp.asImageBitmap()
-    } finally {
-        Trace.endSection()
+    }
+
+    fun clear() {
+        pool[0] = null
+        pool[1] = null
+        nextSlot = 0
     }
 }
 
 /**
- * Extracts raw JPEG frames (`0xFF 0xD8` .. `0xFF 0xD9`) from an MJPEG stream into a bounded buffer
- * without per-frame `toByteArray()` copies.
+ * Extracts raw JPEG frames (`0xFF 0xD8` .. `0xFF 0xD9`) from an MJPEG stream into a bounded
+ * unsynchronized byte buffer using bulk `System.arraycopy` slices.
  */
 private fun readMjpegFrames(input: InputStream, onFrame: (ByteArray, Int) -> Boolean) {
     val buf = ByteArray(8192)
-    val frame = AccessibleByteArrayOutputStream(65536)
+    val frame = MjpegFrameBuffer(65536)
     var inFrame = false
     var prev = -1
 
     while (true) {
         val read = input.read(buf)
         if (read <= 0) break
-        for (i in 0 until read) {
+        var copyStart = if (inFrame) 0 else -1
+        var i = 0
+        while (i < read) {
             val b = buf[i].toInt() and 0xFF
             if (!inFrame) {
                 if (prev == 0xFF && b == 0xD8) {
-                    frame.reset()
-                    frame.write(0xFF)
-                    frame.write(0xD8)
+                    frame.startWithSoi()
                     inFrame = true
+                    copyStart = i + 1
                 }
             } else {
-                if (frame.length >= MAX_MJPEG_FRAME_BYTES) {
-                    frame.reset()
+                if (prev == 0xFF && b == 0xD9) {
+                    val ok = frame.append(buf, copyStart, i - copyStart + 1)
                     inFrame = false
-                } else {
-                    frame.write(b)
-                    if (prev == 0xFF && b == 0xD9) {
-                        inFrame = false
-                        if (!onFrame(frame.backingBuffer, frame.length)) return
-                    }
+                    copyStart = -1
+                    if (ok && !onFrame(frame.data, frame.size)) return
                 }
             }
             prev = b
+            i++
+        }
+        if (inFrame && copyStart in 0 until read) {
+            if (!frame.append(buf, copyStart, read - copyStart)) {
+                inFrame = false
+            }
         }
     }
 }

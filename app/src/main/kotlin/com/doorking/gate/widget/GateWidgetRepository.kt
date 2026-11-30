@@ -6,6 +6,8 @@ import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BuzzRequest
 import com.doorking.gate.core.network.DoorkingApi
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -92,12 +94,22 @@ object GateWidgetRepository {
             )
         }
 
-        val portalMe = if (session.isResidentOnly || session.hasPortalUnit) {
-            runCatching { api.getPortalMe(phone) }
-                .onFailure { if (it is CancellationException) throw it }
-                .getOrNull()
+        val (portalMe, status) = if (session.isResidentOnly || session.hasPortalUnit) {
+            coroutineScope {
+                val meDeferred = async {
+                    runCatching { api.getPortalMe(phone) }
+                        .onFailure { if (it is CancellationException) throw it }
+                        .getOrNull()
+                }
+                val statusDeferred = async {
+                    runCatching { api.getPortalStatus(phone) }
+                        .onFailure { if (it is CancellationException) throw it }
+                        .getOrNull()
+                }
+                meDeferred.await() to statusDeferred.await()
+            }
         } else {
-            null
+            null to null
         }
 
         if (portalMe != null && portalMe.portal.buzzEnabled && portalMe.portal.buzzRelayLabels.isNotEmpty()) {
@@ -108,9 +120,6 @@ object GateWidgetRepository {
                 )
             }
             val primaryRelay = relayEntries.first()
-            val status = runCatching { api.getPortalStatus(phone) }
-                .onFailure { if (it is CancellationException) throw it }
-                .getOrNull()
             val cooldownSeconds = (status?.cooldownSeconds ?: 0).coerceAtLeast(0)
             val (statusText, statusTone) = when {
                 status != null && !status.available -> {

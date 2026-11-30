@@ -99,6 +99,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.doorking.gate.AppContainer
 import com.doorking.gate.core.auth.ThemeMode
 import com.doorking.gate.core.media.PdfShareHelper
+import com.doorking.gate.core.network.BuzzRelayLabelDto
+import com.doorking.gate.core.network.PortalStatusReply
 import com.doorking.gate.core.network.SessionResponse
 import com.doorking.gate.core.network.TransactionRowDto
 import com.doorking.gate.core.ui.components.BubbleCard
@@ -109,6 +111,7 @@ import com.doorking.gate.core.ui.components.SectionCard
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.theme.LocalDoorkingColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 private enum class PortalTab(val label: String) {
@@ -288,6 +291,7 @@ fun ResidentPortalScreen(
                         clip.setPrimaryClip(ClipData.newPlainText("Gate Entry Code", code))
                         scope.launch { snackbar.showSnackbar("Entry code copied") }
                     },
+                    statusFlow = vm.status,
                 )
 
                 PortalTab.Activity -> PortalActivityTab(
@@ -329,10 +333,9 @@ internal fun PortalGateTab(
     onReroll: () -> Unit,
     onSharePdf: () -> Unit,
     onCopyCode: (String) -> Unit,
+    statusFlow: StateFlow<PortalStatusReply>? = null,
 ) {
     val me = state.me
-    val haptic = LocalHapticFeedback.current
-    val semantic = LocalDoorkingColors.current
     var confirmReroll by remember { mutableStateOf(false) }
 
     if (confirmReroll) {
@@ -376,72 +379,14 @@ internal fun PortalGateTab(
         }
 
         if (me.portal.buzzEnabled && me.portal.buzzRelayLabels.isNotEmpty()) {
-            items(
-                items = me.portal.buzzRelayLabels,
-                key = { "buzz-${it.relay}" },
-                contentType = { "buzz_button" },
-            ) { entry ->
-                val isBuzzing = state.buzzingRelay == entry.relay
-                val isBusy = !state.status.available
-                val isCooldown = !isBusy && state.status.cooldownSeconds > 0
-                val enabled = !isBusy && !isCooldown && state.buzzingRelay == null
-
-                val containerColor = when {
-                    isBusy -> semantic.warning
-                    isCooldown -> MaterialTheme.colorScheme.surfaceContainerHighest
-                    else -> semantic.success
-                }
-                val contentColor = when {
-                    isBusy -> semantic.onWarning
-                    isCooldown -> MaterialTheme.colorScheme.onSurfaceVariant
-                    else -> semantic.onSuccess
-                }
-                val buttonLabel = when {
-                    isBuzzing -> "Opening ${entry.name}…"
-                    isBusy -> state.status.percent?.let { "${entry.name} · Busy $it%" }
-                        ?: "${entry.name} · Busy"
-                    isCooldown -> "${entry.name} · Wait ${state.status.cooldownSeconds}s"
-                    else -> "Open ${entry.name}"
-                }
-
-                Button(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onBuzz(entry.relay, entry.name)
-                    },
-                    enabled = enabled,
-                    shape = BUZZ_BUTTON_SHAPE,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = containerColor,
-                        contentColor = contentColor,
-                        disabledContainerColor = containerColor,
-                        disabledContentColor = contentColor,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 56.dp),
-                ) {
-                    if (isBuzzing) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
-                            color = contentColor,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                        Text(buttonLabel, style = MaterialTheme.typography.titleMedium)
-                    } else {
-                        Icon(
-                            imageVector = when {
-                                isBusy -> Icons.Rounded.HourglassTop
-                                isCooldown -> Icons.Rounded.Schedule
-                                else -> Icons.Rounded.LockOpen
-                            },
-                            contentDescription = null,
-                        )
-                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                        Text(buttonLabel, style = MaterialTheme.typography.titleMedium)
-                    }
-                }
+            item(key = "buzz_section", contentType = "buzz_section") {
+                PortalBuzzSection(
+                    relays = me.portal.buzzRelayLabels,
+                    buzzingRelay = state.buzzingRelay,
+                    statusFlow = statusFlow,
+                    fallbackStatus = state.status,
+                    onBuzz = onBuzz,
+                )
             }
         }
 
@@ -500,6 +445,96 @@ internal fun PortalGateTab(
                     onCopyNumber = onCopyCode,
                     topLevel = true,
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Isolated leaf composable collecting live portal status (`vm.status`) so 1 Hz cooldown ticks and
+ * SSE status updates only recompose the buzz buttons, not the surrounding Scaffold or LazyColumn.
+ */
+@Composable
+private fun PortalBuzzSection(
+    relays: List<BuzzRelayLabelDto>,
+    buzzingRelay: Int?,
+    statusFlow: StateFlow<PortalStatusReply>?,
+    fallbackStatus: PortalStatusReply,
+    onBuzz: (Int, String) -> Unit,
+) {
+    val status = if (statusFlow != null) {
+        statusFlow.collectAsStateWithLifecycle().value
+    } else {
+        fallbackStatus
+    }
+    val haptic = LocalHapticFeedback.current
+    val semantic = LocalDoorkingColors.current
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        relays.forEach { entry ->
+            val isBuzzing = buzzingRelay == entry.relay
+            val isBusy = !status.available
+            val isCooldown = !isBusy && status.cooldownSeconds > 0
+            val enabled = !isBusy && !isCooldown && buzzingRelay == null
+
+            val containerColor = when {
+                isBusy -> semantic.warning
+                isCooldown -> MaterialTheme.colorScheme.surfaceContainerHighest
+                else -> semantic.success
+            }
+            val contentColor = when {
+                isBusy -> semantic.onWarning
+                isCooldown -> MaterialTheme.colorScheme.onSurfaceVariant
+                else -> semantic.onSuccess
+            }
+            val buttonLabel = when {
+                isBuzzing -> "Opening ${entry.name}…"
+                isBusy -> status.percent?.let { "${entry.name} · Busy $it%" }
+                    ?: "${entry.name} · Busy"
+                isCooldown -> "${entry.name} · Wait ${status.cooldownSeconds}s"
+                else -> "Open ${entry.name}"
+            }
+
+            Button(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onBuzz(entry.relay, entry.name)
+                },
+                enabled = enabled,
+                shape = BUZZ_BUTTON_SHAPE,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = containerColor,
+                    contentColor = contentColor,
+                    disabledContainerColor = containerColor,
+                    disabledContentColor = contentColor,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp),
+            ) {
+                if (isBuzzing) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        color = contentColor,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(buttonLabel, style = MaterialTheme.typography.titleMedium)
+                } else {
+                    Icon(
+                        imageVector = when {
+                            isBusy -> Icons.Rounded.HourglassTop
+                            isCooldown -> Icons.Rounded.Schedule
+                            else -> Icons.Rounded.LockOpen
+                        },
+                        contentDescription = null,
+                    )
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(buttonLabel, style = MaterialTheme.typography.titleMedium)
+                }
             }
         }
     }

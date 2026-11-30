@@ -117,6 +117,7 @@ class RelaySingleWidget : GlanceAppWidget() {
                     status = "",
                     busy = false,
                     isError = false,
+                    isPreview = true,
                 )
             }
         }
@@ -214,19 +215,26 @@ private fun SingleRelayTileContent(
     status: String,
     busy: Boolean,
     isError: Boolean,
+    isPreview: Boolean = false,
 ) {
+    val isConfigured = isPreview || gatePhone.isNotBlank()
     val bg = when {
+        !isConfigured -> GlanceTheme.colors.surfaceVariant
         isError -> GlanceTheme.colors.errorContainer
         busy -> GlanceTheme.colors.tertiaryContainer
         else -> GlanceTheme.colors.primaryContainer
     }
     val fg = when {
+        !isConfigured -> GlanceTheme.colors.onSurfaceVariant
         isError -> GlanceTheme.colors.onErrorContainer
         busy -> GlanceTheme.colors.onTertiaryContainer
         else -> GlanceTheme.colors.onPrimaryContainer
     }
-    val clickAction = if (gatePhone.isNotBlank() && !busy) {
-        actionRunCallback<BuzzSingleRelayAction>(
+    val displayText = if (!isConfigured) "Set up" else status.ifBlank { relayName }
+    val contentDescription = if (!isConfigured) "Set up Doorking Gate" else "Open $relayName"
+    val clickAction = when {
+        busy -> null
+        !isPreview && gatePhone.isNotBlank() -> actionRunCallback<BuzzSingleRelayAction>(
             actionParametersOf(
                 BuzzSingleRelayAction.KEY_PHONE to gatePhone,
                 BuzzSingleRelayAction.KEY_RELAY to relay,
@@ -234,29 +242,30 @@ private fun SingleRelayTileContent(
                 BuzzSingleRelayAction.KEY_UNIT_CODE to unitCode,
             ),
         )
-    } else {
-        actionStartActivity<MainActivity>()
+        else -> actionStartActivity<MainActivity>()
     }
 
+    val tileModifier = GlanceModifier
+        .fillMaxSize()
+        .appWidgetBackground()
+        .background(bg)
+        .let { if (clickAction != null) it.clickable(clickAction) else it }
+        .padding(6.dp)
+
     Column(
-        modifier = GlanceModifier
-            .fillMaxSize()
-            .appWidgetBackground()
-            .background(bg)
-            .clickable(clickAction)
-            .padding(6.dp),
+        modifier = tileModifier,
         verticalAlignment = Alignment.Vertical.CenterVertically,
         horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
     ) {
         Image(
             provider = ImageProvider(R.drawable.ic_widget_lock),
-            contentDescription = "Open $relayName",
+            contentDescription = contentDescription,
             colorFilter = ColorFilter.tint(fg),
             modifier = GlanceModifier.size(22.dp),
         )
         Spacer(GlanceModifier.height(4.dp))
         Text(
-            text = status.ifBlank { relayName },
+            text = displayText,
             maxLines = 2,
             style = TextStyle(
                 color = fg,
@@ -428,14 +437,6 @@ object RelayWidgetPinHelper {
         relayName: String,
         unitCode: String?,
     ): Boolean {
-        val manager = runCatching { AppWidgetManager.getInstance(context) }
-            .onFailure { if (it is CancellationException) throw it }
-            .getOrNull() ?: return false
-        val supported = runCatching { manager.isRequestPinAppWidgetSupported }
-            .onFailure { if (it is CancellationException) throw it }
-            .getOrDefault(false)
-        if (!supported) return false
-
         val token = UUID.randomUUID().toString()
         val config = PendingPinConfig(
             gatePhone = gatePhone,
@@ -444,9 +445,17 @@ object RelayWidgetPinHelper {
             relayName = relayName,
             unitCode = unitCode?.ifBlank { null },
         )
-        withContext(Dispatchers.IO) {
+        val manager = withContext(Dispatchers.IO) {
+            val mgr = runCatching { AppWidgetManager.getInstance(context) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull() ?: return@withContext null
+            val supported = runCatching { mgr.isRequestPinAppWidgetSupported }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrDefault(false)
+            if (!supported) return@withContext null
             storePendingPin(context, token, config)
-        }
+            mgr
+        } ?: return false
 
         val provider = ComponentName(context, RelaySingleWidgetReceiver::class.java)
         val callbackIntent = Intent(context, RelayWidgetPinCallbackReceiver::class.java).apply {

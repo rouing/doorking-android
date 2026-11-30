@@ -36,8 +36,8 @@ android {
     applicationId = "com.doorking.gate"
     minSdk = 34
     targetSdk = 37
-    versionCode = 33
-    versionName = "1.0.32"
+    versionCode = 34
+    versionName = "1.0.33"
 
     val defaultServerUrl = keystoreProps.getProperty("defaultServerUrl")
       ?.trim()
@@ -215,7 +215,7 @@ dependencies {
   // Networking, Serialization, Persistence & Media
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.okhttp)
-  implementation(libs.okhttp.logging)
+  debugImplementation(libs.okhttp.logging)
   implementation(libs.retrofit)
   implementation(libs.retrofit.kotlinx.serialization)
   implementation(libs.androidx.datastore.preferences)

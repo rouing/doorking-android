@@ -18,6 +18,7 @@ class FakeSessionStorage(
     initialBiometricLockEnabled: Boolean = false,
     initialCrashlyticsEnabled: Boolean = false,
     initialPushOptIn: Boolean = false,
+    initialFcmTokenId: String? = null,
 ) : SessionStorage {
 
     private val _state = MutableStateFlow(
@@ -30,6 +31,7 @@ class FakeSessionStorage(
             tokenServerOrigin = initialTokenServerOrigin,
             crashlyticsEnabled = initialCrashlyticsEnabled,
             pushOptIn = initialPushOptIn,
+            fcmTokenId = initialFcmTokenId,
         ),
     )
     override val state: StateFlow<StoredAuthState> = _state.asStateFlow()
@@ -56,6 +58,7 @@ class FakeSessionStorage(
             biometricLockEnabled = false,
             biometricKeyId = null,
             pushOptIn = false,
+            fcmTokenId = null,
             loaded = true,
         )
     }
@@ -86,5 +89,9 @@ class FakeSessionStorage(
 
     override suspend fun setPushOptIn(enabled: Boolean) {
         _state.value = _state.value.copy(pushOptIn = enabled)
+    }
+
+    override suspend fun setFcmTokenId(id: String?) {
+        _state.value = _state.value.copy(fcmTokenId = id?.ifBlank { null })
     }
 }

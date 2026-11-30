@@ -1,9 +1,11 @@
 package com.doorking.gate.core.auth
 
+import android.os.Trace
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
+import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -41,17 +43,25 @@ class KeystoreTokenCipher(
         return Base64.encodeToString(combined, Base64.NO_WRAP)
     }
 
-    override fun decrypt(ciphertext: String): String? = runCatching {
-        val combined = Base64.decode(ciphertext, Base64.NO_WRAP)
-        if (combined.size <= IV_BYTES) return null
-        val iv = combined.copyOfRange(0, IV_BYTES)
-        val body = combined.copyOfRange(IV_BYTES, combined.size)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(TAG_BITS, iv))
-        String(cipher.doFinal(body), Charsets.UTF_8)
-    }.onFailure {
-        cachedKey = null
-    }.getOrNull()
+    override fun decrypt(ciphertext: String): String? {
+        val traceCookie = decryptTraceCookie.getAndIncrement()
+        runCatching { Trace.beginAsyncSection("Doorking:KeystoreTokenCipher.decrypt", traceCookie) }
+        return try {
+            runCatching {
+                val combined = Base64.decode(ciphertext, Base64.NO_WRAP)
+                if (combined.size <= IV_BYTES) return null
+                val iv = combined.copyOfRange(0, IV_BYTES)
+                val body = combined.copyOfRange(IV_BYTES, combined.size)
+                val cipher = Cipher.getInstance(TRANSFORMATION)
+                cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(TAG_BITS, iv))
+                String(cipher.doFinal(body), Charsets.UTF_8)
+            }.onFailure {
+                cachedKey = null
+            }.getOrNull()
+        } finally {
+            runCatching { Trace.endAsyncSection("Doorking:KeystoreTokenCipher.decrypt", traceCookie) }
+        }
+    }
 
     private fun getOrCreateKey(): SecretKey {
         cachedKey?.let { return it }
@@ -80,6 +90,7 @@ class KeystoreTokenCipher(
     }
 
     private companion object {
+        val decryptTraceCookie = AtomicInteger(1)
         const val KEYSTORE_PROVIDER = "AndroidKeyStore"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_BYTES = 12

@@ -6,6 +6,7 @@ import com.doorking.gate.core.network.AuthEventBus
 import com.doorking.gate.core.network.GateEventStream
 import com.doorking.gate.core.network.GateStreamEvent
 import com.doorking.gate.core.network.PortalStatusReply
+import com.doorking.gate.core.network.SseHttpException
 import com.doorking.gate.fakes.FakeSessionStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -177,14 +178,17 @@ class ResidentPortalViewModelTest {
             cooldownResyncIntervalMs = 10_000L,
         ).also { activeViewModels += it }
         withTimeout(5_000) { vm.uiState.first { !it.loading } }
+        assertEquals(4, vm.status.value.cooldownSeconds)
         assertEquals(4, vm.uiState.value.status.cooldownSeconds)
         assertEquals(1, statusCalls.get())
 
-        // Enabling polling refreshes once, then ticks 4 -> 0 locally without 20ms fast polling,
-        // and performs a single resync when cooldown reaches 0 before stopping.
+        // Enabling polling refreshes once, then ticks 4 -> 0 locally on vm.status without 20ms fast polling
+        // or uiState churn, and performs a single resync when cooldown reaches 0 before stopping.
         vm.setStatusPollingEnabled(true)
-        val ready = withTimeout(5_000) { vm.uiState.first { it.status.available && it.status.cooldownSeconds == 0 } }
-        assertEquals(0, ready.status.cooldownSeconds)
+        val ready = withTimeout(5_000) { vm.status.first { it.available && it.cooldownSeconds == 0 } }
+        assertEquals(0, ready.cooldownSeconds)
+        // uiState.status is not mutated by 1 Hz cooldown ticks so top-level Scaffold/LazyColumn do not recompose.
+        assertEquals(4, vm.uiState.value.status.cooldownSeconds)
         withTimeout(5_000) {
             while (statusCalls.get() < 3) delay(10L)
         }
@@ -251,7 +255,7 @@ class ResidentPortalViewModelTest {
 
         // Periodic cooldown resync eventually runs and picks up busy state.
         statusBody.set("""{"available":false,"percent":50,"cooldownSeconds":0}""")
-        withTimeout(5_000) { vm.uiState.first { !it.status.available } }
+        withTimeout(5_000) { vm.status.first { !it.available } }
 
         // Once busy, fast pollIntervalMs (20ms) polling runs until gate becomes available again.
         val busyCallsBefore = statusCalls.get()
@@ -259,7 +263,7 @@ class ResidentPortalViewModelTest {
         assertTrue(statusCalls.get() >= busyCallsBefore + 2)
 
         statusBody.set("""{"available":true,"cooldownSeconds":0}""")
-        withTimeout(5_000) { vm.uiState.first { it.status.available && it.status.cooldownSeconds == 0 } }
+        withTimeout(5_000) { vm.status.first { it.available && it.cooldownSeconds == 0 } }
         val idleCalls = statusCalls.get()
         delay(100L)
         assertEquals(idleCalls, statusCalls.get())
@@ -329,12 +333,12 @@ class ResidentPortalViewModelTest {
         }
 
         sseFlow.tryEmit(PortalStatusReply(available = false, busyReason = "pulling", percent = 65, phase = "Receive", cooldownSeconds = 0))
-        val busy = withTimeout(5_000) { vm.uiState.first { !it.status.available && it.status.percent == 65 } }
-        assertFalse(busy.status.available)
+        val busy = withTimeout(5_000) { vm.status.first { !it.available && it.percent == 65 } }
+        assertFalse(busy.available)
 
         sseFlow.tryEmit(PortalStatusReply(available = true, cooldownSeconds = 3))
-        val ready = withTimeout(5_000) { vm.uiState.first { it.status.available && it.status.cooldownSeconds == 0 } }
-        assertEquals(0, ready.status.cooldownSeconds)
+        val ready = withTimeout(5_000) { vm.status.first { it.available && it.cooldownSeconds == 0 } }
+        assertEquals(0, ready.cooldownSeconds)
 
         // Zero fallback /status polling calls happened while SSE was live.
         delay(80L)
@@ -400,12 +404,101 @@ class ResidentPortalViewModelTest {
             sseReconnectBaseMs = 5_000L,
         ).also { activeViewModels += it }
         withTimeout(5_000) { vm.uiState.first { !it.loading } }
-        assertFalse(vm.uiState.value.status.available)
+        assertFalse(vm.status.value.available)
 
         vm.setStatusPollingEnabled(true)
-        val recovered = withTimeout(5_000) { vm.uiState.first { it.status.available } }
-        assertTrue(recovered.status.available)
+        val recovered = withTimeout(5_000) { vm.status.first { it.available } }
+        assertTrue(recovered.available)
         assertTrue(statusCalls.get() >= 2)
         vm.setStatusPollingEnabled(false)
+    }
+
+    @Test
+    fun sseStopsImmediatelyOn404AndCapsFastDisconnects() = runBlocking {
+        val statusCalls = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
+                    200,
+                    """
+                    {
+                      "gate":{"phoneNumber":"2145550100","siteName":"Oakridge Estates","adminPhone":"2145550199","grantAccessDigit":"9"},
+                      "units":[{"directoryCode":"101","name":"Smith"}],
+                      "unit":{"directoryCode":"101","name":"Smith","phone":"2145550177","entryCode":"4821","hidden":false,"cards":[],"email":"smith@unit.test"},
+                      "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"pulseSeconds":2,"maxRerollsPerDay":1,"allowRequests":true,"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},
+                      "reroll":{"usedToday":0,"maxPerDay":1,"remainingToday":1,"pendingSend":false,"nextScheduledSend":null}
+                    }
+                    """.trimIndent(),
+                )
+                request.path == "/api/portal/gates/2145550100/status" -> {
+                    val n = statusCalls.incrementAndGet()
+                    if (n == 1) {
+                        json(200, """{"available":false,"busyReason":"pulling","percent":40,"cooldownSeconds":0}""")
+                    } else {
+                        json(200, """{"available":true,"cooldownSeconds":0}""")
+                    }
+                }
+                request.path!!.startsWith("/api/portal/gates/2145550100/activity") -> json(200, """{"rows":[],"showSnapshots":false}""")
+                request.path == "/api/portal/gates/2145550100/requests" -> json(200, """{"requests":[]}""")
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+
+        val sse404Attempts = AtomicInteger(0)
+        val sse404 = object : GateEventStream {
+            override fun streamGateEvents(phone: String): Flow<GateStreamEvent> = emptyFlow()
+            override fun streamPortalEvents(phone: String): Flow<PortalStatusReply> = flow {
+                sse404Attempts.incrementAndGet()
+                throw SseHttpException(404, "SSE failed (HTTP 404)")
+            }
+        }
+
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"b".repeat(64)}")
+        val api = ApiClientFactory.createApi(
+            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+            baseUrl = "$baseUrl/",
+        )
+
+        val vm404 = ResidentPortalViewModel(
+            gatePhone = "2145550100",
+            api = api,
+            sseClient = sse404,
+            pollIntervalMs = 15L,
+            sseReconnectBaseMs = 10L,
+        ).also { activeViewModels += it }
+        withTimeout(5_000) { vm404.uiState.first { !it.loading } }
+        vm404.setStatusPollingEnabled(true)
+
+        val recovered = withTimeout(5_000) { vm404.status.first { it.available } }
+        assertTrue(recovered.available)
+        delay(80L)
+        assertEquals(1, sse404Attempts.get())
+        vm404.setStatusPollingEnabled(false)
+
+        // Fast disconnects (< 3s lifetime) cap at MAX_SSE_ERRORS = 5.
+        val fastAttempts = AtomicInteger(0)
+        val fastClosingSse = object : GateEventStream {
+            override fun streamGateEvents(phone: String): Flow<GateStreamEvent> = emptyFlow()
+            override fun streamPortalEvents(phone: String): Flow<PortalStatusReply> = flow {
+                fastAttempts.incrementAndGet()
+            }
+        }
+        val vmFast = ResidentPortalViewModel(
+            gatePhone = "2145550100",
+            api = api,
+            sseClient = fastClosingSse,
+            pollIntervalMs = 20L,
+            sseReconnectBaseMs = 5L,
+            clockMs = { 1_000L },
+        ).also { activeViewModels += it }
+        withTimeout(5_000) { vmFast.uiState.first { !it.loading } }
+        vmFast.setStatusPollingEnabled(true)
+        withTimeout(5_000) {
+            while (fastAttempts.get() < 5) delay(10L)
+        }
+        delay(120L)
+        assertEquals(5, fastAttempts.get())
+        vmFast.setStatusPollingEnabled(false)
     }
 }

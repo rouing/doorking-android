@@ -519,6 +519,80 @@ class SessionBootstrapViewModelTest {
     }
 
     @Test
+    fun malformedOrSpoofedSsoCodePreservesPendingVerifierUntilRealCodeSucceeds() = runTest(testDispatcher) {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val baseUrl = server.url("/").toString().trimEnd('/')
+            val storage = FakeSessionStorage(initialServerUrl = baseUrl)
+            val events = AuthEventBus()
+            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$baseUrl/")
+
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":false}"""),
+            )
+
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
+            awaitBootstrap(vm) { it is BootstrapState.Ready }
+            server.takeRequest() // initial /api/session
+
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"url":"https://idp.example.com/authorize","nativeVerifier":"v-keep-99"}"""),
+            )
+            assertTrue(vm.startSso(baseUrl, "google").isSuccess)
+            server.takeRequest() // /api/sso/start
+
+            // 1. Malformed code rejected locally without hitting the network or wiping pendingSsoVerifier.
+            vm.handleSsoCallbackParams(code = "bad/code!", errParam = null)
+            assertEquals("Single sign-in session could not be verified. Try again.", vm.ssoError.value)
+            assertEquals(2, server.requestCount)
+
+            // 2. Spoofed well-formed code fails on server -> pendingSsoVerifier still preserved.
+            server.enqueue(
+                MockResponse().setResponseCode(401)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"error":"Invalid SSO code"}"""),
+            )
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":false}"""),
+            )
+            vm.handleSsoCallbackParams(code = "spoofed_code_1234", errParam = null)
+            assertEquals("Invalid SSO code", vm.ssoError.value)
+            assertEquals("/api/sso/native-exchange", server.takeRequest().path)
+            assertEquals("/api/session", server.takeRequest().path)
+
+            // 3. Real code still succeeds with the original verifier, and then clears pendingSsoVerifier.
+            val issuedToken = "dks_${"a".repeat(64)}"
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"ok":true,"sessionToken":"$issuedToken"}"""),
+            )
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":true,"user":"alice"}"""),
+            )
+            vm.handleSsoCallbackParams(code = "genuine_code_5678", errParam = null)
+            assertNull(vm.ssoError.value)
+            assertEquals(issuedToken, storage.currentSessionToken())
+            val exchangeReq = server.takeRequest()
+            assertEquals("/api/sso/native-exchange", exchangeReq.path)
+            val body = exchangeReq.body.readUtf8()
+            assertTrue(body.contains("genuine_code_5678"))
+            assertTrue(body.contains("v-keep-99"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
     fun coldStartInviteWaitsForBootstrapAndPreservesSignedInUser() = runTest(testDispatcher) {
         val server = MockWebServer()
         server.start()

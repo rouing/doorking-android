@@ -185,7 +185,8 @@ fun MediaViewerDialog(
 private class VideoPlayerHolder(
     var view: PlayerView? = null,
     var resumeOnStart: Boolean = false,
-    var pausedByHide: Boolean = false,
+    var stoppedByHide: Boolean = false,
+    var savedPositionMs: Long = 0L,
     var isVisible: Boolean = true,
 )
 
@@ -216,34 +217,50 @@ private fun AuthenticatedVideoPlayer(
 
     SideEffect(player, url, retryNonce) {
         latestOnPlaybackError(null)
-        holder.pausedByHide = false
+        holder.stoppedByHide = false
+        holder.resumeOnStart = false
+        holder.savedPositionMs = 0L
         player.setMediaItem(MediaItem.fromUri(url))
-        player.playWhenReady = isVisible
-        player.prepare()
+        if (isVisible) {
+            player.playWhenReady = true
+            player.prepare()
+        } else {
+            player.playWhenReady = false
+        }
     }
 
     SideEffect(player, isVisible) {
         holder.isVisible = isVisible
         if (isVisible) {
-            if (holder.pausedByHide) {
-                holder.pausedByHide = false
-                player.play()
+            if (holder.stoppedByHide) {
+                holder.stoppedByHide = false
+                player.seekTo(holder.savedPositionMs)
+                player.prepare()
+                player.playWhenReady = true
             }
-        } else {
-            holder.pausedByHide = player.playWhenReady
-            player.pause()
+        } else if (!holder.stoppedByHide) {
+            holder.savedPositionMs = player.currentPosition.coerceAtLeast(0L)
+            holder.stoppedByHide = true
+            player.playWhenReady = false
+            player.stop()
         }
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        holder.resumeOnStart = holder.isVisible && player.playWhenReady
-        player.pause()
+        if (holder.isVisible && !holder.stoppedByHide) {
+            holder.savedPositionMs = player.currentPosition.coerceAtLeast(0L)
+            holder.resumeOnStart = true
+            player.playWhenReady = false
+            player.stop()
+        }
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
         if (holder.resumeOnStart && holder.isVisible) {
             holder.resumeOnStart = false
-            player.play()
+            player.seekTo(holder.savedPositionMs)
+            player.prepare()
+            player.playWhenReady = true
         }
     }
 

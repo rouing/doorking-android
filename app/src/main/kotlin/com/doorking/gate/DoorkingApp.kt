@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.StrictMode
 import android.os.Trace
+import androidx.work.Configuration
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
@@ -32,7 +33,10 @@ import okhttp3.OkHttpClient
 /**
  * Lightweight, test-friendly application container holding singletons shared across UI, Coil, and background workers.
  */
-class AppContainer(context: Context) {
+class AppContainer(
+    context: Context,
+    onSessionCleared: () -> Unit = {},
+) {
     val appContext: Context = context.applicationContext
     val sessionStorage: SessionStorage = EncryptedSessionStore(context)
     val authEvents = AuthEventBus()
@@ -46,6 +50,7 @@ class AppContainer(context: Context) {
         sessionStorage = sessionStorage,
         authEvents = authEvents,
         json = ApiClientFactory.json,
+        onSessionCleared = onSessionCleared,
         stepUpCoordinator = stepUpCoordinator,
     )
     val okHttpClient: OkHttpClient by lazy {
@@ -63,6 +68,7 @@ class AppContainer(context: Context) {
             sessionStorage = sessionStorage,
             authEvents = authEvents,
             debugLogging = BuildConfig.DEBUG,
+            onSessionCleared = onSessionCleared,
         )
     }
     val stepUpApi: DoorkingApi by lazy { ApiClientFactory.createApi(stepUpOkHttpClient) }
@@ -72,6 +78,7 @@ class AppContainer(context: Context) {
             baseClient = okHttpClient,
             sessionStorage = sessionStorage,
             authEvents = authEvents,
+            onSessionCleared = onSessionCleared,
         )
     }
 
@@ -84,9 +91,12 @@ class AppContainer(context: Context) {
     }
 }
 
-class DoorkingApp : Application(), SingletonImageLoader.Factory {
+class DoorkingApp : Application(), SingletonImageLoader.Factory, Configuration.Provider {
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder().build()
 
     lateinit var container: AppContainer
         private set
@@ -115,7 +125,14 @@ class DoorkingApp : Application(), SingletonImageLoader.Factory {
         try {
             Trace.beginSection("Doorking:AppContainer")
             try {
-                container = AppContainer(this)
+                container = AppContainer(
+                    context = this,
+                    onSessionCleared = {
+                        appScope.launch {
+                            FirebaseHelper.disablePushOptIn(this@DoorkingApp, container.sessionStorage)
+                        }
+                    },
+                )
             } finally {
                 Trace.endSection()
             }

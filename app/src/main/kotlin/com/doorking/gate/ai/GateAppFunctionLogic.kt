@@ -88,6 +88,12 @@ object GateAppFunctionLogic {
         sessionStorage: SessionStorage,
         api: DoorkingApi,
     ): List<CarRelayTile> {
+        val stored = sessionStorage.awaitLoaded()
+        if (stored.biometricLockEnabled) {
+            throw GateAppFunctionException.PermissionRequired(
+                "Doorking Gate is locked. Open the app and unlock before using voice commands.",
+            )
+        }
         return when (val state = CarGateRepository.fetchState(sessionStorage, api)) {
             CarGateUiState.Loading -> throw GateAppFunctionException.SystemUnknown("Gate state is still loading.")
             CarGateUiState.SignedOut -> throw GateAppFunctionException.PermissionRequired(
@@ -184,19 +190,20 @@ object GateAppFunctionLogic {
         gateName: String?,
         openAppIntentProvider: () -> PendingIntent?,
     ): OpenGateResult {
-        val tiles = loadReadyTiles(sessionStorage, api)
-        val tile = matchRelayTile(tiles, relayName, gateName)
-
-        if (sessionStorage.state.value.biometricLockEnabled) {
+        val stored = sessionStorage.awaitLoaded()
+        if (stored.biometricLockEnabled) {
             return OpenGateResult(
-                gateName = tile.gateName,
-                relayName = tile.relayName,
+                gateName = "",
+                relayName = "",
                 opened = false,
                 alreadyOpen = false,
-                message = "Doorking Gate is locked. Open the app and unlock to open ${tile.relayName}.",
+                message = "Doorking Gate is locked. Open the app and unlock to open the gate.",
                 openAppIntent = openAppIntentProvider(),
             )
         }
+
+        val tiles = loadReadyTiles(sessionStorage, api)
+        val tile = matchRelayTile(tiles, relayName, gateName)
 
         if (tile.requirePasskey) {
             return OpenGateResult(

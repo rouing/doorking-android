@@ -6,7 +6,6 @@ import kotlinx.serialization.json.Json
 import okhttp3.Dispatcher
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
-import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
@@ -34,13 +33,7 @@ object ApiClientFactory {
             .addInterceptor(authInterceptor)
 
         if (debugLogging) {
-            val logger = HttpLoggingInterceptor().apply {
-                level = HttpLoggingInterceptor.Level.BASIC
-                redactHeader("Authorization")
-                redactHeader("Cookie")
-                redactHeader("Set-Cookie")
-            }
-            builder.addInterceptor(logger)
+            builder.addDebugHttpLogging()
         }
         return builder.build()
     }
@@ -54,6 +47,7 @@ object ApiClientFactory {
         sessionStorage: SessionStorage,
         authEvents: AuthEventBus,
         debugLogging: Boolean = false,
+        onSessionCleared: () -> Unit = {},
     ): OkHttpClient = createOkHttp(
         sessionStorage = sessionStorage,
         authEvents = authEvents,
@@ -62,6 +56,7 @@ object ApiClientFactory {
             sessionStorage = sessionStorage,
             authEvents = authEvents,
             json = json,
+            onSessionCleared = onSessionCleared,
             stepUpCoordinator = null,
         ),
     )
@@ -75,11 +70,13 @@ object ApiClientFactory {
         baseClient: OkHttpClient,
         sessionStorage: SessionStorage,
         authEvents: AuthEventBus,
+        onSessionCleared: () -> Unit = {},
     ): OkHttpClient {
         val mediaInterceptor = DoorkingAuthInterceptor(
             sessionStorage = sessionStorage,
             authEvents = authEvents,
             json = json,
+            onSessionCleared = onSessionCleared,
             stepUpCoordinator = null,
         )
         return baseClient.newBuilder()

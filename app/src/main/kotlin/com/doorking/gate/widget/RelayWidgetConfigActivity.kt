@@ -63,6 +63,7 @@ import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
 import com.doorking.gate.core.ui.theme.DoorkingTheme
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -104,26 +105,33 @@ class RelayWidgetConfigActivity : FragmentActivity() {
             return
         }
 
-        val expectedProvider = ComponentName(this, RelaySingleWidgetReceiver::class.java)
-        val actualProvider = runCatching {
-            AppWidgetManager.getInstance(this).getAppWidgetInfo(appWidgetId)?.provider
-        }.getOrNull()
-        if (actualProvider != expectedProvider) {
-            finish()
-            return
-        }
-
         enableEdgeToEdge()
 
         setContent {
             val authState by app.container.sessionStorage.state.collectAsStateWithLifecycle()
             val isUnlocked by biometricUnlocked.collectAsStateWithLifecycle()
+            var providerVerified by remember { mutableStateOf(false) }
             var loading by remember { mutableStateOf(true) }
             var saving by remember { mutableStateOf(false) }
             var error by remember { mutableStateOf<String?>(null) }
             var groups by remember { mutableStateOf<List<PortalGateRelaysDto>>(emptyList()) }
             var linkedUnits by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
             val scope = rememberCoroutineScope()
+
+            LaunchedEffect(appWidgetId) {
+                val expectedProvider = ComponentName(applicationContext, RelaySingleWidgetReceiver::class.java)
+                val actualProvider = withContext(Dispatchers.IO) {
+                    runCatching {
+                        AppWidgetManager.getInstance(applicationContext).getAppWidgetInfo(appWidgetId)?.provider
+                    }.onFailure { if (it is CancellationException) throw it }
+                        .getOrNull()
+                }
+                if (actualProvider != expectedProvider) {
+                    finish()
+                    return@LaunchedEffect
+                }
+                providerVerified = true
+            }
 
             val darkTheme = when (authState.themeMode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -132,7 +140,7 @@ class RelayWidgetConfigActivity : FragmentActivity() {
             }
             val hasSession = !authState.sessionToken.isNullOrBlank()
 
-            SideEffect {
+            SideEffect(authState.loaded, hasSession, authState.biometricLockEnabled) {
                 if (authState.loaded && (!hasSession || !authState.biometricLockEnabled) && !biometricUnlocked.value) {
                     biometricUnlocked.value = true
                 }
@@ -145,36 +153,37 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                 alreadyUnlocked = isUnlocked,
             )
 
-            LaunchedEffect(authState.loaded, hasSession, locked) {
-                if (!authState.loaded || locked) return@LaunchedEffect
-                if (!hasSession) {
-                    error = "Sign in to Doorking Gate first to choose a relay."
-                    groups = emptyList()
-                    loading = false
-                    return@LaunchedEffect
-                }
-                loading = true
-                error = null
-                runCatching { app.container.api.getMe() }
-                    .onSuccess { me ->
-                        groups = me.portalRelays
-                        linkedUnits = me.linkedUnits.associate { it.gatePhone to it.directoryCode }
-                        if (groups.isEmpty()) {
-                            error = "No openable gate relays are available for your account."
+            if (authState.loaded && !locked && providerVerified) {
+                LaunchedEffect(Unit) {
+                    if (!hasSession) {
+                        error = "Sign in to Doorking Gate first to choose a relay."
+                        groups = emptyList()
+                        loading = false
+                        return@LaunchedEffect
+                    }
+                    loading = true
+                    error = null
+                    runCatching { app.container.api.getMe() }
+                        .onSuccess { me ->
+                            groups = me.portalRelays
+                            linkedUnits = me.linkedUnits.associate { it.gatePhone to it.directoryCode }
+                            if (groups.isEmpty()) {
+                                error = "No openable gate relays are available for your account."
+                            }
+                            loading = false
                         }
-                        loading = false
-                    }
-                    .onFailure { err ->
-                        if (err is CancellationException) throw err
-                        error = ApiClientFactory.parseErrorMessage(err)
-                        loading = false
-                    }
+                        .onFailure { err ->
+                            if (err is CancellationException) throw err
+                            error = ApiClientFactory.parseErrorMessage(err)
+                            loading = false
+                        }
+                }
             }
 
             DoorkingTheme(darkTheme = darkTheme) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     when {
-                        !authState.loaded -> {
+                        !authState.loaded || !providerVerified -> {
                             FullScreenLoading("Loading…")
                         }
                         locked -> {
@@ -332,8 +341,7 @@ private fun BiometricLockOverlay(
     var promptTrigger by remember { mutableIntStateOf(0) }
     val currentOnUnlocked by rememberUpdatedState(onUnlocked)
 
-    LaunchedEffect(promptTrigger) {
-        error = null
+    SideEffect(promptTrigger) {
         BiometricUnlockManager.authenticate(
             activity = activity,
             onSuccess = { currentOnUnlocked() },
@@ -376,7 +384,10 @@ private fun BiometricLockOverlay(
             }
             Spacer(Modifier.height(24.dp))
             Button(
-                onClick = { promptTrigger++ },
+                onClick = {
+                    error = null
+                    promptTrigger++
+                },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(Icons.Rounded.Fingerprint, contentDescription = null)
