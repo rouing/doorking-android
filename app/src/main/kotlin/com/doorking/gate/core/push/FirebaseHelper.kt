@@ -108,6 +108,9 @@ object FirebaseHelper {
                     ),
                 )
                 analytics.setAnalyticsCollectionEnabled(effective)
+                if (effective) {
+                    analytics.logEvent(FirebaseAnalytics.Event.APP_OPEN, null)
+                }
             }.onFailure { err ->
                 Log.d(TAG, "Analytics opt-in update skipped: ${err.message}")
             }
@@ -145,6 +148,7 @@ object FirebaseHelper {
         "gate_buzz",
         "watch_sync",
         "onboarding_step",
+        "diagnostics_test",
     )
     private val ALLOWED_ANALYTICS_PARAM_KEYS = setOf(
         "method",
@@ -246,6 +250,7 @@ object FirebaseHelper {
             val trace = FirebasePerformance.getInstance().newTrace("doorking_diagnostics_test")
             trace.start()
             trace.stop()
+            FirebaseAnalytics.getInstance(context.applicationContext).logEvent("diagnostics_test", null)
             true
         }.getOrDefault(false)
     }

@@ -109,9 +109,6 @@
         <meta-data
             android:name="google_analytics_default_allow_ad_personalization_signals"
             android:value="false" />
-        <meta-data
-            android:name="firebase_data_collection_default_enabled"
-            android:value="false" />
 
         <provider
             android:name="androidx.startup.InitializationProvider"

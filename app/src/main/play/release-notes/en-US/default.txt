@@ -1,1 +1,2 @@
-• Wired the "Send crash report?" dialog (Yes / No) directly to Firebase Crashlytics one-time opt-in (sendUnsentReports / deleteUnsentReports) so you can send a single crash report on demand when automatic diagnostics are off, while users who opted in upload automatically without a duplicate prompt
+• Fixed opt-in Firebase Crashlytics, Performance Monitoring, and Analytics reporting by removing the redundant global data-collection block while keeping all per-product telemetry defaults OFF and advertising IDs disabled
+• Updated "Send test diagnostic" to test Crashlytics, Performance Monitoring, and Analytics together and log app_open when opted in
