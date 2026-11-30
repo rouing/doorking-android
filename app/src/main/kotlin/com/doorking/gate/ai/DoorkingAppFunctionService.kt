@@ -121,6 +121,11 @@ abstract class BaseDoorkingAppFunctionService : AppFunctionService() {
         } finally {
             perfTrace?.putAttribute("outcome", traceOutcome)
             perfTrace?.stop()
+            FirebaseHelper.logProductEvent(
+                applicationContext,
+                "gate_buzz",
+                mapOf("surface" to "appfunction", "result" to traceOutcome),
+            )
         }
     }
 }

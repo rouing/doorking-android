@@ -33,6 +33,7 @@ class WearWidgetBuzzReceiver : BroadcastReceiver() {
                             unitCode = unitCode,
                             isPortal = isPortal,
                             relayLabel = relayName,
+                            surface = "wear_widget",
                         )
                     }
                     runCatching {

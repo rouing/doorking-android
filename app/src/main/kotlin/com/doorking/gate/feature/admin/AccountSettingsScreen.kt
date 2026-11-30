@@ -1397,6 +1397,12 @@ fun AccountSettingsScreen(
                                         scope.launch {
                                             sessionStorage.setCrashlyticsEnabled(enabled)
                                             FirebaseHelper.setCrashlyticsOptIn(context, enabled)
+                                            runCatching {
+                                                WearPhoneSyncHelper.pushSessionToWatches(
+                                                    context.applicationContext,
+                                                    sessionStorage,
+                                                )
+                                            }.onFailure { if (it is CancellationException) throw it }
                                             onMessage(
                                                 if (enabled) "Diagnostics & usage analytics enabled."
                                                 else "Diagnostics & usage analytics disabled.",

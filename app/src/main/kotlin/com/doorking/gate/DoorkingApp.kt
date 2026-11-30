@@ -101,6 +101,7 @@ class AppContainer(
             authEvents = authEvents,
             debugLoggingInterceptor = debugLoggingInterceptor,
             onSessionCleared = onSessionCleared,
+            extraInterceptors = listOf(perfInterceptor),
         )
     }
     val stepUpApi: DoorkingApi by lazy { ApiClientFactory.createApi(stepUpOkHttpClient) }

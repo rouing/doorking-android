@@ -25,6 +25,8 @@ class WearSyncListenerService : WearableListenerService() {
                 serviceScope.launch {
                     app.sessionStorage.setServerUrl(payload.serverUrl)
                     app.sessionStorage.saveSessionToken(payload.sessionToken)
+                    app.sessionStorage.setCrashlyticsEnabled(payload.diagnosticsOptIn)
+                    WearFirebaseHelper.setDiagnosticsOptIn(applicationContext, payload.diagnosticsOptIn)
                     if (payload.lastGatePhone.isNotBlank()) {
                         app.sessionStorage.setLastGatePhone(payload.lastGatePhone)
                     }
@@ -35,6 +37,8 @@ class WearSyncListenerService : WearableListenerService() {
             }
             WearSyncProtocol.PATH_SIGN_OUT -> {
                 serviceScope.launch {
+                    app.sessionStorage.setCrashlyticsEnabled(false)
+                    WearFirebaseHelper.setDiagnosticsOptIn(applicationContext, false)
                     app.repository.handleSignOut()
                     app.notifySessionUpdated()
                 }

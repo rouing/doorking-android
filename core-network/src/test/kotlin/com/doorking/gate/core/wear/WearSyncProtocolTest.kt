@@ -1,7 +1,9 @@
 package com.doorking.gate.core.wear
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WearSyncProtocolTest {
@@ -20,6 +22,34 @@ class WearSyncProtocolTest {
         val decoded = WearSyncProtocol.decodeSyncPayload(encoded)
 
         assertEquals(payload, decoded)
+        assertFalse(decoded!!.diagnosticsOptIn)
+    }
+
+    @Test
+    fun roundTripsDiagnosticsOptInTrueAndDefaultsToFalse() {
+        val enabledPayload = WearSessionSyncPayload(
+            serverUrl = "https://gate.example.com",
+            sessionToken = "dks_${"b".repeat(64)}",
+            lastGatePhone = "2145550100",
+            gateName = "Main Entrance",
+            syncedAtMs = 1_764_500_000_000L,
+            diagnosticsOptIn = true,
+        )
+
+        val decodedEnabled = WearSyncProtocol.decodeSyncPayload(
+            WearSyncProtocol.encodeSyncPayload(enabledPayload),
+        )
+        assertEquals(enabledPayload, decodedEnabled)
+        assertTrue(decodedEnabled!!.diagnosticsOptIn)
+
+        val legacyWithoutDiagnostics = """
+            {
+              "serverUrl": "https://gate.example.com",
+              "sessionToken": "dks_legacy_token"
+            }
+        """.trimIndent().toByteArray(Charsets.UTF_8)
+        val decodedLegacy = WearSyncProtocol.decodeSyncPayload(legacyWithoutDiagnostics)
+        assertFalse(decodedLegacy!!.diagnosticsOptIn)
     }
 
     @Test

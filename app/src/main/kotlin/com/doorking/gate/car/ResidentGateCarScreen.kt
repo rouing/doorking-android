@@ -384,6 +384,11 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
             } finally {
                 perfTrace?.putAttribute("outcome", traceOutcome)
                 perfTrace?.stop()
+                FirebaseHelper.logProductEvent(
+                    carContext.applicationContext,
+                    "gate_buzz",
+                    mapOf("surface" to "auto", "result" to traceOutcome),
+                )
             }
             val toast = when (outcome) {
                 is CarBuzzResult.Opened -> outcome.message

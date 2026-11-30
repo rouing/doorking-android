@@ -48,6 +48,7 @@ class WearDoorkingApp : Application() {
             sessionStorage = sessionStorage,
             authEvents = authEvents,
             authInterceptor = interceptor,
+            extraInterceptors = listOf(WearPerfInterceptor(this)),
         )
     }
 
@@ -60,6 +61,8 @@ class WearDoorkingApp : Application() {
             sessionStorage = sessionStorage,
             api = api,
             cache = snapshotCache,
+            traceStarter = { name -> WearFirebaseHelper.startTrace(this, name) },
+            buzzLogger = { surface, result -> WearFirebaseHelper.logGateBuzz(this, surface, result) },
         )
     }
 
@@ -72,6 +75,11 @@ class WearDoorkingApp : Application() {
                 snapshotCache.clear()
             },
         )
+        WearFirebaseHelper.primeOptInFromSdk(this)
+        appScope.launch {
+            val stored = sessionStorage.awaitLoaded()
+            WearFirebaseHelper.setDiagnosticsOptIn(this@WearDoorkingApp, stored.crashlyticsEnabled)
+        }
     }
 
     fun notifySessionUpdated() {

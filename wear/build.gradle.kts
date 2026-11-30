@@ -9,6 +9,13 @@ plugins {
   alias(libs.plugins.play.publisher)
 }
 
+// Apply Firebase Google Services & Crashlytics plugins only when gitignored google-services.json
+// is present locally so public GitHub builds succeed without Firebase credentials.
+if (file("google-services.json").exists()) {
+  apply(plugin = "com.google.gms.google-services")
+  apply(plugin = "com.google.firebase.crashlytics")
+}
+
 val keystorePropsFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {
   if (keystorePropsFile.exists()) {
@@ -28,8 +35,8 @@ android {
     applicationId = "com.doorking.gate"
     minSdk = 34
     targetSdk = 37
-    versionCode = 100036
-    versionName = "1.0.35"
+    versionCode = 100048
+    versionName = "1.0.46"
   }
 
   signingConfigs {
@@ -143,6 +150,12 @@ dependencies {
   // Wear OS Data Layer (Phone <-> Watch sync)
   implementation(libs.play.services.wearable)
   implementation(libs.kotlinx.coroutines.play.services)
+
+  // Firebase Crashlytics, Performance Monitoring & ad-free opt-in Analytics
+  implementation(platform(libs.firebase.bom))
+  implementation(libs.firebase.analytics)
+  implementation(libs.firebase.perf)
+  implementation(libs.firebase.crashlytics)
 
   // Unit Tests
   testImplementation(libs.junit)

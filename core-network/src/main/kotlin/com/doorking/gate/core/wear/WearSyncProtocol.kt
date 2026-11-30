@@ -11,6 +11,7 @@ data class WearSessionSyncPayload(
     val lastGatePhone: String = "",
     val gateName: String = "",
     val syncedAtMs: Long = 0L,
+    val diagnosticsOptIn: Boolean = false,
 )
 
 object WearSyncProtocol {

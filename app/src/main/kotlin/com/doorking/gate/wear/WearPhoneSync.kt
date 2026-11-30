@@ -45,6 +45,7 @@ object WearPhoneSyncHelper {
                 lastGatePhone = current.lastGatePhone.orEmpty(),
                 gateName = gateName.trim(),
                 syncedAtMs = System.currentTimeMillis(),
+                diagnosticsOptIn = current.crashlyticsEnabled,
             ),
         )
 

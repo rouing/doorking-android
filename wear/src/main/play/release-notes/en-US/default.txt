@@ -1,5 +1,1 @@
-• Initial Wear OS release of DoorKing Gate
-• 1-tap Buzz Me In for named gate relays with live cooldown and status updates
-• Auto-remasking Entry Code viewer and Recent Activity log on your wrist
-• Small and Large Glance Wear watch widgets for 1-tap gate access
-• Automatic encrypted session sync from DoorKing Gate on your phone
+• Added strictly opt-in, ad-free Firebase diagnostics (Crashlytics, Performance, and zero-PII gate buzz analytics) synced automatically from the phone's Privacy & diagnostics toggle (off by default)

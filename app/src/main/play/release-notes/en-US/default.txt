@@ -1,3 +1,3 @@
-• Fixed a startup race that could drop cold-start and background Firebase Performance traces when opt-in diagnostics are enabled
-• Simplified crash reporting to use Firebase Crashlytics exclusively, removing legacy self-hosted crash upload
-• Automatically removes this device's hardware fingerprint step-up key when signing out, including from the biometric lock screen
+• Fixed Staff Resident Instructions PDF download missing resident name and entry code
+• Live camera clears the previous frame cleanly when switching between SD and HD quality
+• Added opt-in Analytics & Performance telemetry for Android Auto, AppFunctions, step-up requests, and connected Wear OS watches (mirrored from Privacy & diagnostics, off by default, ad-free)

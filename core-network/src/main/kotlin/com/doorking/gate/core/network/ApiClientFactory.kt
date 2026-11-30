@@ -53,6 +53,7 @@ object ApiClientFactory {
         authEvents: AuthEventBus,
         debugLoggingInterceptor: Interceptor? = null,
         onSessionCleared: () -> Unit = {},
+        extraInterceptors: List<Interceptor> = emptyList(),
     ): OkHttpClient = createOkHttp(
         sessionStorage = sessionStorage,
         authEvents = authEvents,
@@ -64,6 +65,7 @@ object ApiClientFactory {
             onSessionCleared = onSessionCleared,
             stepUpCoordinator = null,
         ),
+        extraInterceptors = extraInterceptors,
     )
 
     /**
