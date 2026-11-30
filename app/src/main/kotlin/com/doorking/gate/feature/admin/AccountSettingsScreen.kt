@@ -1323,7 +1323,7 @@ fun AccountSettingsScreen(
                     if (firebaseReady && sessionStorage != null && sessionState != null) {
                         val crashlyticsEnabled = sessionState.crashlyticsEnabled
                         Text(
-                            text = "Optional. Send Firebase Crashlytics crash traces and device/OS/session diagnostics to help diagnose crashes. Gate codes and passwords are not included. Off by default.",
+                            text = "Optional. Send Firebase Crashlytics crash traces and Firebase Performance startup, frame, and scrubbed API latency diagnostics. Gate codes, phone numbers, and passwords are never included. Off by default.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1338,8 +1338,8 @@ fun AccountSettingsScreen(
                                             sessionStorage.setCrashlyticsEnabled(enabled)
                                             FirebaseHelper.setCrashlyticsOptIn(context, enabled)
                                             onMessage(
-                                                if (enabled) "Crash diagnostics enabled."
-                                                else "Crash diagnostics disabled.",
+                                                if (enabled) "Crash & performance diagnostics enabled."
+                                                else "Crash & performance diagnostics disabled.",
                                             )
                                         }
                                     },

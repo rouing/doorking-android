@@ -16,6 +16,8 @@ import com.doorking.gate.core.network.UnregisterFcmRequest
 import com.google.firebase.FirebaseApp
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import com.google.firebase.messaging.FirebaseMessaging
+import com.google.firebase.perf.FirebasePerformance
+import com.google.firebase.perf.metrics.HttpMetric
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -35,6 +37,8 @@ object FirebaseHelper {
 
     @Volatile
     private var crashlyticsOptedIn: Boolean = false
+
+    fun isDiagnosticsOptedIn(): Boolean = crashlyticsOptedIn
 
     fun isAvailable(context: Context): Boolean = runCatching {
         FirebaseApp.getApps(context.applicationContext).isNotEmpty()
@@ -80,8 +84,41 @@ object FirebaseHelper {
             }.onFailure { err ->
                 Log.d(TAG, "Crashlytics opt-in update skipped: ${err.message}")
             }
+            runCatching {
+                FirebasePerformance.getInstance().isPerformanceCollectionEnabled = effective
+            }.onFailure { err ->
+                Log.d(TAG, "Performance opt-in update skipped: ${err.message}")
+            }
         }
     }
+
+    /**
+     * Scrubs gate phone numbers, resident directory codes, snapshot minutes/filenames, resource IDs,
+     * and query parameters from API URLs before reporting latency metrics to Firebase Performance.
+     */
+    fun sanitizePerfUrl(rawUrl: String): String {
+        val noQuery = rawUrl.substringBefore('?').substringBefore('#')
+        return noQuery
+            .replace(GATE_PHONE_REGEX, "$1:phone")
+            .replace(RESIDENT_CODE_REGEX, "$1:code")
+            .replace(SNAPSHOT_PATH_REGEX, "$1:minute/:file")
+            .replace(RESOURCE_ID_REGEX, "$1:id")
+    }
+
+    fun newHttpMetric(context: Context, rawUrl: String, method: String): HttpMetric? {
+        if (!crashlyticsOptedIn || !isAvailable(context)) return null
+        val sanitized = sanitizePerfUrl(rawUrl)
+        return runCatching {
+            FirebasePerformance.getInstance().newHttpMetric(sanitized, method.uppercase())
+        }.getOrNull()
+    }
+
+    private val GATE_PHONE_REGEX = Regex("(/gates/)(\\d+)")
+    private val RESIDENT_CODE_REGEX = Regex("(/residents/)(\\d+)")
+    private val SNAPSHOT_PATH_REGEX = Regex("(/snapshots/)(\\d{8}-\\d{4})/([^/]+)")
+    private val RESOURCE_ID_REGEX = Regex(
+        "(/(?:passkeys|biometric-keys|ai-clients|fcm|push|api-keys|webhooks|schedules|history|pull-archive|suspicious-reports|resident-requests|users)/)([^/]+)",
+    )
 
     suspend fun configureCrashlytics(context: Context, enabled: Boolean = false) {
         setCrashlyticsOptIn(context, enabled)

@@ -1,2 +1,2 @@
-• Added Wear OS companion watch support with 1-tap Buzz Me In, Entry Code viewer, Recent Activity, and Glance Wear watch widgets
-• Added automatic phone-to-watch session sync on sign-in and gate selection, plus a manual "Sync to Watch" button in Account Settings
+• Added optional opt-in Firebase Performance Monitoring (off by default under Privacy & diagnostics, tied to the same switch as Crashlytics)
+• Added automatic URL scrubbing for performance metrics so gate phone numbers, directory codes, resource IDs, and query strings are removed before reporting (no passwords or entry codes are ever sent)

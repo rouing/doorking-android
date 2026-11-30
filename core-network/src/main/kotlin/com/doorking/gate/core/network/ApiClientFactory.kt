@@ -26,6 +26,7 @@ object ApiClientFactory {
         authEvents: AuthEventBus,
         debugLoggingInterceptor: Interceptor? = null,
         authInterceptor: DoorkingAuthInterceptor = DoorkingAuthInterceptor(sessionStorage, authEvents, json),
+        extraInterceptors: List<Interceptor> = emptyList(),
     ): OkHttpClient {
         val builder = OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
@@ -33,6 +34,9 @@ object ApiClientFactory {
             .writeTimeout(30, TimeUnit.SECONDS)
             .addInterceptor(authInterceptor)
 
+        for (interceptor in extraInterceptors) {
+            builder.addInterceptor(interceptor)
+        }
         if (debugLoggingInterceptor != null) {
             builder.addInterceptor(debugLoggingInterceptor)
         }

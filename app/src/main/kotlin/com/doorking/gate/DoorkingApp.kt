@@ -26,6 +26,7 @@ import com.doorking.gate.core.network.DoorkingAuthInterceptor
 import com.doorking.gate.core.network.GateSseClient
 import com.doorking.gate.core.network.createDebugHttpLoggingInterceptor
 import com.doorking.gate.core.push.FirebaseHelper
+import com.doorking.gate.core.push.FirebasePerfInterceptor
 import com.doorking.gate.tile.GateRelayTileManager
 import com.doorking.gate.wear.WearPhoneSyncHelper
 import com.doorking.gate.widget.GateWidgetSnapshot
@@ -79,12 +80,17 @@ class AppContainer(
         if (BuildConfig.DEBUG) createDebugHttpLoggingInterceptor() else null
     }
 
+    private val perfInterceptor by lazy {
+        FirebasePerfInterceptor(appContext)
+    }
+
     val okHttpClient: OkHttpClient by lazy {
         ApiClientFactory.createOkHttp(
             sessionStorage = sessionStorage,
             authEvents = authEvents,
             debugLoggingInterceptor = debugLoggingInterceptor,
             authInterceptor = authInterceptor,
+            extraInterceptors = listOf(perfInterceptor),
         )
     }
     val api: DoorkingApi by lazy { ApiClientFactory.createApi(okHttpClient) }

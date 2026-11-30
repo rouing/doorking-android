@@ -1,0 +1,35 @@
+package com.doorking.gate.core.push
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class FirebasePerfUrlTest {
+
+    @Test
+    fun sanitizePerfUrl_scrubsGatePhoneResidentCodeSnapshotAndQuery() {
+        assertEquals(
+            "https://gate.example.com/api/gates/:phone/residents/:code",
+            FirebaseHelper.sanitizePerfUrl(
+                "https://gate.example.com/api/gates/5551234567/residents/101?foo=bar",
+            ),
+        )
+        assertEquals(
+            "https://gate.example.com/api/portal/gates/:phone/snapshots/:minute/:file",
+            FirebaseHelper.sanitizePerfUrl(
+                "https://gate.example.com/api/portal/gates/5551234567/snapshots/20261129-2210/ch1.mp4?code=101",
+            ),
+        )
+        assertEquals(
+            "https://gate.example.com/api/me/biometric-keys/:id",
+            FirebaseHelper.sanitizePerfUrl(
+                "https://gate.example.com/api/me/biometric-keys/key-abc-123#frag",
+            ),
+        )
+        assertEquals(
+            "https://gate.example.com/api/portal/gates/:phone/buzz",
+            FirebaseHelper.sanitizePerfUrl(
+                "https://gate.example.com/api/portal/gates/5551234567/buzz",
+            ),
+        )
+    }
+}
