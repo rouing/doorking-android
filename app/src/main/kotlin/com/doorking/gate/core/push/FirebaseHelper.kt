@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.doorking.gate.BuildConfig
@@ -14,6 +15,7 @@ import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.RegisterFcmRequest
 import com.doorking.gate.core.network.UnregisterFcmRequest
 import com.google.firebase.FirebaseApp
+import com.google.firebase.analytics.FirebaseAnalytics
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.perf.FirebasePerformance
@@ -89,8 +91,68 @@ object FirebaseHelper {
             }.onFailure { err ->
                 Log.d(TAG, "Performance opt-in update skipped: ${err.message}")
             }
+            runCatching {
+                val analytics = FirebaseAnalytics.getInstance(context.applicationContext)
+                analytics.setConsent(
+                    mapOf(
+                        FirebaseAnalytics.ConsentType.AD_STORAGE to FirebaseAnalytics.ConsentStatus.DENIED,
+                        FirebaseAnalytics.ConsentType.AD_USER_DATA to FirebaseAnalytics.ConsentStatus.DENIED,
+                        FirebaseAnalytics.ConsentType.AD_PERSONALIZATION to FirebaseAnalytics.ConsentStatus.DENIED,
+                        FirebaseAnalytics.ConsentType.ANALYTICS_STORAGE to if (effective) {
+                            FirebaseAnalytics.ConsentStatus.GRANTED
+                        } else {
+                            FirebaseAnalytics.ConsentStatus.DENIED
+                        },
+                    ),
+                )
+                analytics.setAnalyticsCollectionEnabled(effective)
+            }.onFailure { err ->
+                Log.d(TAG, "Analytics opt-in update skipped: ${err.message}")
+            }
         }
     }
+
+    /**
+     * Filters analytics event names and parameters against a strict non-PII allowlist so usernames,
+     * emails, gate phone numbers, unit codes, and tokens can never be logged.
+     */
+    fun sanitizeAnalyticsParams(eventName: String, params: Map<String, String>): Map<String, String>? {
+        if (eventName !in ALLOWED_ANALYTICS_EVENTS) return null
+        val safe = LinkedHashMap<String, String>()
+        for ((k, v) in params) {
+            if (k !in ALLOWED_ANALYTICS_PARAM_KEYS) continue
+            val clean = v.trim().lowercase().replace(NON_TOKEN_CHAR_REGEX, "_").take(32)
+            if (clean.isNotEmpty()) safe[k] = clean
+        }
+        return safe
+    }
+
+    fun logProductEvent(context: Context, eventName: String, params: Map<String, String> = emptyMap()) {
+        if (!crashlyticsOptedIn || !isAvailable(context)) return
+        val safe = sanitizeAnalyticsParams(eventName, params) ?: return
+        runCatching {
+            val bundle = Bundle().apply {
+                safe.forEach { (k, v) -> putString(k, v) }
+            }
+            FirebaseAnalytics.getInstance(context.applicationContext).logEvent(eventName, bundle)
+        }
+    }
+
+    private val ALLOWED_ANALYTICS_EVENTS = setOf(
+        "auth_sign_in",
+        "gate_buzz",
+        "watch_sync",
+        "onboarding_step",
+    )
+    private val ALLOWED_ANALYTICS_PARAM_KEYS = setOf(
+        "method",
+        "surface",
+        "result",
+        "trigger",
+        "step",
+        "outcome",
+    )
+    private val NON_TOKEN_CHAR_REGEX = Regex("[^a-z0-9_]")
 
     /**
      * Scrubs gate phone numbers, resident directory codes, snapshot minutes/filenames, resource IDs,

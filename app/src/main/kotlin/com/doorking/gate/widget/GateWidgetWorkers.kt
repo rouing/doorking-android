@@ -22,6 +22,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.doorking.gate.BuildConfig
 import com.doorking.gate.DoorkingApp
+import com.doorking.gate.core.push.FirebaseHelper
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.tile.GateRelayTileConfig
 import com.doorking.gate.tile.GateRelayTileManager
@@ -319,6 +320,14 @@ class BuzzGateWidgetWorker(
                 is WidgetBuzzOutcome.Opened -> outcome.message to GateWidgetSnapshot.TONE_SUCCESS
                 is WidgetBuzzOutcome.Failed -> outcome.message.take(28) to GateWidgetSnapshot.TONE_ERROR
             }
+            FirebaseHelper.logProductEvent(
+                context = applicationContext,
+                eventName = "gate_buzz",
+                params = mapOf(
+                    "surface" to "widget",
+                    "result" to if (outcome is WidgetBuzzOutcome.Opened) "ok" else "error",
+                ),
+            )
 
             val postBuzzIds = runCatching {
                 manager.getGlanceIds(GateQuickWidget::class.java)

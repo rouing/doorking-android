@@ -9,6 +9,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import androidx.core.content.ContextCompat
 import com.doorking.gate.DoorkingApp
+import com.doorking.gate.core.push.FirebaseHelper
 import com.doorking.gate.R
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ApiErrorResponse
@@ -247,6 +248,11 @@ abstract class BaseGateRelayTileService(private val slotIndex: Int) : TileServic
                             noInteractiveStepUp = "1",
                         )
                         if (!res.isSuccessful) {
+                            FirebaseHelper.logProductEvent(
+                                context = applicationContext,
+                                eventName = "gate_buzz",
+                                params = mapOf("surface" to "tile", "result" to "error"),
+                            )
                             val raw = res.errorBody()?.string().orEmpty()
                             val parsed = runCatching {
                                 ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw)
@@ -259,7 +265,16 @@ abstract class BaseGateRelayTileService(private val slotIndex: Int) : TileServic
                             }
                             false to msg
                         } else {
-                            true to if (res.body()?.alreadyOpen == true) "Already open" else "Opened!"
+                            val alreadyOpen = res.body()?.alreadyOpen == true
+                            FirebaseHelper.logProductEvent(
+                                context = applicationContext,
+                                eventName = "gate_buzz",
+                                params = mapOf(
+                                    "surface" to "tile",
+                                    "result" to if (alreadyOpen) "already_open" else "ok",
+                                ),
+                            )
+                            true to if (alreadyOpen) "Already open" else "Opened!"
                         }
                     }.getOrElse { err ->
                         if (err is CancellationException) throw err

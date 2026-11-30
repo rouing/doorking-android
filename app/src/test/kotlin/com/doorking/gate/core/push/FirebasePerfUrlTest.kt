@@ -32,4 +32,20 @@ class FirebasePerfUrlTest {
             ),
         )
     }
+
+    @Test
+    fun sanitizeAnalyticsParams_keepsAllowlistedTokensAndDropsPii() {
+        val allowed = FirebaseHelper.sanitizeAnalyticsParams(
+            "gate_buzz",
+            mapOf(
+                "surface" to "Widget",
+                "result" to "already_open",
+                "phone" to "5551234567",
+                "user" to "alice",
+                "entryCode" to "4821",
+            ),
+        )
+        assertEquals(mapOf("surface" to "widget", "result" to "already_open"), allowed)
+        assertEquals(null, FirebaseHelper.sanitizeAnalyticsParams("unknown_event", mapOf("surface" to "app")))
+    }
 }

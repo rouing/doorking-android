@@ -525,6 +525,14 @@ fun AccountSettingsScreen(
                                         sessionStore = sessionStorage,
                                         gateName = activeGateName,
                                     )
+                                    FirebaseHelper.logProductEvent(
+                                        context = context,
+                                        eventName = "watch_sync",
+                                        params = mapOf(
+                                            "trigger" to "manual",
+                                            "result" to if (count > 0) "ok" else "no_watch",
+                                        ),
+                                    )
                                     val msg = if (count > 0) {
                                         "Synced session to $count watch${if (count == 1) "" else "es"}"
                                     } else {
@@ -1323,7 +1331,7 @@ fun AccountSettingsScreen(
                     if (firebaseReady && sessionStorage != null && sessionState != null) {
                         val crashlyticsEnabled = sessionState.crashlyticsEnabled
                         Text(
-                            text = "Optional. Send Firebase Crashlytics crash traces and Firebase Performance startup, frame, and scrubbed API latency diagnostics. Gate codes, phone numbers, and passwords are never included. Off by default.",
+                            text = "Optional. Send Firebase Crashlytics crash traces, Firebase Performance startup/frame/scrubbed API latency metrics, and ad-free aggregate feature usage events. Advertising IDs, gate codes, phone numbers, and passwords are never collected. Off by default.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1338,8 +1346,8 @@ fun AccountSettingsScreen(
                                             sessionStorage.setCrashlyticsEnabled(enabled)
                                             FirebaseHelper.setCrashlyticsOptIn(context, enabled)
                                             onMessage(
-                                                if (enabled) "Crash & performance diagnostics enabled."
-                                                else "Crash & performance diagnostics disabled.",
+                                                if (enabled) "Diagnostics & usage analytics enabled."
+                                                else "Diagnostics & usage analytics disabled.",
                                             )
                                         }
                                     },

@@ -36,8 +36,8 @@ android {
     applicationId = "com.doorking.gate"
     minSdk = 34
     targetSdk = 37
-    versionCode = 37
-    versionName = "1.0.36"
+    versionCode = 100038
+    versionName = "1.0.37"
 
     val defaultServerUrl = keystoreProps.getProperty("defaultServerUrl")
       ?.trim()
@@ -214,8 +214,9 @@ dependencies {
   implementation(libs.androidx.appfunctions)
   ksp(libs.androidx.appfunctions.compiler)
 
-  // Firebase Cloud Messaging, Crashlytics & opt-in Performance Monitoring (no Analytics)
+  // Firebase Cloud Messaging, Crashlytics, Performance Monitoring & ad-free opt-in Analytics
   implementation(platform(libs.firebase.bom))
+  implementation(libs.firebase.analytics)
   implementation(libs.firebase.messaging)
   implementation(libs.firebase.crashlytics)
   implementation(libs.firebase.perf)

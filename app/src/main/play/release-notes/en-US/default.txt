@@ -1,2 +1,2 @@
-• Added optional opt-in Firebase Performance Monitoring (off by default under Privacy & diagnostics, tied to the same switch as Crashlytics)
-• Added automatic URL scrubbing for performance metrics so gate phone numbers, directory codes, resource IDs, and query strings are removed before reporting (no passwords or entry codes are ever sent)
+• Added optional, ad-free opt-in Firebase Analytics under Privacy & diagnostics (off by default, tied to the same switch as Crashlytics and Performance Monitoring)
+• Explicitly removed Advertising ID (AD_ID) and AdServices permissions, disabled SSAID and ad personalization/storage consent, and restricted events to non-PII feature and surface usage (such as buzz surface and sign-in method)
