@@ -1544,9 +1544,9 @@ private fun GateUserShareForm(
                     value = shareUser,
                     onValueChange = { shareUser = it },
                     enabled = !busy,
-                    label = { Text("Share with existing user") },
+                    label = { Text("Username or email") },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false),
                     modifier = Modifier.weight(1f),
                 )
                 Button(

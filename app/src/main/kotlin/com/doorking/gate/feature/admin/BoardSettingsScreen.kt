@@ -701,8 +701,8 @@ fun BoardSettingsScreen(
                         val rotaryField = byKey["relayRotaryDial9"]
 
                         items(allNamedRelays, key = { "relay-card-$it" }, contentType = { "relay_setting_card" }) { relay ->
-                            val isLocked = (relay == 2 && tracker?.tracker2 == true) ||
-                                (relay == 1 && tracker?.tracker1 == true)
+                            val isLocked = tracker?.enabled == true &&
+                                ((relay == 2 && tracker.tracker2) || (relay == 1 && tracker.tracker1))
                             val savedLabel = relayLabels[relay.toString()].orEmpty()
                             val draftLabel = relayNameDrafts[relay] ?: savedLabel
                             val labelChanged = draftLabel.trim() != savedLabel.trim()

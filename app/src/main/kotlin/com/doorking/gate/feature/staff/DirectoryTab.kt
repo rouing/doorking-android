@@ -1064,8 +1064,12 @@ private fun ResidentEditorSheet(
         )
     }
     var cardInput by remember(existing) { mutableStateOf("") }
-    var portalEnabled by remember(existing) { mutableStateOf(existing?.portalEnabled ?: false) }
-    var portalEmail by remember(existing) { mutableStateOf(existing?.email.orEmpty()) }
+    var portalEnabled by remember(existing?.directoryCode, existing?.email, existing?.portalEnabled) {
+        mutableStateOf(existing?.portalEnabled ?: false)
+    }
+    var portalEmail by remember(existing?.directoryCode, existing?.email, existing?.portalEnabled) {
+        mutableStateOf(existing?.email.orEmpty())
+    }
     var note by remember(existing) { mutableStateOf(existing?.note.orEmpty()) }
 
     fun addCardsFromInput() {

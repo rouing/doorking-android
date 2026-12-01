@@ -211,18 +211,20 @@ fun GateControlSheetContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Button(
-                onClick = { confirmReset = true },
-                enabled = !running && hasEdits,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                Text("Reset to Gate")
+            if (hasEdits || hasConflicts) {
+                Button(
+                    onClick = { confirmReset = true },
+                    enabled = !running,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text("Reset to Gate")
+                }
             }
             HorizontalDivider()
         }

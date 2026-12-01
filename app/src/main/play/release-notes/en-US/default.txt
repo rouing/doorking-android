@@ -1,4 +1,4 @@
-• Fixed screen rotation triggering the fingerprint lock
-• Replaced Relay tone open fields (Momentary, Hold, Release, Hold 1 Hr) with 1–9 dropdowns
-• Moved Device Association under Board Settings
-• Resident portal user edits now show linked resident phone numbers, preserve portal binding on role changes, and prevent editing your own user from Gate Users
+• Hide Reset to Gate when the working copy has no unsent edits or conflicts
+• Share Gate now accepts either username or email
+• Fixed Tracker relay lock persisting after disabling Tracker in Gate Configuration
+• Resident editor preserves email and Resident Portal toggle state before invite acceptance
