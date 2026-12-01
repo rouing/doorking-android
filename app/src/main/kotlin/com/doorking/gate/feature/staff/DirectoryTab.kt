@@ -4,8 +4,11 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,7 +33,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -41,22 +48,31 @@ import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,8 +80,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -133,7 +151,40 @@ private fun deviceLabelForCard(devices: List<DeviceRangeDto>, card: String): Str
     return match?.name ?: "Access Card"
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+private const val MAX_CARDS_PER_ENTRY = 25
+private val CARD_SPLIT_REGEX = Regex("[,\\s]+")
+
+private fun securityLevelLabel(level: Int): String = when (level) {
+    0 -> "00 · Disabled"
+    1 -> "01 · Enabled (Always)"
+    else -> "${level.toString().padStart(2, '0')} · Level ${level.toString().padStart(2, '0')}"
+}
+
+private fun parseCardInputTokens(raw: String): List<String> =
+    raw.split(CARD_SPLIT_REGEX)
+        .map { it.filter(Char::isDigit) }
+        .filter { it.isNotEmpty() }
+        .mapNotNull { digits ->
+            val n = digits.toIntOrNull()
+            if (n != null && n in 1..65407) n.toString() else null
+        }
+
+data class ResidentSaveInput(
+    val existing: ResidentRowDto?,
+    val directoryCode: String,
+    val name: String,
+    val areaCode: String,
+    val phone: String,
+    val entryCode: String,
+    val note: String,
+    val securityLevel: Int? = null,
+    val hidden: Boolean? = null,
+    val cards: List<String>? = null,
+    val portalEnabled: Boolean? = null,
+    val portalEmail: String? = null,
+)
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun DirectoryTab(
     state: StaffGateUiState,
@@ -158,7 +209,9 @@ fun DirectoryTab(
         entryCode: String,
         note: String,
         onDone: () -> Unit,
-    ) -> Unit,
+    ) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    onSaveDetailed: ((input: ResidentSaveInput, onDone: () -> Unit) -> Unit)? = null,
+    onBulkAction: ((action: String, codes: List<String>, securityLevel: Int?, onDone: () -> Unit) -> Unit)? = null,
     onDelete: (String) -> Unit,
     onShareWelcomePdf: (ResidentRowDto) -> Unit,
     onDecideConflict: (kind: String, key: String, take: String) -> Unit,
@@ -166,9 +219,15 @@ fun DirectoryTab(
     var query by remember(isVendor) { mutableStateOf("") }
     var sort by remember(isVendor) { mutableStateOf(DirectorySort.Name) }
     var expandedCode by remember(isVendor) { mutableStateOf<String?>(null) }
+    var selectedCodes by remember(isVendor) { mutableStateOf<Set<String>>(emptySet()) }
+    var showBulkLevelDialog by remember { mutableStateOf(false) }
+    var bulkLevel by remember { mutableIntStateOf(1) }
+    var bulkLevelMenuOpen by remember { mutableStateOf(false) }
+    var confirmBulkDelete by remember { mutableStateOf(false) }
     var deleteConfirm by remember { mutableStateOf<ResidentRowDto?>(null) }
     var viewingMedia by remember { mutableStateOf<Pair<TransactionRowDto, List<MediaItemEntry>>?>(null) }
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
 
     if (viewingMedia != null && okHttpClient != null) {
         val (tx, items) = viewingMedia!!
@@ -187,6 +246,13 @@ fun DirectoryTab(
     val kindRows = remember(preFilteredRows, allRows, isVendor) {
         preFilteredRows ?: allRows.filter {
             isVisibleDirectoryRow(it) && (it.type.equals("Vendor", ignoreCase = true)) == isVendor
+        }
+    }
+    LaunchedEffect(kindRows) {
+        if (selectedCodes.isNotEmpty()) {
+            val valid = kindRows.map { it.directoryCode }.toSet()
+            val pruned = selectedCodes.filterTo(mutableSetOf()) { it in valid }
+            if (pruned.size != selectedCodes.size) selectedCodes = pruned
         }
     }
     val indexedRows = remember(kindRows) {
@@ -225,6 +291,86 @@ fun DirectoryTab(
         }
     }
 
+    if (showBulkLevelDialog && onBulkAction != null && selectedCodes.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { showBulkLevelDialog = false },
+            title = { Text("Set security level (${selectedCodes.size} selected)") },
+            text = {
+                ExposedDropdownMenuBox(
+                    expanded = bulkLevelMenuOpen,
+                    onExpandedChange = { bulkLevelMenuOpen = it },
+                ) {
+                    OutlinedTextField(
+                        value = securityLevelLabel(bulkLevel),
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Security level") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = bulkLevelMenuOpen) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+                    )
+                    ExposedDropdownMenu(
+                        expanded = bulkLevelMenuOpen,
+                        onDismissRequest = { bulkLevelMenuOpen = false },
+                    ) {
+                        (0..30).forEach { lvl ->
+                            DropdownMenuItem(
+                                text = { Text(securityLevelLabel(lvl)) },
+                                onClick = {
+                                    bulkLevel = lvl
+                                    bulkLevelMenuOpen = false
+                                },
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !state.editBusy,
+                    onClick = {
+                        val codes = selectedCodes.toList()
+                        showBulkLevelDialog = false
+                        onBulkAction("setSecurityLevel", codes, bulkLevel) {
+                            selectedCodes = emptySet()
+                        }
+                    },
+                ) { Text("Apply") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBulkLevelDialog = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (confirmBulkDelete && onBulkAction != null && selectedCodes.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { confirmBulkDelete = false },
+            title = { Text("Delete ${selectedCodes.size} selected entr${if (selectedCodes.size == 1) "y" else "ies"}?") },
+            text = { Text("Removes these entries in the working copy. Nothing touches the physical gate until you Send to gate.") },
+            confirmButton = {
+                Button(
+                    enabled = !state.editBusy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    onClick = {
+                        val codes = selectedCodes.toList()
+                        confirmBulkDelete = false
+                        onBulkAction("delete", codes, null) {
+                            selectedCodes = emptySet()
+                        }
+                    },
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmBulkDelete = false }) { Text("Cancel") }
+            },
+        )
+    }
+
     if (deleteConfirm != null) {
         AlertDialog(
             onDismissRequest = { deleteConfirm = null },
@@ -249,6 +395,8 @@ fun DirectoryTab(
         )
     }
 
+    val devices = state.prefs.deviceAssociation
+
     if (showAddSheet || editingTarget != null) {
         val sheetState = rememberExpandedModalSheetState()
         ModalBottomSheet(
@@ -262,12 +410,34 @@ fun DirectoryTab(
                 existing = editingTarget,
                 isVendor = isVendor,
                 existingEntryCodes = existingEntryCodes,
+                devices = devices,
                 busy = state.editBusy,
                 error = state.error,
-                onSave = { code, name, area, phone, entryCode, note ->
-                    onSave(editingTarget, code, name, area, phone, entryCode, note) {
+                onSave = { code, name, area, phone, entryCode, note, secLevel, hidden, cards, portalEnabled, portalEmail ->
+                    val onDone = {
                         onRequestEdit(null)
                         onDismissAdd()
+                    }
+                    if (onSaveDetailed != null) {
+                        onSaveDetailed(
+                            ResidentSaveInput(
+                                existing = editingTarget,
+                                directoryCode = code,
+                                name = name,
+                                areaCode = area,
+                                phone = phone,
+                                entryCode = entryCode,
+                                note = note,
+                                securityLevel = secLevel,
+                                hidden = hidden,
+                                cards = cards,
+                                portalEnabled = portalEnabled,
+                                portalEmail = portalEmail,
+                            ),
+                            onDone,
+                        )
+                    } else {
+                        onSave(editingTarget, code, name, area, phone, entryCode, note, onDone)
                     }
                 },
                 onCancel = {
@@ -279,241 +449,339 @@ fun DirectoryTab(
     }
 
     val conflicts = state.residentsReply?.cache?.conflicts.orEmpty()
-    val devices = state.prefs.deviceAssociation
+    val inSelectionMode = selectedCodes.isNotEmpty()
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        if (state.error != null) {
-            item(key = "error", contentType = "error") { ErrorBanner(state.error) }
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (inSelectionMode && canEdit && onBulkAction != null) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${selectedCodes.size} selected",
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    FilledTonalButton(
+                        enabled = !state.editBusy,
+                        onClick = { showBulkLevelDialog = true },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    ) { Text("Set level") }
+                    Button(
+                        enabled = !state.editBusy,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                        onClick = { confirmBulkDelete = true },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    ) { Text("Delete") }
+                    TextButton(
+                        enabled = !state.editBusy,
+                        onClick = { selectedCodes = emptySet() },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) { Text("Clear") }
+                }
+            }
         }
 
-        if (conflicts.isNotEmpty() && !isVendor) {
-            item(key = "conflicts", contentType = "conflicts") {
-                SectionCard(
-                    title = "${conflicts.size} Sync Conflict${if (conflicts.size == 1) "" else "s"}",
-                    trailing = { StatusPill("Action needed", tone = PillTone.Error) },
-                ) {
-                    conflicts.forEach { c ->
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(text = c.label, style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                text = "Gate: ${c.gate} · Yours: ${c.mine}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            if (canEdit) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    FilledTonalButton(
-                                        onClick = { onDecideConflict(c.kind, c.key, "gate") },
-                                        modifier = Modifier.weight(1f),
-                                    ) { Text("Take gate's") }
-                                    Button(
-                                        onClick = { onDecideConflict(c.kind, c.key, "mine") },
-                                        modifier = Modifier.weight(1f),
-                                    ) { Text("Keep mine") }
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (state.error != null) {
+                item(key = "error", contentType = "error") { ErrorBanner(state.error) }
+            }
+
+            if (conflicts.isNotEmpty() && !isVendor) {
+                item(key = "conflicts", contentType = "conflicts") {
+                    SectionCard(
+                        title = "${conflicts.size} Sync Conflict${if (conflicts.size == 1) "" else "s"}",
+                        trailing = { StatusPill("Action needed", tone = PillTone.Error) },
+                    ) {
+                        conflicts.forEach { c ->
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(text = c.label, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = "Gate: ${c.gate} · Yours: ${c.mine}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (canEdit) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        FilledTonalButton(
+                                            onClick = { onDecideConflict(c.kind, c.key, "gate") },
+                                            modifier = Modifier.weight(1f),
+                                        ) { Text("Keep Gate's") }
+                                        Button(
+                                            onClick = { onDecideConflict(c.kind, c.key, "mine") },
+                                            modifier = Modifier.weight(1f),
+                                        ) { Text("Keep Mine") }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-        }
 
-        item(key = "search", contentType = "search") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SearchPillBar(
-                    query = query,
-                    onQueryChange = { query = it },
-                    placeholder = if (isVendor) "Search vendors" else "Search residents",
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        DirectorySort.entries.forEach { option ->
-                            FilterChip(
-                                selected = sort == option,
-                                onClick = { sort = option },
-                                label = { Text(option.label) },
-                            )
-                        }
-                    }
-                    StatusPill(text = "${filtered.size} shown", tone = PillTone.Neutral)
-                }
-            }
-        }
-
-        if (filtered.isEmpty()) {
-            item(key = "empty", contentType = "empty") {
-                BubbleCard {
-                    Text(
-                        text = if (query.isBlank()) "No ${if (isVendor) "vendors" else "residents"} yet" else "No matching entries",
-                        style = MaterialTheme.typography.titleMedium,
+            item(key = "search", contentType = "search") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SearchPillBar(
+                        query = query,
+                        onQueryChange = { query = it },
+                        placeholder = if (isVendor) "Search vendors" else "Search residents",
                     )
-                    Text(
-                        text = if (state.residentsReply == null) {
-                            "Open the Gate tab and tap Pull residents to load the directory."
-                        } else {
-                            "Try clearing the filter or tap + to add a new entry."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        } else {
-            items(
-                items = filtered,
-                key = { it.directoryCode },
-                contentType = { "directory_row" },
-            ) { row ->
-                val expanded by remember(row.directoryCode) {
-                    computedStateOf { expandedCode == row.directoryCode }
-                }
-                BubbleCard(
-                    modifier = Modifier.semantics {
-                        stateDescription = if (expanded) "Expanded" else "Collapsed"
-                    },
-                    onClick = { expandedCode = if (expanded) null else row.directoryCode },
-                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = row.name.ifBlank { "(Unnamed)" },
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        StatusPill(text = "Unit ${row.directoryCode}", tone = PillTone.Primary)
-                        Icon(
-                            imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            contentDescription = if (expanded) "Collapse details" else "Expand details",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        if (row.entryCode.isNotBlank()) {
-                            StatusPill(text = "#${row.entryCode}", tone = PillTone.Success)
-                        }
-                        if (!isVendor) {
-                            val formattedPhone = remember(row.areaCode, row.phone) {
-                                val fullPhone = (row.areaCode + row.phone).filter(Char::isDigit)
-                                if (fullPhone.isNotBlank()) formatUsPhone(fullPhone) else ""
-                            }
-                            if (formattedPhone.isNotBlank()) {
-                                StatusPill(text = formattedPhone, tone = PillTone.Neutral)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            DirectorySort.entries.forEach { option ->
+                                FilterChip(
+                                    selected = sort == option,
+                                    onClick = { sort = option },
+                                    label = { Text(option.label) },
+                                )
                             }
                         }
-                        if (row.cards.isNotEmpty()) {
-                            StatusPill(text = "${row.cards.size} card${if (row.cards.size == 1) "" else "s"}", tone = PillTone.Neutral)
-                        }
-                        if (row.portalEnabled == true) {
-                            StatusPill(text = if (row.portalInvited == true) "Portal invited" else "Portal", tone = PillTone.Success)
-                        }
-                        if (row.hidden) {
-                            StatusPill(text = "Hidden", tone = PillTone.Warning)
-                        }
+                        StatusPill(text = "${filtered.size} shown", tone = PillTone.Neutral)
                     }
+                }
+            }
 
-                    if (expanded) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        if (row.cards.isNotEmpty()) {
-                            val credentials = remember(row.cards, devices) {
-                                row.cards.map { num -> num to deviceLabelForCard(devices, num) }
-                            }
-                            AccessCredentialsSection(
-                                credentials = credentials,
-                                onCopyNumber = { cardNum ->
-                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    cm.setPrimaryClip(ClipData.newPlainText("Access Card", cardNum))
-                                    Toast.makeText(context, "Copied #$cardNum", Toast.LENGTH_SHORT).show()
+            if (filtered.isEmpty()) {
+                item(key = "empty", contentType = "empty") {
+                    BubbleCard {
+                        Text(
+                            text = if (query.isBlank()) "No ${if (isVendor) "vendors" else "residents"} yet" else "No matching entries",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            text = if (state.residentsReply == null) {
+                                "Open the Gate tab and tap Pull residents to load the directory."
+                            } else {
+                                "Try clearing the filter or tap + to add a new entry."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else {
+                items(
+                    items = filtered,
+                    key = { it.directoryCode },
+                    contentType = { "directory_row" },
+                ) { row ->
+                    val expanded by remember(row.directoryCode) {
+                        computedStateOf { !inSelectionMode && expandedCode == row.directoryCode }
+                    }
+                    val isSelected by remember(row.directoryCode) {
+                        computedStateOf { row.directoryCode in selectedCodes }
+                    }
+                    BubbleCard(
+                        containerColor = if (isSelected) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerLow
+                        },
+                        border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                        modifier = Modifier
+                            .clip(MaterialTheme.shapes.medium)
+                            .combinedClickable(
+                                onClick = {
+                                    if (inSelectionMode) {
+                                        selectedCodes = if (isSelected) {
+                                            selectedCodes - row.directoryCode
+                                        } else {
+                                            selectedCodes + row.directoryCode
+                                        }
+                                    } else {
+                                        expandedCode = if (expanded) null else row.directoryCode
+                                    }
+                                },
+                                onLongClick = if (canEdit && onBulkAction != null) {
+                                    {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        selectedCodes = selectedCodes + row.directoryCode
+                                        expandedCode = null
+                                    }
+                                } else {
+                                    null
                                 },
                             )
-                        }
-                        if (!row.note.isNullOrBlank()) {
-                            Text(
-                                text = "Note: ${row.note}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        val recentTransactions = remember(state.transactions, row.directoryCode) {
-                            val targetKey = normalizeDirCode(row.directoryCode)
-                            state.transactions
-                                .asSequence()
-                                .filter { it.directoryCode.isNotBlank() && normalizeDirCode(it.directoryCode) == targetKey }
-                                .take(5)
-                                .toList()
-                        }
-                        ResidentRecentTransactionsSection(
-                            hasAnyTransactions = state.transactions.isNotEmpty(),
-                            recent = recentTransactions,
-                            state = state,
-                            serverUrl = serverUrl,
-                            gatePhone = gatePhone,
-                            canOpenMedia = okHttpClient != null,
-                            onOpenMedia = { tx, items -> viewingMedia = tx to items },
-                            onRequestSnapshot = onRequestSnapshot,
-                        )
+                            .semantics {
+                                stateDescription = when {
+                                    isSelected -> "Selected"
+                                    expanded -> "Expanded"
+                                    else -> "Collapsed"
+                                }
+                            },
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            val expressiveShape = RoundedCornerShape(14.dp)
-                            if (canEdit) {
-                                Button(
-                                    onClick = { onRequestEdit(row) },
-                                    shape = expressiveShape,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 44.dp),
-                                ) {
-                                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                                    Text("Edit")
-                                }
+                            if (inSelectionMode) {
+                                Icon(
+                                    imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                                    contentDescription = if (isSelected) "Selected" else "Not selected",
+                                    tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                            Text(
+                                text = row.name.ifBlank { "(Unnamed)" },
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            StatusPill(text = "Unit ${row.directoryCode}", tone = PillTone.Primary)
+                            if (!inSelectionMode) {
+                                Icon(
+                                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = if (expanded) "Collapse details" else "Expand details",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (row.entryCode.isNotBlank()) {
+                                StatusPill(text = "#${row.entryCode}", tone = PillTone.Success)
                             }
                             if (!isVendor) {
-                                FilledTonalButton(
-                                    onClick = { onShareWelcomePdf(row) },
-                                    shape = expressiveShape,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 44.dp),
-                                ) {
-                                    Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                                    Text("PDF")
+                                val formattedPhone = remember(row.areaCode, row.phone) {
+                                    val fullPhone = (row.areaCode + row.phone).filter(Char::isDigit)
+                                    if (fullPhone.isNotBlank()) formatUsPhone(fullPhone) else ""
+                                }
+                                if (formattedPhone.isNotBlank()) {
+                                    StatusPill(text = formattedPhone, tone = PillTone.Neutral)
                                 }
                             }
-                            if (canEdit) {
-                                FilledTonalIconButton(
-                                    onClick = { deleteConfirm = row },
-                                    shape = expressiveShape,
-                                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                                    ),
-                                    modifier = Modifier.size(44.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Delete,
-                                        contentDescription = "Delete ${row.name.ifBlank { row.directoryCode }}",
-                                    )
+                            if (row.cards.isNotEmpty()) {
+                                StatusPill(text = "${row.cards.size} card${if (row.cards.size == 1) "" else "s"}", tone = PillTone.Neutral)
+                            }
+                            val secLvl = row.securityLevel?.content?.toIntOrNull()
+                            if (secLvl != null && secLvl != 1) {
+                                StatusPill(
+                                    text = if (secLvl == 0) "Disabled" else "Lvl ${secLvl.toString().padStart(2, '0')}",
+                                    tone = if (secLvl == 0) PillTone.Error else PillTone.Neutral,
+                                )
+                            }
+                            if (row.portalEnabled == true) {
+                                StatusPill(text = if (row.portalInvited == true) "Portal invited" else "Portal", tone = PillTone.Success)
+                            }
+                            if (row.hidden) {
+                                StatusPill(text = "Hidden", tone = PillTone.Warning)
+                            }
+                        }
+
+                        if (expanded) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            if (row.cards.isNotEmpty()) {
+                                val credentials = remember(row.cards, devices) {
+                                    row.cards.map { num -> num to deviceLabelForCard(devices, num) }
+                                }
+                                AccessCredentialsSection(
+                                    credentials = credentials,
+                                    onCopyNumber = { cardNum ->
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("Access Card", cardNum))
+                                        Toast.makeText(context, "Copied #$cardNum", Toast.LENGTH_SHORT).show()
+                                    },
+                                )
+                            }
+                            if (!row.note.isNullOrBlank()) {
+                                Text(
+                                    text = "Note: ${row.note}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            val recentTransactions = remember(state.transactions, row.directoryCode) {
+                                val targetKey = normalizeDirCode(row.directoryCode)
+                                state.transactions
+                                    .asSequence()
+                                    .filter { it.directoryCode.isNotBlank() && normalizeDirCode(it.directoryCode) == targetKey }
+                                    .take(5)
+                                    .toList()
+                            }
+                            ResidentRecentTransactionsSection(
+                                hasAnyTransactions = state.transactions.isNotEmpty(),
+                                recent = recentTransactions,
+                                state = state,
+                                serverUrl = serverUrl,
+                                gatePhone = gatePhone,
+                                canOpenMedia = okHttpClient != null,
+                                onOpenMedia = { tx, items -> viewingMedia = tx to items },
+                                onRequestSnapshot = onRequestSnapshot,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                val expressiveShape = RoundedCornerShape(14.dp)
+                                if (canEdit) {
+                                    Button(
+                                        onClick = { onRequestEdit(row) },
+                                        shape = expressiveShape,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 44.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                                        Text("Edit")
+                                    }
+                                }
+                                if (!isVendor) {
+                                    FilledTonalButton(
+                                        onClick = { onShareWelcomePdf(row) },
+                                        shape = expressiveShape,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 44.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                                        Text("PDF")
+                                    }
+                                }
+                                if (canEdit) {
+                                    FilledTonalIconButton(
+                                        onClick = { deleteConfirm = row },
+                                        shape = expressiveShape,
+                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                        ),
+                                        modifier = Modifier.size(44.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Delete,
+                                            contentDescription = "Delete ${row.name.ifBlank { row.directoryCode }}",
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -756,14 +1024,28 @@ private fun ResidentRecentTransactionsSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun ResidentEditorSheet(
     existing: ResidentRowDto?,
     isVendor: Boolean,
     existingEntryCodes: List<String>,
+    devices: List<DeviceRangeDto>,
     busy: Boolean,
     error: String? = null,
-    onSave: (directoryCode: String, name: String, areaCode: String, phone: String, entryCode: String, note: String) -> Unit,
+    onSave: (
+        directoryCode: String,
+        name: String,
+        areaCode: String,
+        phone: String,
+        entryCode: String,
+        note: String,
+        securityLevel: Int?,
+        hidden: Boolean?,
+        cards: List<String>?,
+        portalEnabled: Boolean?,
+        portalEmail: String?,
+    ) -> Unit,
     onCancel: () -> Unit,
 ) {
     var directoryCode by remember(existing) { mutableStateOf(existing?.directoryCode.orEmpty()) }
@@ -771,7 +1053,30 @@ private fun ResidentEditorSheet(
     var areaCode by remember(existing) { mutableStateOf(existing?.areaCode.orEmpty()) }
     var phone by remember(existing) { mutableStateOf(existing?.phone.orEmpty()) }
     var entryCode by remember(existing) { mutableStateOf(existing?.entryCode.orEmpty()) }
+    var securityLevel by remember(existing) {
+        mutableIntStateOf((existing?.securityLevel?.content?.toIntOrNull() ?: 1).coerceIn(0, 30))
+    }
+    var securityMenuOpen by remember { mutableStateOf(false) }
+    var hidden by remember(existing) { mutableStateOf(existing?.hidden ?: false) }
+    var cards by remember(existing) {
+        mutableStateOf(
+            existing?.cards.orEmpty().map { c -> c.trimStart('0').ifEmpty { c } },
+        )
+    }
+    var cardInput by remember(existing) { mutableStateOf("") }
+    var portalEnabled by remember(existing) { mutableStateOf(existing?.portalEnabled ?: false) }
+    var portalEmail by remember(existing) { mutableStateOf(existing?.email.orEmpty()) }
     var note by remember(existing) { mutableStateOf(existing?.note.orEmpty()) }
+
+    fun addCardsFromInput() {
+        val parsed = parseCardInputTokens(cardInput)
+        if (parsed.isNotEmpty()) {
+            cards = (cards + parsed).distinct().take(MAX_CARDS_PER_ENTRY)
+            cardInput = ""
+        }
+    }
+
+    val portalEmailMissing = !isVendor && portalEnabled && portalEmail.trim().isEmpty()
 
     Column(
         modifier = Modifier
@@ -852,6 +1157,143 @@ private fun ResidentEditorSheet(
                 Text("Generate")
             }
         }
+
+        ExposedDropdownMenuBox(
+            expanded = securityMenuOpen,
+            onExpandedChange = { securityMenuOpen = it },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            OutlinedTextField(
+                value = securityLevelLabel(securityLevel),
+                onValueChange = {},
+                readOnly = true,
+                label = { Text("Security level") },
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = securityMenuOpen) },
+                modifier = Modifier
+                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                    .fillMaxWidth(),
+            )
+            ExposedDropdownMenu(
+                expanded = securityMenuOpen,
+                onDismissRequest = { securityMenuOpen = false },
+            ) {
+                (0..30).forEach { lvl ->
+                    DropdownMenuItem(
+                        text = { Text(securityLevelLabel(lvl)) },
+                        onClick = {
+                            securityLevel = lvl
+                            securityMenuOpen = false
+                        },
+                    )
+                }
+            }
+        }
+
+        if (!isVendor) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Hide from entry-panel directory", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Keeps this resident out of the gate's A–Z directory listing",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = hidden, onCheckedChange = { hidden = it })
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Assigned Cards / Remotes (${cards.size}/$MAX_CARDS_PER_ENTRY)",
+                style = MaterialTheme.typography.titleSmall,
+            )
+            if (cards.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    cards.forEach { card ->
+                        val devName = deviceLabelForCard(devices, card)
+                        InputChip(
+                            selected = true,
+                            onClick = { cards = cards.filterNot { it == card } },
+                            label = { Text("#$card · $devName") },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Remove card $card",
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+            if (cards.size < MAX_CARDS_PER_ENTRY) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = cardInput,
+                        onValueChange = { cardInput = it.filter { ch -> ch.isDigit() || ch == ',' || ch == ' ' } },
+                        label = { Text("Card / remote # (1–65407)") },
+                        placeholder = { Text("e.g. 12345 or 100, 101") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+                        modifier = Modifier.weight(1f),
+                    )
+                    FilledTonalButton(
+                        enabled = parseCardInputTokens(cardInput).isNotEmpty(),
+                        onClick = { addCardsFromInput() },
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                        Text("Add")
+                    }
+                }
+            }
+        }
+
+        if (!isVendor) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Enable Resident Portal", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Lets this resident view their access details and buzz in",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = portalEnabled, onCheckedChange = { portalEnabled = it })
+            }
+            OutlinedTextField(
+                value = portalEmail,
+                onValueChange = { portalEmail = it },
+                label = { Text("Portal email") },
+                singleLine = true,
+                isError = portalEmailMissing,
+                supportingText = if (portalEmailMissing) {
+                    { Text("Enter an email address to enable Resident Portal") }
+                } else {
+                    null
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
         OutlinedTextField(
             value = note,
             onValueChange = { note = it },
@@ -864,8 +1306,23 @@ private fun ResidentEditorSheet(
                 Text("Cancel")
             }
             Button(
-                onClick = { onSave(directoryCode, name, areaCode, phone, entryCode, note) },
-                enabled = !busy && name.isNotBlank(),
+                onClick = {
+                    val finalCards = (cards + parseCardInputTokens(cardInput)).distinct().take(MAX_CARDS_PER_ENTRY)
+                    onSave(
+                        directoryCode,
+                        name,
+                        areaCode,
+                        phone,
+                        entryCode,
+                        note,
+                        securityLevel,
+                        if (isVendor) null else hidden,
+                        finalCards,
+                        if (isVendor) null else portalEnabled,
+                        if (isVendor) null else portalEmail,
+                    )
+                },
+                enabled = !busy && name.isNotBlank() && !portalEmailMissing,
                 modifier = Modifier.weight(1.4f),
             ) {
                 Text(if (busy) "Saving…" else "Save to working copy")

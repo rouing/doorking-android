@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Trace
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,16 +17,24 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,6 +72,7 @@ import com.doorking.gate.core.network.AuthEventBus
 import com.doorking.gate.core.network.BiometricChallengeRequest
 import com.doorking.gate.core.network.ChangePasswordRequest
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.FirstSetupRequest
 import com.doorking.gate.core.network.GateInfoDto
 import com.doorking.gate.core.network.GoogleIdTokenRequest
 import com.doorking.gate.core.network.GoogleNonceRequest
@@ -82,6 +92,7 @@ import com.doorking.gate.core.push.FirebaseHelper
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
+import com.doorking.gate.feature.admin.AccountSettingsScreen
 import com.doorking.gate.feature.auth.AcceptInviteScreen
 import com.doorking.gate.feature.auth.ForcedPasswordChangeScreen
 import com.doorking.gate.feature.auth.ParsedInviteLink
@@ -92,6 +103,7 @@ import com.doorking.gate.feature.portal.ResidentPortalScreen
 import com.doorking.gate.feature.staff.StaffGateShell
 import com.doorking.gate.wear.WearPhoneSyncHelper
 import com.doorking.gate.widget.GateWidgetUpdater
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -114,6 +126,7 @@ sealed interface AppRoute {
     data class AcceptInvite(val serverUrl: String, val token: String) : AppRoute
     data object ForcedPasswordChange : AppRoute
     data object GatePicker : AppRoute
+    data object AccountSettings : AppRoute
     data class ResidentPortal(val gatePhone: String) : AppRoute
     data class StaffGate(val gatePhone: String) : AppRoute
 }
@@ -348,6 +361,39 @@ class SessionBootstrapViewModel(
             onWidgetSync()
             syncWatches(session.gate?.siteName.orEmpty())
             session
+        }
+    }
+
+    suspend fun completeFirstSetup(
+        serverUrl: String,
+        setupCode: String,
+        username: String,
+        password: String,
+        email: String?,
+    ): Result<SessionResponse> {
+        sessionStorage.setServerUrl(serverUrl)
+        pendingSsoState = null
+        return try {
+            val response = api.firstSetup(
+                FirstSetupRequest(
+                    setupCode = setupCode.trim(),
+                    username = username.trim(),
+                    password = password,
+                    email = email?.trim()?.takeIf { it.isNotBlank() },
+                ),
+            )
+            val token = response.sessionToken
+                ?: error("Server did not return a native session token. Update the server to the latest build.")
+            sessionStorage.saveSessionToken(token)
+            val session = api.getSession()
+            _bootstrap.value = BootstrapState.Ready(resolveStartRoute(session, session.gate?.phoneNumber), session)
+            onWidgetSync()
+            syncWatches(session.gate?.siteName.orEmpty())
+            Result.success(session)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (err: Throwable) {
+            Result.failure(IllegalStateException(ApiClientFactory.parseErrorMessage(err), err))
         }
     }
 
@@ -920,6 +966,7 @@ fun DoorkingNavRoot(container: AppContainer) {
                         onRequestPasswordReset = vm::requestPasswordReset,
                         onStartSso = vm::startSso,
                         onSignInGoogleNative = vm::signInWithGoogleNative,
+                        onFirstSetup = vm::completeFirstSetup,
                     )
                 }
 
@@ -951,7 +998,25 @@ fun DoorkingNavRoot(container: AppContainer) {
                         session = currentSession,
                         themeMode = storedAuth.themeMode,
                         onCycleTheme = vm::cycleThemeMode,
+                        onOpenAccountSettings = {
+                            if (backStack.lastOrNull() != AppRoute.AccountSettings) {
+                                backStack.add(AppRoute.AccountSettings)
+                            }
+                        },
                         onGateOpened = vm::onGateSelected,
+                        onSignOut = vm::signOut,
+                    )
+                }
+
+                AppRoute.AccountSettings -> NavEntry(key) {
+                    StandaloneUserSettingsScreen(
+                        container = container,
+                        session = currentSession,
+                        themeMode = storedAuth.themeMode,
+                        onSelectTheme = vm::setThemeMode,
+                        onBack = {
+                            if (backStack.size > 1) backStack.removeLastOrNull()
+                        },
                         onSignOut = vm::signOut,
                     )
                 }
@@ -987,6 +1052,59 @@ fun DoorkingNavRoot(container: AppContainer) {
             }
         },
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StandaloneUserSettingsScreen(
+    container: AppContainer,
+    session: SessionResponse?,
+    themeMode: ThemeMode,
+    onSelectTheme: (ThemeMode) -> Unit,
+    onBack: () -> Unit,
+    onSignOut: () -> Unit,
+) {
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        snackbarHost = { SnackbarHost(snackbar) },
+        topBar = {
+            TopAppBar(
+                scrollBehavior = scrollBehavior,
+                title = { Text("User Settings") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                        )
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .consumeWindowInsets(padding)
+                .padding(padding),
+        ) {
+            AccountSettingsScreen(
+                api = container.api,
+                themeMode = themeMode,
+                onSelectTheme = onSelectTheme,
+                residentMode = session?.isResidentOnly == true,
+                passkeyAuthenticator = container.passkeyAuthenticator,
+                sessionStorage = container.sessionStorage,
+                onSwitchToStaff = null,
+                onMessage = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
+                onSignOut = onSignOut,
+            )
+        }
+    }
 }
 
 @Composable

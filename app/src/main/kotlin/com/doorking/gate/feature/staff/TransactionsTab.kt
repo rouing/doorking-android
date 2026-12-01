@@ -307,7 +307,7 @@ fun TransactionsTab(
             SearchPillBar(
                 query = query,
                 onQueryChange = { query = it },
-                placeholder = "Search transactions",
+                placeholder = "Search activity",
             )
         }
 
@@ -363,7 +363,7 @@ fun TransactionsTab(
         if (filtered.isEmpty()) {
             item(key = "empty", contentType = "empty") {
                 BubbleCard {
-                    Text("No transactions", style = MaterialTheme.typography.titleMedium)
+                    Text("No activity", style = MaterialTheme.typography.titleMedium)
                     Text(
                         text = "Open the Gate tab and tap Pull transactions to download recent gate events.",
                         style = MaterialTheme.typography.bodyMedium,
@@ -535,7 +535,7 @@ fun TransactionsTab(
                         enabled = !state.loadingOlderTx,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(if (state.loadingOlderTx) "Loading older…" else "Load older transactions")
+                        Text(if (state.loadingOlderTx) "Loading older…" else "Load older activity")
                     }
                 }
             }

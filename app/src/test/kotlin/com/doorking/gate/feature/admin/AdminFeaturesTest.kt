@@ -7,7 +7,9 @@ import com.doorking.gate.core.network.CameraSettingsDto
 import com.doorking.gate.core.network.ConflictDecisionRequest
 import com.doorking.gate.core.network.ConfirmRequest
 import com.doorking.gate.core.network.DeviceRangeDto
+import com.doorking.gate.core.network.ForcePasswordResetRequest
 import com.doorking.gate.core.network.GateSettingRowDto
+import com.doorking.gate.core.network.UpdateGateUserRequest
 import com.doorking.gate.core.ui.components.formatTime12Hour
 import com.doorking.gate.fakes.FakeSessionStorage
 import kotlinx.coroutines.runBlocking
@@ -263,5 +265,72 @@ class AdminFeaturesTest {
         assertEquals("Clickers", filtered[0].name)
         assertEquals("00001", filtered[0].from)
         assertEquals("00500", filtered[0].to)
+    }
+
+    @Test
+    fun gateUserAdminEndpointsHitExactPathsAndBodies() = runBlocking {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"7".repeat(64)}")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
+                .setBody("""{"users":[{"username":"alice","role":"editor","email":"a@b.test","phone":"5551234567","passkeyCount":1,"biometricKeyCount":1,"portalUnits":["101"]}],"warning":null}"""),
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
+                .setBody("""{"users":[],"resetEmailSent":true,"sessionsRevoked":2}"""),
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
+                .setBody("""{"users":[],"passkeysRemoved":1,"biometricKeysRemoved":1}"""),
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
+                .setBody("""{"users":[{"username":"alice","invited":true}]}"""),
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
+                .setBody("""{"users":[],"portalDeactivated":true,"userDeleted":true}"""),
+        )
+
+        val updated = api.updateGateUser("2145550100", "alice", UpdateGateUserRequest(role = "editor", email = "a@b.test"))
+        assertEquals(1, updated.users.size)
+        assertEquals(1, updated.users[0].passkeyCount)
+        assertEquals(listOf("101"), updated.users[0].portalUnits)
+        val updateReq = server.takeRequest()
+        assertEquals("PUT", updateReq.method)
+        assertEquals("/api/gates/2145550100/users/alice", updateReq.path)
+        val updateBody = updateReq.body.readUtf8()
+        assertTrue(updateBody.contains(""""role":"editor""""))
+        assertTrue(updateBody.contains(""""email":"a@b.test""""))
+        assertFalse(updateBody.contains(""""phone""""))
+
+        val reset = api.forceGateUserPasswordReset("2145550100", "alice", ForcePasswordResetRequest())
+        assertTrue(reset.resetEmailSent)
+        assertEquals(2, reset.sessionsRevoked)
+        val resetReq = server.takeRequest()
+        assertEquals("POST", resetReq.method)
+        assertEquals("/api/gates/2145550100/users/alice/force-password-reset", resetReq.path)
+
+        val mfa = api.clearGateUserMfa("2145550100", "alice")
+        assertEquals(1, mfa.passkeysRemoved)
+        assertEquals(1, mfa.biometricKeysRemoved)
+        val mfaReq = server.takeRequest()
+        assertEquals("DELETE", mfaReq.method)
+        assertEquals("/api/gates/2145550100/users/alice/mfa", mfaReq.path)
+
+        val resent = api.resendGateUserInvite("2145550100", "alice")
+        assertEquals(1, resent.users.size)
+        val inviteReq = server.takeRequest()
+        assertEquals("POST", inviteReq.method)
+        assertEquals("/api/gates/2145550100/users/alice/invite", inviteReq.path)
+
+        val removed = api.removeGateUser("2145550100", "alice")
+        assertTrue(removed.portalDeactivated)
+        assertTrue(removed.userDeleted)
+        val removeReq = server.takeRequest()
+        assertEquals("DELETE", removeReq.method)
+        assertEquals("/api/gates/2145550100/users/alice", removeReq.path)
     }
 }

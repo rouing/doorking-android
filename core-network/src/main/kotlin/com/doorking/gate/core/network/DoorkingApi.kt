@@ -27,6 +27,10 @@ interface DoorkingApi {
     @POST("api/session")
     suspend fun signIn(@Body body: LoginRequest): Response<LoginResponse>
 
+    @POST("api/setup")
+    @Headers("X-Client-Auth: bearer")
+    suspend fun firstSetup(@Body body: FirstSetupRequest): LoginResponse
+
     @DELETE("api/session")
     suspend fun signOut(@Query("biometricKeyId") biometricKeyId: String? = null): OkResponse
 
@@ -56,6 +60,20 @@ interface DoorkingApi {
 
     @DELETE("api/me/passkeys/{id}")
     suspend fun deletePasskey(@Path("id") id: String): Response<OkResponse>
+
+    @POST("api/me/passkeys/approval")
+    suspend fun createPasskeyApprovalCode(@Body body: JsonObject = JsonObject(emptyMap())): PasskeyApprovalCodeReply
+
+    // --- Single Sign-On Linked Identities ---
+
+    @GET("api/me/sso")
+    suspend fun getSsoIdentities(): SsoIdentitiesReply
+
+    @DELETE("api/me/sso/{provider}/{subject}")
+    suspend fun unlinkSsoIdentity(
+        @Path("provider") provider: String,
+        @Path("subject") subject: String,
+    ): SsoIdentitiesReply
 
     // --- Push-Notification Passkey Approval ---
 
@@ -165,6 +183,9 @@ interface DoorkingApi {
     @POST("api/gates")
     suspend fun addGate(@Body body: AddGateRequest): Response<OkResponse>
 
+    @DELETE("api/gates/{phone}")
+    suspend fun leaveGate(@Path("phone") phone: String): OkResponse
+
     @GET("api/gate-add")
     suspend fun getGateAddJob(): GateAddStatusReply
 
@@ -191,6 +212,12 @@ interface DoorkingApi {
         @Path("phone") phone: String,
         @Path("code") code: String,
     ): Response<JsonObject>
+
+    @POST("api/gates/{phone}/residents/bulk")
+    suspend fun bulkResidents(
+        @Path("phone") phone: String,
+        @Body body: BulkResidentsRequest,
+    ): BulkResidentsReply
 
     @PUT("api/gates/{phone}/residents/{code}/note")
     suspend fun saveResidentNote(
@@ -380,6 +407,12 @@ interface DoorkingApi {
     @GET("api/gates/{phone}/users")
     suspend fun getGateUsers(@Path("phone") phone: String): GateUsersReply
 
+    @POST("api/gates/{phone}/users")
+    suspend fun createGateUser(
+        @Path("phone") phone: String,
+        @Body body: CreateGateUserRequest,
+    ): CreateGateUserReply
+
     @POST("api/gates/{phone}/share")
     suspend fun shareGate(
         @Path("phone") phone: String,
@@ -390,7 +423,33 @@ interface DoorkingApi {
     suspend fun removeGateUser(
         @Path("phone") phone: String,
         @Path("username") username: String,
-    ): Response<GateUsersReply>
+    ): RemoveGateUserReply
+
+    @PUT("api/gates/{phone}/users/{username}")
+    suspend fun updateGateUser(
+        @Path("phone") phone: String,
+        @Path("username") username: String,
+        @Body body: UpdateGateUserRequest,
+    ): UpdateGateUserReply
+
+    @POST("api/gates/{phone}/users/{username}/force-password-reset")
+    suspend fun forceGateUserPasswordReset(
+        @Path("phone") phone: String,
+        @Path("username") username: String,
+        @Body body: ForcePasswordResetRequest = ForcePasswordResetRequest(),
+    ): ForcePasswordResetReply
+
+    @DELETE("api/gates/{phone}/users/{username}/mfa")
+    suspend fun clearGateUserMfa(
+        @Path("phone") phone: String,
+        @Path("username") username: String,
+    ): ClearUserMfaReply
+
+    @POST("api/gates/{phone}/users/{username}/invite")
+    suspend fun resendGateUserInvite(
+        @Path("phone") phone: String,
+        @Path("username") username: String,
+    ): GateUsersReply
 
     @GET("api/gates/{phone}/api-keys")
     suspend fun getApiKeys(@Path("phone") phone: String): ApiKeysReply

@@ -2,6 +2,9 @@ package com.doorking.gate.feature.admin
 
 import android.Manifest
 import android.app.StatusBarManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,9 +31,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DashboardCustomize
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MarkEmailRead
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.OpenInBrowser
@@ -66,6 +72,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.doorking.gate.BuildConfig
@@ -84,9 +92,11 @@ import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.FcmTokenInfoDto
 import com.doorking.gate.core.network.FcmTokensReply
 import com.doorking.gate.core.network.MeProfileDto
+import com.doorking.gate.core.network.PasskeyApprovalCodeReply
 import com.doorking.gate.core.network.PasskeyInfoDto
 import com.doorking.gate.core.network.PasskeyRegistrationRequest
 import com.doorking.gate.core.network.RegisterFcmRequest
+import com.doorking.gate.core.network.SsoIdentityDto
 import com.doorking.gate.core.network.WebPushSubDto
 import com.doorking.gate.core.push.FirebaseHelper
 import com.doorking.gate.core.ui.components.BubbleCard
@@ -117,6 +127,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import java.time.Duration
+import java.time.Instant
 
 private data class DeviceCapabilities(
     val canPinWidget: Boolean = false,
@@ -130,6 +142,7 @@ private data class AccountLoadBundle(
     val fcm: FcmTokensReply?,
     val webPush: List<WebPushSubDto>,
     val aiClients: List<AiClientSessionDto>,
+    val ssoIdentities: List<SsoIdentityDto>,
 )
 
 private suspend inline fun <T> safeAccountCall(block: () -> T): T? =
@@ -174,6 +187,11 @@ fun AccountSettingsScreen(
     var webPushSubs by remember { mutableStateOf<List<WebPushSubDto>>(emptyList()) }
     var aiClients by remember { mutableStateOf<List<AiClientSessionDto>>(emptyList()) }
     var aiBusyId by remember { mutableStateOf<String?>(null) }
+    var ssoIdentities by remember { mutableStateOf<List<SsoIdentityDto>>(emptyList()) }
+    var unlinkSsoTarget by remember { mutableStateOf<SsoIdentityDto?>(null) }
+    var ssoBusy by remember { mutableStateOf(false) }
+    var passkeyApproval by remember { mutableStateOf<PasskeyApprovalCodeReply?>(null) }
+    var approvalBusy by remember { mutableStateOf(false) }
     var fcmBusy by remember { mutableStateOf(false) }
     var watchSyncBusy by remember { mutableStateOf(false) }
     var watchSyncStatus by remember { mutableStateOf<String?>(null) }
@@ -241,6 +259,13 @@ fun AccountSettingsScreen(
                 val fcmDef = async { safeAccountCall { api.getFcmTokens() } }
                 val webPushDef = async { safeAccountCall { api.getWebPushSubscriptions().subscriptions } ?: emptyList() }
                 val aiDef = async { safeAccountCall { api.listAiClients().clients } ?: emptyList() }
+                val ssoDef = async {
+                    if (residentMode) {
+                        emptyList()
+                    } else {
+                        safeAccountCall { api.getSsoIdentities().identities } ?: emptyList()
+                    }
+                }
                 AccountLoadBundle(
                     me = meDef.await(),
                     passkeys = pksDef.await(),
@@ -248,6 +273,7 @@ fun AccountSettingsScreen(
                     fcm = fcmDef.await(),
                     webPush = webPushDef.await(),
                     aiClients = aiDef.await(),
+                    ssoIdentities = ssoDef.await(),
                 )
             }
         }
@@ -262,6 +288,7 @@ fun AccountSettingsScreen(
                 }
                 webPushSubs = bundle.webPush
                 aiClients = bundle.aiClients
+                ssoIdentities = bundle.ssoIdentities
                 notifyAccess = bundle.me.notifyAccess
                 notifyAlerts = bundle.me.notifyAlerts
                 profileSyncVersion++
@@ -473,8 +500,56 @@ fun AccountSettingsScreen(
         )
     }
 
+    if (unlinkSsoTarget != null) {
+        val target = unlinkSsoTarget!!
+        val providerLabel = target.providerName.ifBlank { target.provider }
+        AlertDialog(
+            onDismissRequest = { if (!ssoBusy) unlinkSsoTarget = null },
+            title = { Text("Unlink $providerLabel?") },
+            text = {
+                Text(
+                    if (target.email.isNotBlank()) {
+                        "${target.email} will no longer sign you in to this account."
+                    } else {
+                        "This sign-in provider will no longer sign you in to this account."
+                    },
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = !ssoBusy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    onClick = {
+                        unlinkSsoTarget = null
+                        ssoBusy = true
+                        error = null
+                        scope.launch {
+                            try {
+                                val reply = api.unlinkSsoIdentity(target.provider, target.subject)
+                                ssoIdentities = reply.identities
+                                onMessage("Unlinked $providerLabel.")
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (err: Throwable) {
+                                error = ApiClientFactory.parseErrorMessage(err)
+                            } finally {
+                                ssoBusy = false
+                            }
+                        }
+                    },
+                ) { Text("Unlink") }
+            },
+            dismissButton = {
+                TextButton(enabled = !ssoBusy, onClick = { unlinkSsoTarget = null }) { Text("Cancel") }
+            },
+        )
+    }
+
     if (loading && profile == null) {
-        FullScreenLoading("Loading account…")
+        FullScreenLoading("Loading User Settings…")
         return
     }
 
@@ -1299,6 +1374,82 @@ fun AccountSettingsScreen(
                 }
             }
 
+            if (!residentMode) {
+                item(key = "sso_identities", contentType = "sso_identities") {
+                    SectionCard(
+                        title = "Single Sign-On (SSO)",
+                        tonal = true,
+                        trailing = if (ssoIdentities.isNotEmpty()) {
+                            { StatusPill("${ssoIdentities.size}", tone = PillTone.Primary) }
+                        } else {
+                            null
+                        },
+                    ) {
+                        Text(
+                            text = "Linked single sign-on providers that can sign in to this account.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (ssoIdentities.isEmpty()) {
+                            Text(
+                                text = "No single sign-on providers are linked to this account.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            ssoIdentities.forEach { identity ->
+                                val providerLabel = identity.providerName.ifBlank { identity.provider }
+                                val linkedText = formatLocalDate(identity.linkedAt).takeIf { it.isNotBlank() }
+                                val lastUsedText = formatLocalDateTime(identity.lastUsedAt).takeIf { it.isNotBlank() }
+                                val meta = buildList {
+                                    if (linkedText != null) add("Linked $linkedText")
+                                    if (lastUsedText != null) add("Last used $lastUsedText")
+                                }.joinToString(" · ")
+                                BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(
+                                                text = providerLabel,
+                                                style = MaterialTheme.typography.titleSmall,
+                                            )
+                                            if (identity.email.isNotBlank()) {
+                                                Text(
+                                                    text = identity.email,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                )
+                                            }
+                                            if (meta.isNotBlank()) {
+                                                Text(
+                                                    text = meta,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                        OutlinedButton(
+                                            enabled = !ssoBusy,
+                                            colors = ButtonDefaults.outlinedButtonColors(
+                                                contentColor = MaterialTheme.colorScheme.error,
+                                            ),
+                                            onClick = { unlinkSsoTarget = identity },
+                                        ) {
+                                            Text("Unlink")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             item(key = "passkeys", contentType = "passkeys") {
                 SectionCard(
                     title = "Passkeys",
@@ -1357,6 +1508,48 @@ fun AccountSettingsScreen(
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                             Text("Add passkey on this device")
+                        }
+                    }
+                    if (passkeys.isNotEmpty()) {
+                        OutlinedButton(
+                            enabled = !approvalBusy,
+                            onClick = {
+                                approvalBusy = true
+                                error = null
+                                scope.launch {
+                                    try {
+                                        passkeyApproval = api.createPasskeyApprovalCode()
+                                    } catch (ce: CancellationException) {
+                                        throw ce
+                                    } catch (err: Throwable) {
+                                        error = ApiClientFactory.parseErrorMessage(err)
+                                    } finally {
+                                        approvalBusy = false
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.Rounded.Devices, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                            Text(
+                                when {
+                                    approvalBusy -> "Generating code…"
+                                    passkeyApproval != null -> "New approval code"
+                                    else -> "Approve another device"
+                                },
+                            )
+                        }
+                        passkeyApproval?.let { approval ->
+                            PasskeyApprovalCodeCard(
+                                approval = approval,
+                                serverUrl = serverUrl,
+                                onCopy = { label, value, feedback ->
+                                    val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    clip.setPrimaryClip(ClipData.newPlainText(label, value))
+                                    onMessage(feedback)
+                                },
+                            )
                         }
                     }
                 }
@@ -1523,7 +1716,7 @@ fun AccountSettingsScreen(
                     ) {
                         Icon(Icons.Rounded.SwapHoriz, contentDescription = null)
                         Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                        Text("Switch to Staff View")
+                        Text("Staff Console")
                     }
                 }
             }
@@ -1543,6 +1736,101 @@ fun AccountSettingsScreen(
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                     Text("Sign out")
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PasskeyApprovalCodeCard(
+    approval: PasskeyApprovalCodeReply,
+    serverUrl: String,
+    onCopy: (label: String, value: String, feedback: String) -> Unit,
+) {
+    val formattedCode = remember(approval.code) {
+        val clean = approval.code.trim()
+        if (clean.length == 8) "${clean.substring(0, 4)}-${clean.substring(4)}" else clean
+    }
+    val approvalUrl = remember(serverUrl, approval.code) {
+        "${serverUrl.trimEnd('/')}/#approve=${approval.code.trim()}"
+    }
+    val initialSeconds = remember(approval.code, approval.expiresAt, approval.expiresIn) {
+        val fromExpiresAt = approval.expiresAt?.let { raw ->
+            runCatching {
+                Duration.between(Instant.now(), Instant.parse(raw)).seconds.toInt().coerceAtLeast(0)
+            }.getOrNull()
+        }
+        fromExpiresAt ?: approval.expiresIn.coerceAtLeast(0)
+    }
+    var secondsLeft by remember(approval.code, approval.expiresAt, approval.expiresIn) {
+        mutableIntStateOf(initialSeconds)
+    }
+
+    LaunchedEffect(approval.code, approval.expiresAt, approval.expiresIn) {
+        secondsLeft = initialSeconds
+        while (secondsLeft > 0) {
+            delay(1_000L)
+            secondsLeft -= 1
+        }
+    }
+
+    val expiryLabel = if (secondsLeft > 0) {
+        val mins = secondsLeft / 60
+        val secs = secondsLeft % 60
+        "Expires in %d:%02d".format(mins, secs)
+    } else {
+        "Code expired"
+    }
+
+    BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "One-time approval code",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = formattedCode,
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
+            }
+            StatusPill(
+                text = expiryLabel,
+                tone = if (secondsLeft > 0) PillTone.Primary else PillTone.Warning,
+            )
+        }
+        Text(
+            text = "Sign in on your other device and enter this code under User Settings → Passkeys, or open the approval link below.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilledTonalButton(
+                onClick = { onCopy("Passkey Approval Code", formattedCode, "Approval code copied.") },
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                Text("Copy code")
+            }
+            OutlinedButton(
+                onClick = { onCopy("Passkey Approval Link", approvalUrl, "Approval link copied.") },
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                Text("Copy link")
             }
         }
     }

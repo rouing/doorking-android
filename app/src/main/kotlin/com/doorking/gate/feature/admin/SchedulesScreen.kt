@@ -181,7 +181,7 @@ fun SchedulesScreen(
                 item(key = "add", contentType = "add_button") {
                     Button(onClick = { showCreate = true }, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Rounded.Add, contentDescription = null)
-                        Text("Add scheduled transfer", modifier = Modifier.padding(start = 6.dp))
+                        Text("Add schedule", modifier = Modifier.padding(start = 6.dp))
                     }
                 }
             }
@@ -189,7 +189,7 @@ fun SchedulesScreen(
             if (schedules.isEmpty()) {
                 item(key = "empty", contentType = "empty") {
                     BubbleCard {
-                        Text("No scheduled transfers", style = MaterialTheme.typography.titleMedium)
+                        Text("No schedules", style = MaterialTheme.typography.titleMedium)
                         Text(
                             "Create a schedule to automatically pull transactions, fetch camera clips, or send working-copy changes.",
                             style = MaterialTheme.typography.bodyMedium,

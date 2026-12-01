@@ -74,7 +74,16 @@ import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.TimePickerField
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.Month
@@ -87,7 +96,17 @@ data class SettingsDraftActions(
     val discard: () -> Unit,
 )
 
-enum class BoardSection(val title: String, val group: String, val helpText: String) {
+enum class BoardSection(
+    val title: String,
+    val group: String,
+    val helpText: String,
+    val tabTitle: String = title,
+) {
+    Relays(
+        "Relays",
+        "Relays",
+        "Relay names (kept on this server, never sent to the gate) plus strike times, tone-open digits, entry code ranges, postal switch, and rotary dial 9 settings for Relays 0–2.",
+    ),
     Facility(
         "Facility Codes",
         "Facility Codes",
@@ -118,8 +137,20 @@ enum class BoardSection(val title: String, val group: String, val helpText: Stri
         "Anti-Pass Back",
         "Anti-pass back prevents one card from letting multiple people in: a card used on an In relay must be used on an Out relay before it works on In again (applies to security levels 2–27).",
     ),
+    ElevatorRef(
+        "Elevator Reference",
+        "Elevator",
+        "For each Elevator Reference (ER1–ER8), select which elevators (1–8) a visitor may use and how many seconds the resident's floor button stays active.",
+        tabTitle = "Elevators",
+    ),
+    RelayElevator(
+        "Relay / Elevator",
+        "Relay Elevator",
+        "Check which elevators (1–8) each relay controls. Tracker relays 3–18 appear when enabled.",
+        tabTitle = "Relay / Elev.",
+    ),
     System(
-        "Board System",
+        "Gate Settings",
         "System",
         "Hardware and dialing settings stored on the gate board, including call talk time, outside line digit, and read-only memory/firmware diagnostics.",
     ),
@@ -157,10 +188,15 @@ private val FACTORY_DISPLAY_DEFAULTS = mapOf(
 private val WHITESPACE_REGEX = Regex("\\s+")
 private val SECURITY_TIME_ZONES = listOf(1, 2, 3, 4)
 private val HOLD_OPEN_LABELS = listOf("1", "2", "3", "4", "5", "6", "7", "Hol")
+private val BOARD_RELAYS_BASE = listOf(0, 1, 2)
+private val ELEVATOR_REFS = listOf(1, 2, 3, 4, 5, 6, 7, 8)
+private val ELEVATOR_NUMBERS = listOf(1, 2, 3, 4, 5, 6, 7, 8)
 private val CLEARABLE_BOARD_SECTIONS = setOf(
     BoardSection.Facility,
     BoardSection.Holidays,
     BoardSection.HoldOpen,
+    BoardSection.ElevatorRef,
+    BoardSection.RelayElevator,
 )
 private val NO_BOARD_SEGMENT_BORDER = BorderStroke(0.dp, Color.Transparent)
 private val APB_MODE_OPTIONS = listOf("Off", "Passive", "Active", "Trap")
@@ -305,16 +341,27 @@ fun BoardSettingsScreen(
     readOnly: Boolean,
     relayLabels: Map<String, String> = emptyMap(),
     tracker: GateTrackerDto? = null,
+    elevatorsEnabled: Boolean = false,
+    serverUrl: String = "",
+    okHttpClient: OkHttpClient? = null,
     onDraftChange: (SettingsDraftActions?) -> Unit,
     onMessage: (String) -> Unit = {},
     onSavedToWorkingCopy: () -> Unit,
 ) {
     val availableRelays = remember(tracker) { openableRelayIndices(tracker) }
+    val allNamedRelays = remember(availableRelays) { (BOARD_RELAYS_BASE + availableRelays).distinct().sorted() }
+    var showElevators by remember(gatePhone, elevatorsEnabled) { mutableStateOf(elevatorsEnabled) }
+    val visibleSections = remember(showElevators) {
+        BoardSection.entries.filter { showElevators || (it != BoardSection.ElevatorRef && it != BoardSection.RelayElevator) }
+    }
     var section by remember(initialSection) { mutableStateOf(initialSection) }
+    val activeSection = if (section in visibleSections) section else visibleSections.first()
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
     var fields by remember { mutableStateOf<List<GateSettingRowDto>>(emptyList()) }
     val edits = remember { mutableStateMapOf<String, String>() }
+    val relayNameDrafts = remember(gatePhone) { mutableStateMapOf<Int, String>() }
+    var savingRelayLabel by remember { mutableStateOf<Int?>(null) }
     var securityLevel by remember { mutableIntStateOf(2) }
     var securityMenuOpen by remember { mutableStateOf(false) }
     var displayMode by remember { mutableStateOf(DisplayLayoutMode.TwoLine) }
@@ -323,12 +370,41 @@ fun BoardSettingsScreen(
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
+    LaunchedEffect(relayLabels, allNamedRelays) {
+        allNamedRelays.forEach { r ->
+            relayNameDrafts[r] = relayLabels[r.toString()].orEmpty()
+        }
+    }
+
+    suspend fun checkElevatorsFeature(): Boolean? {
+        val base = serverUrl.trimEnd('/')
+        if (okHttpClient == null || base.isBlank()) return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val req = Request.Builder().url("$base/api/gates/$gatePhone/prefs").get().build()
+                okHttpClient.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) return@use null
+                    val raw = res.body?.string().orEmpty()
+                    val root = ApiClientFactory.json.parseToJsonElement(raw).jsonObject
+                    root["features"]?.jsonObject?.get("elevators")?.jsonPrimitive?.booleanOrNull == true
+                }
+            }.getOrNull()
+        }
+    }
+
     suspend fun load(initial: Boolean = false) {
         if (initial) loading = true else refreshing = true
         error = null
-        runCatching { api.getSettings(gatePhone).fields }
-            .onSuccess { loaded ->
+        runCatching {
+            val loadedFields = api.getSettings(gatePhone).fields
+            val elevFlag = checkElevatorsFeature()
+            loadedFields to elevFlag
+        }
+            .onSuccess { (loaded, elevFlag) ->
                 fields = loaded
+                if (elevFlag != null) {
+                    showElevators = elevFlag
+                }
                 if (!displayModeInitialized) {
                     displayMode = detectInitialDisplayLayout(loaded)
                     displayModeInitialized = true
@@ -403,10 +479,10 @@ fun BoardSettingsScreen(
         onDispose { onDraftChange(null) }
     }
 
-    val sectionFields = remember(fields, section, displayMode) {
-        when (section) {
+    val sectionFields = remember(fields, activeSection, displayMode) {
+        when (activeSection) {
             BoardSection.Display -> fields.filter { it.group == displayMode.groupName }
-            else -> fields.filter { it.group == section.group }
+            else -> fields.filter { it.group == activeSection.group }
         }
     }
     val byKey = remember(sectionFields) { sectionFields.associateBy { it.key } }
@@ -427,19 +503,19 @@ fun BoardSettingsScreen(
         }
     }
     val apbModeField = remember(byKey) { byKey["apbMode"] }
-    val apbOn by remember(section, apbModeField) {
+    val apbOn by remember(activeSection, apbModeField) {
         computedStateOf {
-            section == BoardSection.Apb && apbModeField != null && (edits[apbModeField.key] ?: apbModeField.value) != "Off"
+            activeSection == BoardSection.Apb && apbModeField != null && (edits[apbModeField.key] ?: apbModeField.value) != "Off"
         }
     }
     val apbResyncAllField = remember(byKey) { byKey["apbResyncAll"] }
-    val resyncAllOn by remember(section, apbResyncAllField) {
+    val resyncAllOn by remember(activeSection, apbResyncAllField) {
         computedStateOf {
-            section == BoardSection.Apb && apbResyncAllField != null && (edits[apbResyncAllField.key] ?: apbResyncAllField.value) == "Yes"
+            activeSection == BoardSection.Apb && apbResyncAllField != null && (edits[apbResyncAllField.key] ?: apbResyncAllField.value) == "Yes"
         }
     }
-    val visibleApbFields = remember(section, sectionFields, apbOn, resyncAllOn) {
-        if (section != BoardSection.Apb) {
+    val visibleApbFields = remember(activeSection, sectionFields, apbOn, resyncAllOn) {
+        if (activeSection != BoardSection.Apb) {
             emptyList()
         } else {
             sectionFields.filter { setting ->
@@ -453,7 +529,7 @@ fun BoardSettingsScreen(
         }
     }
 
-    fun clearTarget(f: GateSettingRowDto): String? = when (section) {
+    fun clearTarget(f: GateSettingRowDto): String? = when (activeSection) {
         BoardSection.Facility -> if (f.key == "facilityEnabled") "No" else ""
         BoardSection.Holidays -> if (f.key == "holidaysForSecurity") null else ""
         BoardSection.HoldOpen -> when {
@@ -461,11 +537,17 @@ fun BoardSettingsScreen(
             f.key.startsWith("holdOpenRelay") -> "00000000"
             else -> null
         }
+        BoardSection.ElevatorRef -> when {
+            f.key.endsWith("Elevators") -> "00000000"
+            f.key.endsWith("Time") -> ""
+            else -> null
+        }
+        BoardSection.RelayElevator -> if (f.key.endsWith("Elevators")) "00000000" else null
         else -> null
     }
 
-    val supportsClear = section in CLEARABLE_BOARD_SECTIONS
-    val canClear by remember(sectionFields, section, readOnly) {
+    val supportsClear = activeSection in CLEARABLE_BOARD_SECTIONS
+    val canClear by remember(sectionFields, activeSection, readOnly) {
         computedStateOf {
             if (readOnly || !supportsClear) return@computedStateOf false
             sectionFields.any { f ->
@@ -482,14 +564,14 @@ fun BoardSettingsScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         SecondaryScrollableTabRow(
-            selectedTabIndex = BoardSection.entries.indexOf(section),
+            selectedTabIndex = visibleSections.indexOf(activeSection).coerceAtLeast(0),
             edgePadding = 16.dp,
         ) {
-            BoardSection.entries.forEach { item ->
+            visibleSections.forEach { item ->
                 Tab(
-                    selected = section == item,
+                    selected = activeSection == item,
                     onClick = { section = item },
-                    text = { Text(item.title, maxLines = 1) },
+                    text = { Text(item.tabTitle, maxLines = 1) },
                 )
             }
         }
@@ -516,8 +598,8 @@ fun BoardSettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                Text(section.title, style = MaterialTheme.typography.titleLarge)
-                                HelpIconButton(title = section.title, text = section.helpText)
+                                Text(activeSection.title, style = MaterialTheme.typography.titleLarge)
+                                HelpIconButton(title = activeSection.title, text = activeSection.helpText)
                             }
                             if (unsavedCount > 0) {
                                 Text(
@@ -527,7 +609,7 @@ fun BoardSettingsScreen(
                                 )
                             }
                         }
-                        if (section == BoardSection.Facility && facilityToggleField != null) {
+                        if (activeSection == BoardSection.Facility && facilityToggleField != null) {
                             Switch(
                                 checked = facilityEnabled,
                                 enabled = !readOnly,
@@ -558,7 +640,285 @@ fun BoardSettingsScreen(
                     }
                 }
 
-                when (section) {
+                when (activeSection) {
+                    BoardSection.Relays -> {
+                        val postalField = byKey["relayPostalSwitch"]
+                        val rotaryField = byKey["relayRotaryDial9"]
+
+                        items(allNamedRelays, key = { "relay-card-$it" }, contentType = { "relay_setting_card" }) { relay ->
+                            val isLocked = (relay == 2 && tracker?.tracker2 == true) ||
+                                (relay == 1 && tracker?.tracker1 == true)
+                            val savedLabel = relayLabels[relay.toString()].orEmpty()
+                            val draftLabel = relayNameDrafts[relay] ?: savedLabel
+                            val labelChanged = draftLabel.trim() != savedLabel.trim()
+
+                            val timeField = byKey["relay${relay}Time"]
+                            val toneMomField = byKey["relay${relay}ToneMomentary"]
+                            val toneHoldField = byKey["relay${relay}ToneHold"]
+                            val toneRelField = byKey["relay${relay}ToneRelease"]
+                            val tone1HrField = byKey["relay${relay}ToneHold1Hr"]
+                            val rangeFromField = byKey["relay${relay}EntryCodeRangeFrom"]
+                            val rangeToField = byKey["relay${relay}EntryCodeRangeTo"]
+
+                            val relayBoardFields = listOfNotNull(
+                                timeField,
+                                toneMomField,
+                                toneHoldField,
+                                toneRelField,
+                                tone1HrField,
+                                rangeFromField,
+                                rangeToField,
+                            )
+                            val dirty = relayBoardFields.any { edits.containsKey(it.key) } ||
+                                (relay <= 2 && ((postalField != null && edits.containsKey(postalField.key)) ||
+                                    (rotaryField != null && edits.containsKey(rotaryField.key))))
+                            val pending = relayBoardFields.any { it.value != it.gate }
+
+                            BubbleCard {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(relayDisplayName(relayLabels, relay), style = MaterialTheme.typography.titleMedium)
+                                        if (savedLabel.isNotBlank() && savedLabel != "Relay $relay") {
+                                            Text(
+                                                "Relay $relay",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                    when {
+                                        isLocked -> StatusPill("Tracker command", tone = PillTone.Neutral)
+                                        dirty -> StatusPill("Unsaved", tone = PillTone.Primary)
+                                        pending -> StatusPill("Not sent", tone = PillTone.Success)
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    OutlinedTextField(
+                                        value = draftLabel,
+                                        onValueChange = { relayNameDrafts[relay] = it.take(24) },
+                                        label = { Text("Relay name") },
+                                        placeholder = { Text("Relay $relay") },
+                                        singleLine = true,
+                                        enabled = !readOnly && savingRelayLabel != relay,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (!readOnly) {
+                                        Button(
+                                            enabled = labelChanged && savingRelayLabel == null,
+                                            onClick = {
+                                                val nextName = draftLabel.trim().ifBlank { "Relay $relay" }
+                                                savingRelayLabel = relay
+                                                error = null
+                                                scope.launch {
+                                                    val body = buildJsonObject {
+                                                        put(
+                                                            "relayLabels",
+                                                            buildJsonObject {
+                                                                put(relay.toString(), JsonPrimitive(nextName))
+                                                            },
+                                                        )
+                                                    }
+                                                    runCatching {
+                                                        val res = api.updatePrefs(gatePhone, body)
+                                                        if (!res.isSuccessful) {
+                                                            val raw = res.errorBody()?.string().orEmpty()
+                                                            val msg = runCatching {
+                                                                ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw).error
+                                                            }.getOrNull()
+                                                            error(msg ?: "Save failed (HTTP ${res.code()})")
+                                                        }
+                                                    }
+                                                        .onSuccess {
+                                                            relayNameDrafts[relay] = nextName
+                                                            onMessage("Relay $relay name saved.")
+                                                            onSavedToWorkingCopy()
+                                                        }
+                                                        .onFailure { error = it.message ?: "Save failed" }
+                                                    savingRelayLabel = null
+                                                }
+                                            },
+                                        ) {
+                                            Text(if (savingRelayLabel == relay) "Saving…" else "Save")
+                                        }
+                                    }
+                                }
+
+                                if (relay > 2) {
+                                    Text(
+                                        text = if (relay <= 10) {
+                                            "Tracker 2 relay (commanded by Relay 2): timing is configured on the Tracker hardware."
+                                        } else {
+                                            "Tracker 1 relay (commanded by Relay 1): timing is configured on the Tracker hardware."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                } else {
+                                    val controlsEnabled = !readOnly && !isLocked
+                                    if (timeField != null) {
+                                        val timeVal by remember(timeField.key, timeField.value) {
+                                            computedStateOf { edits[timeField.key] ?: timeField.value }
+                                        }
+                                        OutlinedTextField(
+                                            value = timeVal,
+                                            onValueChange = { edit(timeField, it.filter(Char::isDigit).take(3)) },
+                                            label = { Text("Strike time (seconds)") },
+                                            singleLine = true,
+                                            enabled = controlsEnabled,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+
+                                    if (toneMomField != null || toneHoldField != null || toneRelField != null || tone1HrField != null) {
+                                        Text(
+                                            text = "Tone-open digits",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            if (toneMomField != null) {
+                                                val v by remember(toneMomField.key, toneMomField.value) {
+                                                    computedStateOf { edits[toneMomField.key] ?: toneMomField.value }
+                                                }
+                                                OutlinedTextField(
+                                                    value = v,
+                                                    onValueChange = { edit(toneMomField, it.filter { ch -> ch.isDigit() || ch == '*' || ch == '#' }.take(1)) },
+                                                    label = { Text("Momentary") },
+                                                    singleLine = true,
+                                                    enabled = controlsEnabled,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
+                                            if (toneHoldField != null) {
+                                                val v by remember(toneHoldField.key, toneHoldField.value) {
+                                                    computedStateOf { edits[toneHoldField.key] ?: toneHoldField.value }
+                                                }
+                                                OutlinedTextField(
+                                                    value = v,
+                                                    onValueChange = { edit(toneHoldField, it.filter { ch -> ch.isDigit() || ch == '*' || ch == '#' }.take(1)) },
+                                                    label = { Text("Hold") },
+                                                    singleLine = true,
+                                                    enabled = controlsEnabled,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            if (toneRelField != null) {
+                                                val v by remember(toneRelField.key, toneRelField.value) {
+                                                    computedStateOf { edits[toneRelField.key] ?: toneRelField.value }
+                                                }
+                                                OutlinedTextField(
+                                                    value = v,
+                                                    onValueChange = { edit(toneRelField, it.filter { ch -> ch.isDigit() || ch == '*' || ch == '#' }.take(1)) },
+                                                    label = { Text("Release") },
+                                                    singleLine = true,
+                                                    enabled = controlsEnabled,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
+                                            if (tone1HrField != null) {
+                                                val v by remember(tone1HrField.key, tone1HrField.value) {
+                                                    computedStateOf { edits[tone1HrField.key] ?: tone1HrField.value }
+                                                }
+                                                OutlinedTextField(
+                                                    value = v,
+                                                    onValueChange = { edit(tone1HrField, it.filter { ch -> ch.isDigit() || ch == '*' || ch == '#' }.take(1)) },
+                                                    label = { Text("Hold 1 Hr") },
+                                                    singleLine = true,
+                                                    enabled = controlsEnabled,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (rangeFromField != null || rangeToField != null) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            if (rangeFromField != null) {
+                                                val v by remember(rangeFromField.key, rangeFromField.value) {
+                                                    computedStateOf { edits[rangeFromField.key] ?: rangeFromField.value }
+                                                }
+                                                OutlinedTextField(
+                                                    value = v,
+                                                    onValueChange = { edit(rangeFromField, it.filter(Char::isDigit).take(4)) },
+                                                    label = { Text("Entry code from") },
+                                                    singleLine = true,
+                                                    enabled = controlsEnabled,
+                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
+                                            if (rangeToField != null) {
+                                                val v by remember(rangeToField.key, rangeToField.value) {
+                                                    computedStateOf { edits[rangeToField.key] ?: rangeToField.value }
+                                                }
+                                                OutlinedTextField(
+                                                    value = v,
+                                                    onValueChange = { edit(rangeToField, it.filter(Char::isDigit).take(4)) },
+                                                    label = { Text("Entry code to") },
+                                                    singleLine = true,
+                                                    enabled = controlsEnabled,
+                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (postalField != null || rotaryField != null) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            if (postalField != null) {
+                                                val postalOn by remember(postalField.key, postalField.value, relay) {
+                                                    computedStateOf { (edits[postalField.key] ?: postalField.value).getOrNull(relay) == '1' }
+                                                }
+                                                FilterChip(
+                                                    selected = postalOn,
+                                                    enabled = controlsEnabled,
+                                                    onClick = { edit(postalField, toggleBitString(current(postalField), relay, 8)) },
+                                                    label = { Text("Postal switch") },
+                                                )
+                                            }
+                                            if (rotaryField != null) {
+                                                val rotaryOn by remember(rotaryField.key, rotaryField.value, relay) {
+                                                    computedStateOf { (edits[rotaryField.key] ?: rotaryField.value).getOrNull(relay) == '1' }
+                                                }
+                                                FilterChip(
+                                                    selected = rotaryOn,
+                                                    enabled = controlsEnabled,
+                                                    onClick = { edit(rotaryField, toggleBitString(current(rotaryField), relay, 8)) },
+                                                    label = { Text("Rotary dial 9") },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     BoardSection.Facility -> {
                         if (facilityEnabled) {
                             items(codeFields, key = { it.key }, contentType = { "facility_code" }) { setting ->
@@ -1052,8 +1412,125 @@ fun BoardSettingsScreen(
                         }
                     }
 
+                    BoardSection.ElevatorRef -> {
+                        items(ELEVATOR_REFS, key = { "er-$it" }, contentType = { "elevator_ref_row" }) { ref ->
+                            val elevsField = byKey["elevator${ref}Elevators"]
+                            val timeField = byKey["elevator${ref}Time"]
+                            if (elevsField != null && timeField != null) {
+                                val elevsEdited by remember(elevsField.key) { computedStateOf { edits[elevsField.key] } }
+                                val timeEdited by remember(timeField.key) { computedStateOf { edits[timeField.key] } }
+                                val elevsBits = elevsEdited ?: elevsField.value
+                                val timeVal = timeEdited ?: timeField.value
+                                val dirty = elevsEdited != null || timeEdited != null
+                                val pending = elevsField.value != elevsField.gate || timeField.value != timeField.gate
+                                val active = elevsBits.contains('1') || timeVal.isNotBlank()
+                                val (pillText, pillTone) = when {
+                                    dirty -> "Unsaved" to PillTone.Primary
+                                    pending -> "Not sent" to PillTone.Success
+                                    active -> "Active" to PillTone.Success
+                                    else -> "Unused" to PillTone.Neutral
+                                }
+                                BubbleCard {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        StatusPill("ER$ref", tone = if (active) PillTone.Primary else PillTone.Neutral)
+                                        StatusPill(pillText, tone = pillTone)
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            text = "Elevators (1–8)",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            ELEVATOR_NUMBERS.forEach { elevNum ->
+                                                val bitIdx = elevNum - 1
+                                                val on = elevsBits.getOrNull(bitIdx) == '1'
+                                                FilterChip(
+                                                    selected = on,
+                                                    enabled = !readOnly,
+                                                    onClick = { edit(elevsField, toggleBitString(current(elevsField), bitIdx, 8)) },
+                                                    label = { Text("$elevNum") },
+                                                    modifier = Modifier.semantics { contentDescription = "ER$ref elevator $elevNum" },
+                                                )
+                                            }
+                                        }
+                                    }
+                                    OutlinedTextField(
+                                        value = timeVal,
+                                        onValueChange = { edit(timeField, it.filter(Char::isDigit).take(3)) },
+                                        label = { Text("Floor button duration (seconds)") },
+                                        singleLine = true,
+                                        enabled = !readOnly,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    BoardSection.RelayElevator -> {
+                        items(availableRelays, key = { "rel-elev-$it" }, contentType = { "relay_elevator_row" }) { relay ->
+                            val elevsField = byKey["relay${relay}Elevators"]
+                            if (elevsField != null) {
+                                val elevsEdited by remember(elevsField.key) { computedStateOf { edits[elevsField.key] } }
+                                val elevsBits = elevsEdited ?: elevsField.value
+                                val dirty = elevsEdited != null
+                                val pending = elevsField.value != elevsField.gate
+                                val active = elevsBits.contains('1')
+                                val rName = relayDisplayName(relayLabels, relay)
+                                val (pillText, pillTone) = when {
+                                    dirty -> "Unsaved" to PillTone.Primary
+                                    pending -> "Not sent" to PillTone.Success
+                                    active -> "Active" to PillTone.Success
+                                    else -> "Unused" to PillTone.Neutral
+                                }
+                                BubbleCard {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(rName, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                        StatusPill(pillText, tone = pillTone)
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            text = "Elevators (1–8)",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            ELEVATOR_NUMBERS.forEach { elevNum ->
+                                                val bitIdx = elevNum - 1
+                                                val on = elevsBits.getOrNull(bitIdx) == '1'
+                                                FilterChip(
+                                                    selected = on,
+                                                    enabled = !readOnly,
+                                                    onClick = { edit(elevsField, toggleBitString(current(elevsField), bitIdx, 8)) },
+                                                    label = { Text("$elevNum") },
+                                                    modifier = Modifier.semantics { contentDescription = "$rName elevator $elevNum" },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     BoardSection.Display, BoardSection.System -> {
-                        if (section == BoardSection.Display) {
+                        if (activeSection == BoardSection.Display) {
                             item(key = "display-mode", contentType = "display_mode") {
                                 BubbleCard {
                                     Text("LCD Message Layout", style = MaterialTheme.typography.titleSmall)

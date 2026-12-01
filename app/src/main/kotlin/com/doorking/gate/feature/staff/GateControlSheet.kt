@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ListAlt
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.History
@@ -37,6 +38,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -64,6 +66,7 @@ import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.theme.LocalDoorkingColors
 import com.doorking.gate.feature.admin.SettingsDraftActions
+import com.doorking.gate.feature.admin.openableRelayIndices
 
 @Composable
 fun GateControlSheetContent(
@@ -97,7 +100,7 @@ fun GateControlSheetContent(
                         contentColor = MaterialTheme.colorScheme.onError,
                     ),
                     onClick = { confirmReset = false; onResetWorkingCopy(); onClose() },
-                ) { Text("Reset to gate") }
+                ) { Text("Reset to Gate") }
             },
             dismissButton = {
                 TextButton(onClick = { confirmReset = false }) { Text("Cancel") }
@@ -219,7 +222,7 @@ fun GateControlSheetContent(
             ) {
                 Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                Text("Reset to gate")
+                Text("Reset to Gate")
             }
             HorizontalDivider()
         }
@@ -521,12 +524,18 @@ fun LiveRelaysSheetContent(
     onRefresh: () -> Unit,
     onToggleRelay: (relay: Int, holdOpen: Boolean, holdMinutes: Int) -> Unit,
     onCancelTimer: (relay: Int) -> Unit,
+    onRenameRelay: ((relay: Int, newName: String) -> Unit)? = null,
     onClose: () -> Unit,
 ) {
     var holdMinutes by remember { mutableIntStateOf(30) }
     var holdMenuOpen by remember { mutableStateOf(false) }
+    var editingRelay by remember { mutableStateOf<Int?>(null) }
+    var editingName by remember { mutableStateOf("") }
     val semantic = LocalDoorkingColors.current
     val haptic = LocalHapticFeedback.current
+    val shownRelays = remember(state.prefs.tracker) {
+        openableRelayIndices(state.prefs.tracker).ifEmpty { SHOWN_RELAYS }
+    }
 
     Column(
         modifier = Modifier
@@ -574,11 +583,12 @@ fun LiveRelaysSheetContent(
             }
         }
 
-        SHOWN_RELAYS.forEach { relayNum ->
+        shownRelays.forEach { relayNum ->
             val relay = state.relays.firstOrNull { it.relay == relayNum }
             val isOpen = relay?.code == "1"
             val timer = state.relayTimers.firstOrNull { it.relay == relayNum }
-            val label = state.prefs.relayLabels[relayNum.toString()] ?: "Relay $relayNum"
+            val label = state.prefs.relayLabels[relayNum.toString()]?.takeIf { it.isNotBlank() } ?: "Relay $relayNum"
+            val isEditingThis = editingRelay == relayNum
 
             BubbleCard {
                 Row(
@@ -587,7 +597,28 @@ fun LiveRelaysSheetContent(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(text = label, style = MaterialTheme.typography.titleMedium)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(text = label, style = MaterialTheme.typography.titleMedium)
+                            if (isAdmin && onRenameRelay != null && !isEditingThis) {
+                                IconButton(
+                                    onClick = {
+                                        editingRelay = relayNum
+                                        editingName = state.prefs.relayLabels[relayNum.toString()].orEmpty()
+                                    },
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = "Rename $label",
+                                        modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             StatusPill(
                                 text = when (relay?.code) {
@@ -626,6 +657,30 @@ fun LiveRelaysSheetContent(
                             Spacer(Modifier.padding(horizontal = 2.dp))
                             Text(if (isOpen) "Release" else "Hold Open")
                         }
+                    }
+                }
+                if (isEditingThis && onRenameRelay != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = editingName,
+                            onValueChange = { editingName = it.take(24) },
+                            label = { Text("Relay name") },
+                            placeholder = { Text("Relay $relayNum") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { editingRelay = null }) { Text("Cancel") }
+                        Button(
+                            onClick = {
+                                val next = editingName.trim().ifBlank { "Relay $relayNum" }
+                                editingRelay = null
+                                onRenameRelay(relayNum, next)
+                            },
+                        ) { Text("Save") }
                     }
                 }
                 if (isAdmin && timer != null) {

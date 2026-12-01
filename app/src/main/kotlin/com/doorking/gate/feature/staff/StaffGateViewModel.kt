@@ -8,6 +8,7 @@ import com.doorking.gate.AppContainer
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ApiErrorResponse
+import com.doorking.gate.core.network.BulkResidentsRequest
 import com.doorking.gate.core.network.CameraSettingsDto
 import com.doorking.gate.core.network.ConflictDecisionRequest
 import com.doorking.gate.core.network.DoorkingApi
@@ -42,6 +43,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import java.security.SecureRandom
@@ -456,6 +458,40 @@ class StaffGateViewModel(
         }
     }
 
+    fun updateRelayLabel(relay: Int, label: String) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(error = null)
+            val normalized = label.trim().take(24).ifBlank { "Relay $relay" }
+            val body = buildJsonObject {
+                put(
+                    "relayLabels",
+                    buildJsonObject {
+                        put(relay.toString(), JsonPrimitive(normalized))
+                    },
+                )
+            }
+            runCatchingNonFatal {
+                val res = api.updatePrefs(gatePhone, body)
+                if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not rename relay"))
+                res.body()
+            }
+                .onSuccess { updated ->
+                    val nextPrefs = updated ?: _uiState.value.prefs.copy(
+                        relayLabels = _uiState.value.prefs.relayLabels + (relay.toString() to normalized),
+                    )
+                    _uiState.value = _uiState.value.copy(
+                        prefs = nextPrefs,
+                        bannerMessage = "Relay $relay renamed to $normalized.",
+                    )
+                }
+                .onFailure { err ->
+                    _uiState.value = _uiState.value.copy(
+                        error = err.message ?: "Could not rename relay",
+                    )
+                }
+        }
+    }
+
     fun requestSnapshot(minute: String) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(error = null)
@@ -564,6 +600,11 @@ class StaffGateViewModel(
         phone: String,
         entryCode: String,
         note: String,
+        securityLevel: Int? = null,
+        hidden: Boolean? = null,
+        cards: List<String>? = null,
+        portalEnabled: Boolean? = null,
+        portalEmail: String? = null,
         onSaved: () -> Unit,
     ) {
         viewModelScope.launch {
@@ -575,8 +616,22 @@ class StaffGateViewModel(
                 if (!isVendor) {
                     put("areaCode", JsonPrimitive(areaCode.filter(Char::isDigit)))
                     put("phone", JsonPrimitive(phone.trim()))
+                    if (hidden != null) put("hidden", JsonPrimitive(hidden))
+                    val trimmedEmail = portalEmail?.trim()
+                    if (trimmedEmail != null && (trimmedEmail.isNotEmpty() || !existing?.email.isNullOrBlank())) {
+                        put("email", JsonPrimitive(trimmedEmail))
+                    }
+                    if (portalEnabled != null && (portalEnabled || existing?.portalEnabled == true)) {
+                        put("portalEnabled", JsonPrimitive(portalEnabled && !trimmedEmail.isNullOrEmpty()))
+                    }
                 }
                 put("entryCode", JsonPrimitive(entryCode.filter(Char::isDigit)))
+                if (securityLevel != null) {
+                    put("securityLevel", JsonPrimitive(securityLevel.coerceIn(0, 30)))
+                }
+                if (cards != null) {
+                    put("cards", JsonArray(cards.map { JsonPrimitive(it.trim()) }))
+                }
             }
             runCatchingNonFatal {
                 val res = if (existing == null) {
@@ -599,6 +654,45 @@ class StaffGateViewModel(
                     _uiState.value = _uiState.value.copy(
                         editBusy = false,
                         error = err.message ?: "Could not save entry",
+                    )
+                }
+        }
+    }
+
+    fun bulkResidents(
+        action: String,
+        codes: List<String>,
+        securityLevel: Int? = null,
+        onDone: () -> Unit = {},
+    ) {
+        if (codes.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(editBusy = true, error = null)
+            runCatchingNonFatal {
+                api.bulkResidents(
+                    gatePhone,
+                    BulkResidentsRequest(
+                        action = action,
+                        codes = codes,
+                        securityLevel = securityLevel,
+                    ),
+                )
+            }
+                .onSuccess { reply ->
+                    val count = reply.count.takeIf { it > 0 } ?: codes.size
+                    val message = when (action) {
+                        "setSecurityLevel" -> "Updated security level on $count entr${if (count == 1) "y" else "ies"}."
+                        "delete" -> "Deleted $count entr${if (count == 1) "y" else "ies"} in working copy."
+                        else -> "Updated $count entr${if (count == 1) "y" else "ies"}."
+                    }
+                    _uiState.value = _uiState.value.copy(editBusy = false, bannerMessage = message)
+                    onDone()
+                    loadAll(initial = false)
+                }
+                .onFailure { err ->
+                    _uiState.value = _uiState.value.copy(
+                        editBusy = false,
+                        error = ApiClientFactory.parseErrorMessage(err),
                     )
                 }
         }

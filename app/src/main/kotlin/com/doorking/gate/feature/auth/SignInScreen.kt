@@ -153,6 +153,15 @@ fun SignInScreen(
     onSignInGoogleNative: suspend (serverUrl: String, providerId: String, activityContext: Context) -> Result<GoogleSsoOutcome> = { _, _, _ ->
         Result.success(GoogleSsoOutcome.FallbackToBrowser)
     },
+    onFirstSetup: suspend (
+        serverUrl: String,
+        setupCode: String,
+        username: String,
+        password: String,
+        email: String?,
+    ) -> Result<SessionResponse> = { _, _, _, _, _ ->
+        Result.failure(UnsupportedOperationException("First-account setup is unavailable"))
+    },
 ) {
     ReportDrawn()
     var serverUrl by remember(initialServerUrl) { mutableStateOf(initialServerUrl) }
@@ -160,6 +169,10 @@ fun SignInScreen(
     var showServerEditor by remember { mutableStateOf(false) }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var setupCode by remember { mutableStateOf("") }
+    var setupUsername by remember { mutableStateOf("") }
+    var setupEmail by remember { mutableStateOf("") }
+    var setupPassword by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -171,6 +184,30 @@ fun SignInScreen(
     if (serverInfo == null) {
         LaunchedEffect(initialServerUrl) {
             onProbeServer(serverUrl).onSuccess { serverInfo = it }
+        }
+    }
+
+    val submitFirstSetup: () -> Unit = {
+        if (!busy && setupCode.isNotBlank() && setupUsername.isNotBlank() && setupPassword.isNotBlank()) {
+            if (setupPassword.length < MIN_PASSWORD_LENGTH) {
+                error = "Password must be at least $MIN_PASSWORD_LENGTH characters."
+            } else {
+                busy = true
+                error = null
+                onClearExternalError()
+                scope.launch {
+                    onFirstSetup(
+                        serverUrl,
+                        setupCode,
+                        setupUsername,
+                        setupPassword,
+                        setupEmail.trim().takeIf { it.isNotBlank() },
+                    ).onFailure { err ->
+                        error = err.message ?: "Setup failed"
+                    }
+                    busy = false
+                }
+            }
         }
     }
 
@@ -311,126 +348,211 @@ fun SignInScreen(
                 }
             }
 
-            SectionCard(
-                title = "Sign in",
-                tonal = true,
-                trailing = {
-                    StatusPill(
-                        text = serverUrl.removePrefix("https://").removePrefix("http://"),
-                        tone = PillTone.Neutral,
-                    )
-                },
-            ) {
-                if (serverInfo?.setup == true) {
-                    ErrorBanner("No admin account exists on this server yet. Create the first admin account on the web page using the setup code from journalctl.")
-                }
-
-                OutlinedTextField(
-                    value = username,
-                    onValueChange = { username = it },
-                    label = { Text("Username or email") },
-                    singleLine = true,
-                    enabled = !busy,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Email,
-                        autoCorrectEnabled = false,
-                        imeAction = ImeAction.Next,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                PasswordOutlinedField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = "Password",
-                    enabled = !busy,
-                    visible = showPassword,
-                    onToggleVisibility = { showPassword = !showPassword },
-                    imeAction = ImeAction.Done,
-                    onDone = submitPassword,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                val shownError = error ?: externalError
-                if (shownError != null) {
-                    ErrorBanner(message = shownError)
-                }
-
-                Button(
-                    onClick = submitPassword,
-                    enabled = !busy && username.isNotBlank() && password.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth(),
+            if (serverInfo?.setup == true) {
+                SectionCard(
+                    title = "First-account setup",
+                    tonal = true,
+                    trailing = {
+                        StatusPill(
+                            text = serverUrl.removePrefix("https://").removePrefix("http://"),
+                            tone = PillTone.Neutral,
+                        )
+                    },
                 ) {
-                    if (busy) {
-                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                    } else {
-                        Icon(Icons.Rounded.Lock, contentDescription = null)
-                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                        Text("Sign in")
-                    }
-                }
-
-                FilledTonalButton(
-                    onClick = submitPasskey,
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Rounded.Fingerprint, contentDescription = null)
-                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                    Text("Sign in with passkey")
-                }
-
-                if (serverInfo?.emailEnabled == true) {
-                    TextButton(
-                        onClick = { showForgotDialog = true },
-                        enabled = !busy,
-                        modifier = Modifier.align(Alignment.End),
-                    ) {
-                        Text("Forgot password?")
-                    }
-                }
-
-                val providers: List<SsoProviderInfo> = serverInfo?.sso.orEmpty()
-                if (providers.isNotEmpty()) {
-                    HorizontalDivider()
                     Text(
-                        text = "Single sign-on",
-                        style = MaterialTheme.typography.labelMedium,
+                        text = "No account exists on this server yet. Enter the setup code printed in the server log to create the first admin account.",
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    providers.forEach { provider ->
-                        FilledTonalButton(
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = {
-                                busy = true
-                                error = null
-                                onClearExternalError()
-                                scope.launch {
-                                    try {
-                                        if (!provider.googleClientId.isNullOrBlank()) {
-                                            onSignInGoogleNative(serverUrl, provider.id, context)
-                                                .onSuccess { outcome ->
-                                                    when (outcome) {
-                                                        is GoogleSsoOutcome.SignedIn -> Unit
-                                                        GoogleSsoOutcome.Cancelled -> Unit
-                                                        GoogleSsoOutcome.FallbackToBrowser -> launchBrowserSso(provider)
-                                                    }
-                                                }
-                                                .onFailure { err ->
-                                                    error = err.message ?: "Google sign-in failed"
-                                                }
-                                        } else {
-                                            launchBrowserSso(provider)
-                                        }
-                                    } finally {
-                                        busy = false
-                                    }
-                                }
-                            },
-                        ) {
-                            Icon(Icons.Rounded.OpenInBrowser, contentDescription = null)
+
+                    OutlinedTextField(
+                        value = setupCode,
+                        onValueChange = { setupCode = it },
+                        label = { Text("Setup code") },
+                        singleLine = true,
+                        enabled = !busy,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Ascii,
+                            autoCorrectEnabled = false,
+                            imeAction = ImeAction.Next,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = setupUsername,
+                        onValueChange = { setupUsername = it },
+                        label = { Text("Username") },
+                        singleLine = true,
+                        enabled = !busy,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Ascii,
+                            autoCorrectEnabled = false,
+                            imeAction = ImeAction.Next,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = setupEmail,
+                        onValueChange = { setupEmail = it },
+                        label = { Text("Email (optional)") },
+                        singleLine = true,
+                        enabled = !busy,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Email,
+                            autoCorrectEnabled = false,
+                            imeAction = ImeAction.Next,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    PasswordOutlinedField(
+                        value = setupPassword,
+                        onValueChange = { setupPassword = it },
+                        label = "Password ($MIN_PASSWORD_LENGTH+ chars)",
+                        enabled = !busy,
+                        visible = showPassword,
+                        onToggleVisibility = { showPassword = !showPassword },
+                        imeAction = ImeAction.Done,
+                        onDone = submitFirstSetup,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    val shownError = error ?: externalError
+                    if (shownError != null) {
+                        ErrorBanner(message = shownError)
+                    }
+
+                    Button(
+                        onClick = submitFirstSetup,
+                        enabled = !busy && setupCode.isNotBlank() && setupUsername.isNotBlank() && setupPassword.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (busy) {
+                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                        } else {
+                            Icon(Icons.Rounded.Lock, contentDescription = null)
                             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                            Text("Sign in with ${provider.name}")
+                            Text("Create admin account")
+                        }
+                    }
+                }
+            } else {
+                SectionCard(
+                    title = "Sign in",
+                    tonal = true,
+                    trailing = {
+                        StatusPill(
+                            text = serverUrl.removePrefix("https://").removePrefix("http://"),
+                            tone = PillTone.Neutral,
+                        )
+                    },
+                ) {
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { username = it },
+                        label = { Text("Username or email") },
+                        singleLine = true,
+                        enabled = !busy,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Email,
+                            autoCorrectEnabled = false,
+                            imeAction = ImeAction.Next,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    PasswordOutlinedField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = "Password",
+                        enabled = !busy,
+                        visible = showPassword,
+                        onToggleVisibility = { showPassword = !showPassword },
+                        imeAction = ImeAction.Done,
+                        onDone = submitPassword,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    val shownError = error ?: externalError
+                    if (shownError != null) {
+                        ErrorBanner(message = shownError)
+                    }
+
+                    Button(
+                        onClick = submitPassword,
+                        enabled = !busy && username.isNotBlank() && password.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (busy) {
+                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                        } else {
+                            Icon(Icons.Rounded.Lock, contentDescription = null)
+                            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                            Text("Sign in")
+                        }
+                    }
+
+                    FilledTonalButton(
+                        onClick = submitPasskey,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Rounded.Fingerprint, contentDescription = null)
+                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                        Text("Sign in with passkey")
+                    }
+
+                    if (serverInfo?.emailEnabled == true) {
+                        TextButton(
+                            onClick = { showForgotDialog = true },
+                            enabled = !busy,
+                            modifier = Modifier.align(Alignment.End),
+                        ) {
+                            Text("Forgot password?")
+                        }
+                    }
+
+                    val providers: List<SsoProviderInfo> = serverInfo?.sso.orEmpty()
+                    if (providers.isNotEmpty()) {
+                        HorizontalDivider()
+                        Text(
+                            text = "Single sign-on",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        providers.forEach { provider ->
+                            FilledTonalButton(
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    busy = true
+                                    error = null
+                                    onClearExternalError()
+                                    scope.launch {
+                                        try {
+                                            if (!provider.googleClientId.isNullOrBlank()) {
+                                                onSignInGoogleNative(serverUrl, provider.id, context)
+                                                    .onSuccess { outcome ->
+                                                        when (outcome) {
+                                                            is GoogleSsoOutcome.SignedIn -> Unit
+                                                            GoogleSsoOutcome.Cancelled -> Unit
+                                                            GoogleSsoOutcome.FallbackToBrowser -> launchBrowserSso(provider)
+                                                        }
+                                                    }
+                                                    .onFailure { err ->
+                                                        error = err.message ?: "Google sign-in failed"
+                                                    }
+                                            } else {
+                                                launchBrowserSso(provider)
+                                            }
+                                        } finally {
+                                            busy = false
+                                        }
+                                    }
+                                },
+                            ) {
+                                Icon(Icons.Rounded.OpenInBrowser, contentDescription = null)
+                                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                                Text("Sign in with ${provider.name}")
+                            }
                         }
                     }
                 }

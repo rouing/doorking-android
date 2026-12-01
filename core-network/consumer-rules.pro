@@ -37,8 +37,6 @@
 
 -if interface com.doorking.gate.core.network.DoorkingApi { *** shareGate(...); }
 -keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.GateUsersReply
--if interface com.doorking.gate.core.network.DoorkingApi { *** removeGateUser(...); }
--keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.GateUsersReply
 
 -if interface com.doorking.gate.core.network.DoorkingApi { *** getGoogleSsoNonce(...); }
 -keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.GoogleNonceResponse

@@ -220,7 +220,7 @@ fun ResidentPortalScreen(
                 actions = {
                     if (onSwitchToStaff != null) {
                         IconButton(onClick = onSwitchToStaff) {
-                            Icon(Icons.Rounded.SwapHoriz, contentDescription = "Switch to staff view")
+                            Icon(Icons.Rounded.SwapHoriz, contentDescription = "Staff Console")
                         }
                     }
                     IconButton(onClick = { vm.loadAll(initial = false) }) {

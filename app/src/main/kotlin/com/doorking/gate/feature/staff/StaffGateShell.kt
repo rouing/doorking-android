@@ -387,6 +387,7 @@ fun StaffGateShell(
                 onRefresh = vm::refreshRelays,
                 onToggleRelay = vm::toggleRelay,
                 onCancelTimer = vm::cancelRelayTimer,
+                onRenameRelay = vm::updateRelayLabel,
                 onClose = { showRelaysSheet = false },
             )
         }
@@ -419,9 +420,9 @@ fun StaffGateShell(
 
     val topTitle = when (subScreen) {
         null -> gateTitle
-        MoreSubScreen.Insights -> "Access Insights"
+        MoreSubScreen.Insights -> "Insights"
         MoreSubScreen.History -> "History"
-        MoreSubScreen.Schedules -> "Scheduled Transfers"
+        MoreSubScreen.Schedules -> "Schedules"
         is MoreSubScreen.Board -> "Board Settings"
         MoreSubScreen.SystemSettings -> "System Settings"
         MoreSubScreen.Account -> "User Settings"
@@ -576,7 +577,14 @@ fun StaffGateShell(
                     .imePadding(),
             ) {
                 when (val sub = subScreen!!) {
-                    MoreSubScreen.Insights -> InsightsScreen(gatePhone = gatePhone, api = container.api)
+                    MoreSubScreen.Insights -> InsightsScreen(
+                        gatePhone = gatePhone,
+                        api = container.api,
+                        serverUrl = vm.serverUrl(),
+                        okHttpClient = container.okHttpClient,
+                        mediaOkHttpClient = container.mediaOkHttpClient,
+                        hardwareVideoDecoding = hardwareVideoDecoding,
+                    )
                     MoreSubScreen.History -> HistoryScreen(
                         gatePhone = gatePhone,
                         api = container.api,
@@ -598,6 +606,8 @@ fun StaffGateShell(
                         readOnly = readOnly,
                         relayLabels = state.prefs.relayLabels,
                         tracker = state.prefs.tracker,
+                        serverUrl = vm.serverUrl(),
+                        okHttpClient = container.okHttpClient,
                         onDraftChange = { draftActions = it },
                         onMessage = ::showMessage,
                         onSavedToWorkingCopy = { vm.loadAll(initial = false) },
@@ -659,9 +669,25 @@ fun StaffGateShell(
                     onRequestSnapshot = vm::requestSnapshot,
                     onRequestEdit = { editingResident = it },
                     onDismissAdd = { showAddResident = false },
-                    onSave = { existing, code, name, area, phone, entryCode, note, onDone ->
-                        vm.saveResident(existing, tab == StaffTab.Vendors, code, name, area, phone, entryCode, note, onDone)
+                    onSaveDetailed = { input, onDone ->
+                        vm.saveResident(
+                            existing = input.existing,
+                            isVendor = tab == StaffTab.Vendors,
+                            directoryCode = input.directoryCode,
+                            name = input.name,
+                            areaCode = input.areaCode,
+                            phone = input.phone,
+                            entryCode = input.entryCode,
+                            note = input.note,
+                            securityLevel = input.securityLevel,
+                            hidden = input.hidden,
+                            cards = input.cards,
+                            portalEnabled = input.portalEnabled,
+                            portalEmail = input.portalEmail,
+                            onSaved = onDone,
+                        )
                     },
+                    onBulkAction = vm::bulkResidents,
                     onDelete = vm::deleteResident,
                     onShareWelcomePdf = { row ->
                         scope.launch {
@@ -732,20 +758,20 @@ private fun StaffMoreTab(
                 color = MaterialTheme.colorScheme.surfaceContainerLowest,
             ) {
                 Column {
-                    MoreListItem("Access Insights", "Dormant credentials, unknown cards & traffic", Icons.Rounded.Analytics) {
+                    MoreListItem("Insights", "Dormant credentials, unknown cards & traffic", Icons.Rounded.Analytics) {
                         onNavigate(MoreSubScreen.Insights)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MoreListItem("History & Pull Archive", "Events, Revert, pull archive & login audit", Icons.Rounded.History) {
+                    MoreListItem("History", "Events, Revert, pull archive & login audit", Icons.Rounded.History) {
                         onNavigate(MoreSubScreen.History)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MoreListItem("Scheduled Transfers", "Automatic pulls, clips & sends", Icons.Rounded.Schedule) {
+                    MoreListItem("Schedules", "Automatic pulls, clips & sends", Icons.Rounded.Schedule) {
                         onNavigate(MoreSubScreen.Schedules)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MoreListItem("Board Settings", "Facility codes, Holidays, Time zones, Hold open, Display", Icons.Rounded.Tune) {
-                        onNavigate(MoreSubScreen.Board(BoardSection.Facility))
+                    MoreListItem("Board Settings", "Relays, Facility codes, Holidays, Security Levels, Hold open, Display", Icons.Rounded.Tune) {
+                        onNavigate(MoreSubScreen.Board(BoardSection.Relays))
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     MoreListItem("System Settings", "DKS login, Users, Portal, API keys, Webhooks", Icons.Rounded.Settings) {
@@ -911,6 +937,7 @@ private fun StaffLiveRelaysSheetHost(
     onRefresh: () -> Unit,
     onToggleRelay: (relay: Int, holdOpen: Boolean, holdMinutes: Int) -> Unit,
     onCancelTimer: (relay: Int) -> Unit,
+    onRenameRelay: (relay: Int, newName: String) -> Unit,
     onClose: () -> Unit,
 ) {
     val live by liveStateFlow.collectAsStateWithLifecycle()
@@ -928,6 +955,7 @@ private fun StaffLiveRelaysSheetHost(
         onRefresh = onRefresh,
         onToggleRelay = onToggleRelay,
         onCancelTimer = onCancelTimer,
+        onRenameRelay = onRenameRelay,
         onClose = onClose,
     )
 }

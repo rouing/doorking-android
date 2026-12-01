@@ -12,12 +12,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -40,8 +47,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.doorking.gate.core.media.MediaItemEntry
+import com.doorking.gate.core.media.MediaViewerDialog
 import com.doorking.gate.core.network.AccessAuditReply
 import com.doorking.gate.core.network.ApiClientFactory
+import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
@@ -51,10 +61,43 @@ import com.doorking.gate.core.ui.components.SectionCard
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.formatLocalDate
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.OkHttpClient
+import okhttp3.Request
 
 private val LOOKBACK_DAY_OPTIONS = listOf(30, 90, 180, 365)
 private val HOURLY_AXIS_LABELS = listOf("12 AM", "6 AM", "12 PM", "6 PM", "11 PM")
+
+private data class DailyTrafficEntry(
+    val date: String,
+    val admits: Int,
+    val denies: Int,
+)
+
+private data class UnknownCardSnapshotInfo(
+    val lastMinute: String,
+    val hasSnapshot: Boolean,
+)
+
+private data class LoadedInsightsPayload(
+    val audit: AccessAuditReply,
+    val dailyTraffic: List<DailyTrafficEntry>,
+    val unknownCardSnapshots: Map<String, UnknownCardSnapshotInfo>,
+)
+
+private data class InsightsMediaViewerState(
+    val title: String,
+    val subtitle: String,
+    val items: List<MediaItemEntry>,
+)
 
 private fun <T> List<T>.withUniqueKeys(baseKey: (T) -> String): List<Pair<String, T>> {
     val seen = HashMap<String, Int>(size)
@@ -72,20 +115,97 @@ private fun <T> List<T>.withUniqueKeys(baseKey: (T) -> String): List<Pair<String
 fun InsightsScreen(
     gatePhone: String,
     api: DoorkingApi,
+    serverUrl: String = "",
+    okHttpClient: OkHttpClient? = null,
+    mediaOkHttpClient: OkHttpClient? = null,
+    hardwareVideoDecoding: Boolean = true,
 ) {
     var days by remember { mutableIntStateOf(90) }
     var tabIndex by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
     var audit by remember { mutableStateOf<AccessAuditReply?>(null) }
+    var dailyTraffic by remember { mutableStateOf<List<DailyTrafficEntry>>(emptyList()) }
+    var unknownCardSnapshots by remember { mutableStateOf<Map<String, UnknownCardSnapshotInfo>>(emptyMap()) }
+    var viewingMedia by remember { mutableStateOf<InsightsMediaViewerState?>(null) }
+    var loadingSnapshotMinute by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+
+    val viewerClient = mediaOkHttpClient ?: okHttpClient
+    val base = serverUrl.trimEnd('/')
+
+    if (viewingMedia != null && viewerClient != null) {
+        val currentViewer = viewingMedia!!
+        MediaViewerDialog(
+            title = currentViewer.title,
+            subtitle = currentViewer.subtitle,
+            items = currentViewer.items,
+            okHttpClient = viewerClient,
+            hardwareVideoDecoding = hardwareVideoDecoding,
+            onDismiss = { viewingMedia = null },
+        )
+    }
+
+    suspend fun fetchInsightsPayload(targetDays: Int): LoadedInsightsPayload {
+        if (okHttpClient != null && base.isNotBlank()) {
+            return withContext(Dispatchers.IO) {
+                val request = Request.Builder()
+                    .url("$base/api/gates/$gatePhone/audit?days=$targetDays")
+                    .get()
+                    .build()
+                okHttpClient.newCall(request).execute().use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        val parsedErr = runCatching {
+                            ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw).error
+                        }.getOrNull()
+                        error(parsedErr?.takeIf { it.isNotBlank() } ?: "Failed to load insights (HTTP ${response.code})")
+                    }
+                    val parsedAudit = ApiClientFactory.json.decodeFromString<AccessAuditReply>(raw)
+                    val root = runCatching { ApiClientFactory.json.parseToJsonElement(raw).jsonObject }.getOrNull()
+                    val byDayArr = root?.get("traffic")?.jsonObject?.get("byDay")?.jsonArray
+                        ?: root?.get("dailyTraffic")?.jsonArray
+                    val parsedDays = byDayArr?.mapNotNull { el ->
+                        val obj = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
+                        val date = obj["date"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                            ?: return@mapNotNull null
+                        val admits = obj["admits"]?.jsonPrimitive?.intOrNull ?: 0
+                        val denies = obj["denies"]?.jsonPrimitive?.intOrNull ?: 0
+                        DailyTrafficEntry(date = date, admits = admits, denies = denies)
+                    }?.reversed()?.take(30).orEmpty()
+
+                    val snapMap = buildMap<String, UnknownCardSnapshotInfo> {
+                        root?.get("unknownCards")?.jsonArray?.forEach { el ->
+                            val obj = runCatching { el.jsonObject }.getOrNull() ?: return@forEach
+                            val cardNumber = obj["cardNumber"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                            val lastMinute = obj["lastMinute"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            val hasSnapshot = obj["hasSnapshot"]?.jsonPrimitive?.booleanOrNull == true
+                            put(cardNumber, UnknownCardSnapshotInfo(lastMinute = lastMinute, hasSnapshot = hasSnapshot))
+                        }
+                    }
+                    LoadedInsightsPayload(parsedAudit, parsedDays, snapMap)
+                }
+            }
+        }
+        return LoadedInsightsPayload(
+            audit = api.getAudit(gatePhone, targetDays),
+            dailyTraffic = emptyList(),
+            unknownCardSnapshots = emptyMap(),
+        )
+    }
 
     suspend fun load(targetDays: Int, initial: Boolean = false) {
         if (initial) loading = true else refreshing = true
         error = null
-        runCatching { api.getAudit(gatePhone, targetDays) }
-            .onSuccess { audit = it; loading = false; refreshing = false }
+        runCatching { fetchInsightsPayload(targetDays) }
+            .onSuccess { payload ->
+                audit = payload.audit
+                dailyTraffic = payload.dailyTraffic
+                unknownCardSnapshots = payload.unknownCardSnapshots
+                loading = false
+                refreshing = false
+            }
             .onFailure {
                 if (it is CancellationException) throw it
                 error = ApiClientFactory.parseErrorMessage(it)
@@ -129,6 +249,7 @@ fun InsightsScreen(
             "Dormant Codes ($dormantCodesCount)",
             "Unknown ($unknownCount)",
             "Codes ($entryCodeCount)",
+            "Daily Volume",
         )
     }
 
@@ -385,6 +506,12 @@ fun InsightsScreen(
                             }
                         } else {
                             items(unknownCardItems, key = { it.first }, contentType = { "unknown_card" }) { (_, item) ->
+                                val snapInfo = unknownCardSnapshots[item.cardNumber]
+                                val canViewSnapshot = snapInfo != null &&
+                                    snapInfo.hasSnapshot &&
+                                    snapInfo.lastMinute.isNotBlank() &&
+                                    base.isNotBlank() &&
+                                    viewerClient != null
                                 BubbleCard {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -394,18 +521,73 @@ fun InsightsScreen(
                                         Text("Card #${item.cardNumber}", style = MaterialTheme.typography.titleSmall)
                                         StatusPill("${item.uses} uses", tone = PillTone.Warning)
                                     }
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
                                         if (item.admits > 0) StatusPill("${item.admits} admit", tone = PillTone.Success)
                                         if (item.denies > 0) StatusPill("${item.denies} deny", tone = PillTone.Error)
                                         val formattedLastSeen = formatLocalDate(item.lastSeen)
                                         if (formattedLastSeen.isNotBlank()) StatusPill("Last $formattedLastSeen", tone = PillTone.Neutral)
+                                    }
+                                    if (canViewSnapshot && snapInfo != null) {
+                                        val minute = snapInfo.lastMinute
+                                        val isLoadingThis = loadingSnapshotMinute == minute
+                                        FilledTonalButton(
+                                            enabled = loadingSnapshotMinute == null,
+                                            onClick = {
+                                                loadingSnapshotMinute = minute
+                                                error = null
+                                                scope.launch {
+                                                    runCatching { api.getSnapshots(gatePhone) }
+                                                        .onSuccess { reply ->
+                                                            val files = reply.snapshots[minute]
+                                                                ?.takeIf { it.status != "removed" }
+                                                                ?.files
+                                                                .orEmpty()
+                                                            if (files.isEmpty()) {
+                                                                error = "No saved camera files found for $minute."
+                                                            } else {
+                                                                val hasVideo = files.any { it.endsWith(".mp4", ignoreCase = true) }
+                                                                val displayFiles = if (hasVideo) {
+                                                                    files.filter { it.endsWith(".mp4", ignoreCase = true) }
+                                                                } else {
+                                                                    files
+                                                                }
+                                                                val mediaEntries = displayFiles.map { file ->
+                                                                    MediaItemEntry(
+                                                                        label = file.substringBefore('.').uppercase(),
+                                                                        url = "$base/api/gates/$gatePhone/snapshots/$minute/$file",
+                                                                        isVideo = file.endsWith(".mp4", ignoreCase = true),
+                                                                    )
+                                                                }
+                                                                viewingMedia = InsightsMediaViewerState(
+                                                                    title = "Card #${item.cardNumber}",
+                                                                    subtitle = formatLocalDate(item.lastSeen).ifBlank { minute },
+                                                                    items = mediaEntries,
+                                                                )
+                                                            }
+                                                        }
+                                                        .onFailure {
+                                                            if (it is CancellationException) throw it
+                                                            error = ApiClientFactory.parseErrorMessage(it)
+                                                        }
+                                                    loadingSnapshotMinute = null
+                                                }
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        ) {
+                                            Icon(Icons.Rounded.Videocam, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                                            Text(if (isLoadingThis) "Loading…" else "View snapshot")
+                                        }
                                     }
                                 }
                             }
                         }
                     }
 
-                    else -> {
+                    4 -> {
                         if (entryCodeItems.isEmpty()) {
                             item(key = "codes-empty", contentType = "empty") {
                                 BubbleCard { Text("No entry code usage recorded in the last $days days.") }
@@ -426,6 +608,37 @@ fun InsightsScreen(
                                         StatusPill("${item.distinctDays} days", tone = PillTone.Neutral)
                                         if (item.offHoursUses > 0) StatusPill("${item.offHoursUses} off-hours", tone = PillTone.Warning)
                                         if (item.flagged) StatusPill("Flagged", tone = PillTone.Error)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    else -> {
+                        if (dailyTraffic.isEmpty()) {
+                            item(key = "daily-empty", contentType = "empty") {
+                                BubbleCard { Text("No daily volume recorded in the last 30 days.") }
+                            }
+                        } else {
+                            items(dailyTraffic, key = { "day-${it.date}" }, contentType = { "daily_volume" }) { day ->
+                                BubbleCard {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(day.date, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                        StatusPill("${day.admits + day.denies} total", tone = PillTone.Neutral)
+                                    }
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        StatusPill("${day.admits} admits", tone = PillTone.Success)
+                                        StatusPill(
+                                            "${day.denies} denies",
+                                            tone = if (day.denies > 0) PillTone.Error else PillTone.Neutral,
+                                        )
                                     }
                                 }
                             }

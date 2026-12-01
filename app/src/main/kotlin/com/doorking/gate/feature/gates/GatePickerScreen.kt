@@ -1,6 +1,12 @@
 package com.doorking.gate.feature.gates
 
 import androidx.activity.compose.ReportDrawnWhen
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,12 +26,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ExitToApp
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Fence
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -56,7 +66,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -94,6 +107,7 @@ fun GatePickerScreen(
     session: SessionResponse?,
     themeMode: ThemeMode,
     onCycleTheme: () -> Unit,
+    onOpenAccountSettings: () -> Unit = {},
     onGateOpened: (GateInfoDto) -> Unit,
     onSignOut: () -> Unit,
 ) {
@@ -102,7 +116,10 @@ fun GatePickerScreen(
     val state by vm.uiState.collectAsStateWithLifecycle()
     var showAddSheet by remember { mutableStateOf(false) }
     var privacyError by remember { mutableStateOf<String?>(null) }
+    var selectedForLeavePhone by remember { mutableStateOf<String?>(null) }
+    var confirmLeaveGate by remember { mutableStateOf<GateInfoDto?>(null) }
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
     ReportDrawnWhen { !state.loading }
@@ -117,6 +134,44 @@ fun GatePickerScreen(
     val canAddGate = session?.isResidentOnly != true
 
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
+    if (confirmLeaveGate != null) {
+        val target = confirmLeaveGate!!
+        AlertDialog(
+            onDismissRequest = { if (state.leavingPhone == null) confirmLeaveGate = null },
+            title = { Text("Leave ${target.siteName.ifBlank { target.phoneNumber }}?") },
+            text = {
+                Text(
+                    "You will lose access to this gate until an administrator invites or shares it with you again. The last administrator cannot leave a gate.",
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = state.leavingPhone == null,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    onClick = {
+                        confirmLeaveGate = null
+                        vm.leaveGate(target.phoneNumber) {
+                            selectedForLeavePhone = null
+                        }
+                    },
+                ) {
+                    Text("Leave gate")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = state.leavingPhone == null,
+                    onClick = { confirmLeaveGate = null },
+                ) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
 
     if (showAddSheet) {
         val sheetState = rememberExpandedModalSheetState()
@@ -164,6 +219,12 @@ fun GatePickerScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onOpenAccountSettings) {
+                        Icon(
+                            imageVector = Icons.Outlined.ManageAccounts,
+                            contentDescription = "User Settings",
+                        )
+                    }
                     IconButton(onClick = onCycleTheme) {
                         Icon(
                             imageVector = Icons.Rounded.Brightness6,
@@ -198,11 +259,21 @@ fun GatePickerScreen(
 
         PullToRefreshBox(
             isRefreshing = state.refreshing,
-            onRefresh = { vm.loadGates(initial = false) },
+            onRefresh = {
+                selectedForLeavePhone = null
+                vm.loadGates(initial = false)
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .consumeWindowInsets(padding)
-                .padding(padding),
+                .padding(padding)
+                .clickable(
+                    enabled = selectedForLeavePhone != null,
+                    indication = null,
+                    interactionSource = remember { MutableInteractionSource() },
+                ) {
+                    selectedForLeavePhone = null
+                },
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -243,11 +314,31 @@ fun GatePickerScreen(
                     }
                 } else {
                     items(items = state.gates, key = { it.phoneNumber }, contentType = { "gate_row" }) { gate ->
+                        val isSelected = selectedForLeavePhone == gate.phoneNumber
+                        val canLeave = !gate.role.equals("resident", ignoreCase = true)
                         GateRowCard(
                             gate = gate,
                             opening = state.openingPhone == gate.phoneNumber,
-                            enabled = state.openingPhone == null,
-                            onClick = { vm.openGate(gate, onGateOpened) },
+                            leaving = state.leavingPhone == gate.phoneNumber,
+                            selectedForLeave = isSelected,
+                            canLeave = canLeave,
+                            enabled = state.openingPhone == null && state.leavingPhone == null,
+                            onClick = {
+                                if (selectedForLeavePhone != null) {
+                                    selectedForLeavePhone = null
+                                } else {
+                                    vm.openGate(gate, onGateOpened)
+                                }
+                            },
+                            onLongClick = if (canLeave) {
+                                {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    selectedForLeavePhone = if (isSelected) null else gate.phoneNumber
+                                }
+                            } else {
+                                null
+                            },
+                            onLeaveClick = { confirmLeaveGate = gate },
                         )
                     }
                 }
@@ -280,12 +371,18 @@ fun GatePickerScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GateRowCard(
     gate: GateInfoDto,
     opening: Boolean,
+    leaving: Boolean,
+    selectedForLeave: Boolean,
+    canLeave: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
+    onLeaveClick: () -> Unit,
 ) {
     val rolePill = when (gate.role.lowercase()) {
         "admin" -> "Admin" to PillTone.Primary
@@ -293,41 +390,92 @@ private fun GateRowCard(
         "resident" -> "Resident" to PillTone.Success
         else -> "Read only" to PillTone.Neutral
     }
-    BubbleCard(onClick = if (enabled) onClick else null) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .clip(MaterialTheme.shapes.medium)
+                .combinedClickable(
+                    enabled = enabled,
+                    onClick = onClick,
+                    onLongClick = if (canLeave) onLongClick else null,
+                ),
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = if (selectedForLeave) {
+                BorderStroke(1.5.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f))
+            } else {
+                null
+            },
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Fence,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-            )
             Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = gate.siteName.ifBlank { gate.phoneNumber },
-                    style = MaterialTheme.typography.titleMedium,
-                )
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    StatusPill(text = formatUsPhone(gate.phoneNumber), tone = PillTone.Neutral)
-                    StatusPill(text = rolePill.first, tone = rolePill.second)
+                    Icon(
+                        imageVector = Icons.Rounded.Fence,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = gate.siteName.ifBlank { gate.phoneNumber },
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            StatusPill(text = formatUsPhone(gate.phoneNumber), tone = PillTone.Neutral)
+                            StatusPill(text = rolePill.first, tone = rolePill.second)
+                        }
+                    }
+                    if (opening) {
+                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = "Open gate",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
-            if (opening) {
-                CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = "Open gate",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        }
+        AnimatedVisibility(visible = selectedForLeave) {
+            if (leaving) {
+                CircularProgressIndicator(
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp)
+                        .size(20.dp),
                 )
+            } else {
+                IconButton(
+                    enabled = enabled,
+                    onClick = onLeaveClick,
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.ExitToApp,
+                        contentDescription = "Leave gate",
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
         }
     }

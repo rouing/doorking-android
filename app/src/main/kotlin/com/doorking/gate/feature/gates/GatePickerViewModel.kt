@@ -29,6 +29,7 @@ data class GatePickerUiState(
     val refreshing: Boolean = false,
     val gates: List<GateInfoDto> = emptyList(),
     val openingPhone: String? = null,
+    val leavingPhone: String? = null,
     val error: String? = null,
     val addBusy: Boolean = false,
     val addError: String? = null,
@@ -130,6 +131,28 @@ class GatePickerViewModel(
                         error = ApiClientFactory.parseErrorMessage(err),
                     )
                 }
+        }
+    }
+
+    fun leaveGate(phoneNumber: String, onLeft: () -> Unit = {}) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(leavingPhone = phoneNumber, error = null)
+            try {
+                api.leaveGate(phoneNumber)
+                if (sessionStorage.state.value.lastGatePhone == phoneNumber) {
+                    sessionStorage.setLastGatePhone(null)
+                }
+                _uiState.value = _uiState.value.copy(leavingPhone = null)
+                onLeft()
+                loadGates(initial = false)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                _uiState.value = _uiState.value.copy(
+                    leavingPhone = null,
+                    error = ApiClientFactory.parseErrorMessage(err),
+                )
+            }
         }
     }
 

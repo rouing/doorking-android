@@ -57,7 +57,6 @@ import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
-import com.doorking.gate.core.ui.formatLocalDate
 import com.doorking.gate.core.ui.formatLocalDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -95,7 +94,6 @@ fun HistoryScreen(
     var loginAudit by remember { mutableStateOf<List<LoginAuditEntryDto>>(emptyList()) }
     var shown by remember { mutableIntStateOf(20) }
     var expandedEventId by remember { mutableStateOf<String?>(null) }
-    var usersExpanded by remember { mutableStateOf(false) }
     var pullsExpanded by remember { mutableStateOf(false) }
     var loginAuditExpanded by remember { mutableStateOf(false) }
     var revertTarget by remember { mutableStateOf<HistoryEventDto?>(null) }
@@ -245,7 +243,6 @@ fun HistoryScreen(
         return
     }
 
-    val users = history?.users.orEmpty()
     val events = history?.events.orEmpty()
     val visibleEvents = remember(events, shown) { events.take(shown) }
     val recentAudit = remember(loginAudit) { loginAudit.take(25) }
@@ -263,52 +260,6 @@ fun HistoryScreen(
             if (error != null) {
                 item(key = "err", contentType = "error") {
                     ErrorBanner(error!!, onRetry = { scope.launch { load(initial = false) } })
-                }
-            }
-
-            // Accessible collapsible Gate users (lazy child items in parent LazyColumn)
-            item(key = "users-header", contentType = "section_header") {
-                HistorySectionHeader(
-                    title = "Gate users (${users.size})",
-                    expanded = usersExpanded,
-                    onToggle = { usersExpanded = !usersExpanded },
-                )
-            }
-            if (usersExpanded) {
-                items(
-                    items = users,
-                    key = { "user-${it.username}" },
-                    contentType = { "gate_user_row" },
-                ) { u ->
-                    val roleTone = when (u.role) {
-                        "admin" -> PillTone.Primary
-                        "editor" -> PillTone.Warning
-                        "resident" -> PillTone.Success
-                        else -> PillTone.Neutral
-                    }
-                    val lastSignIn = remember(u.lastSignIn) {
-                        formatLocalDate(u.lastSignIn).ifBlank { "Never" }
-                    }
-                    BubbleCard(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        modifier = Modifier.padding(start = 8.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(u.username, style = MaterialTheme.typography.titleSmall)
-                                StatusPill(u.role.replaceFirstChar(Char::uppercase), tone = roleTone)
-                            }
-                            Text(
-                                text = lastSignIn,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
                 }
             }
 

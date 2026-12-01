@@ -19,8 +19,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
@@ -33,6 +36,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -72,9 +76,11 @@ import com.doorking.gate.core.network.ApiKeyInfoDto
 import com.doorking.gate.core.network.CameraSettingsDto
 import com.doorking.gate.core.network.CameraTestChannelDto
 import com.doorking.gate.core.network.CreateApiKeyRequest
+import com.doorking.gate.core.network.CreateGateUserRequest
 import com.doorking.gate.core.network.CreateWebhookRequest
 import com.doorking.gate.core.network.DeviceRangeDto
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.ForcePasswordResetRequest
 import com.doorking.gate.core.network.GateLoginDto
 import com.doorking.gate.core.network.GateLoginUpdateRequest
 import com.doorking.gate.core.network.GatePrefsDto
@@ -84,6 +90,7 @@ import com.doorking.gate.core.network.ResolveReportRequest
 import com.doorking.gate.core.network.ReviewResidentRequestBody
 import com.doorking.gate.core.network.ShareGateRequest
 import com.doorking.gate.core.network.SuspiciousReportDto
+import com.doorking.gate.core.network.UpdateGateUserRequest
 import com.doorking.gate.core.network.WebhookInfoDto
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
@@ -251,6 +258,30 @@ private suspend inline fun <T> safeSystemCall(block: () -> T): T? =
         null
     }
 
+private inline fun <T> runCatchingNonFatal(block: () -> T): Result<T> =
+    try {
+        Result.success(block())
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (t: Throwable) {
+        Result.failure(t)
+    }
+
+private fun gateRoleLabel(role: String): String = when (role) {
+    "admin" -> "Admin"
+    "editor" -> "Editor"
+    "readonly" -> "Read only"
+    "resident" -> "Resident"
+    else -> role.replaceFirstChar(Char::uppercase)
+}
+
+private fun gateRoleTone(role: String): PillTone = when (role) {
+    "admin" -> PillTone.Primary
+    "editor" -> PillTone.Warning
+    "resident" -> PillTone.Success
+    else -> PillTone.Neutral
+}
+
 private fun parseSystemApiError(raw: String?, code: Int, fallback: String): String {
     if (!raw.isNullOrBlank()) {
         val parsed = runCatching { ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw) }.getOrNull()
@@ -286,8 +317,8 @@ fun SystemSettingsScreen(
     var createdKey by remember(gatePhone) { mutableStateOf<Pair<String, String>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    // Destructive confirmation dialog targets (P0 safety)
-    var removeUserTarget by remember { mutableStateOf<GateUserDto?>(null) }
+    // Admin Edit User dialog & destructive confirmation dialog targets
+    var editUserUsername by remember(gatePhone) { mutableStateOf<String?>(null) }
     var revokeKeyTarget by remember { mutableStateOf<ApiKeyInfoDto?>(null) }
     var deleteWebhookTarget by remember { mutableStateOf<WebhookInfoDto?>(null) }
 
@@ -396,29 +427,20 @@ fun SystemSettingsScreen(
 
     LaunchedEffect(gatePhone, isAdmin) { load(initial = true) }
 
-    if (removeUserTarget != null) {
-        val target = removeUserTarget!!
-        AlertDialog(
-            onDismissRequest = { removeUserTarget = null },
-            title = { Text("Remove ${target.username}?") },
-            text = { Text("Revokes ${target.username}'s access to this gate immediately.") },
-            confirmButton = {
-                Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
-                    onClick = {
-                        removeUserTarget = null
-                        scope.launch {
-                            runCatching {
-                                val res = api.removeGateUser(gatePhone, target.username)
-                                if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Remove failed"))
-                            }
-                                .onSuccess { onMessage("Removed ${target.username}."); refreshUsers() }
-                                .onFailure { error = it.message ?: "Remove failed" }
-                        }
-                    },
-                ) { Text("Remove") }
-            },
-            dismissButton = { TextButton(onClick = { removeUserTarget = null }) { Text("Cancel") } },
+    val editUser = remember(users, editUserUsername) {
+        editUserUsername?.let { target -> users.firstOrNull { it.username == target } }
+    }
+
+    if (editUser != null && isAdmin) {
+        EditGateUserDialog(
+            gatePhone = gatePhone,
+            api = api,
+            user = editUser,
+            isSelf = editUser.username == meUsername,
+            onUsersUpdated = { updated -> users = updated },
+            onReloadGate = onReloadGate,
+            onMessage = onMessage,
+            onDismiss = { editUserUsername = null },
         )
     }
 
@@ -496,7 +518,7 @@ fun SystemSettingsScreen(
                                 .onFailure { error = it.message ?: "Delete failed" }
                         }
                     },
-                ) { Text("Delete all data") }
+                ) { Text("Delete all gate data") }
             },
             dismissButton = { TextButton(onClick = { confirmDeleteGate = false }) { Text("Cancel") } },
         )
@@ -558,12 +580,10 @@ fun SystemSettingsScreen(
                         key = { "gate-user-${it.username}" },
                         contentType = { "gate_user_row" },
                     ) { u ->
-                        val roleTone = when (u.role) {
-                            "admin" -> PillTone.Primary
-                            "editor" -> PillTone.Warning
-                            "resident" -> PillTone.Success
-                            else -> PillTone.Neutral
+                        val lastSignIn = remember(u.lastSignIn) {
+                            formatLocalDate(u.lastSignIn).ifBlank { "Never" }
                         }
+                        val mfaCount = u.passkeyCount + u.biometricKeyCount
                         BubbleCard(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                             modifier = Modifier.padding(start = 8.dp),
@@ -575,16 +595,44 @@ fun SystemSettingsScreen(
                             ) {
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(u.username, style = MaterialTheme.typography.titleSmall)
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        StatusPill(u.role.replaceFirstChar(Char::uppercase), tone = roleTone)
+                                    Text(
+                                        text = "Last sign-in: $lastSignIn",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    if (u.email.isNotBlank()) {
+                                        Text(
+                                            text = u.email,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    if (u.phone.isNotBlank()) {
+                                        Text(
+                                            text = u.phone,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        StatusPill(gateRoleLabel(u.role), tone = gateRoleTone(u.role))
                                         if (u.invited) StatusPill("Invited", tone = PillTone.Warning)
-                                        if (u.email.isNotBlank()) StatusPill(u.email, tone = PillTone.Neutral)
+                                        if (u.ssoProviders.isNotEmpty()) StatusPill("SSO", tone = PillTone.Primary)
+                                        if (mfaCount > 0) StatusPill("$mfaCount MFA", tone = PillTone.Success)
+                                        u.portalUnits.forEach { code ->
+                                            StatusPill("Unit $code", tone = PillTone.Neutral)
+                                        }
                                     }
                                 }
-                                if (u.username != meUsername) {
-                                    IconButton(onClick = { removeUserTarget = u }) {
-                                        Icon(Icons.Rounded.Delete, contentDescription = "Remove ${u.username}", tint = MaterialTheme.colorScheme.error)
-                                    }
+                                IconButton(onClick = { editUserUsername = u.username }) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Edit,
+                                        contentDescription = "Edit ${u.username}",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
                                 }
                             }
                         }
@@ -595,6 +643,7 @@ fun SystemSettingsScreen(
                             api = api,
                             onError = { error = it },
                             onMessage = onMessage,
+                            onUsersUpdated = { updated -> users = updated },
                             onShared = { refreshUsers() },
                             modifier = Modifier.padding(start = 8.dp),
                         )
@@ -1066,7 +1115,7 @@ fun SystemSettingsScreen(
                             ),
                             modifier = Modifier.fillMaxWidth(),
                             onClick = { confirmDeleteGate = true },
-                        ) { Text("Delete all data for this gate…") }
+                        ) { Text("Delete all gate data") }
                     }
                 }
             }
@@ -1133,53 +1182,553 @@ private fun GateLoginSectionContent(
     ) { Text("Save gate login") }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EditGateUserDialog(
+    gatePhone: String,
+    api: DoorkingApi,
+    user: GateUserDto,
+    isSelf: Boolean,
+    onUsersUpdated: (List<GateUserDto>) -> Unit,
+    onReloadGate: () -> Unit,
+    onMessage: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var selectedRole by remember(user.username, user.role) { mutableStateOf(user.role) }
+    var email by remember(user.username, user.email) { mutableStateOf(user.email) }
+    var phone by remember(user.username, user.phone) { mutableStateOf(user.phone) }
+    var tempPassword by remember(user.username) { mutableStateOf("") }
+    var busy by remember(user.username) { mutableStateOf(false) }
+    var dialogError by remember(user.username) { mutableStateOf<String?>(null) }
+    var confirmForceReset by remember(user.username) { mutableStateOf(false) }
+    var confirmClearMfa by remember(user.username) { mutableStateOf(false) }
+    var confirmRemove by remember(user.username) { mutableStateOf(false) }
+
+    val scope = rememberCoroutineScope()
+    val lastSignIn = remember(user.lastSignIn) { formatLocalDate(user.lastSignIn).ifBlank { "Never" } }
+    val totalMfa = user.passkeyCount + user.biometricKeyCount
+    val roleOptions = remember(user.role) {
+        if (user.role == "resident") {
+            listOf("resident", "readonly", "editor", "admin")
+        } else {
+            listOf("admin", "editor", "readonly")
+        }
+    }
+    val trimmedEmail = email.trim()
+    val trimmedPhone = phone.trim()
+    val hasProfileChanges = selectedRole != user.role || trimmedEmail != user.email || trimmedPhone != user.phone
+
+    if (confirmForceReset) {
+        val usingTempPassword = tempPassword.isNotBlank()
+        AlertDialog(
+            onDismissRequest = { confirmForceReset = false },
+            title = { Text("Force password reset for ${user.username}?") },
+            text = {
+                Text(
+                    if (usingTempPassword) {
+                        "Sets a temporary password for ${user.username}, requires a password change on next sign-in, and revokes active sessions."
+                    } else {
+                        "Invalidates ${user.username}'s current password, revokes active sessions, and sends a reset email if email is configured."
+                    },
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmForceReset = false
+                        busy = true
+                        dialogError = null
+                        scope.launch {
+                            runCatchingNonFatal {
+                                api.forceGateUserPasswordReset(
+                                    phone = gatePhone,
+                                    username = user.username,
+                                    body = ForcePasswordResetRequest(password = tempPassword.ifBlank { null }),
+                                )
+                            }
+                                .onSuccess { reply ->
+                                    tempPassword = ""
+                                    if (reply.users.isNotEmpty()) onUsersUpdated(reply.users)
+                                    val parts = buildList {
+                                        add("Password reset forced for ${user.username}")
+                                        if (reply.resetEmailSent) add("reset email sent")
+                                        if (reply.sessionsRevoked > 0) add("${reply.sessionsRevoked} session(s) signed out")
+                                        reply.warning?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                    }
+                                    onMessage(parts.joinToString(" · "))
+                                }
+                                .onFailure { dialogError = ApiClientFactory.parseErrorMessage(it) }
+                            busy = false
+                        }
+                    },
+                ) { Text("Force reset") }
+            },
+            dismissButton = { TextButton(onClick = { confirmForceReset = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (confirmClearMfa) {
+        AlertDialog(
+            onDismissRequest = { confirmClearMfa = false },
+            title = { Text("Delete MFA for ${user.username}?") },
+            text = {
+                Text(
+                    "Removes ${user.passkeyCount} passkey(s) and ${user.biometricKeyCount} biometric key(s) from ${user.username}'s account.",
+                )
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    onClick = {
+                        confirmClearMfa = false
+                        busy = true
+                        dialogError = null
+                        scope.launch {
+                            runCatchingNonFatal {
+                                api.clearGateUserMfa(gatePhone, user.username)
+                            }
+                                .onSuccess { reply ->
+                                    if (reply.users.isNotEmpty()) onUsersUpdated(reply.users)
+                                    onMessage(
+                                        "Removed ${reply.passkeysRemoved} passkey(s) and ${reply.biometricKeysRemoved} biometric key(s) for ${user.username}.",
+                                    )
+                                }
+                                .onFailure { dialogError = ApiClientFactory.parseErrorMessage(it) }
+                            busy = false
+                        }
+                    },
+                ) { Text("Delete MFA") }
+            },
+            dismissButton = { TextButton(onClick = { confirmClearMfa = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (confirmRemove) {
+        val isResidentUser = user.role == "resident" || user.portalUnits.isNotEmpty()
+        AlertDialog(
+            onDismissRequest = { confirmRemove = false },
+            title = { Text("Remove ${user.username}?") },
+            text = {
+                Text(
+                    if (isResidentUser) {
+                        "Deactivates portal access for ${user.username} and removes their portal user account. Their resident directory entry and gate access credentials are not deleted."
+                    } else {
+                        "Revokes ${user.username}'s access to this gate immediately."
+                    },
+                )
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    onClick = {
+                        confirmRemove = false
+                        busy = true
+                        dialogError = null
+                        scope.launch {
+                            runCatchingNonFatal {
+                                api.removeGateUser(gatePhone, user.username)
+                            }
+                                .onSuccess { reply ->
+                                    onUsersUpdated(reply.users)
+                                    onReloadGate()
+                                    val msg = when {
+                                        reply.portalDeactivated && reply.userDeleted ->
+                                            "Removed ${user.username} and deactivated portal access."
+                                        reply.portalDeactivated ->
+                                            "Deactivated portal access for ${user.username}."
+                                        else ->
+                                            "Removed ${user.username}."
+                                    }
+                                    onMessage(msg)
+                                    onDismiss()
+                                }
+                                .onFailure { dialogError = ApiClientFactory.parseErrorMessage(it) }
+                            busy = false
+                        }
+                    },
+                ) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancel") } },
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(user.username, style = MaterialTheme.typography.titleLarge)
+                Text(
+                    text = "Last sign-in: $lastSignIn",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    StatusPill(gateRoleLabel(user.role), tone = gateRoleTone(user.role))
+                    if (user.invited) StatusPill("Invited", tone = PillTone.Warning)
+                    if (user.ssoProviders.isNotEmpty()) {
+                        StatusPill("SSO: ${user.ssoProviders.joinToString(", ")}", tone = PillTone.Primary)
+                    }
+                    if (totalMfa > 0) StatusPill("$totalMfa MFA", tone = PillTone.Success)
+                    user.portalUnits.forEach { code ->
+                        StatusPill("Unit $code", tone = PillTone.Neutral)
+                    }
+                }
+
+                if (dialogError != null) {
+                    ErrorBanner(dialogError!!)
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Role", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        roleOptions.forEach { role ->
+                            FilterChip(
+                                selected = selectedRole == role,
+                                enabled = !busy,
+                                onClick = { selectedRole = role },
+                                label = { Text(gateRoleLabel(role)) },
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    enabled = !busy,
+                    label = { Text("Email") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                        autoCorrectEnabled = false,
+                    ),
+                    supportingText = if (user.pendingEmail.isNotBlank() && user.pendingEmail != user.email) {
+                        { Text("Pending verification: ${user.pendingEmail}") }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                OutlinedTextField(
+                    value = phone,
+                    onValueChange = { phone = it },
+                    enabled = !busy,
+                    label = { Text("Phone number") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Button(
+                    enabled = !busy && hasProfileChanges,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        busy = true
+                        dialogError = null
+                        scope.launch {
+                            runCatchingNonFatal {
+                                api.updateGateUser(
+                                    phone = gatePhone,
+                                    username = user.username,
+                                    body = UpdateGateUserRequest(
+                                        role = selectedRole.takeIf { it != user.role },
+                                        email = trimmedEmail.takeIf { it != user.email },
+                                        phone = trimmedPhone.takeIf { it != user.phone },
+                                    ),
+                                )
+                            }
+                                .onSuccess { reply ->
+                                    if (reply.users.isNotEmpty()) onUsersUpdated(reply.users)
+                                    onReloadGate()
+                                    val msg = reply.warning?.takeIf { it.isNotBlank() }
+                                        ?.let { "Updated ${user.username}. $it" }
+                                        ?: "Updated ${user.username}."
+                                    onMessage(msg)
+                                }
+                                .onFailure { dialogError = ApiClientFactory.parseErrorMessage(it) }
+                            busy = false
+                        }
+                    },
+                ) { Text("Save changes") }
+
+                HorizontalDivider()
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Force password reset", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = "Leave blank to email a reset link and require a new password on next sign-in, or enter a temporary password to set immediately.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    PasswordOutlinedField(
+                        value = tempPassword,
+                        onValueChange = { tempPassword = it },
+                        label = "Temporary password (optional)",
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedButton(
+                        enabled = !busy,
+                        onClick = { confirmForceReset = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Force password reset") }
+                }
+
+                HorizontalDivider()
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Multi-factor authentication", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = "Passkeys: ${user.passkeyCount} · Biometric keys: ${user.biometricKeyCount}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(
+                        enabled = !busy && totalMfa > 0,
+                        onClick = { confirmClearMfa = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (totalMfa > 0) "Delete MFA ($totalMfa)" else "Delete MFA")
+                    }
+                    if (user.invited) {
+                        FilledTonalButton(
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                busy = true
+                                dialogError = null
+                                scope.launch {
+                                    runCatchingNonFatal {
+                                        api.resendGateUserInvite(gatePhone, user.username)
+                                    }
+                                        .onSuccess { reply ->
+                                            if (reply.users.isNotEmpty()) onUsersUpdated(reply.users)
+                                            onMessage("Invite email resent to ${user.username}.")
+                                        }
+                                        .onFailure { dialogError = ApiClientFactory.parseErrorMessage(it) }
+                                    busy = false
+                                }
+                            },
+                        ) { Text("Resend invite email") }
+                    }
+                }
+
+                if (!isSelf) {
+                    HorizontalDivider()
+                    Button(
+                        enabled = !busy,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                        onClick = { confirmRemove = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Remove user") }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy, onClick = onDismiss) { Text("Close") }
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun GateUserShareForm(
     gatePhone: String,
     api: DoorkingApi,
     onError: (String?) -> Unit,
     onMessage: (String) -> Unit,
+    onUsersUpdated: (List<GateUserDto>) -> Unit,
     onShared: suspend () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var mode by remember(gatePhone) { mutableIntStateOf(0) } // 0 = Share existing, 1 = Create new user
     var shareUser by remember(gatePhone) { mutableStateOf("") }
     var shareRole by remember(gatePhone) { mutableStateOf("readonly") }
+
+    var newUsername by remember(gatePhone) { mutableStateOf("") }
+    var newEmail by remember(gatePhone) { mutableStateOf("") }
+    var newTempPassword by remember(gatePhone) { mutableStateOf("") }
+    var newRole by remember(gatePhone) { mutableStateOf("readonly") }
+    var busy by remember(gatePhone) { mutableStateOf(false) }
+
     val scope = rememberCoroutineScope()
+    val modeOptions = listOf("Share existing", "Create new user")
+    val createRoles = listOf("admin", "editor", "readonly")
 
     BubbleCard(
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier,
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        SingleChoiceSegmentedButtonRow(
+            modifier = Modifier.fillMaxWidth(),
+            space = 2.dp,
+        ) {
+            modeOptions.forEachIndexed { idx, label ->
+                SegmentedButton(
+                    selected = mode == idx,
+                    onClick = { mode = idx },
+                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = modeOptions.size),
+                    border = NO_SEGMENT_BORDER,
+                    colors = SegmentedButtonDefaults.colors(
+                        inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        activeBorderColor = Color.Transparent,
+                        inactiveBorderColor = Color.Transparent,
+                    ),
+                    label = { Text(label, maxLines = 1) },
+                )
+            }
+        }
+
+        if (mode == 0) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = shareUser,
+                    onValueChange = { shareUser = it },
+                    enabled = !busy,
+                    label = { Text("Share with existing user") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+                    modifier = Modifier.weight(1f),
+                )
+                Button(
+                    enabled = !busy && shareUser.isNotBlank(),
+                    onClick = {
+                        busy = true
+                        onError(null)
+                        scope.launch {
+                            runCatchingNonFatal {
+                                val res = api.shareGate(gatePhone, ShareGateRequest(shareUser.trim(), shareRole))
+                                if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Share failed"))
+                            }
+                                .onSuccess {
+                                    shareUser = ""
+                                    onMessage("Gate shared.")
+                                    onShared()
+                                }
+                                .onFailure { onError(it.message ?: "Share failed") }
+                            busy = false
+                        }
+                    },
+                ) { Text("Share") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                createRoles.forEach { r ->
+                    FilterChip(
+                        selected = shareRole == r,
+                        enabled = !busy,
+                        onClick = { shareRole = r },
+                        label = { Text(gateRoleLabel(r)) },
+                    )
+                }
+            }
+        } else {
             OutlinedTextField(
-                value = shareUser,
-                onValueChange = { shareUser = it },
-                label = { Text("Share with username") },
+                value = newUsername,
+                onValueChange = { newUsername = it },
+                enabled = !busy,
+                label = { Text("Username") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
             )
+            OutlinedTextField(
+                value = newEmail,
+                onValueChange = { newEmail = it },
+                enabled = !busy,
+                label = { Text("Email") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false),
+                supportingText = { Text("With an email and no temporary password, an invitation link is emailed.") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            PasswordOutlinedField(
+                value = newTempPassword,
+                onValueChange = { newTempPassword = it },
+                enabled = !busy,
+                label = "Temporary password (optional)",
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                createRoles.forEach { r ->
+                    FilterChip(
+                        selected = newRole == r,
+                        enabled = !busy,
+                        onClick = { newRole = r },
+                        label = { Text(gateRoleLabel(r)) },
+                    )
+                }
+            }
             Button(
-                enabled = shareUser.isNotBlank(),
+                enabled = !busy && newUsername.isNotBlank() && (newEmail.isNotBlank() || newTempPassword.isNotBlank()),
+                modifier = Modifier.fillMaxWidth(),
                 onClick = {
+                    val createdUsername = newUsername.trim()
+                    busy = true
+                    onError(null)
                     scope.launch {
-                        runCatching {
-                            val res = api.shareGate(gatePhone, ShareGateRequest(shareUser.trim(), shareRole))
-                            if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Share failed"))
+                        runCatchingNonFatal {
+                            api.createGateUser(
+                                gatePhone,
+                                CreateGateUserRequest(
+                                    username = createdUsername,
+                                    role = newRole,
+                                    email = newEmail.trim().ifBlank { null },
+                                    password = newTempPassword.ifBlank { null },
+                                ),
+                            )
                         }
-                            .onSuccess {
-                                shareUser = ""
-                                onMessage("Gate shared.")
-                                onShared()
+                            .onSuccess { reply ->
+                                newUsername = ""
+                                newEmail = ""
+                                newTempPassword = ""
+                                if (reply.users.isNotEmpty()) {
+                                    onUsersUpdated(reply.users)
+                                } else {
+                                    onShared()
+                                }
+                                onMessage(
+                                    if (reply.invited) {
+                                        "Invited $createdUsername."
+                                    } else {
+                                        "Created user $createdUsername."
+                                    },
+                                )
                             }
-                            .onFailure { onError(it.message ?: "Share failed") }
+                            .onFailure { onError(ApiClientFactory.parseErrorMessage(it)) }
+                        busy = false
                     }
                 },
-            ) { Text("Share") }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            GATE_ROLE_OPTIONS.forEach { r ->
-                FilterChip(selected = shareRole == r, onClick = { shareRole = r }, label = { Text(r.replaceFirstChar(Char::uppercase)) })
+            ) {
+                Text(if (busy) "Creating…" else "Create user")
             }
         }
     }

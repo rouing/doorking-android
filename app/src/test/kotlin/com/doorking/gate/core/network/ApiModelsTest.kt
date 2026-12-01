@@ -154,6 +154,71 @@ class ApiModelsTest {
     }
 
     @Test
+    fun decodesEnrichedGateUserDtoAndAdminUserMutationReplies() {
+        val userRaw = """
+            {
+              "username": "res_101",
+              "email": "smith@unit.test",
+              "pendingEmail": "new@unit.test",
+              "phone": "2145550177",
+              "invited": true,
+              "role": "resident",
+              "grantedBy": "admin",
+              "grantedAt": "2026-01-01T00:00:00Z",
+              "lastSignIn": "2026-11-29T18:30:00Z",
+              "ssoProviders": ["google"],
+              "passkeyCount": 2,
+              "biometricKeyCount": 1,
+              "portalUnits": ["101", "102"]
+            }
+        """.trimIndent()
+        val user = json.decodeFromString<GateUserDto>(userRaw)
+        assertEquals("res_101", user.username)
+        assertEquals("smith@unit.test", user.email)
+        assertEquals("new@unit.test", user.pendingEmail)
+        assertEquals("2145550177", user.phone)
+        assertTrue(user.invited)
+        assertEquals("resident", user.role)
+        assertEquals(listOf("google"), user.ssoProviders)
+        assertEquals(2, user.passkeyCount)
+        assertEquals(1, user.biometricKeyCount)
+        assertEquals(listOf("101", "102"), user.portalUnits)
+
+        val minimalUser = json.decodeFromString<GateUserDto>("""{"username":"alice"}""")
+        assertEquals(0, minimalUser.passkeyCount)
+        assertEquals(0, minimalUser.biometricKeyCount)
+        assertTrue(minimalUser.portalUnits.isEmpty())
+
+        val updateReply = json.decodeFromString<UpdateGateUserReply>(
+            """{"users":[$userRaw],"warning":"Email verification sent"}""",
+        )
+        assertEquals(1, updateReply.users.size)
+        assertEquals("Email verification sent", updateReply.warning)
+
+        val resetReply = json.decodeFromString<ForcePasswordResetReply>(
+            """{"users":[$userRaw],"resetEmailSent":true,"sessionsRevoked":3,"warning":null}""",
+        )
+        assertEquals(1, resetReply.users.size)
+        assertTrue(resetReply.resetEmailSent)
+        assertEquals(3, resetReply.sessionsRevoked)
+        assertNull(resetReply.warning)
+
+        val mfaReply = json.decodeFromString<ClearUserMfaReply>(
+            """{"users":[$userRaw],"passkeysRemoved":2,"biometricKeysRemoved":1}""",
+        )
+        assertEquals(1, mfaReply.users.size)
+        assertEquals(2, mfaReply.passkeysRemoved)
+        assertEquals(1, mfaReply.biometricKeysRemoved)
+
+        val removeReply = json.decodeFromString<RemoveGateUserReply>(
+            """{"users":[],"portalDeactivated":true,"userDeleted":true}""",
+        )
+        assertTrue(removeReply.users.isEmpty())
+        assertTrue(removeReply.portalDeactivated)
+        assertTrue(removeReply.userDeleted)
+    }
+
+    @Test
     fun wearSyncProtocolValidatesHttpsServerUrlsAndExposesDiagnosticsConstants() {
         assertEquals("/doorking/diagnostics_opt_in", WearSyncProtocol.PATH_DIAGNOSTICS_OPT_IN)
         assertEquals("diagnosticsOptIn", WearSyncProtocol.KEY_DIAGNOSTICS_OPT_IN)

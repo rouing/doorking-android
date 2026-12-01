@@ -27,6 +27,14 @@ data class LoginRequest(
 )
 
 @Serializable
+data class FirstSetupRequest(
+    val setupCode: String,
+    val username: String,
+    val password: String,
+    val email: String? = null,
+)
+
+@Serializable
 data class LoginResponse(
     val ok: Boolean = true,
     val sessionToken: String? = null,
@@ -799,6 +807,74 @@ data class ShareGateRequest(
 )
 
 @Serializable
+data class CreateGateUserRequest(
+    val username: String,
+    val role: String = "readonly",
+    val email: String? = null,
+    val password: String? = null,
+)
+
+@Serializable
+data class CreateGateUserReply(
+    val users: List<GateUserDto> = emptyList(),
+    val invited: Boolean = false,
+)
+
+@Serializable
+data class BulkResidentsRequest(
+    val action: String,
+    val codes: List<String>,
+    val securityLevel: Int? = null,
+)
+
+@Serializable
+data class BulkResidentsReply(
+    val updated: Int = 0,
+    val deleted: Int = 0,
+    val count: Int = 0,
+)
+
+@Serializable
+data class UpdateGateUserRequest(
+    val role: String? = null,
+    val email: String? = null,
+    val phone: String? = null,
+)
+
+@Serializable
+data class UpdateGateUserReply(
+    val users: List<GateUserDto> = emptyList(),
+    val warning: String? = null,
+)
+
+@Serializable
+data class ForcePasswordResetRequest(
+    val password: String? = null,
+)
+
+@Serializable
+data class ForcePasswordResetReply(
+    val users: List<GateUserDto> = emptyList(),
+    val resetEmailSent: Boolean = false,
+    val sessionsRevoked: Int = 0,
+    val warning: String? = null,
+)
+
+@Serializable
+data class ClearUserMfaReply(
+    val users: List<GateUserDto> = emptyList(),
+    val passkeysRemoved: Int = 0,
+    val biometricKeysRemoved: Int = 0,
+)
+
+@Serializable
+data class RemoveGateUserReply(
+    val users: List<GateUserDto> = emptyList(),
+    val portalDeactivated: Boolean = false,
+    val userDeleted: Boolean = false,
+)
+
+@Serializable
 data class ApiKeyInfoDto(
     val id: String,
     val name: String,
@@ -1020,6 +1096,9 @@ data class GateUserDto(
     val grantedAt: String = "",
     val lastSignIn: String? = null,
     val ssoProviders: List<String> = emptyList(),
+    val passkeyCount: Int = 0,
+    val biometricKeyCount: Int = 0,
+    val portalUnits: List<String> = emptyList(),
 )
 
 @Serializable
@@ -1193,4 +1272,26 @@ data class RespondPasskeyApprovalRequest(
     val pickedNumber: Int? = null,
     val biometricKeyId: String? = null,
     val signature: String? = null,
+)
+
+@Serializable
+data class SsoIdentityDto(
+    val provider: String,
+    val providerName: String = "",
+    val subject: String,
+    val email: String = "",
+    val linkedAt: String = "",
+    val lastUsedAt: String? = null,
+)
+
+@Serializable
+data class SsoIdentitiesReply(
+    val identities: List<SsoIdentityDto> = emptyList(),
+)
+
+@Serializable
+data class PasskeyApprovalCodeReply(
+    val code: String,
+    val expiresIn: Int = 300,
+    val expiresAt: String? = null,
 )
