@@ -41,6 +41,28 @@ class BiometricLockTest {
     }
 
     @Test
+    fun staysUnlockedAcrossConfigurationChangeWithZeroBackgroundDuration() {
+        assertFalse(
+            shouldRequireBiometricUnlock(
+                loaded = true,
+                hasSession = true,
+                biometricLockEnabled = true,
+                alreadyUnlocked = true,
+                backgroundDurationMs = 0L,
+            ),
+        )
+        assertFalse(
+            shouldRequireBiometricUnlock(
+                loaded = true,
+                hasSession = true,
+                biometricLockEnabled = true,
+                alreadyUnlocked = true,
+                backgroundDurationMs = BIOMETRIC_RELOCK_GRACE_MS - 1L,
+            ),
+        )
+    }
+
+    @Test
     fun clearSessionResetsBiometricLockPreference() = runTest {
         val storage = FakeSessionStorage(initialToken = "dks_test")
         storage.setBiometricLockEnabled(true)

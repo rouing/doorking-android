@@ -55,7 +55,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -78,7 +77,6 @@ import com.doorking.gate.core.network.CameraTestChannelDto
 import com.doorking.gate.core.network.CreateApiKeyRequest
 import com.doorking.gate.core.network.CreateGateUserRequest
 import com.doorking.gate.core.network.CreateWebhookRequest
-import com.doorking.gate.core.network.DeviceRangeDto
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.ForcePasswordResetRequest
 import com.doorking.gate.core.network.GateLoginDto
@@ -135,19 +133,6 @@ private val CAMERA_EVENT_OPTIONS = listOf("access" to "Access events", "all" to 
 private val CAMERA_KEEP_DAYS_OPTIONS = listOf(0 to "Forever", 15 to "15d", 30 to "30d", 60 to "60d", 90 to "90d")
 private const val MAX_CAMERA_CHANNELS = 8
 private const val DEFAULT_CAMERA_CHANNEL_ROWS = 4
-private const val MAX_DEVICE_ASSOCIATIONS = 10
-
-internal data class DeviceRangeFormState(
-    val name: String = "",
-    val from: String = "",
-    val to: String = "",
-)
-
-internal fun nonEmptyDeviceRanges(ranges: List<DeviceRangeDto>): List<DeviceRangeFormState> =
-    ranges
-        .filter { it.name.isNotBlank() || it.from.isNotBlank() || it.to.isNotBlank() }
-        .take(MAX_DEVICE_ASSOCIATIONS)
-        .map { DeviceRangeFormState(name = it.name, from = it.from, to = it.to) }
 
 internal data class CameraChannelFormRow(
     val channel: String = "",
@@ -329,11 +314,9 @@ fun SystemSettingsScreen(
     var openKeys by remember { mutableStateOf(false) }
     var openWebhooks by remember { mutableStateOf(false) }
     var openCameras by remember { mutableStateOf(false) }
-    var openDevices by remember { mutableStateOf(false) }
     var openDanger by remember { mutableStateOf(false) }
     var confirmDeleteGate by remember { mutableStateOf(false) }
 
-    val deviceStates = remember(gatePhone) { mutableStateListOf<DeviceRangeFormState>() }
     var hasLoadedOnce by remember(gatePhone) { mutableStateOf(false) }
 
     val pendingRequests = remember(requests) { requests.filter { it.status == "pending" } }
@@ -346,8 +329,6 @@ fun SystemSettingsScreen(
     suspend fun refreshPrefs() {
         safeSystemCall { api.getPrefs(gatePhone) }?.let { loaded ->
             prefs = loaded
-            deviceStates.clear()
-            deviceStates.addAll(nonEmptyDeviceRanges(loaded.deviceAssociation))
         }
     }
 
@@ -392,8 +373,6 @@ fun SystemSettingsScreen(
         runCatching {
             val p = api.getPrefs(gatePhone)
             prefs = p
-            deviceStates.clear()
-            deviceStates.addAll(nonEmptyDeviceRanges(p.deviceAssociation))
             if (isAdmin) {
                 coroutineScope {
                     val loginDef = async { safeSystemCall { api.getGateLogin(gatePhone) } }
@@ -427,8 +406,10 @@ fun SystemSettingsScreen(
 
     LaunchedEffect(gatePhone, isAdmin) { load(initial = true) }
 
-    val editUser = remember(users, editUserUsername) {
-        editUserUsername?.let { target -> users.firstOrNull { it.username == target } }
+    val editUser = remember(users, editUserUsername, meUsername) {
+        editUserUsername
+            ?.takeUnless { it.equals(meUsername, ignoreCase = true) }
+            ?.let { target -> users.firstOrNull { it.username == target } }
     }
 
     if (editUser != null && isAdmin) {
@@ -436,7 +417,7 @@ fun SystemSettingsScreen(
             gatePhone = gatePhone,
             api = api,
             user = editUser,
-            isSelf = editUser.username == meUsername,
+            isSelf = editUser.username.equals(meUsername, ignoreCase = true),
             onUsersUpdated = { updated -> users = updated },
             onReloadGate = onReloadGate,
             onMessage = onMessage,
@@ -627,12 +608,14 @@ fun SystemSettingsScreen(
                                         }
                                     }
                                 }
-                                IconButton(onClick = { editUserUsername = u.username }) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Edit,
-                                        contentDescription = "Edit ${u.username}",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
+                                if (!u.username.equals(meUsername, ignoreCase = true)) {
+                                    IconButton(onClick = { editUserUsername = u.username }) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Edit,
+                                            contentDescription = "Edit ${u.username}",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1022,79 +1005,19 @@ fun SystemSettingsScreen(
                         )
                     }
                 }
-            }
-
-            // 7. Device Association (responsive 2-line rows so 5-digit codes & names never clip at large font scales)
-            item(key = "devices", contentType = "section_devices") {
-                CollapsibleSection(
-                    title = "Device Association (${deviceStates.size})",
-                    expanded = openDevices,
-                    onToggle = { openDevices = !openDevices },
-                    helpText = "Friendly names for ranges of card or clicker numbers (for example 00001–00500 = Residents). Shown as the Event Type on the Activity feed.",
-                ) {
-                    if (deviceStates.isEmpty()) {
+            } else {
+                item(key = "admin-only", contentType = "info") {
+                    BubbleCard {
                         Text(
-                            text = "No device associations configured yet.",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = "System settings are available to gate admins only.",
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    } else {
-                        deviceStates.forEachIndexed { i, row ->
-                            DeviceAssociationRow(
-                                index = i,
-                                row = row,
-                                onChange = { updated -> deviceStates[i] = updated },
-                                onRemove = { deviceStates.removeAt(i) },
-                            )
-                        }
                     }
-                    if (deviceStates.size < MAX_DEVICE_ASSOCIATIONS) {
-                        OutlinedButton(
-                            onClick = { deviceStates.add(DeviceRangeFormState()) },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                            Text("Add device association")
-                        }
-                    }
-                    Button(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = {
-                            scope.launch {
-                                val arr = JsonArray(
-                                    deviceStates
-                                        .map { d ->
-                                            DeviceRangeFormState(
-                                                name = d.name.trim(),
-                                                from = d.from.trim(),
-                                                to = d.to.trim(),
-                                            )
-                                        }
-                                        .filter { it.name.isNotEmpty() || it.from.isNotEmpty() || it.to.isNotEmpty() }
-                                        .take(MAX_DEVICE_ASSOCIATIONS)
-                                        .map { d ->
-                                            buildJsonObject {
-                                                put("name", JsonPrimitive(d.name))
-                                                put("from", JsonPrimitive(d.from))
-                                                put("to", JsonPrimitive(d.to))
-                                            }
-                                        },
-                                )
-                                val body = buildJsonObject { put("deviceAssociation", arr) }
-                                runCatching {
-                                    val res = api.updatePrefs(gatePhone, body)
-                                    if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Save failed"))
-                                }
-                                    .onSuccess { onMessage("Device association saved."); refreshPrefs(); onReloadGate() }
-                                    .onFailure { error = it.message ?: "Save failed" }
-                            }
-                        },
-                    ) { Text("Save device association") }
                 }
             }
 
-            // 8. Danger Zone
+            // 7. Danger Zone
             if (isAdmin) {
                 item(key = "danger", contentType = "section_danger") {
                     CollapsibleSection(
@@ -1207,8 +1130,8 @@ private fun EditGateUserDialog(
     val scope = rememberCoroutineScope()
     val lastSignIn = remember(user.lastSignIn) { formatLocalDate(user.lastSignIn).ifBlank { "Never" } }
     val totalMfa = user.passkeyCount + user.biometricKeyCount
-    val roleOptions = remember(user.role) {
-        if (user.role == "resident") {
+    val roleOptions = remember(user.role, user.portalUnits) {
+        if (user.role == "resident" || user.portalUnits.isNotEmpty()) {
             listOf("resident", "readonly", "editor", "admin")
         } else {
             listOf("admin", "editor", "readonly")
@@ -1410,6 +1333,13 @@ private fun EditGateUserDialog(
                                 label = { Text(gateRoleLabel(role)) },
                             )
                         }
+                    }
+                    if (user.portalUnits.isNotEmpty()) {
+                        Text(
+                            text = "Changing this user's role keeps their Resident Portal unit binding intact.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
 
@@ -2385,59 +2315,6 @@ private fun CameraSettingsSection(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun DeviceAssociationRow(
-    index: Int,
-    row: DeviceRangeFormState,
-    onChange: (DeviceRangeFormState) -> Unit,
-    onRemove: () -> Unit,
-) {
-    BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            StatusPill("#${index + 1}", tone = if (row.name.isNotBlank()) PillTone.Primary else PillTone.Neutral)
-            OutlinedTextField(
-                value = row.name,
-                onValueChange = { onChange(row.copy(name = it.take(12))) },
-                label = { Text("Device name") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = onRemove) {
-                Icon(
-                    Icons.Rounded.Delete,
-                    contentDescription = "Remove device association #${index + 1}",
-                    tint = MaterialTheme.colorScheme.error,
-                )
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            OutlinedTextField(
-                value = row.from,
-                onValueChange = { onChange(row.copy(from = it.filter(Char::isDigit).take(5))) },
-                label = { Text("From") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1f),
-            )
-            OutlinedTextField(
-                value = row.to,
-                onValueChange = { onChange(row.copy(to = it.filter(Char::isDigit).take(5))) },
-                label = { Text("To") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1f),
-            )
         }
     }
 }

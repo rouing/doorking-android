@@ -86,9 +86,7 @@ class MainActivity : FragmentActivity() {
     ) { /* Play InstallStateUpdatedListener tracks download & install progress */ }
 
     private var playUpdateController: PlayInAppUpdateController? = null
-    private val biometricUnlocked = MutableStateFlow(false)
     private val resumeTick = MutableStateFlow(0)
-    private var backgroundedAtMs: Long = 0L
     private var checkedUpdateInOnStart: Boolean = false
     private var lastApprovalFetchMs: Long = 0L
 
@@ -116,7 +114,7 @@ class MainActivity : FragmentActivity() {
                     val emptyUpdateReady = remember { MutableStateFlow(false) }
                     val updateReady by (updateController?.updateReadyToInstall ?: emptyUpdateReady)
                         .collectAsStateWithLifecycle()
-                    val isUnlocked by biometricUnlocked.collectAsStateWithLifecycle()
+                    val isUnlocked by app.biometricUnlocked.collectAsStateWithLifecycle()
                     val scope = rememberCoroutineScope()
                     var pendingApprovals by remember { mutableStateOf<List<PendingPasskeyApprovalDto>>(emptyList()) }
                     var approvalToast by remember { mutableStateOf<String?>(null) }
@@ -174,8 +172,8 @@ class MainActivity : FragmentActivity() {
                     // empty StoredAuthState(loaded = false) would prematurely unlock before reading prefs.
                     val hasSession = !authState.sessionToken.isNullOrBlank()
                     LaunchedEffect(authState.loaded, hasSession, authState.biometricLockEnabled) {
-                        if (authState.loaded && (!hasSession || !authState.biometricLockEnabled) && !biometricUnlocked.value) {
-                            biometricUnlocked.value = true
+                        if (authState.loaded && (!hasSession || !authState.biometricLockEnabled) && !app.biometricUnlocked.value) {
+                            app.biometricUnlocked.value = true
                         }
                     }
 
@@ -247,7 +245,7 @@ class MainActivity : FragmentActivity() {
                             } else if (locked) {
                                 BiometricLockOverlay(
                                     activity = this@MainActivity,
-                                    onUnlocked = { biometricUnlocked.value = true },
+                                    onUnlocked = { app.biometricUnlocked.value = true },
                                     onSignOut = {
                                         scope.launch {
                                             runCatching {
@@ -261,7 +259,8 @@ class MainActivity : FragmentActivity() {
                                             runCatching { container.api.signOut(bioKeyId) }
                                             container.sessionStorage.clearSessionToken()
                                             container.authEvents.emit(AuthEvent.SessionExpired)
-                                            biometricUnlocked.value = true
+                                            app.biometricUnlocked.value = false
+                                            app.backgroundedAtMs = 0L
                                         }
                                     },
                                 )
@@ -399,18 +398,19 @@ class MainActivity : FragmentActivity() {
         val app = application as? DoorkingApp
         if (app != null && app.startupCrash == null) {
             val st = app.container.sessionStorage.state.value
-            val bgMs = if (backgroundedAtMs > 0L) SystemClock.elapsedRealtime() - backgroundedAtMs else 0L
-            backgroundedAtMs = 0L
+            val bgAt = app.backgroundedAtMs
+            app.backgroundedAtMs = 0L
+            val bgMs = if (bgAt > 0L) SystemClock.elapsedRealtime() - bgAt else 0L
             if (
                 shouldRequireBiometricUnlock(
                     loaded = st.loaded,
                     hasSession = !st.sessionToken.isNullOrBlank(),
                     biometricLockEnabled = st.biometricLockEnabled,
-                    alreadyUnlocked = biometricUnlocked.value,
+                    alreadyUnlocked = app.biometricUnlocked.value,
                     backgroundDurationMs = bgMs,
                 )
             ) {
-                biometricUnlocked.value = false
+                app.biometricUnlocked.value = false
             }
         }
         val controller = playUpdateController
@@ -431,7 +431,9 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onStop() {
-        backgroundedAtMs = SystemClock.elapsedRealtime()
+        if (!isChangingConfigurations) {
+            (application as? DoorkingApp)?.backgroundedAtMs = SystemClock.elapsedRealtime()
+        }
         checkedUpdateInOnStart = false
         playUpdateController?.onStop()
         super.onStop()

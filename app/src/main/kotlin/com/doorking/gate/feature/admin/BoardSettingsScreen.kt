@@ -8,15 +8,20 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
@@ -26,6 +31,8 @@ import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -45,6 +52,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,7 +70,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ApiErrorResponse
+import com.doorking.gate.core.network.DeviceRangeDto
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.GatePrefsDto
 import com.doorking.gate.core.network.GateSettingRowDto
 import com.doorking.gate.core.network.GateTrackerDto
 import com.doorking.gate.core.ui.components.BubbleCard
@@ -77,6 +87,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
@@ -154,6 +165,12 @@ enum class BoardSection(
         "System",
         "Hardware and dialing settings stored on the gate board, including call talk time, outside line digit, and read-only memory/firmware diagnostics.",
     ),
+    DeviceAssociation(
+        "Device Association",
+        "Device Association",
+        "Friendly names for ranges of card or clicker numbers (for example 00001–00500 = Residents). Shown as the Event Type on the Activity feed.",
+        tabTitle = "Device Assoc.",
+    ),
 }
 
 private val BOARD_FIELD_HELP = mapOf(
@@ -201,6 +218,20 @@ private val CLEARABLE_BOARD_SECTIONS = setOf(
 private val NO_BOARD_SEGMENT_BORDER = BorderStroke(0.dp, Color.Transparent)
 private val APB_MODE_OPTIONS = listOf("Off", "Passive", "Active", "Trap")
 private val APB_COUNTER_OPTIONS = listOf("Off", "15 Mins", "30 Mins", "Hour")
+private val TONE_OPEN_DIGIT_OPTIONS = listOf("" to "Off") + (1..9).map { it.toString() to it.toString() }
+private const val MAX_DEVICE_ASSOCIATIONS = 10
+
+internal data class DeviceRangeFormState(
+    val name: String = "",
+    val from: String = "",
+    val to: String = "",
+)
+
+internal fun nonEmptyDeviceRanges(ranges: List<DeviceRangeDto>): List<DeviceRangeFormState> =
+    ranges
+        .filter { it.name.isNotBlank() || it.from.isNotBlank() || it.to.isNotBlank() }
+        .take(MAX_DEVICE_ASSOCIATIONS)
+        .map { DeviceRangeFormState(name = it.name, from = it.from, to = it.to) }
 
 private fun isCustomizedDisplayField(field: GateSettingRowDto): Boolean {
     val norm = field.value.trim().lowercase().replace(WHITESPACE_REGEX, " ")
@@ -341,12 +372,14 @@ fun BoardSettingsScreen(
     readOnly: Boolean,
     relayLabels: Map<String, String> = emptyMap(),
     tracker: GateTrackerDto? = null,
+    prefs: GatePrefsDto = GatePrefsDto(),
     elevatorsEnabled: Boolean = false,
     serverUrl: String = "",
     okHttpClient: OkHttpClient? = null,
     onDraftChange: (SettingsDraftActions?) -> Unit,
     onMessage: (String) -> Unit = {},
     onSavedToWorkingCopy: () -> Unit,
+    onReloadGate: () -> Unit = onSavedToWorkingCopy,
 ) {
     val availableRelays = remember(tracker) { openableRelayIndices(tracker) }
     val allNamedRelays = remember(availableRelays) { (BOARD_RELAYS_BASE + availableRelays).distinct().sorted() }
@@ -362,6 +395,12 @@ fun BoardSettingsScreen(
     val edits = remember { mutableStateMapOf<String, String>() }
     val relayNameDrafts = remember(gatePhone) { mutableStateMapOf<Int, String>() }
     var savingRelayLabel by remember { mutableStateOf<Int?>(null) }
+    val deviceStates = remember(gatePhone) {
+        mutableStateListOf<DeviceRangeFormState>().apply {
+            addAll(nonEmptyDeviceRanges(prefs.deviceAssociation))
+        }
+    }
+    var savingDevices by remember(gatePhone) { mutableStateOf(false) }
     var securityLevel by remember { mutableIntStateOf(2) }
     var securityMenuOpen by remember { mutableStateOf(false) }
     var displayMode by remember { mutableStateOf(DisplayLayoutMode.TwoLine) }
@@ -374,6 +413,11 @@ fun BoardSettingsScreen(
         allNamedRelays.forEach { r ->
             relayNameDrafts[r] = relayLabels[r.toString()].orEmpty()
         }
+    }
+
+    LaunchedEffect(gatePhone, prefs.deviceAssociation) {
+        deviceStates.clear()
+        deviceStates.addAll(nonEmptyDeviceRanges(prefs.deviceAssociation))
     }
 
     suspend fun checkElevatorsFeature(): Boolean? {
@@ -398,12 +442,23 @@ fun BoardSettingsScreen(
         runCatching {
             val loadedFields = api.getSettings(gatePhone).fields
             val elevFlag = checkElevatorsFeature()
-            loadedFields to elevFlag
+            val loadedPrefs = try {
+                api.getPrefs(gatePhone)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                null
+            }
+            Triple(loadedFields, elevFlag, loadedPrefs)
         }
-            .onSuccess { (loaded, elevFlag) ->
+            .onSuccess { (loaded, elevFlag, loadedPrefs) ->
                 fields = loaded
                 if (elevFlag != null) {
                     showElevators = elevFlag
+                }
+                if (loadedPrefs != null) {
+                    deviceStates.clear()
+                    deviceStates.addAll(nonEmptyDeviceRanges(loadedPrefs.deviceAssociation))
                 }
                 if (!displayModeInitialized) {
                     displayMode = detectInitialDisplayLayout(loaded)
@@ -793,12 +848,11 @@ fun BoardSettingsScreen(
                                                 val v by remember(toneMomField.key, toneMomField.value) {
                                                     computedStateOf { edits[toneMomField.key] ?: toneMomField.value }
                                                 }
-                                                OutlinedTextField(
+                                                ToneOpenDigitDropdown(
+                                                    label = "Momentary",
                                                     value = v,
-                                                    onValueChange = { edit(toneMomField, it.filter { ch -> ch.isDigit() || ch == '*' || ch == '#' }.take(1)) },
-                                                    label = { Text("Momentary") },
-                                                    singleLine = true,
                                                     enabled = controlsEnabled,
+                                                    onSelect = { edit(toneMomField, it) },
                                                     modifier = Modifier.weight(1f),
                                                 )
                                             }
@@ -806,12 +860,11 @@ fun BoardSettingsScreen(
                                                 val v by remember(toneHoldField.key, toneHoldField.value) {
                                                     computedStateOf { edits[toneHoldField.key] ?: toneHoldField.value }
                                                 }
-                                                OutlinedTextField(
+                                                ToneOpenDigitDropdown(
+                                                    label = "Hold",
                                                     value = v,
-                                                    onValueChange = { edit(toneHoldField, it.filter { ch -> ch.isDigit() || ch == '*' || ch == '#' }.take(1)) },
-                                                    label = { Text("Hold") },
-                                                    singleLine = true,
                                                     enabled = controlsEnabled,
+                                                    onSelect = { edit(toneHoldField, it) },
                                                     modifier = Modifier.weight(1f),
                                                 )
                                             }
@@ -824,12 +877,11 @@ fun BoardSettingsScreen(
                                                 val v by remember(toneRelField.key, toneRelField.value) {
                                                     computedStateOf { edits[toneRelField.key] ?: toneRelField.value }
                                                 }
-                                                OutlinedTextField(
+                                                ToneOpenDigitDropdown(
+                                                    label = "Release",
                                                     value = v,
-                                                    onValueChange = { edit(toneRelField, it.filter { ch -> ch.isDigit() || ch == '*' || ch == '#' }.take(1)) },
-                                                    label = { Text("Release") },
-                                                    singleLine = true,
                                                     enabled = controlsEnabled,
+                                                    onSelect = { edit(toneRelField, it) },
                                                     modifier = Modifier.weight(1f),
                                                 )
                                             }
@@ -837,12 +889,11 @@ fun BoardSettingsScreen(
                                                 val v by remember(tone1HrField.key, tone1HrField.value) {
                                                     computedStateOf { edits[tone1HrField.key] ?: tone1HrField.value }
                                                 }
-                                                OutlinedTextField(
+                                                ToneOpenDigitDropdown(
+                                                    label = "Hold 1 Hr",
                                                     value = v,
-                                                    onValueChange = { edit(tone1HrField, it.filter { ch -> ch.isDigit() || ch == '*' || ch == '#' }.take(1)) },
-                                                    label = { Text("Hold 1 Hr") },
-                                                    singleLine = true,
                                                     enabled = controlsEnabled,
+                                                    onSelect = { edit(tone1HrField, it) },
                                                     modifier = Modifier.weight(1f),
                                                 )
                                             }
@@ -1529,6 +1580,99 @@ fun BoardSettingsScreen(
                         }
                     }
 
+                    BoardSection.DeviceAssociation -> {
+                        if (deviceStates.isEmpty()) {
+                            item(key = "device-assoc-empty", contentType = "device_assoc_empty") {
+                                BubbleCard {
+                                    Text(
+                                        text = "No device associations configured yet.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        } else {
+                            itemsIndexed(
+                                items = deviceStates,
+                                key = { idx, _ -> "device-assoc-$idx" },
+                                contentType = { _, _ -> "device_assoc_row" },
+                            ) { idx, row ->
+                                DeviceAssociationRow(
+                                    index = idx,
+                                    row = row,
+                                    enabled = !readOnly && !savingDevices,
+                                    onChange = { updated -> deviceStates[idx] = updated },
+                                    onRemove = { deviceStates.removeAt(idx) },
+                                )
+                            }
+                        }
+                        if (!readOnly) {
+                            item(key = "device-assoc-actions", contentType = "device_assoc_actions") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    if (deviceStates.size < MAX_DEVICE_ASSOCIATIONS) {
+                                        OutlinedButton(
+                                            enabled = !savingDevices,
+                                            onClick = { deviceStates.add(DeviceRangeFormState()) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                                            Text("Add device association")
+                                        }
+                                    }
+                                    Button(
+                                        enabled = !savingDevices,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        onClick = {
+                                            savingDevices = true
+                                            error = null
+                                            scope.launch {
+                                                val cleaned = deviceStates
+                                                    .map { d ->
+                                                        DeviceRangeFormState(
+                                                            name = d.name.trim(),
+                                                            from = d.from.trim(),
+                                                            to = d.to.trim(),
+                                                        )
+                                                    }
+                                                    .filter { it.name.isNotEmpty() || it.from.isNotEmpty() || it.to.isNotEmpty() }
+                                                    .take(MAX_DEVICE_ASSOCIATIONS)
+                                                val arr = JsonArray(
+                                                    cleaned.map { d ->
+                                                        buildJsonObject {
+                                                            put("name", JsonPrimitive(d.name))
+                                                            put("from", JsonPrimitive(d.from))
+                                                            put("to", JsonPrimitive(d.to))
+                                                        }
+                                                    },
+                                                )
+                                                val body = buildJsonObject { put("deviceAssociation", arr) }
+                                                runCatching {
+                                                    val res = api.updatePrefs(gatePhone, body)
+                                                    if (!res.isSuccessful) {
+                                                        val raw = res.errorBody()?.string().orEmpty()
+                                                        val msg = runCatching {
+                                                            ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw).error
+                                                        }.getOrNull()
+                                                        error(msg ?: "Save failed (HTTP ${res.code()})")
+                                                    }
+                                                }
+                                                    .onSuccess {
+                                                        deviceStates.clear()
+                                                        deviceStates.addAll(cleaned)
+                                                        onMessage("Device association saved.")
+                                                        onReloadGate()
+                                                    }
+                                                    .onFailure { error = it.message ?: "Save failed" }
+                                                savingDevices = false
+                                            }
+                                        },
+                                    ) { Text(if (savingDevices) "Saving…" else "Save device association") }
+                                }
+                            }
+                        }
+                    }
+
                     BoardSection.Display, BoardSection.System -> {
                         if (activeSection == BoardSection.Display) {
                             item(key = "display-mode", contentType = "display_mode") {
@@ -1638,6 +1782,110 @@ fun BoardSettingsScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ToneOpenDigitDropdown(
+    label: String,
+    value: String,
+    enabled: Boolean,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val displayText = if (value.isBlank()) "Off" else value
+    ExposedDropdownMenuBox(
+        expanded = expanded && enabled,
+        onExpandedChange = { if (enabled) expanded = it },
+        modifier = modifier,
+    ) {
+        OutlinedTextField(
+            value = displayText,
+            onValueChange = {},
+            readOnly = true,
+            enabled = enabled,
+            singleLine = true,
+            label = { Text(label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && enabled) },
+            modifier = Modifier
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = enabled)
+                .fillMaxWidth(),
+        )
+        ExposedDropdownMenu(
+            expanded = expanded && enabled,
+            onDismissRequest = { expanded = false },
+        ) {
+            TONE_OPEN_DIGIT_OPTIONS.forEach { (stored, text) ->
+                DropdownMenuItem(
+                    text = { Text(text) },
+                    onClick = {
+                        onSelect(stored)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeviceAssociationRow(
+    index: Int,
+    row: DeviceRangeFormState,
+    enabled: Boolean,
+    onChange: (DeviceRangeFormState) -> Unit,
+    onRemove: () -> Unit,
+) {
+    BubbleCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StatusPill("#${index + 1}", tone = if (row.name.isNotBlank()) PillTone.Primary else PillTone.Neutral)
+            OutlinedTextField(
+                value = row.name,
+                onValueChange = { onChange(row.copy(name = it.take(12))) },
+                label = { Text("Device name") },
+                singleLine = true,
+                enabled = enabled,
+                modifier = Modifier.weight(1f),
+            )
+            if (enabled) {
+                IconButton(onClick = onRemove) {
+                    Icon(
+                        Icons.Rounded.Delete,
+                        contentDescription = "Remove device association #${index + 1}",
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedTextField(
+                value = row.from,
+                onValueChange = { onChange(row.copy(from = it.filter(Char::isDigit).take(5))) },
+                label = { Text("From") },
+                singleLine = true,
+                enabled = enabled,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+                value = row.to,
+                onValueChange = { onChange(row.copy(to = it.filter(Char::isDigit).take(5))) },
+                label = { Text("To") },
+                singleLine = true,
+                enabled = enabled,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }

@@ -1,4 +1,4 @@
-• Unified Gate Users in System Settings with Create & Edit User dialogs (role, email, phone, password reset, delete MFA, resend invite, portal removal)
-• Upgraded Resident editor (security level, hidden, cards, portal) & hold-to-select bulk actions
-• First Setup, Gate Picker User Settings & hold-to-leave, Account SSO identities & device approval code
-• Insights Daily Volume tab & unknown-card snapshots; Board Settings Elevators, Relays & Gate Settings
+• Fixed screen rotation triggering the fingerprint lock
+• Replaced Relay tone open fields (Momentary, Hold, Release, Hold 1 Hr) with 1–9 dropdowns
+• Moved Device Association under Board Settings
+• Resident portal user edits now show linked resident phone numbers, preserve portal binding on role changes, and prevent editing your own user from Gate Users

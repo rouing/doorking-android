@@ -35,6 +35,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
@@ -66,6 +67,7 @@ class AppContainer(
                     loader.diskCache?.clear()
                 }
             }
+            runCatching { onSessionCleared() }
         },
     )
     val authEvents = AuthEventBus()
@@ -141,6 +143,12 @@ class DoorkingApp : Application(), SingletonImageLoader.Factory, Configuration.P
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val imageLoaderInitialized = AtomicBoolean(false)
 
+    /** Process-scoped biometric unlock state so Activity recreation on screen rotation preserves unlock. */
+    val biometricUnlocked = MutableStateFlow(false)
+
+    @Volatile
+    var backgroundedAtMs: Long = 0L
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().build()
 
@@ -173,6 +181,8 @@ class DoorkingApp : Application(), SingletonImageLoader.Factory, Configuration.P
                 container = AppContainer(
                     context = this,
                     onSessionCleared = {
+                        biometricUnlocked.value = false
+                        backgroundedAtMs = 0L
                         appScope.launch {
                             FirebaseHelper.disablePushOptIn(this@DoorkingApp, container.sessionStorage)
                         }

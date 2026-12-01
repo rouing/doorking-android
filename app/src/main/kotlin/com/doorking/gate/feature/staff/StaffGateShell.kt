@@ -606,11 +606,13 @@ fun StaffGateShell(
                         readOnly = readOnly,
                         relayLabels = state.prefs.relayLabels,
                         tracker = state.prefs.tracker,
+                        prefs = state.prefs,
                         serverUrl = vm.serverUrl(),
                         okHttpClient = container.okHttpClient,
                         onDraftChange = { draftActions = it },
                         onMessage = ::showMessage,
                         onSavedToWorkingCopy = { vm.loadAll(initial = false) },
+                        onReloadGate = { vm.loadAll(initial = false) },
                     )
                     MoreSubScreen.SystemSettings -> SystemSettingsScreen(
                         gatePhone = gatePhone,
@@ -770,7 +772,7 @@ private fun StaffMoreTab(
                         onNavigate(MoreSubScreen.Schedules)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MoreListItem("Board Settings", "Relays, Facility codes, Holidays, Security Levels, Hold open, Display", Icons.Rounded.Tune) {
+                    MoreListItem("Board Settings", "Relays, Facility codes, Holidays, Security Levels, Hold open, Display, Device Assoc.", Icons.Rounded.Tune) {
                         onNavigate(MoreSubScreen.Board(BoardSection.Relays))
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
