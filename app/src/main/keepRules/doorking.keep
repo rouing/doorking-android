@@ -6,7 +6,8 @@
     public <init>();
 }
 
-# Glance ActionCallback public no-arg constructors (mandated by glance-appwidget-updates-and-memory)
--keepclassmembers class * implements androidx.glance.appwidget.action.ActionCallback {
+# Glance ActionCallback classes and public no-arg constructors (must use -keep so class names
+# remain unobfuscated across app updates and existing home-screen PendingIntents never hit ClassNotFoundException)
+-keep class * implements androidx.glance.appwidget.action.ActionCallback {
     public <init>();
 }

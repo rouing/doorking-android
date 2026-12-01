@@ -11,6 +11,7 @@ import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.state.updateAppWidgetState
+import androidx.glance.appwidget.updateAll
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
@@ -35,6 +36,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Receiver registered in `AndroidManifest.xml`; triggers an immediate WorkManager sync when the widget is updated or placed.
@@ -63,7 +65,9 @@ object GateWidgetUpdater {
     private const val PREFS_WIDGET_META = "doorking_widget_meta"
     private const val KEY_PREVIEWS_VERSION_CODE = "previews_version_code"
     private val previewsPublished = AtomicBoolean(false)
+    private val processStartMs = System.currentTimeMillis()
     internal val buzzInFlight = AtomicBoolean(false)
+    internal val lastQuickBuzzTapMs = AtomicLong(0L)
     private val syncDeferredDuringBuzz = AtomicBoolean(false)
 
     internal fun resolveSyncQueue(
@@ -253,7 +257,7 @@ object GateWidgetUpdater {
         }
         if (!snapshot.signedIn) {
             RelaySingleWidget.clearAll(context)
-            GateRelayTileManager.syncVisibleRelays(context, emptyList())
+            GateRelayTileManager.clearAll(context)
         } else if (snapshot.statusText != "Offline") {
             val tileConfigs = snapshot.relays.map { entry ->
                 GateRelayTileConfig(
@@ -264,7 +268,9 @@ object GateWidgetUpdater {
                     unitCode = snapshot.unitCode,
                 )
             }
-            GateRelayTileManager.syncVisibleRelays(context, tileConfigs)
+            if (tileConfigs.isNotEmpty()) {
+                GateRelayTileManager.syncVisibleRelays(context, tileConfigs)
+            }
             val cooldownUntilMs = if (!snapshot.canBuzz && snapshot.cooldownSeconds > 0) {
                 System.currentTimeMillis() + snapshot.cooldownSeconds * 1_000L
             } else {
@@ -274,6 +280,77 @@ object GateWidgetUpdater {
         }
         publishWidgetPreviewsOnce(context)
     }
+
+    /**
+     * Clears stuck `KEY_BUSY` flags and forces both Glance widget types to rebuild their
+     * RemoteViews and PendingIntents (used after `MY_PACKAGE_REPLACED` and on cold start).
+     */
+    suspend fun resetStuckBusyAndRefreshAll(
+        context: Context,
+        forceClearBusy: Boolean = false,
+    ) {
+        val appCtx = context.applicationContext
+        val manager = GlanceAppWidgetManager(appCtx)
+        val nowMs = System.currentTimeMillis()
+
+        runCatching {
+            val quickWidget = GateQuickWidget()
+            val canClearQuickBusy = forceClearBusy ||
+                (!buzzInFlight.get() && (nowMs - lastQuickBuzzTapMs.get()) >= QUICK_BUZZ_GRACE_MS)
+            if (canClearQuickBusy) {
+                val quickIds = runCatching {
+                    manager.getGlanceIds(GateQuickWidget::class.java)
+                }.onFailure { if (it is CancellationException) throw it }
+                    .getOrDefault(emptyList())
+                for (glanceId in quickIds) {
+                    runCatching {
+                        updateAppWidgetState(appCtx, glanceId) { prefs ->
+                            if (prefs[GateQuickWidget.KEY_BUSY] == true) {
+                                prefs[GateQuickWidget.KEY_BUSY] = false
+                                if (prefs[GateQuickWidget.KEY_STATUS_TEXT] == "Opening…") {
+                                    val signedIn = prefs[GateQuickWidget.KEY_SIGNED_IN] == true
+                                    prefs[GateQuickWidget.KEY_STATUS_TEXT] = if (signedIn) "Ready" else "Tap refresh"
+                                    prefs[GateQuickWidget.KEY_STATUS_TONE] = if (signedIn) {
+                                        GateWidgetSnapshot.TONE_SUCCESS
+                                    } else {
+                                        GateWidgetSnapshot.TONE_NEUTRAL
+                                    }
+                                }
+                            }
+                        }
+                    }.onFailure { if (it is CancellationException) throw it }
+                }
+            }
+            quickWidget.updateAll(appCtx)
+        }.onFailure { if (it is CancellationException) throw it }
+
+        runCatching {
+            val singleWidget = RelaySingleWidget()
+            val singleIds = runCatching {
+                manager.getGlanceIds(RelaySingleWidget::class.java)
+            }.onFailure { if (it is CancellationException) throw it }
+                .getOrDefault(emptyList())
+            for (glanceId in singleIds) {
+                runCatching {
+                    updateAppWidgetState(appCtx, glanceId) { prefs ->
+                        val busy = prefs[RelaySingleWidget.KEY_BUSY] == true
+                        val busySinceMs = prefs[RelaySingleWidget.KEY_BUSY_SINCE_MS] ?: 0L
+                        val isStale = forceClearBusy || busySinceMs <= 0L || busySinceMs < processStartMs
+                        if (busy && isStale) {
+                            prefs[RelaySingleWidget.KEY_BUSY] = false
+                            prefs[RelaySingleWidget.KEY_BUSY_SINCE_MS] = 0L
+                            if (prefs[RelaySingleWidget.KEY_STATUS] == "Opening…") {
+                                prefs[RelaySingleWidget.KEY_STATUS] = ""
+                            }
+                        }
+                    }
+                }.onFailure { if (it is CancellationException) throw it }
+            }
+            singleWidget.updateAll(appCtx)
+        }.onFailure { if (it is CancellationException) throw it }
+    }
+
+    internal const val QUICK_BUZZ_GRACE_MS = 15_000L
 
     private suspend fun publishWidgetPreviewsOnce(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
@@ -341,7 +418,10 @@ class SyncGateWidgetWorker(
         if (GateWidgetUpdater.shouldDeferSyncForBuzz()) return Result.success()
         val snapshot = GateWidgetRepository.fetchSnapshot(app.container.sessionStorage, app.container.api)
         if (GateWidgetUpdater.shouldDeferSyncForBuzz()) return Result.success()
-        GateWidgetUpdater.writeSnapshotToAll(applicationContext, snapshot)
+        GateWidgetUpdater.writeSnapshotToAll(
+            applicationContext,
+            if (snapshot.busy) snapshot else snapshot.copy(busy = false),
+        )
         val isCooldownFollowup = inputData.getBoolean(GateWidgetUpdater.DATA_COOLDOWN_FOLLOWUP, false)
         if (snapshot.cooldownSeconds > 0) {
             GateWidgetUpdater.enqueueSync(
@@ -545,6 +625,7 @@ class BuzzGateWidgetWorker(
                 }
             }
             GateWidgetUpdater.buzzInFlight.set(false)
+            GateWidgetUpdater.lastQuickBuzzTapMs.set(0L)
             if (GateWidgetUpdater.consumeDeferredSync()) {
                 GateWidgetUpdater.enqueueSync(applicationContext, ExistingWorkPolicy.KEEP)
             }
@@ -590,6 +671,7 @@ class BuzzGateWidgetAction : ActionCallback {
         }.onFailure { if (it is CancellationException) throw it }
         if (alreadyBusy) return
 
+        GateWidgetUpdater.lastQuickBuzzTapMs.set(System.currentTimeMillis())
         GateWidgetUpdater.enqueueBuzz(context, phone, relay, relayName, unitCode)
         runCatching {
             GateQuickWidget().update(context, glanceId)

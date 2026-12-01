@@ -31,6 +31,7 @@ import com.doorking.gate.tile.GateRelayTileManager
 import com.doorking.gate.wear.WearPhoneSyncHelper
 import com.doorking.gate.widget.GateWidgetSnapshot
 import com.doorking.gate.widget.GateWidgetUpdater
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -202,6 +203,17 @@ class DoorkingApp : Application(), SingletonImageLoader.Factory, Configuration.P
                     stored.crashlyticsEnabled,
                     syncToWatch = false,
                 )
+                runCatching {
+                    GateRelayTileManager.reconcileSavedSlots(this@DoorkingApp)
+                }.onFailure { if (it is CancellationException) throw it }
+                if (!stored.sessionToken.isNullOrBlank()) {
+                    runCatching {
+                        GateWidgetUpdater.resetStuckBusyAndRefreshAll(
+                            context = this@DoorkingApp,
+                            forceClearBusy = false,
+                        )
+                    }.onFailure { if (it is CancellationException) throw it }
+                }
             }
         } catch (t: Throwable) {
             FirebaseHelper.recordNonFatal(this, t)

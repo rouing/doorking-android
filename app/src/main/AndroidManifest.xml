@@ -249,6 +249,14 @@
             android:name=".widget.RelayWidgetPinCallbackReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".widget.AppUpdatedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <activity
             android:name=".widget.RelayWidgetConfigActivity"
             android:exported="true"
@@ -261,7 +269,7 @@
 
         <service
             android:name=".tile.GateRelayTile1Service"
-            android:enabled="false"
+            android:enabled="true"
             android:exported="true"
             android:icon="@drawable/ic_widget_lock"
             android:label="@string/qs_tile_gate_label"

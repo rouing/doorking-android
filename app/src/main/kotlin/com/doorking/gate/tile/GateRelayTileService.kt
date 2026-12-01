@@ -72,10 +72,67 @@ object GateRelayTileManager {
         loadSlotsBlocking(context).getOrNull(slotIndex)
     }
 
-    suspend fun syncVisibleRelays(context: Context, relays: List<GateRelayTileConfig>) {
+    internal data class TileSyncPlan(
+        val nextSlots: List<GateRelayTileConfig>,
+        val enabledBySlot: List<Boolean>,
+    )
+
+    internal fun computeSyncPlan(
+        relays: List<GateRelayTileConfig>,
+        allowClear: Boolean = false,
+    ): TileSyncPlan? {
+        val clamped = relays.take(MAX_SLOTS)
+        if (clamped.isEmpty() && !allowClear) return null
+        val enabledBySlot = List(MAX_SLOTS) { index ->
+            // Slot 0 stays enabled so Android SystemUI never hides/orphans an added tile across updates or sign-out.
+            index == 0 || index < clamped.size
+        }
+        return TileSyncPlan(
+            nextSlots = clamped,
+            enabledBySlot = enabledBySlot,
+        )
+    }
+
+    suspend fun reconcileSavedSlots(context: Context) {
         withContext(Dispatchers.IO) {
             val appCtx = context.applicationContext
-            val clamped = relays.take(MAX_SLOTS)
+            val saved = loadSlotsBlocking(appCtx)
+            val pm = runCatching { appCtx.packageManager }.getOrNull() ?: return@withContext
+            for (index in saved.indices) {
+                val component = ComponentName(appCtx, serviceClasses[index])
+                runCatching {
+                    if (pm.getComponentEnabledSetting(component) != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+                        pm.setComponentEnabledSetting(
+                            component,
+                            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                            PackageManager.DONT_KILL_APP,
+                        )
+                    }
+                }
+                runCatching { TileService.requestListeningState(appCtx, component) }
+            }
+            if (saved.isEmpty()) {
+                val slot0 = ComponentName(appCtx, serviceClasses[0])
+                val slot0State = runCatching { pm.getComponentEnabledSetting(slot0) }
+                    .getOrDefault(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+                if (slot0State != PackageManager.COMPONENT_ENABLED_STATE_DISABLED &&
+                    slot0State != PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER
+                ) {
+                    runCatching { TileService.requestListeningState(appCtx, slot0) }
+                }
+            }
+        }
+    }
+
+    suspend fun syncVisibleRelays(
+        context: Context,
+        relays: List<GateRelayTileConfig>,
+        allowClear: Boolean = false,
+    ) {
+        withContext(Dispatchers.IO) {
+            val plan = computeSyncPlan(relays, allowClear) ?: return@withContext
+            val appCtx = context.applicationContext
+            val clamped = plan.nextSlots
             val previousSlots = loadSlotsBlocking(appCtx)
             val encoded = ApiClientFactory.json.encodeToString(clamped)
             runCatching {
@@ -87,7 +144,7 @@ object GateRelayTileManager {
             val pm = runCatching { appCtx.packageManager }.getOrNull() ?: return@withContext
             for (index in 0 until MAX_SLOTS) {
                 val component = ComponentName(appCtx, serviceClasses[index])
-                val enabled = index < clamped.size
+                val enabled = plan.enabledBySlot[index]
                 val desiredState = if (enabled) {
                     PackageManager.COMPONENT_ENABLED_STATE_ENABLED
                 } else {
@@ -109,7 +166,7 @@ object GateRelayTileManager {
                     }
                 }.getOrDefault(false)
 
-                if (enabled && (stateChanged || prevSlot != nextSlot)) {
+                if (enabled && (stateChanged || prevSlot != nextSlot || allowClear)) {
                     runCatching { TileService.requestListeningState(appCtx, component) }
                 }
             }
@@ -117,7 +174,7 @@ object GateRelayTileManager {
     }
 
     suspend fun clearAll(context: Context) {
-        syncVisibleRelays(context, emptyList())
+        syncVisibleRelays(context, emptyList(), allowClear = true)
     }
 
     suspend fun requestAddTile(
@@ -140,6 +197,7 @@ object GateRelayTileManager {
                     )
                 }
             }
+            runCatching { TileService.requestListeningState(appCtx, component) }
             slot
         } ?: return false
         return runCatching {
@@ -152,6 +210,9 @@ object GateRelayTileManager {
                 icon,
                 ContextCompat.getMainExecutor(appCtx),
             ) { resultCode ->
+                if (resultCode == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) {
+                    runCatching { TileService.requestListeningState(appCtx, component) }
+                }
                 onResult?.invoke(resultCode)
             }
             true
@@ -183,8 +244,8 @@ abstract class BaseGateRelayTileService(private val slotIndex: Int) : TileServic
                 if (buzzJob?.isActive == true) return@withContext
                 val tile = qsTile ?: return@withContext
                 if (cfg == null) {
-                    tile.label = getString(R.string.qs_tile_gate_label)
-                    tile.subtitle = "Unavailable"
+                    tile.label = "DoorKing Gate"
+                    tile.subtitle = "Sign in to configure"
                     tile.icon = Icon.createWithResource(this@BaseGateRelayTileService, R.drawable.ic_widget_lock)
                     tile.state = Tile.STATE_UNAVAILABLE
                     tile.updateTile()

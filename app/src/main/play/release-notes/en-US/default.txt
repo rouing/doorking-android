@@ -1,4 +1,4 @@
-• Hide Reset to Gate when the working copy has no unsent edits or conflicts
-• Share Gate now accepts either username or email
-• Fixed Tracker relay lock persisting after disabling Tracker in Gate Configuration
-• Resident editor preserves email and Resident Portal toggle state before invite acceptance
+• Fixed home-screen widgets becoming unresponsive or stuck on the refresh icon after an app update
+• Automatically refresh home-screen widgets right after app updates
+• Fixed Quick Settings gate tiles disappearing after an update or showing "already added" when re-added
+• Saved Quick Settings gate tiles now stay enabled across updates and transient sync errors

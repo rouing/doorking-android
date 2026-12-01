@@ -1,11 +1,16 @@
 package com.doorking.gate.widget
 
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
 import androidx.work.ExistingWorkPolicy
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthEventBus
 import com.doorking.gate.core.network.DoorkingAuthInterceptor
 import com.doorking.gate.core.network.StepUpCoordinator
 import com.doorking.gate.fakes.FakeSessionStorage
+import com.doorking.gate.tile.GateRelayTileConfig
+import com.doorking.gate.tile.GateRelayTileManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
@@ -1007,5 +1012,80 @@ class GateWidgetRepositoryTest {
         assertEquals(2_000L, GateWidgetUpdater.computeCooldownStepDelayMs(6_000L, isInteractive = true))
         assertEquals(2_000L, GateWidgetUpdater.computeCooldownStepDelayMs(2_500L, isInteractive = true))
         assertEquals(1_200L, GateWidgetUpdater.computeCooldownStepDelayMs(1_200L, isInteractive = true))
+    }
+
+    @Test
+    fun gateRelayTileSyncPlanGuardsEmptySyncAndKeepsSlotZeroEnabledOnClear() {
+        // Transient empty relay list must not wipe saved slots or disable Quick Settings tiles
+        assertNull(GateRelayTileManager.computeSyncPlan(emptyList()))
+        assertNull(GateRelayTileManager.computeSyncPlan(emptyList(), allowClear = false))
+
+        // Explicit sign-out clearAll wipes saved slots but keeps Slot 0 enabled to prevent SystemUI orphaning
+        val clearPlan = GateRelayTileManager.computeSyncPlan(emptyList(), allowClear = true)
+        assertTrue(clearPlan != null)
+        assertTrue(clearPlan!!.nextSlots.isEmpty())
+        assertEquals(listOf(true, false, false, false), clearPlan.enabledBySlot)
+
+        // Two relays enable slots 0..1 and disable slots 2..3
+        val twoRelays = listOf(
+            GateRelayTileConfig("2145550100", "Oakridge", 0, "Main Gate", "101"),
+            GateRelayTileConfig("2145550100", "Oakridge", 1, "Walk Gate", "101"),
+        )
+        val twoPlan = GateRelayTileManager.computeSyncPlan(twoRelays)
+        assertEquals(twoRelays, twoPlan?.nextSlots)
+        assertEquals(listOf(true, true, false, false), twoPlan?.enabledBySlot)
+
+        // More than MAX_SLOTS relays clamps cleanly to MAX_SLOTS
+        val fiveRelays = (0..4).map { idx ->
+            GateRelayTileConfig("2145550100", "Oakridge", idx, "Gate $idx", "101")
+        }
+        val clampedPlan = GateRelayTileManager.computeSyncPlan(fiveRelays)
+        assertEquals(GateRelayTileManager.MAX_SLOTS, clampedPlan?.nextSlots?.size)
+        assertEquals(listOf(true, true, true, true), clampedPlan?.enabledBySlot)
+    }
+
+    @Test
+    fun syncVisibleRelaysNoOpsOnEmptyListWhenAllowClearIsFalse() = runBlocking {
+        val failingContext = object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context {
+                throw AssertionError("Transient empty sync must not touch SharedPreferences or PackageManager")
+            }
+        }
+        GateRelayTileManager.syncVisibleRelays(failingContext, emptyList())
+    }
+
+    @Test
+    fun appUpdatedReceiverIgnoresNonPackageReplacedIntents() {
+        assertTrue(AppUpdatedReceiver.isPackageReplacedAction(Intent.ACTION_MY_PACKAGE_REPLACED))
+        assertFalse(AppUpdatedReceiver.isPackageReplacedAction(null))
+        assertFalse(AppUpdatedReceiver.isPackageReplacedAction(""))
+        assertFalse(AppUpdatedReceiver.isPackageReplacedAction(Intent.ACTION_BOOT_COMPLETED))
+        assertFalse(AppUpdatedReceiver.isPackageReplacedAction(Intent.ACTION_PACKAGE_REPLACED))
+
+        val failingContext = object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context {
+                throw AssertionError("AppUpdatedReceiver must ignore non-MY_PACKAGE_REPLACED intents")
+            }
+        }
+        val receiver = AppUpdatedReceiver()
+        receiver.onReceive(failingContext, null)
+        receiver.onReceive(
+            failingContext,
+            object : Intent() {
+                override fun getAction(): String? = null
+            },
+        )
+        receiver.onReceive(
+            failingContext,
+            object : Intent() {
+                override fun getAction(): String = Intent.ACTION_BOOT_COMPLETED
+            },
+        )
+        receiver.onReceive(
+            failingContext,
+            object : Intent() {
+                override fun getAction(): String = Intent.ACTION_PACKAGE_REPLACED
+            },
+        )
     }
 }
