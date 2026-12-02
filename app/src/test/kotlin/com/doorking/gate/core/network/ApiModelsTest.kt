@@ -255,4 +255,109 @@ class ApiModelsTest {
             .toByteArray(Charsets.UTF_8)
         assertNull(WearSyncProtocol.decodeSyncPayload(blankToken))
     }
+
+    @Test
+    fun roundTripsAlertChannelPrefAndMeReplyAlertPrefs() {
+        val pref = AlertChannelPref(email = true, push = false)
+        val encodedPref = json.encodeToString(AlertChannelPref.serializer(), pref)
+        val decodedPref = json.decodeFromString(AlertChannelPref.serializer(), encodedPref)
+        assertEquals(pref, decodedPref)
+
+        val me = MeReply(
+            username = "admin",
+            email = "admin@example.com",
+            notifyAccess = true,
+            notifyAlerts = true,
+            alertPrefs = mapOf(
+                "gateFailures" to AlertChannelPref(email = true, push = true),
+                "repeatedDenied" to AlertChannelPref(email = false, push = true),
+            ),
+        )
+        val encodedMe = json.encodeToString(MeProfileDto.serializer(), me)
+        val decodedMe = json.decodeFromString(MeProfileDto.serializer(), encodedMe)
+        assertEquals(2, decodedMe.alertPrefs?.size)
+        assertEquals(AlertChannelPref(email = true, push = true), decodedMe.alertPrefs?.get("gateFailures"))
+        assertEquals(AlertChannelPref(email = false, push = true), decodedMe.alertPrefs?.get("repeatedDenied"))
+
+        val resolved = resolveAlertPrefs(decodedMe.alertPrefs, notifyAlertsFallback = false)
+        assertEquals(ALERT_CATEGORY_META.size, resolved.size)
+        assertEquals(AlertChannelPref(email = true, push = true), resolved["gateFailures"])
+        assertEquals(AlertChannelPref(email = false, push = true), resolved["repeatedDenied"])
+        assertEquals(AlertChannelPref(email = false, push = false), resolved["adminAudit"])
+
+        val updateReq = UpdateMeRequest(alertPrefs = resolved)
+        val encodedReq = json.encodeToString(UpdateMeRequest.serializer(), updateReq)
+        val decodedReq = json.decodeFromString(UpdateMeRequest.serializer(), encodedReq)
+        assertEquals(resolved, decodedReq.alertPrefs)
+    }
+
+    @Test
+    fun roundTripsGateAlertSettingsAndGatePrefs() {
+        val alerts = GateAlertSettings(
+            extraRecipients = listOf(
+                AlertExtraRecipient(
+                    email = "manager@example.com",
+                    label = "Property Manager",
+                    categories = listOf("gateFailures", "repeatedDenied"),
+                ),
+            ),
+            repeatedDenied = RepeatedDeniedRule(
+                enabled = true,
+                threshold = 5,
+                windowMinutes = 15,
+            ),
+        )
+        val encodedAlerts = json.encodeToString(GateAlertSettings.serializer(), alerts)
+        val decodedAlerts = json.decodeFromString(GateAlertSettings.serializer(), encodedAlerts)
+        assertEquals(alerts, decodedAlerts)
+
+        val prefs = GatePrefsDto(alerts = alerts)
+        val encodedPrefs = json.encodeToString(GatePrefsDto.serializer(), prefs)
+        val decodedPrefs = json.decodeFromString(GatePrefsDto.serializer(), encodedPrefs)
+        assertEquals(alerts, decodedPrefs.alerts)
+    }
+
+    @Test
+    fun roundTripsGateEmailsReplyAndTestAlertDtos() {
+        val reply = GateEmailsReply(
+            emailEnabled = true,
+            emails = listOf(
+                OutboxEmailInfo(
+                    id = 42L,
+                    to = "manager@example.com",
+                    subject = "Gate pull failed",
+                    kind = "alert",
+                    category = "gateFailures",
+                    status = "sent",
+                    attempts = 1,
+                    error = null,
+                    createdAt = "2026-12-02T12:00:00Z",
+                    sentAt = "2026-12-02T12:00:02Z",
+                ),
+                OutboxEmailInfo(
+                    id = 43L,
+                    to = "board@example.com",
+                    subject = "Repeated denied entry codes",
+                    kind = "alert",
+                    category = "repeatedDenied",
+                    status = "failed",
+                    attempts = 3,
+                    error = "SMTP timeout",
+                    createdAt = "2026-12-02T12:05:00Z",
+                    sentAt = null,
+                ),
+            ),
+        )
+        val encodedReply = json.encodeToString(GateEmailsReply.serializer(), reply)
+        val decodedReply = json.decodeFromString(GateEmailsReply.serializer(), encodedReply)
+        assertEquals(reply, decodedReply)
+
+        val testReq = TestAlertRequest(category = "repeatedDenied")
+        val encodedReq = json.encodeToString(TestAlertRequest.serializer(), testReq)
+        assertEquals(testReq, json.decodeFromString(TestAlertRequest.serializer(), encodedReq))
+
+        val testReply = TestAlertReply(ok = true, emailed = 2, pushed = 3)
+        val encodedTestReply = json.encodeToString(TestAlertReply.serializer(), testReply)
+        assertEquals(testReply, json.decodeFromString(TestAlertReply.serializer(), encodedTestReply))
+    }
 }

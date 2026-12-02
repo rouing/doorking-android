@@ -2,6 +2,7 @@ package com.doorking.gate.feature.admin
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -17,12 +19,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -44,12 +49,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import com.doorking.gate.core.network.ALERT_CATEGORY_META
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.HistoryEventDto
 import com.doorking.gate.core.network.HistoryReply
 import com.doorking.gate.core.network.LoginAuditEntryDto
+import com.doorking.gate.core.network.OutboxEmailInfo
 import com.doorking.gate.core.network.PullArchiveDiffReply
 import com.doorking.gate.core.network.PullArchiveEntryDto
 import com.doorking.gate.core.ui.components.BubbleCard
@@ -77,6 +84,16 @@ private val ACTION_LABELS = mapOf(
     "note" to "Note",
 )
 
+private val EMAIL_CATEGORY_LABELS = ALERT_CATEGORY_META.associate { it.key to it.label }
+
+private fun emailStatusDisplay(status: String): Pair<String, PillTone> = when (status.lowercase()) {
+    "sent" -> "Sent" to PillTone.Success
+    "queued", "pending" -> "Queued" to PillTone.Neutral
+    "retrying", "retry" -> "Retrying" to PillTone.Warning
+    "failed", "error" -> "Failed" to PillTone.Error
+    else -> status.replaceFirstChar(Char::uppercase) to PillTone.Neutral
+}
+
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(
@@ -96,11 +113,34 @@ fun HistoryScreen(
     var expandedEventId by remember { mutableStateOf<String?>(null) }
     var pullsExpanded by remember { mutableStateOf(false) }
     var loginAuditExpanded by remember { mutableStateOf(false) }
+    var emailsExpanded by remember(gatePhone) { mutableStateOf(false) }
+    var emailsLoading by remember(gatePhone) { mutableStateOf(false) }
+    var emailsLoaded by remember(gatePhone) { mutableStateOf(false) }
+    var emailsError by remember(gatePhone) { mutableStateOf<String?>(null) }
+    var emailEnabled by remember(gatePhone) { mutableStateOf(true) }
+    var gateEmails by remember(gatePhone) { mutableStateOf<List<OutboxEmailInfo>>(emptyList()) }
     var revertTarget by remember { mutableStateOf<HistoryEventDto?>(null) }
     var diffView by remember { mutableStateOf<PullArchiveDiffReply?>(null) }
     var restoreTarget by remember { mutableStateOf<PullArchiveEntryDto?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+
+    suspend fun loadEmails() {
+        emailsLoading = true
+        emailsError = null
+        runCatching { api.getGateEmails(gatePhone) }
+            .onSuccess { reply ->
+                emailEnabled = reply.emailEnabled
+                gateEmails = reply.emails
+                emailsLoaded = true
+                emailsLoading = false
+            }
+            .onFailure { err ->
+                if (err is CancellationException) throw err
+                emailsError = ApiClientFactory.parseErrorMessage(err)
+                emailsLoading = false
+            }
+    }
 
     suspend fun load(initial: Boolean = false) {
         if (initial) loading = true else refreshing = true
@@ -249,7 +289,14 @@ fun HistoryScreen(
 
     PullToRefreshBox(
         isRefreshing = refreshing,
-        onRefresh = { scope.launch { load(initial = false) } },
+        onRefresh = {
+            scope.launch {
+                load(initial = false)
+                if (isAdmin && (emailsExpanded || emailsLoaded)) {
+                    loadEmails()
+                }
+            }
+        },
         modifier = Modifier.fillMaxSize(),
     ) {
         LazyColumn(
@@ -376,6 +423,151 @@ fun HistoryScreen(
                         }
                     }
                 }
+
+                item(key = "email-log-header", contentType = "section_header") {
+                    val title = if (emailsLoaded) {
+                        "Email delivery log (${gateEmails.size})"
+                    } else {
+                        "Email delivery log"
+                    }
+                    HistorySectionHeader(
+                        title = title,
+                        expanded = emailsExpanded,
+                        onToggle = {
+                            val next = !emailsExpanded
+                            emailsExpanded = next
+                            if (next && !emailsLoaded && !emailsLoading) {
+                                scope.launch { loadEmails() }
+                            }
+                        },
+                        trailingAction = if (emailsExpanded) {
+                            {
+                                IconButton(
+                                    enabled = !emailsLoading,
+                                    onClick = { scope.launch { loadEmails() } },
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = "Refresh email delivery log",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                    )
+                }
+                if (emailsExpanded) {
+                    when {
+                        emailsLoading && !emailsLoaded -> {
+                            item(key = "email-log-loading", contentType = "loading") {
+                                BubbleCard(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    modifier = Modifier.padding(start = 8.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                                    }
+                                }
+                            }
+                        }
+                        emailsError != null -> {
+                            item(key = "email-log-error", contentType = "error") {
+                                ErrorBanner(
+                                    message = emailsError!!,
+                                    onRetry = { scope.launch { loadEmails() } },
+                                    modifier = Modifier.padding(start = 8.dp),
+                                )
+                            }
+                        }
+                        gateEmails.isEmpty() -> {
+                            item(key = "email-log-empty", contentType = "empty") {
+                                BubbleCard(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    modifier = Modifier.padding(start = 8.dp),
+                                ) {
+                                    Text(
+                                        text = if (!emailEnabled) {
+                                            "Email delivery is not enabled on this server."
+                                        } else {
+                                            "No gate emails logged yet."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                        else -> {
+                            items(
+                                items = gateEmails,
+                                key = { "email-${it.id}" },
+                                contentType = { "email_delivery_row" },
+                            ) { email ->
+                                val (statusLabel, statusTone) = remember(email.status) { emailStatusDisplay(email.status) }
+                                val timestampText = remember(email.sentAt, email.createdAt) {
+                                    formatLocalDateTime(email.sentAt ?: email.createdAt)
+                                }
+                                val categoryLabel = remember(email.category, email.kind) {
+                                    email.category
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?.let { EMAIL_CATEGORY_LABELS[it] ?: it }
+                                        ?: email.kind.replaceFirstChar(Char::uppercase)
+                                }
+                                BubbleCard(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    modifier = Modifier.padding(start = 8.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = email.subject.ifBlank { categoryLabel },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        StatusPill(statusLabel, tone = statusTone)
+                                    }
+                                    Text(
+                                        text = "To: ${email.to}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        StatusPill(categoryLabel, tone = PillTone.Primary)
+                                        if (timestampText.isNotBlank()) {
+                                            StatusPill(timestampText, tone = PillTone.Neutral)
+                                        }
+                                        if (email.attempts > 1) {
+                                            StatusPill("${email.attempts} attempts", tone = PillTone.Neutral)
+                                        }
+                                    }
+                                    val emailErr = email.error
+                                    if (!emailErr.isNullOrBlank()) {
+                                        Text(
+                                            text = emailErr,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             if (visibleEvents.isEmpty()) {
@@ -483,6 +675,7 @@ private fun HistorySectionHeader(
     title: String,
     expanded: Boolean,
     onToggle: () -> Unit,
+    trailingAction: (@Composable () -> Unit)? = null,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -501,7 +694,7 @@ private fun HistorySectionHeader(
                     stateDescription = if (expanded) "Expanded" else "Collapsed"
                 }
                 .padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -509,6 +702,9 @@ private fun HistorySectionHeader(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
             )
+            if (trailingAction != null) {
+                trailingAction()
+            }
             Icon(
                 imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                 contentDescription = null,

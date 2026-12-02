@@ -1,4 +1,3 @@
-• Fixed home-screen widgets becoming unresponsive or stuck on the refresh icon after an app update
-• Automatically refresh home-screen widgets right after app updates
-• Fixed Quick Settings gate tiles disappearing after an update or showing "already added" when re-added
-• Saved Quick Settings gate tiles now stay enabled across updates and transient sync errors
+• Per-category Email & Push alert toggles in Account Settings
+• Per-gate Email & Gate Alerts in System Settings: extra email recipients, repeated denied entry code alerts, admin audit alerts, and Send test alert
+• Collapsible Email Delivery Log in History showing sent, queued, and failed gate emails

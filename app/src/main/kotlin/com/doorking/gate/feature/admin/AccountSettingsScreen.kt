@@ -48,6 +48,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -72,9 +73,12 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.doorking.gate.BuildConfig
 import com.doorking.gate.core.auth.BiometricKeyManager
@@ -83,7 +87,9 @@ import com.doorking.gate.core.auth.PasskeyAuthenticator
 import com.doorking.gate.core.auth.PasskeyResult
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.auth.ThemeMode
+import com.doorking.gate.core.network.ALERT_CATEGORY_META
 import com.doorking.gate.core.network.AiClientSessionDto
+import com.doorking.gate.core.network.AlertChannelPref
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BiometricKeyInfoDto
@@ -97,7 +103,9 @@ import com.doorking.gate.core.network.PasskeyInfoDto
 import com.doorking.gate.core.network.PasskeyRegistrationRequest
 import com.doorking.gate.core.network.RegisterFcmRequest
 import com.doorking.gate.core.network.SsoIdentityDto
+import com.doorking.gate.core.network.UpdateMeRequest
 import com.doorking.gate.core.network.WebPushSubDto
+import com.doorking.gate.core.network.resolveAlertPrefs
 import com.doorking.gate.core.push.FirebaseHelper
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
@@ -203,7 +211,7 @@ fun AccountSettingsScreen(
     var addingPasskey by remember { mutableStateOf(false) }
 
     var notifyAccess by remember { mutableStateOf(true) }
-    var notifyAlerts by remember { mutableStateOf(true) }
+    var alertPrefs by remember { mutableStateOf(resolveAlertPrefs(null, true)) }
     var profileSyncVersion by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -290,7 +298,7 @@ fun AccountSettingsScreen(
                 aiClients = bundle.aiClients
                 ssoIdentities = bundle.ssoIdentities
                 notifyAccess = bundle.me.notifyAccess
-                notifyAlerts = bundle.me.notifyAlerts
+                alertPrefs = resolveAlertPrefs(bundle.me.alertPrefs, bundle.me.notifyAlerts)
                 profileSyncVersion++
                 loading = false
                 refreshing = false
@@ -375,8 +383,33 @@ fun AccountSettingsScreen(
             }
                 .onSuccess { onMessage("Notification preference saved.") }
                 .onFailure { err ->
+                    if (err is CancellationException) throw err
                     rollback()
                     error = err.message ?: "Could not save preference"
+                }
+        }
+    }
+
+    fun persistAlertPrefs(
+        next: Map<String, AlertChannelPref>,
+        prev: Map<String, AlertChannelPref>,
+    ) {
+        scope.launch {
+            runCatching {
+                val res = api.updateMe(UpdateMeRequest(alertPrefs = next))
+                if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Could not save alert preferences"))
+                res.body()
+            }
+                .onSuccess { updated ->
+                    if (updated != null) {
+                        alertPrefs = resolveAlertPrefs(updated.alertPrefs, updated.notifyAlerts)
+                    }
+                    onMessage("Alert preferences saved.")
+                }
+                .onFailure { err ->
+                    if (err is CancellationException) throw err
+                    alertPrefs = prev
+                    error = err.message ?: "Could not save alert preferences"
                 }
         }
     }
@@ -858,9 +891,12 @@ fun AccountSettingsScreen(
             }
 
             item(key = "notifications", contentType = "notifications") {
-                SectionCard(title = "Email notifications", tonal = true) {
+                SectionCard(
+                    title = if (residentMode) "Email notifications" else "Notifications",
+                    tonal = true,
+                ) {
                     Text(
-                        text = "Sent to your confirmed email. Security emails (password or passkey changes) are always sent.",
+                        text = "Emails go to your confirmed address; push goes to your registered devices. Security emails (password or passkey changes) are always sent.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -888,29 +924,15 @@ fun AccountSettingsScreen(
                         Switch(checked = notifyAccess, onCheckedChange = null)
                     }
                     if (!residentMode) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .toggleable(
-                                    value = notifyAlerts,
-                                    role = Role.Switch,
-                                    onValueChange = { next ->
-                                        val prev = notifyAlerts
-                                        notifyAlerts = next
-                                        persistToggle("notifyAlerts", next) { notifyAlerts = prev }
-                                    },
-                                )
-                                .padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "Gate alert notifications",
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Switch(checked = notifyAlerts, onCheckedChange = null)
-                        }
+                        GateAlertPrefsSection(
+                            alertPrefs = alertPrefs,
+                            onChange = { categoryKey, nextPref ->
+                                val prev = alertPrefs
+                                val next = prev.toMutableMap().apply { put(categoryKey, nextPref) }
+                                alertPrefs = next
+                                persistAlertPrefs(next, prev)
+                            },
+                        )
                     }
                 }
             }
@@ -2068,5 +2090,79 @@ private fun AccountPasswordSection(
                 }
             },
         ) { Text("Update password") }
+    }
+}
+
+@Composable
+private fun GateAlertPrefsSection(
+    alertPrefs: Map<String, AlertChannelPref>,
+    onChange: (categoryKey: String, next: AlertChannelPref) -> Unit,
+) {
+    HorizontalDivider()
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Gate alerts",
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = "Email",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.width(56.dp),
+        )
+        Text(
+            text = "Push",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.width(56.dp),
+        )
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ALERT_CATEGORY_META.forEach { meta ->
+            val pref = alertPrefs[meta.key] ?: AlertChannelPref()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = meta.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        text = meta.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = pref.email,
+                    onCheckedChange = { onChange(meta.key, pref.copy(email = it)) },
+                    modifier = Modifier
+                        .width(56.dp)
+                        .semantics { contentDescription = "${meta.label} email alerts" },
+                )
+                Switch(
+                    checked = pref.push,
+                    onCheckedChange = { onChange(meta.key, pref.copy(push = it)) },
+                    modifier = Modifier
+                        .width(56.dp)
+                        .semantics { contentDescription = "${meta.label} push alerts" },
+                )
+            }
+        }
     }
 }

@@ -85,6 +85,7 @@ data class SessionResponse(
     val dark: Boolean = false,
     val notifyAccess: Boolean = true,
     val notifyAlerts: Boolean = true,
+    val alertPrefs: Map<String, AlertChannelPref>? = null,
     val emailEnabled: Boolean = false,
     val mustChangePassword: Boolean = false,
     val sso: List<SsoProviderInfo> = emptyList(),
@@ -571,7 +572,10 @@ data class GatePrefsDto(
     val adminPhone: String = "",
     val requireStrongAdmin: Boolean = false,
     val residentPortal: ResidentPortalPrefsDto? = null,
+    val alerts: GateAlertSettings? = null,
 )
+
+typealias GatePrefs = GatePrefsDto
 
 @Serializable
 data class CameraChannelDto(
@@ -1014,12 +1018,15 @@ data class MeProfileDto(
     val dark: Boolean = false,
     val notifyAccess: Boolean = true,
     val notifyAlerts: Boolean = true,
+    val alertPrefs: Map<String, AlertChannelPref>? = null,
     val hiddenRelays: Map<String, List<Int>> = emptyMap(),
     val portalRelays: List<PortalGateRelaysDto> = emptyList(),
     val warning: String? = null,
     val linkedUnits: List<LinkedUnitPhoneDto> = emptyList(),
     val gatePhoneSync: GatePhoneSyncDto? = null,
 )
+
+typealias MeReply = MeProfileDto
 
 @Serializable
 data class PasskeyInfoDto(
@@ -1294,4 +1301,116 @@ data class PasskeyApprovalCodeReply(
     val code: String,
     val expiresIn: Int = 300,
     val expiresAt: String? = null,
+)
+
+// --- Customizable Email & Push Alerts ---
+
+data class AlertCategoryMeta(
+    val key: String,
+    val label: String,
+    val description: String,
+)
+
+val ALERT_CATEGORY_META: List<AlertCategoryMeta> = listOf(
+    AlertCategoryMeta(
+        key = "gateFailures",
+        label = "Gate & schedule failures",
+        description = "Failed pulls, sends, or scheduled transfers",
+    ),
+    AlertCategoryMeta(
+        key = "suspiciousReports",
+        label = "Suspicious activity reports",
+        description = "Resident-flagged gate activity",
+    ),
+    AlertCategoryMeta(
+        key = "residentRequests",
+        label = "Resident requests",
+        description = "New self-service requests awaiting review",
+    ),
+    AlertCategoryMeta(
+        key = "residentChanges",
+        label = "Resident self-service changes",
+        description = "Code rerolls, directory visibility, or phone updates",
+    ),
+    AlertCategoryMeta(
+        key = "repeatedDenied",
+        label = "Repeated denied entry codes",
+        description = "Multiple denied keypad codes within the rule window",
+    ),
+    AlertCategoryMeta(
+        key = "adminAudit",
+        label = "Admin audit changes",
+        description = "Gate settings, users, API keys, or webhook edits",
+    ),
+)
+
+@Serializable
+data class AlertChannelPref(
+    val email: Boolean = true,
+    val push: Boolean = true,
+)
+
+fun resolveAlertPrefs(
+    alertPrefs: Map<String, AlertChannelPref>?,
+    notifyAlertsFallback: Boolean = true,
+): Map<String, AlertChannelPref> =
+    ALERT_CATEGORY_META.associate { meta ->
+        meta.key to (alertPrefs?.get(meta.key) ?: AlertChannelPref(email = notifyAlertsFallback, push = notifyAlertsFallback))
+    }
+
+@Serializable
+data class UpdateMeRequest(
+    val alertPrefs: Map<String, AlertChannelPref>? = null,
+)
+
+@Serializable
+data class AlertExtraRecipient(
+    val email: String,
+    val label: String? = null,
+    val categories: List<String> = emptyList(),
+)
+
+@Serializable
+data class RepeatedDeniedRule(
+    val enabled: Boolean = true,
+    val threshold: Int = 3,
+    val windowMinutes: Int = 10,
+)
+
+@Serializable
+data class GateAlertSettings(
+    val extraRecipients: List<AlertExtraRecipient> = emptyList(),
+    val repeatedDenied: RepeatedDeniedRule = RepeatedDeniedRule(),
+)
+
+@Serializable
+data class OutboxEmailInfo(
+    val id: Long,
+    val to: String,
+    val subject: String,
+    val kind: String,
+    val category: String? = null,
+    val status: String,
+    val attempts: Int = 0,
+    val error: String? = null,
+    val createdAt: String,
+    val sentAt: String? = null,
+)
+
+@Serializable
+data class GateEmailsReply(
+    val emailEnabled: Boolean = true,
+    val emails: List<OutboxEmailInfo> = emptyList(),
+)
+
+@Serializable
+data class TestAlertRequest(
+    val category: String = "gateFailures",
+)
+
+@Serializable
+data class TestAlertReply(
+    val ok: Boolean = true,
+    val emailed: Int = 0,
+    val pushed: Int = 0,
 )

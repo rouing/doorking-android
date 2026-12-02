@@ -46,6 +46,9 @@ interface DoorkingApi {
     @PUT("api/me")
     suspend fun updateMe(@Body body: JsonObject): Response<MeProfileDto>
 
+    @PUT("api/me")
+    suspend fun updateMe(@Body body: UpdateMeRequest): Response<MeProfileDto>
+
     @POST("api/me/email/resend")
     suspend fun resendEmailVerification(@Body body: JsonObject = JsonObject(emptyMap())): Response<OkResponse>
 
@@ -490,6 +493,18 @@ interface DoorkingApi {
 
     @GET("api/gates/{phone}/login-audit")
     suspend fun getLoginAudit(@Path("phone") phone: String): LoginAuditReply
+
+    @GET("api/gates/{phone}/emails")
+    suspend fun getGateEmails(
+        @Path("phone") phone: String,
+        @Query("limit") limit: Int = 50,
+    ): GateEmailsReply
+
+    @POST("api/gates/{phone}/alerts/test")
+    suspend fun sendTestGateAlert(
+        @Path("phone") phone: String,
+        @Body body: TestAlertRequest = TestAlertRequest(),
+    ): TestAlertReply
 
     @GET("api/gates/{phone}/suspicious-reports")
     suspend fun getSuspiciousReports(@Path("phone") phone: String): SuspiciousReportsReply
