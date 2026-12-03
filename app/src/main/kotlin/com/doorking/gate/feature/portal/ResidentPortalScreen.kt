@@ -107,6 +107,7 @@ import com.doorking.gate.core.network.TransactionRowDto
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
+import com.doorking.gate.core.ui.components.GateBrandTitle
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.SectionCard
 import com.doorking.gate.core.ui.components.StatusPill
@@ -207,8 +208,17 @@ fun ResidentPortalScreen(
                 scrollBehavior = scrollBehavior,
                 title = {
                     Column {
-                        Text(state.me?.gate?.siteName?.ifBlank { "Resident Portal" } ?: "Resident Portal")
-                        state.me?.unit?.let { unit ->
+                        val portalMe = state.me
+                        GateBrandTitle(
+                            siteName = portalMe?.gate?.siteName?.ifBlank { "Resident Portal" } ?: "Resident Portal",
+                            serverUrl = container.sessionStorage.currentServerUrl(),
+                            logoUrl = portalMe?.effectiveLogoUrl,
+                            logoMode = portalMe?.effectiveLogoMode ?: "with_name",
+                            maxHeight = 30.dp,
+                            maxWidth = 150.dp,
+                            textStyle = MaterialTheme.typography.titleLarge,
+                        )
+                        portalMe?.unit?.let { unit ->
                             Text(
                                 text = "Unit ${unit.directoryCode} · ${unit.name}",
                                 style = MaterialTheme.typography.labelMedium,

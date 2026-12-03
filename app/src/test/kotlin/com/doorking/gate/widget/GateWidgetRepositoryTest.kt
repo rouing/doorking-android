@@ -66,6 +66,17 @@ class GateWidgetRepositoryTest {
     }
 
     @Test
+    fun returnsSignedOutSnapshotWithoutNetworkWhenServerUrlBlank() = runBlocking {
+        val storage = FakeSessionStorage(initialServerUrl = "", initialToken = "dks_${"1".repeat(64)}")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "")
+
+        val snap = GateWidgetRepository.fetchSnapshot(storage, api)
+        assertFalse(snap.signedIn)
+        assertFalse(snap.canBuzz)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
     fun resolvesResidentReadySnapshotAndBuzzesGate() = runBlocking {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {

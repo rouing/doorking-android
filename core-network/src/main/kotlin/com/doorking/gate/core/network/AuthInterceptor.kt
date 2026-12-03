@@ -17,12 +17,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.Call
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
+
+class ServerNotConfiguredException : IOException("DoorKing server URL is not configured")
 
 sealed interface AuthEvent {
     data object SessionExpired : AuthEvent
@@ -81,7 +84,20 @@ class DoorkingAuthInterceptor(
         val explicitUrl = original.header(HEADER_EXPLICIT_URL) == "1"
         val noInteractiveStepUp = original.header(HEADER_NO_INTERACTIVE_STEP_UP) == "1"
 
-        val rewritten = if (explicitUrl) original else rewriteUrl(original)
+        val rewritten = if (explicitUrl) {
+            if (original.url.host.equals(UNCONFIGURED_HOST, ignoreCase = true)) {
+                throw ServerNotConfiguredException()
+            }
+            original
+        } else {
+            val configuredRaw = sessionStorage.currentServerUrl().trim()
+            val configured = configuredRaw.takeIf { it.isNotEmpty() }?.toHttpUrlOrNull()
+                ?: throw ServerNotConfiguredException()
+            if (configured.host.equals(UNCONFIGURED_HOST, ignoreCase = true)) {
+                throw ServerNotConfiguredException()
+            }
+            rewriteUrl(original, configured)
+        }
         val path = rewritten.url.encodedPath
         val method = rewritten.method
         val unauthenticated = isUnauthenticatedRequest(method, path)
@@ -104,7 +120,9 @@ class DoorkingAuthInterceptor(
             !unauthenticated &&
             originMatches
 
-        if (shouldAttachBearer) {
+        if (unauthenticated) {
+            builder.removeHeader("Authorization")
+        } else if (shouldAttachBearer) {
             builder.header("Authorization", "Bearer $token")
         }
         if (path in BEARER_ISSUE_PATHS && method.equals("POST", ignoreCase = true)) {
@@ -206,8 +224,7 @@ class DoorkingAuthInterceptor(
         }
     }
 
-    private fun rewriteUrl(request: okhttp3.Request): okhttp3.Request {
-        val configured = sessionStorage.currentServerUrl().toHttpUrlOrNull() ?: return request
+    private fun rewriteUrl(request: okhttp3.Request, configured: HttpUrl): okhttp3.Request {
         val old = request.url
         if (old.scheme == configured.scheme && old.host == configured.host && old.port == configured.port) {
             return request
@@ -232,14 +249,17 @@ class DoorkingAuthInterceptor(
     companion object {
         const val HEADER_NO_INTERACTIVE_STEP_UP = "X-Doorking-No-Interactive-StepUp"
         const val HEADER_EXPLICIT_URL = "X-Doorking-Explicit-Url"
+        private const val UNCONFIGURED_HOST = "unconfigured.invalid"
         private const val MAX_ERROR_PEEK_BYTES = 16_384L
         private const val STEP_UP_CANCEL_POLL_MS = 50L
 
         private val UNAUTHENTICATED_PATHS = setOf(
+            "/api/auth/lookup",
             "/api/invite/check",
             "/api/invite",
             "/api/password-reset/request",
             "/api/server-info",
+            "/api/sso/discover",
             "/api/sso/start",
             "/api/sso/native-exchange",
             "/api/sso/google-nonce",
@@ -280,6 +300,7 @@ class DoorkingAuthInterceptor(
                 p.contains("/cameras/live") -> TAG_LIVE_CAMERA
 
                 p.startsWith("/api/session") ||
+                    p.startsWith("/api/auth/") ||
                     p.startsWith("/api/me") ||
                     p.startsWith("/api/passkey") ||
                     p.startsWith("/api/sso") ||
@@ -290,7 +311,8 @@ class DoorkingAuthInterceptor(
 
                 p.startsWith("/api/portal/") -> TAG_PORTAL
 
-                p.contains("/cameras") ||
+                p.startsWith("/api/branding/") ||
+                    p.contains("/cameras") ||
                     p.contains("/snapshots") ||
                     p.contains("/media/") ||
                     p.endsWith(".jpg") ||
@@ -298,6 +320,9 @@ class DoorkingAuthInterceptor(
                     p.endsWith(".mp4") -> TAG_MEDIA
 
                 p.contains("/settings") ||
+                    p.endsWith("/logo") ||
+                    p.endsWith("/logo/settings") ||
+                    p.contains("/sso") ||
                     p.contains("/prefs") ||
                     p.contains("/users") ||
                     p.contains("/share") ||
@@ -318,6 +343,9 @@ class DoorkingAuthInterceptor(
 
         fun isUnauthenticatedRequest(method: String, path: String): Boolean {
             if (path == "/api/session" && method.equals("POST", ignoreCase = true)) return true
+            if (path.startsWith("/api/branding/") && (method.equals("GET", ignoreCase = true) || method.equals("HEAD", ignoreCase = true))) {
+                return true
+            }
             return path in UNAUTHENTICATED_PATHS
         }
     }

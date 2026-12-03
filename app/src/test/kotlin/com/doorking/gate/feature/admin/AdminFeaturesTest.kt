@@ -9,6 +9,7 @@ import com.doorking.gate.core.network.ConfirmRequest
 import com.doorking.gate.core.network.DeviceRangeDto
 import com.doorking.gate.core.network.ForcePasswordResetRequest
 import com.doorking.gate.core.network.GateSettingRowDto
+import com.doorking.gate.core.network.GateSsoApplyAllRequest
 import com.doorking.gate.core.network.UpdateGateUserRequest
 import com.doorking.gate.core.ui.components.formatTime12Hour
 import com.doorking.gate.fakes.FakeSessionStorage
@@ -332,5 +333,128 @@ class AdminFeaturesTest {
         val removeReq = server.takeRequest()
         assertEquals("DELETE", removeReq.method)
         assertEquals("/api/gates/2145550100/users/alice", removeReq.path)
+    }
+
+    @Test
+    fun perGateSsoAdminEndpointsAndHelpersWorkAsExpected() = runBlocking {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"8".repeat(64)}")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+
+        assertEquals("corp.okta.com", extractIssuerHost("https://corp.okta.com/oauth2/default"))
+        assertEquals(GateSsoPreset.GOOGLE, inferGateSsoPreset("https://accounts.google.com"))
+        assertEquals(GateSsoPreset.ENTRA, inferGateSsoPreset("https://login.microsoftonline.com/1234/v2.0"))
+        assertEquals(GateSsoPreset.OKTA, inferGateSsoPreset("https://corp.okta.com/oauth2/default"))
+        assertEquals(GateSsoPreset.CUSTOM, inferGateSsoPreset("https://auth.example.com/o/app"))
+        assertEquals(listOf("corp.example", "sub.example"), parseCommaSeparatedList("@Corp.Example, sub.example, corp.example", lowercase = true, stripAt = true))
+        assertEquals("off", effectiveUserSsoMode("resident", "required"))
+        assertEquals("required", effectiveUserSsoMode("admin", "required"))
+
+        val payload = buildGateSsoWriteRequest(
+            name = " Corp Okta ",
+            issuer = "https://corp.okta.com/oauth2/default",
+            clientId = "0oa123",
+            clientSecret = "   ",
+            allowedDomainsRaw = "Corp.Example, @ops.example",
+            autoCreate = true,
+            groupClaim = "groups",
+            roleRows = listOf(SsoRoleMapRow("GateAdmins", "admin"), SsoRoleMapRow(" ", "editor")),
+            strongAcrsRaw = "urn:okta:loa:2fa:any",
+            maxAgeHours = 24,
+            passwords = false,
+            defaultForNew = true,
+            showOnLogin = false,
+            nativeGoogle = false,
+            enabled = true,
+        )
+        assertEquals("Corp Okta", payload.name)
+        assertEquals(null, payload.clientSecret)
+        assertEquals(listOf("corp.example", "ops.example"), payload.allowedDomains)
+        assertEquals(mapOf("GateAdmins" to "admin"), payload.roleMap?.map)
+        assertEquals("groups", payload.roleMap?.claim)
+
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
+                .setBody("""{"providers":[{"id":"p1","name":"Corp Okta","issuer":"https://corp.okta.com/oauth2/default"}],"globalProviders":[],"callbackBaseUrl":"https://gate.example.com"}"""),
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(201).addHeader("Content-Type", "application/json")
+                .setBody("""{"provider":{"id":"p1","name":"Corp Okta","issuer":"https://corp.okta.com/oauth2/default","clientId":"0oa123"}}"""),
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
+                .setBody("""{"provider":{"id":"p1","name":"Corp Okta","issuer":"https://corp.okta.com/oauth2/default","clientId":"0oa123"}}"""),
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
+                .setBody("""{"ok":true,"issuerMatch":true,"issuer":"https://corp.okta.com/oauth2/default","jwksCount":2}"""),
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
+                .setBody("""{"ok":true,"updatedCount":3,"users":[{"username":"alice","role":"editor","ssoMode":"required","ssoProviderId":"p1"}]}"""),
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
+                .setBody("""{"ok":true}"""),
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
+                .setBody("""{"users":[{"username":"alice","role":"editor","ssoMode":"optional","ssoProviderId":"p1"}]}"""),
+        )
+
+        val list = api.getGateSsoProviders("2145550100")
+        assertEquals(1, list.providers.size)
+        val listReq = server.takeRequest()
+        assertEquals("GET", listReq.method)
+        assertEquals("/api/gates/2145550100/sso", listReq.path)
+
+        val created = api.createGateSsoProvider("2145550100", payload)
+        assertTrue(created.isSuccessful)
+        assertEquals("p1", created.body()?.provider?.id)
+        val createReq = server.takeRequest()
+        assertEquals("POST", createReq.method)
+        assertEquals("/api/gates/2145550100/sso", createReq.path)
+
+        val updated = api.updateGateSsoProvider("2145550100", "p1", payload)
+        assertTrue(updated.isSuccessful)
+        val putReq = server.takeRequest()
+        assertEquals("PUT", putReq.method)
+        assertEquals("/api/gates/2145550100/sso/p1", putReq.path)
+
+        val tested = api.testGateSsoProvider("2145550100", "p1")
+        assertTrue(tested.isSuccessful)
+        assertEquals(true, tested.body()?.issuerMatch)
+        assertEquals(2, tested.body()?.jwksCount)
+        val testReq = server.takeRequest()
+        assertEquals("POST", testReq.method)
+        assertEquals("/api/gates/2145550100/sso/p1/test", testReq.path)
+
+        val applied = api.applyAllGateSso("2145550100", "p1", GateSsoApplyAllRequest(ssoMode = "required"))
+        assertTrue(applied.isSuccessful)
+        assertEquals(3, applied.body()?.updatedCount)
+        assertEquals("required", applied.body()?.users?.firstOrNull()?.ssoMode)
+        val applyReq = server.takeRequest()
+        assertEquals("POST", applyReq.method)
+        assertEquals("/api/gates/2145550100/sso/p1/apply-all", applyReq.path)
+        assertTrue(applyReq.body.readUtf8().contains(""""ssoMode":"required""""))
+
+        val deleted = api.deleteGateSsoProvider("2145550100", "p1")
+        assertTrue(deleted.isSuccessful)
+        val delReq = server.takeRequest()
+        assertEquals("DELETE", delReq.method)
+        assertEquals("/api/gates/2145550100/sso/p1", delReq.path)
+
+        val userUpdate = api.updateGateUser(
+            "2145550100",
+            "alice",
+            UpdateGateUserRequest(ssoMode = "optional", ssoProviderId = "p1"),
+        )
+        assertEquals("optional", userUpdate.users.first().ssoMode)
+        assertEquals("p1", userUpdate.users.first().ssoProviderId)
+        val userReq = server.takeRequest()
+        assertEquals("PUT", userReq.method)
+        val userBody = userReq.body.readUtf8()
+        assertTrue(userBody.contains(""""ssoMode":"optional""""))
+        assertTrue(userBody.contains(""""ssoProviderId":"p1""""))
     }
 }

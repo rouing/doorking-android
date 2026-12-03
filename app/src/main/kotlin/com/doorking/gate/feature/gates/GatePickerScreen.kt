@@ -78,7 +78,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.doorking.gate.AppContainer
 import com.doorking.gate.core.auth.ThemeMode
-import com.doorking.gate.core.auth.normalizeServerUrl
 import com.doorking.gate.core.network.GateConfigDto
 import com.doorking.gate.core.network.GateInfoDto
 import com.doorking.gate.core.network.JobDto
@@ -86,13 +85,16 @@ import com.doorking.gate.core.network.SessionResponse
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
+import com.doorking.gate.core.ui.components.GateBrandTitle
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.SectionCard
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.rememberExpandedModalSheetState
+import com.doorking.gate.core.ui.components.resolveBrandingImageUrl
 import com.doorking.gate.feature.auth.isValidExternalBrowserUrl
 import com.doorking.gate.feature.auth.launchPinnedCustomTab
+import com.doorking.gate.feature.auth.resolvePrivacyPolicyUrl
 import kotlinx.coroutines.launch
 
 private val MEMORY_SIZE_OPTIONS = listOf("1000", "2000", "3000")
@@ -313,11 +315,13 @@ fun GatePickerScreen(
                         }
                     }
                 } else {
+                    val serverUrl = container.sessionStorage.currentServerUrl()
                     items(items = state.gates, key = { it.phoneNumber }, contentType = { "gate_row" }) { gate ->
                         val isSelected = selectedForLeavePhone == gate.phoneNumber
                         val canLeave = !gate.role.equals("resident", ignoreCase = true)
                         GateRowCard(
                             gate = gate,
+                            serverUrl = serverUrl,
                             opening = state.openingPhone == gate.phoneNumber,
                             leaving = state.leavingPhone == gate.phoneNumber,
                             selectedForLeave = isSelected,
@@ -350,8 +354,7 @@ fun GatePickerScreen(
                         TextButton(
                             onClick = {
                                 privacyError = null
-                                val serverUrl = normalizeServerUrl(container.sessionStorage.currentServerUrl())
-                                val privacyUrl = "${serverUrl.trimEnd('/')}/privacy"
+                                val privacyUrl = resolvePrivacyPolicyUrl(container.sessionStorage.currentServerUrl())
                                 if (!isValidExternalBrowserUrl(privacyUrl)) {
                                     privacyError = "Privacy Policy requires an HTTPS server URL."
                                 } else {
@@ -375,6 +378,7 @@ fun GatePickerScreen(
 @Composable
 private fun GateRowCard(
     gate: GateInfoDto,
+    serverUrl: String,
     opening: Boolean,
     leaving: Boolean,
     selectedForLeave: Boolean,
@@ -389,6 +393,9 @@ private fun GateRowCard(
         "editor" -> "Editor" to PillTone.Warning
         "resident" -> "Resident" to PillTone.Success
         else -> "Read only" to PillTone.Neutral
+    }
+    val hasBrandLogo = remember(serverUrl, gate.logoUrl) {
+        resolveBrandingImageUrl(serverUrl, gate.logoUrl) != null
     }
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -423,18 +430,25 @@ private fun GateRowCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Fence,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
+                    if (!hasBrandLogo) {
+                        Icon(
+                            imageVector = Icons.Rounded.Fence,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text(
-                            text = gate.siteName.ifBlank { gate.phoneNumber },
-                            style = MaterialTheme.typography.titleMedium,
+                        GateBrandTitle(
+                            siteName = gate.siteName.ifBlank { gate.phoneNumber },
+                            serverUrl = serverUrl,
+                            logoUrl = gate.logoUrl,
+                            logoMode = gate.logoMode,
+                            maxHeight = 28.dp,
+                            maxWidth = 140.dp,
+                            textStyle = MaterialTheme.typography.titleMedium,
                         )
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),

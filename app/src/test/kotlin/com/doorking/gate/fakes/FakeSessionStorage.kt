@@ -24,7 +24,7 @@ class FakeSessionStorage(
 
     private val _state = MutableStateFlow(
         StoredAuthState(
-            serverUrl = normalizeServerUrl(initialServerUrl),
+            serverUrl = normalizeServerUrl(initialServerUrl, fallback = ""),
             sessionToken = initialToken,
             lastGatePhone = initialLastGate,
             biometricLockEnabled = initialBiometricLockEnabled,
@@ -66,7 +66,7 @@ class FakeSessionStorage(
     }
 
     override suspend fun setServerUrl(url: String) {
-        _state.value = _state.value.copy(serverUrl = normalizeServerUrl(url), loaded = true)
+        _state.value = _state.value.copy(serverUrl = normalizeServerUrl(url, fallback = ""), loaded = true)
     }
 
     override suspend fun setLastGatePhone(phone: String?) {

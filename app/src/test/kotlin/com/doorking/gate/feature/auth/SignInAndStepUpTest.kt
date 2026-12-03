@@ -8,7 +8,10 @@ import com.doorking.gate.core.auth.UiStepUpCoordinator
 import com.doorking.gate.core.auth.isGenuineUserCancellation
 import com.doorking.gate.core.media.PdfShareHelper
 import com.doorking.gate.core.network.ApiErrorResponse
+import com.doorking.gate.core.network.AuthLookupResponse
+import com.doorking.gate.core.network.SsoProviderInfo
 import com.doorking.gate.core.push.FirebaseHelper
+import com.doorking.gate.core.ui.components.resolveBrandingImageUrl
 import com.doorking.gate.fakes.FakeSessionStorage
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
@@ -142,6 +145,57 @@ class SignInAndStepUpTest {
     }
 
     @Test
+    fun parsesValidConfigureDeepLinksAndRejectsUnsafeOrMalformedInputs() {
+        assertEquals(
+            ParsedConfigureLink("https://gate.example.com", null),
+            parseConfigureDeepLink("https://gate.example.com/", allowLocalHttp = false),
+        )
+        assertEquals(
+            ParsedConfigureLink("https://gate.example.com", null),
+            parseConfigureDeepLink("https://gate.example.com:443/", allowLocalHttp = false),
+        )
+        assertEquals(
+            ParsedConfigureLink("https://gate.example.com:8443", "main-gate-1"),
+            parseConfigureDeepLink("https://gate.example.com:8443/", "Main-Gate-1", allowLocalHttp = false),
+        )
+        assertEquals(
+            ParsedConfigureLink("https://gate.example.com", "a".repeat(64)),
+            parseConfigureDeepLink("https://gate.example.com", "a".repeat(64), allowLocalHttp = false),
+        )
+        assertEquals(
+            ParsedConfigureLink("http://localhost:3000", "dev"),
+            parseConfigureDeepLink("http://localhost:3000/", "dev", allowLocalHttp = true),
+        )
+        assertEquals(
+            ParsedConfigureLink("http://10.0.2.2:8080", null),
+            parseConfigureDeepLink("http://10.0.2.2:8080", null, allowLocalHttp = true),
+        )
+
+        // Reject missing/non-HTTPS/credentials/query/fragment/invalid gate slugs
+        assertNull(parseConfigureDeepLink(uri = null, allowLocalHttp = false))
+        assertNull(parseConfigureDeepLink("", null, allowLocalHttp = false))
+        assertNull(parseConfigureDeepLink("   ", null, allowLocalHttp = false))
+        assertNull(parseConfigureDeepLink("http://gate.example.com", null, allowLocalHttp = false))
+        assertNull(parseConfigureDeepLink("http://gate.example.com", null, allowLocalHttp = true))
+        assertNull(parseConfigureDeepLink("http://10.0.2.2:8080", null, allowLocalHttp = false))
+        assertNull(parseConfigureDeepLink("https://user:pass@gate.example.com", null, allowLocalHttp = false))
+        assertNull(parseConfigureDeepLink("https://user@gate.example.com", null, allowLocalHttp = false))
+        assertNull(parseConfigureDeepLink("https://:pass@gate.example.com", null, allowLocalHttp = false))
+        assertNull(parseConfigureDeepLink("https://@gate.example.com", null, allowLocalHttp = false))
+        assertNull(parseConfigureDeepLink("https://gate.example.com?foo=bar", null, allowLocalHttp = false))
+        assertNull(parseConfigureDeepLink("https://gate.example.com?", null, allowLocalHttp = false))
+        assertNull(parseConfigureDeepLink("https://gate.example.com#frag", null, allowLocalHttp = false))
+        assertNull(parseConfigureDeepLink("https://gate.example.com#", null, allowLocalHttp = false))
+        assertNull(parseConfigureDeepLink("ftp://gate.example.com", null, allowLocalHttp = false))
+        assertNull(parseConfigureDeepLink("javascript:alert(1)", null, allowLocalHttp = false))
+        assertNull(parseConfigureDeepLink("https://gate.example.com", "-leading-dash", allowLocalHttp = false))
+        assertNull(parseConfigureDeepLink("https://gate.example.com", "bad_underscore", allowLocalHttp = false))
+        assertNull(parseConfigureDeepLink("https://gate.example.com", "bad/slash", allowLocalHttp = false))
+        assertNull(parseConfigureDeepLink("https://gate.example.com", "bad space", allowLocalHttp = false))
+        assertNull(parseConfigureDeepLink("https://gate.example.com", "a".repeat(65), allowLocalHttp = false))
+    }
+
+    @Test
     fun resolvePrivacyPolicyUrlFallsBackToDefaultServerWhenBlankOrInvalid() {
         val defaultServer = "https://default.example.com"
         assertEquals(
@@ -167,6 +221,24 @@ class SignInAndStepUpTest {
         assertEquals(
             "https://default.example.com/privacy",
             resolvePrivacyPolicyUrl("not a valid url !!!", defaultServer, allowLocalHttp = false),
+        )
+
+        // Default fallback (no override server) must always resolve to https://doorking.ardoin.me/privacy
+        assertEquals(
+            "https://doorking.ardoin.me/privacy",
+            resolvePrivacyPolicyUrl("", allowLocalHttp = false),
+        )
+        assertEquals(
+            "https://doorking.ardoin.me/privacy",
+            resolvePrivacyPolicyUrl("   ", defaultServerUrl = "", allowLocalHttp = false),
+        )
+        assertEquals(
+            "https://doorking.ardoin.me/privacy",
+            resolvePrivacyPolicyUrl("http://insecure.example.com", defaultServerUrl = "http://also-insecure.example.com", allowLocalHttp = false),
+        )
+        assertEquals(
+            "https://doorking.ardoin.me/privacy",
+            resolvePrivacyPolicyUrl("not a valid url !!!", allowLocalHttp = false),
         )
     }
 
@@ -223,5 +295,107 @@ class SignInAndStepUpTest {
         assertFalse(isGenuineUserCancellation("Play Services internal error"))
         assertFalse(isGenuineUserCancellation("User cancelled because reauth failed"))
         assertFalse(isGenuineUserCancellation("Unexpected interruption"))
+    }
+
+    @Test
+    fun resolveBrandingImageUrlAcceptsValid32HexTokensAndRejectsUnsafePaths() {
+        val validToken = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+        assertEquals(
+            "https://gate.example.com/api/branding/$validToken",
+            resolveBrandingImageUrl("https://gate.example.com", "/api/branding/$validToken"),
+        )
+        assertEquals(
+            "https://gate.example.com/api/branding/$validToken",
+            resolveBrandingImageUrl("https://gate.example.com///", "/api/branding/$validToken"),
+        )
+        assertEquals(
+            "https://gate.example.com:8443/api/branding/${validToken.uppercase()}",
+            resolveBrandingImageUrl("https://gate.example.com:8443/", "/api/branding/${validToken.uppercase()}"),
+        )
+
+        // Reject null/blank, external URLs, protocol-relative URLs, traversal, query/fragment, and malformed tokens
+        assertNull(resolveBrandingImageUrl("https://gate.example.com", null))
+        assertNull(resolveBrandingImageUrl("https://gate.example.com", ""))
+        assertNull(resolveBrandingImageUrl("https://gate.example.com", "   "))
+        assertNull(resolveBrandingImageUrl("", "/api/branding/$validToken"))
+        assertNull(resolveBrandingImageUrl("https://gate.example.com", "https://evil.example.com/api/branding/$validToken"))
+        assertNull(resolveBrandingImageUrl("https://gate.example.com", "//evil.example.com/api/branding/$validToken"))
+        assertNull(resolveBrandingImageUrl("https://gate.example.com", "/api/branding/../gates"))
+        assertNull(resolveBrandingImageUrl("https://gate.example.com", "/api/branding/$validToken/../x"))
+        assertNull(resolveBrandingImageUrl("https://gate.example.com", "/api/branding/$validToken?x=1"))
+        assertNull(resolveBrandingImageUrl("https://gate.example.com", "/api/branding/$validToken#frag"))
+        assertNull(resolveBrandingImageUrl("https://gate.example.com", "/api/branding/too-short"))
+        assertNull(resolveBrandingImageUrl("https://gate.example.com", "/api/branding/${"z".repeat(32)}"))
+        assertNull(resolveBrandingImageUrl("https://gate.example.com", "/api/branding/${"a".repeat(33)}"))
+        assertNull(resolveBrandingImageUrl("https://gate.example.com", "/other/$validToken"))
+    }
+
+    @Test
+    fun mergeSsoProvidersDeduplicatesByIdAndPreservesOrder() {
+        val globalGoogle = SsoProviderInfo(
+            id = "google",
+            name = "Google",
+            googleClientId = "123.apps.googleusercontent.com",
+        )
+        val gateOkta = SsoProviderInfo(
+            id = "gate-okta",
+            name = "Corp Okta",
+            googleClientId = null,
+        )
+        val duplicateGoogle = SsoProviderInfo(
+            id = "google",
+            name = "Google Duplicate",
+        )
+        val gateGoogleBrowser = SsoProviderInfo(
+            id = "gate-google",
+            name = "Workspace Google",
+            googleClientId = null,
+            hostedDomain = "corp.example",
+        )
+
+        val merged = mergeSsoProviders(
+            serverProviders = listOf(globalGoogle),
+            discoveredProviders = listOf(duplicateGoogle, gateOkta, gateGoogleBrowser),
+        )
+        assertEquals(listOf("google", "gate-okta", "gate-google"), merged.map { it.id })
+        assertEquals("Google", merged[0].name)
+        assertNotNull(merged[0].googleClientId)
+        assertNull(merged[1].googleClientId)
+        assertNull(merged[2].googleClientId)
+        assertEquals("corp.example", merged[2].hostedDomain)
+
+        assertEquals(listOf(globalGoogle), mergeSsoProviders(listOf(globalGoogle), emptyList()))
+        assertEquals(listOf(gateOkta), mergeSsoProviders(emptyList(), listOf(gateOkta)))
+        assertTrue(mergeSsoProviders(emptyList(), emptyList()).isEmpty())
+    }
+
+    @Test
+    fun isSsoRequiredSignInRequiresFlagAndNonEmptyProviders() {
+        val okta = SsoProviderInfo(id = "gate-okta", name = "Corp Okta")
+
+        assertTrue(
+            isSsoRequiredSignIn(
+                lookup = AuthLookupResponse(providers = listOf(okta), ssoRequired = true),
+                mergedProviders = listOf(okta),
+            ),
+        )
+        assertFalse(
+            isSsoRequiredSignIn(
+                lookup = AuthLookupResponse(providers = listOf(okta), ssoRequired = false),
+                mergedProviders = listOf(okta),
+            ),
+        )
+        assertFalse(
+            isSsoRequiredSignIn(
+                lookup = AuthLookupResponse(providers = emptyList(), ssoRequired = true),
+                mergedProviders = emptyList(),
+            ),
+        )
+        assertFalse(
+            isSsoRequiredSignIn(
+                lookup = null,
+                mergedProviders = listOf(okta),
+            ),
+        )
     }
 }

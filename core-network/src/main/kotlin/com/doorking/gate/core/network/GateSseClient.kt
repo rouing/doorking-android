@@ -1,6 +1,7 @@
 package com.doorking.gate.core.network
 
 import com.doorking.gate.core.auth.DEFAULT_SERVER_URL
+import com.doorking.gate.core.auth.UNCONFIGURED_BASE_URL
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -10,6 +11,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.BufferedReader
@@ -54,6 +56,17 @@ class GateSseClient(
         .readTimeout(55, TimeUnit.SECONDS)
         .pingInterval(30, TimeUnit.SECONDS)
         .build()
+
+    private val safeBaseUrl: String = run {
+        val trimmed = baseUrl.trim().trimEnd('/')
+        val candidate = if (trimmed.isEmpty()) UNCONFIGURED_BASE_URL else "$trimmed/"
+        val parsed = candidate.toHttpUrlOrNull()
+        if (parsed != null && parsed.encodedQuery == null && parsed.fragment == null) {
+            candidate.trimEnd('/')
+        } else {
+            UNCONFIGURED_BASE_URL.trimEnd('/')
+        }
+    }
 
     override fun streamGateEvents(phone: String): Flow<GateStreamEvent> {
         val encoded = URLEncoder.encode(phone, Charsets.UTF_8.name())
@@ -100,7 +113,7 @@ class GateSseClient(
 
     fun streamRaw(path: String): Flow<SseEvent> = callbackFlow {
         val normalizedPath = path.trimStart('/')
-        val url = "${baseUrl.trimEnd('/')}/$normalizedPath"
+        val url = "$safeBaseUrl/$normalizedPath"
         val request = Request.Builder()
             .url(url)
             .header("Accept", "text/event-stream")

@@ -283,11 +283,11 @@ abstract class BaseGateRelayTileService(private val slotIndex: Int) : TileServic
                 val cfg = GateRelayTileManager.getSlot(this@BaseGateRelayTileService, slotIndex) ?: return@launch
                 val relayLabel = cfg.relayName.ifBlank { "Relay ${cfg.relay}" }
                 val stored = app.container.sessionStorage.awaitLoaded()
-                if (stored.sessionToken.isNullOrBlank()) {
+                if (stored.sessionToken.isNullOrBlank() || stored.serverUrl.isBlank()) {
                     withContext(Dispatchers.Main) {
                         qsTile?.let { t ->
                             t.state = Tile.STATE_INACTIVE
-                            t.subtitle = "Sign in first"
+                            t.subtitle = if (stored.serverUrl.isBlank()) "Set server in app" else "Sign in first"
                             t.updateTile()
                         }
                     }

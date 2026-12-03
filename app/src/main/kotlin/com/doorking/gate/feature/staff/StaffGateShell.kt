@@ -88,6 +88,7 @@ import com.doorking.gate.core.media.PdfShareHelper
 import com.doorking.gate.core.network.ResidentRowDto
 import com.doorking.gate.core.network.SessionResponse
 import com.doorking.gate.core.ui.components.FullScreenLoading
+import com.doorking.gate.core.ui.components.GateBrandTitle
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.SectionCard
 import com.doorking.gate.core.ui.components.StatusPill
@@ -137,6 +138,7 @@ fun StaffGateShell(
     onSwitchGate: () -> Unit,
     onOpenResidentPortal: (() -> Unit)?,
     onSignOut: () -> Unit,
+    onGateBrandingChanged: (logoUrl: String?, logoMode: String, logoSlug: String?) -> Unit = { _, _, _ -> },
 ) {
     val factory = remember(container, gatePhone) { StaffGateViewModel.factory(container, gatePhone) }
     val vm: StaffGateViewModel = viewModel(
@@ -436,7 +438,19 @@ fun StaffGateShell(
                 scrollBehavior = scrollBehavior,
                 title = {
                     Column {
-                        Text(topTitle)
+                        if (subScreen == null) {
+                            GateBrandTitle(
+                                siteName = gateTitle,
+                                serverUrl = vm.serverUrl(),
+                                logoUrl = session?.gate?.logoUrl,
+                                logoMode = session?.gate?.logoMode ?: "with_name",
+                                maxHeight = 30.dp,
+                                maxWidth = 150.dp,
+                                textStyle = MaterialTheme.typography.titleLarge,
+                            )
+                        } else {
+                            Text(topTitle)
+                        }
                         StaffTopBarSubtitle(
                             subScreen = subScreen,
                             gateTitle = gateTitle,
@@ -620,6 +634,12 @@ fun StaffGateShell(
                         cameraTestApi = container.cameraTestApi,
                         isAdmin = isAdmin,
                         meUsername = session?.user.orEmpty(),
+                        siteName = gateTitle,
+                        serverUrl = vm.serverUrl(),
+                        initialLogoUrl = session?.gate?.logoUrl,
+                        initialLogoMode = session?.gate?.logoMode ?: "with_name",
+                        initialLogoSlug = session?.gate?.logoSlug,
+                        onGateBrandingChanged = onGateBrandingChanged,
                         onMessage = ::showMessage,
                         onDeletedGate = onSwitchGate,
                         onReloadGate = { vm.loadAll(initial = false) },
@@ -776,7 +796,7 @@ private fun StaffMoreTab(
                         onNavigate(MoreSubScreen.Board(BoardSection.Relays))
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MoreListItem("System Settings", "DKS login, Users, Portal, API keys, Webhooks", Icons.Rounded.Settings) {
+                    MoreListItem("System Settings", "Branding, DKS login, Users, Portal, API keys, Webhooks", Icons.Rounded.Settings) {
                         onNavigate(MoreSubScreen.SystemSettings)
                     }
                 }

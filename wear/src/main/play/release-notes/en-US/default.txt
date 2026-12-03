@@ -1,4 +1,3 @@
-• Eliminated background refresh loops for much better watch battery life
-• Faster cold startup and smoother list scrolling across gates and activity
-• Reliable background tile and widget gate opening with automatic post-cooldown refresh
+• Syncs your server URL directly from the phone app with no hardcoded default server
+• Improved session bootstrap and gate refresh stability across reconnects
 • Durable privacy and diagnostics opt-out sync with your phone

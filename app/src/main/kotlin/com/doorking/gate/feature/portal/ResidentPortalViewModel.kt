@@ -18,6 +18,7 @@ import com.doorking.gate.core.network.PortalStatusReply
 import com.doorking.gate.core.network.PortalVisibilityReply
 import com.doorking.gate.core.network.PortalVisibilityRequest
 import com.doorking.gate.core.network.ResidentRequestDto
+import com.doorking.gate.core.network.ServerNotConfiguredException
 import com.doorking.gate.core.network.SseHttpException
 import com.doorking.gate.core.network.TransactionRowDto
 import com.doorking.gate.core.push.FirebaseHelper
@@ -513,6 +514,9 @@ class ResidentPortalViewModel(
                         firstEventTrace = null
                     }
                     throw ce
+                } catch (_: ServerNotConfiguredException) {
+                    sseDisabled = true
+                    break
                 } catch (http: SseHttpException) {
                     firstEventTrace?.let { trace ->
                         trace.putAttribute("outcome", "error")

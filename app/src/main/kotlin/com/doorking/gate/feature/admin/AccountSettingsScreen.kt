@@ -119,6 +119,7 @@ import com.doorking.gate.core.ui.formatLocalDate
 import com.doorking.gate.core.ui.formatLocalDateTime
 import com.doorking.gate.feature.auth.isValidExternalBrowserUrl
 import com.doorking.gate.feature.auth.launchPinnedCustomTab
+import com.doorking.gate.feature.auth.resolvePrivacyPolicyUrl
 import com.doorking.gate.feature.auth.validateNewPassword
 import com.doorking.gate.tile.GateRelayTileConfig
 import com.doorking.gate.tile.GateRelayTileManager
@@ -231,9 +232,8 @@ fun AccountSettingsScreen(
         }
     }
     val serverUrl = sessionState?.serverUrl?.takeIf { it.isNotBlank() } ?: BuildConfig.DEFAULT_SERVER_URL
-    val privacyUrl = remember(serverUrl) {
-        val candidate = "${serverUrl.trimEnd('/')}/privacy"
-        candidate.takeIf { isValidExternalBrowserUrl(it) }
+    val privacyUrl = remember(sessionState?.serverUrl) {
+        resolvePrivacyPolicyUrl(sessionState?.serverUrl.orEmpty()).takeIf { isValidExternalBrowserUrl(it) }
     }
 
     suspend fun syncTilesFromProfile(me: MeProfileDto) {

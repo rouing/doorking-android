@@ -22,7 +22,10 @@ interface DoorkingApi {
     // --- Session & Auth ---
 
     @GET("api/session")
-    suspend fun getSession(): SessionResponse
+    suspend fun getSession(@Query("gate") gate: String? = null): SessionResponse
+
+    @POST("api/auth/lookup")
+    suspend fun lookupAuth(@Body body: AuthLookupRequest): Response<AuthLookupResponse>
 
     @POST("api/session")
     suspend fun signIn(@Body body: LoginRequest): Response<LoginResponse>
@@ -454,6 +457,42 @@ interface DoorkingApi {
         @Path("username") username: String,
     ): GateUsersReply
 
+    @GET("api/gates/{phone}/sso")
+    suspend fun getGateSsoProviders(@Path("phone") phone: String): GateSsoListReply
+
+    @POST("api/gates/{phone}/sso")
+    suspend fun createGateSsoProvider(
+        @Path("phone") phone: String,
+        @Body body: GateSsoWriteRequest,
+    ): Response<GateSsoProviderReply>
+
+    @PUT("api/gates/{phone}/sso/{id}")
+    suspend fun updateGateSsoProvider(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+        @Body body: GateSsoWriteRequest,
+    ): Response<GateSsoProviderReply>
+
+    @DELETE("api/gates/{phone}/sso/{id}")
+    suspend fun deleteGateSsoProvider(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+    ): Response<OkResponse>
+
+    @POST("api/gates/{phone}/sso/{id}/test")
+    suspend fun testGateSsoProvider(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+        @Body body: JsonObject = JsonObject(emptyMap()),
+    ): Response<GateSsoTestReply>
+
+    @POST("api/gates/{phone}/sso/{id}/apply-all")
+    suspend fun applyAllGateSso(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+        @Body body: GateSsoApplyAllRequest,
+    ): Response<GateSsoApplyAllReply>
+
     @GET("api/gates/{phone}/api-keys")
     suspend fun getApiKeys(@Path("phone") phone: String): ApiKeysReply
 
@@ -525,6 +564,21 @@ interface DoorkingApi {
         @Path("id") id: Long,
         @Body body: ReviewResidentRequestBody,
     ): Response<OkResponse>
+
+    @PUT("api/gates/{phone}/logo")
+    suspend fun uploadGateLogo(
+        @Path("phone") phone: String,
+        @Body body: LogoUploadRequest,
+    ): Response<LogoActionResponse>
+
+    @PUT("api/gates/{phone}/logo/settings")
+    suspend fun updateGateLogoSettings(
+        @Path("phone") phone: String,
+        @Body body: LogoSettingsRequest,
+    ): Response<LogoActionResponse>
+
+    @DELETE("api/gates/{phone}/logo")
+    suspend fun deleteGateLogo(@Path("phone") phone: String): Response<OkResponse>
 
     @POST("api/gates/{phone}/delete-data")
     suspend fun deleteGateData(

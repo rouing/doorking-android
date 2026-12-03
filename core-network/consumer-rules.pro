@@ -11,6 +11,9 @@
 -if interface com.doorking.gate.core.network.DoorkingApi { *** revokeApiKey(...); }
 -keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.ApiKeysReply
 
+-if interface com.doorking.gate.core.network.DoorkingApi { *** lookupAuth(...); }
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.AuthLookupResponse
+
 -if interface com.doorking.gate.core.network.DoorkingApi { *** getBiometricStepUpChallenge(...); }
 -keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.BiometricChallengeResponse
 
@@ -35,6 +38,17 @@
 -if interface com.doorking.gate.core.network.DoorkingApi { *** updatePrefs(...); }
 -keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.GatePrefsDto
 
+-if interface com.doorking.gate.core.network.DoorkingApi { *** applyAllGateSso(...); }
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.GateSsoApplyAllReply
+
+-if interface com.doorking.gate.core.network.DoorkingApi { *** createGateSsoProvider(...); }
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.GateSsoProviderReply
+-if interface com.doorking.gate.core.network.DoorkingApi { *** updateGateSsoProvider(...); }
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.GateSsoProviderReply
+
+-if interface com.doorking.gate.core.network.DoorkingApi { *** testGateSsoProvider(...); }
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.GateSsoTestReply
+
 -if interface com.doorking.gate.core.network.DoorkingApi { *** shareGate(...); }
 -keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.GateUsersReply
 
@@ -54,6 +68,11 @@
 -keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.LoginResponse
 -if interface com.doorking.gate.core.network.DoorkingApi { *** signInWithGoogleIdToken(...); }
 -keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.LoginResponse
+
+-if interface com.doorking.gate.core.network.DoorkingApi { *** uploadGateLogo(...); }
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.LogoActionResponse
+-if interface com.doorking.gate.core.network.DoorkingApi { *** updateGateLogoSettings(...); }
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.LogoActionResponse
 
 -if interface com.doorking.gate.core.network.DoorkingApi { *** updateMe(...); }
 -keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.MeProfileDto
@@ -94,6 +113,10 @@
 -if interface com.doorking.gate.core.network.DoorkingApi { *** reviewResidentRequest(...); }
 -keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.OkResponse
 -if interface com.doorking.gate.core.network.DoorkingApi { *** reportSuspiciousActivity(...); }
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.OkResponse
+-if interface com.doorking.gate.core.network.DoorkingApi { *** deleteGateLogo(...); }
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.OkResponse
+-if interface com.doorking.gate.core.network.DoorkingApi { *** deleteGateSsoProvider(...); }
 -keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.OkResponse
 
 -if interface com.doorking.gate.core.network.DoorkingApi { *** addPasskey(...); }

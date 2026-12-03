@@ -24,6 +24,7 @@ import com.doorking.gate.core.network.ResidentNoteRequest
 import com.doorking.gate.core.network.ResidentRowDto
 import com.doorking.gate.core.network.ResidentsReply
 import com.doorking.gate.core.network.SendPreviewDto
+import com.doorking.gate.core.network.ServerNotConfiguredException
 import com.doorking.gate.core.network.SnapshotMinuteDto
 import com.doorking.gate.core.network.SnapshotRunDto
 import com.doorking.gate.core.network.SnapshotRunRequest
@@ -833,6 +834,9 @@ class StaffGateViewModel(
                         firstEventTrace = null
                     }
                     throw ce
+                } catch (_: ServerNotConfiguredException) {
+                    sseDisabled = true
+                    break
                 } catch (http: SseHttpException) {
                     firstEventTrace?.let { trace ->
                         trace.putAttribute("outcome", "error")

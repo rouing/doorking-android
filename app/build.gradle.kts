@@ -36,14 +36,15 @@ android {
     applicationId = "com.doorking.gate"
     minSdk = 34
     targetSdk = 37
-    versionCode = 200055
-    versionName = "1.0.55"
+    versionCode = 200056
+    versionName = "1.0.56"
 
     val defaultServerUrl = keystoreProps.getProperty("defaultServerUrl")
       ?.trim()
       ?.takeIf { it.isNotEmpty() }
-      ?: "https://gate.example.com"
+      ?: "https://doorking.ardoin.me"
     buildConfigField("String", "DEFAULT_SERVER_URL", "\"$defaultServerUrl\"")
+    buildConfigField("String", "PRIVACY_POLICY_URL", "\"https://doorking.ardoin.me/privacy\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

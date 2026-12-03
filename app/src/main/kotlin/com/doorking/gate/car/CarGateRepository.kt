@@ -6,6 +6,7 @@ import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BuzzRequest
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.PortalStatusReply
+import com.doorking.gate.core.network.ServerNotConfiguredException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -65,11 +66,13 @@ object CarGateRepository {
         api: DoorkingApi,
     ): CarGateUiState {
         val stored = sessionStorage.awaitLoaded()
-        if (stored.sessionToken.isNullOrBlank()) {
+        if (stored.sessionToken.isNullOrBlank() || stored.serverUrl.isBlank()) {
             return CarGateUiState.SignedOut
         }
 
         val session = runCatching { api.getSession() }.getOrElse { err ->
+            if (err is CancellationException) throw err
+            if (err is ServerNotConfiguredException) return CarGateUiState.SignedOut
             return CarGateUiState.Error(ApiClientFactory.parseErrorMessage(err))
         }
 

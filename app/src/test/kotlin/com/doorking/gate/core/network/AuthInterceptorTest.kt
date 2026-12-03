@@ -1,13 +1,21 @@
 package com.doorking.gate.core.network
 
 import app.cash.turbine.test
+import com.doorking.gate.core.auth.DEFAULT_SERVER_URL
+import com.doorking.gate.core.auth.normalizeServerUrl
+import com.doorking.gate.core.auth.resolveStoredServerUrl
+import com.doorking.gate.core.auth.serverOriginOf
+import com.doorking.gate.core.auth.stripDefaultPort
 import com.doorking.gate.fakes.FakeSessionStorage
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import okhttp3.ConnectionPool
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -605,5 +613,184 @@ class AuthInterceptorTest {
         val customStepUp = ApiClientFactory.createStepUpOkHttp(storage, events, connectionPool = customPool)
         assertSame(customPool, customPrimary.connectionPool)
         assertSame(customPool, customStepUp.connectionPool)
+    }
+
+    @Test
+    fun stripDefaultPortNormalizeServerUrlAndUpgraderOriginMigrationWorkCleanly() {
+        assertEquals("https://doorking.ardoin.me", DEFAULT_SERVER_URL)
+
+        assertEquals("https://gate.example.com", stripDefaultPort("https://gate.example.com:443"))
+        assertEquals("https://gate.example.com", stripDefaultPort("https://gate.example.com:443/"))
+        assertEquals("http://localhost", stripDefaultPort("http://localhost:80"))
+        assertEquals("http://localhost", stripDefaultPort("http://localhost:80/"))
+        assertEquals("https://gate.example.com:8443", stripDefaultPort("https://gate.example.com:8443"))
+        assertEquals("http://10.0.2.2:3000", stripDefaultPort("http://10.0.2.2:3000/"))
+        assertEquals("", stripDefaultPort("   "))
+
+        assertEquals("", normalizeServerUrl("", fallback = ""))
+        assertEquals("", normalizeServerUrl("   ", fallback = ""))
+        assertEquals(DEFAULT_SERVER_URL, normalizeServerUrl("", fallback = DEFAULT_SERVER_URL))
+        assertEquals("https://gate.example.com", normalizeServerUrl("gate.example.com/", fallback = ""))
+        assertNull(serverOriginOf(""))
+        assertNull(serverOriginOf("   "))
+
+        // Upgrader migration: absent/blank KEY_SERVER_URL with saved KEY_TOKEN_SERVER_ORIGIN preserves prior server
+        assertEquals(
+            "https://hoa.example.com",
+            resolveStoredServerUrl(
+                storedServerUrl = null,
+                tokenServerOrigin = "https://hoa.example.com:443",
+                defaultServerUrl = DEFAULT_SERVER_URL,
+            ),
+        )
+        assertEquals(
+            "https://hoa.example.com:8443",
+            resolveStoredServerUrl(
+                storedServerUrl = "  ",
+                tokenServerOrigin = "https://hoa.example.com:8443",
+                defaultServerUrl = DEFAULT_SERVER_URL,
+            ),
+        )
+        assertEquals(
+            "https://custom.example.org",
+            resolveStoredServerUrl(
+                storedServerUrl = "https://custom.example.org/",
+                tokenServerOrigin = "https://hoa.example.com:443",
+                defaultServerUrl = DEFAULT_SERVER_URL,
+            ),
+        )
+        assertEquals(
+            "",
+            resolveStoredServerUrl(
+                storedServerUrl = null,
+                tokenServerOrigin = null,
+                defaultServerUrl = "",
+            ),
+        )
+    }
+
+    @Test
+    fun blankOrInvalidServerUrlThrowsServerNotConfiguredExceptionWithoutNetworkTraffic() = runTest {
+        val storage = FakeSessionStorage(initialServerUrl = "")
+        val events = AuthEventBus()
+        val client = ApiClientFactory.createOkHttp(storage, events)
+
+        // Blank and invalid base URLs must not crash Retrofit or GateSseClient construction.
+        val blankApi = ApiClientFactory.createApi(client, baseUrl = "")
+        val invalidApi = ApiClientFactory.createApi(client, baseUrl = "not a valid url")
+        val sseClient = GateSseClient(baseClient = client, baseUrl = "")
+
+        val blankErr = runCatching { blankApi.getSession() }.exceptionOrNull()
+        assertTrue("Expected ServerNotConfiguredException, got $blankErr", blankErr is ServerNotConfiguredException)
+
+        val invalidErr = runCatching { invalidApi.listGates() }.exceptionOrNull()
+        assertTrue("Expected ServerNotConfiguredException, got $invalidErr", invalidErr is ServerNotConfiguredException)
+
+        val sseErr = runCatching { sseClient.streamPortalEvents("2145550100").toList() }.exceptionOrNull()
+        assertTrue("Expected ServerNotConfiguredException from SSE, got $sseErr", sseErr is ServerNotConfiguredException)
+
+        storage.setServerUrl("not a valid url")
+        val unparseableErr = runCatching { blankApi.getSession() }.exceptionOrNull()
+        assertTrue(
+            "Expected ServerNotConfiguredException for unparseable stored URL, got $unparseableErr",
+            unparseableErr is ServerNotConfiguredException,
+        )
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun authLookupAndPublicBrandingNeverReceiveBearerTokenEvenWhenSignedIn() = runTest {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val token = "dks_${"3".repeat(64)}"
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = token)
+        val events = AuthEventBus()
+        val client = ApiClientFactory.createOkHttp(storage, events)
+        val api = ApiClientFactory.createApi(client, baseUrl = "$baseUrl/")
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"branding":{"siteName":"Oak Ridge","logoUrl":"/api/branding/0123456789abcdef0123456789abcdef","logoMode":"with_name","slug":"oak-ridge"},"providers":[]}""",
+                ),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("Content-Type", "image/png")
+                .setBody("png-bytes"),
+        )
+
+        val lookupRes = api.lookupAuth(AuthLookupRequest(identifier = "alice@example.com"))
+        assertTrue(lookupRes.isSuccessful)
+        assertEquals("Oak Ridge", lookupRes.body()?.branding?.siteName)
+
+        val brandingRes = client.newCall(
+            Request.Builder()
+                .url("$baseUrl/api/branding/0123456789abcdef0123456789abcdef")
+                .get()
+                .build(),
+        ).execute()
+        brandingRes.close()
+        assertEquals(200, brandingRes.code)
+
+        val lookupReq = server.takeRequest()
+        assertEquals("POST", lookupReq.method)
+        assertEquals("/api/auth/lookup", lookupReq.path)
+        assertNull("Expected no Authorization header on /api/auth/lookup", lookupReq.getHeader("Authorization"))
+
+        val brandingReq = server.takeRequest()
+        assertEquals("GET", brandingReq.method)
+        assertEquals("/api/branding/0123456789abcdef0123456789abcdef", brandingReq.path)
+        assertNull("Expected no Authorization header on /api/branding/*", brandingReq.getHeader("Authorization"))
+    }
+
+    @Test
+    fun ssoDiscoverStripsBearerTokenEvenWhenSignedIn() = runTest {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val token = "dks_${"9".repeat(64)}"
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = token)
+        val events = AuthEventBus()
+        val client = ApiClientFactory.createOkHttp(storage, events)
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("Content-Type", "application/json")
+                .setBody("""{"providers":[{"id":"gate-okta","name":"Corp Okta"}],"ssoRequired":true}"""),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .addHeader("Content-Type", "application/json")
+                .setBody("""{"providers":[{"id":"gate-okta","name":"Corp Okta"}],"ssoRequired":true}"""),
+        )
+
+        val discoverWithoutExplicit = client.newCall(
+            Request.Builder()
+                .url("$baseUrl/api/sso/discover")
+                .post("""{"identifier":"staff@corp.example"}""".toRequestBody("application/json".toMediaType()))
+                .build(),
+        ).execute()
+        discoverWithoutExplicit.close()
+        assertEquals(200, discoverWithoutExplicit.code)
+
+        val discoverWithExplicit = client.newCall(
+            Request.Builder()
+                .url("$baseUrl/api/sso/discover")
+                .header("Authorization", "Bearer $token")
+                .post("""{"identifier":"staff@corp.example"}""".toRequestBody("application/json".toMediaType()))
+                .build(),
+        ).execute()
+        discoverWithExplicit.close()
+        assertEquals(200, discoverWithExplicit.code)
+
+        repeat(2) {
+            val recorded = server.takeRequest()
+            assertEquals("POST", recorded.method)
+            assertEquals("/api/sso/discover", recorded.path)
+            assertNull("Expected no Authorization header on /api/sso/discover", recorded.getHeader("Authorization"))
+        }
     }
 }

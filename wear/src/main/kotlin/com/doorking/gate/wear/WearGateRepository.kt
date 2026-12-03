@@ -8,6 +8,7 @@ import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BuzzRequest
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.PortalStatusReply
+import com.doorking.gate.core.network.ServerNotConfiguredException
 import com.doorking.gate.core.network.TransactionRowDto
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -153,7 +154,7 @@ class WearGateRepository(
 
     suspend fun loadGateData(): WearLoadResult {
         val stored = sessionStorage.awaitLoaded()
-        if (stored.sessionToken.isNullOrBlank()) {
+        if (stored.sessionToken.isNullOrBlank() || stored.serverUrl.isBlank()) {
             cache.clear()
             return WearLoadResult.Unlinked
         }
@@ -167,6 +168,9 @@ class WearGateRepository(
                 api.listGates().gates
             } catch (ce: CancellationException) {
                 throw ce
+            } catch (_: ServerNotConfiguredException) {
+                cache.clear()
+                return WearLoadResult.Unlinked
             } catch (http: HttpException) {
                 if (http.code() == 401) {
                     handleSignOut()

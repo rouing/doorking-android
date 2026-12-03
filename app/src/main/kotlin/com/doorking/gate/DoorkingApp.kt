@@ -74,6 +74,7 @@ class AppContainer(
     val authEvents = AuthEventBus()
     val ssoCallbacks = MutableSharedFlow<Uri>(replay = 1, extraBufferCapacity = 2)
     val inviteLinks = MutableSharedFlow<Uri>(replay = 1, extraBufferCapacity = 2)
+    val configureLinks = MutableSharedFlow<Uri>(replay = 1, extraBufferCapacity = 2)
     val passkeyApprovalRequests = MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 4)
     val gateSyncEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val passkeyAuthenticator: PasskeyAuthenticator = AndroidPasskeyManager()
@@ -104,7 +105,9 @@ class AppContainer(
             scope = appScope,
         )
     }
-    val api: DoorkingApi by lazy { ApiClientFactory.createApi(okHttpClient) }
+    val api: DoorkingApi by lazy {
+        ApiClientFactory.createApi(okHttpClient, baseUrl = BuildConfig.DEFAULT_SERVER_URL)
+    }
 
     val stepUpOkHttpClient: OkHttpClient by lazy {
         ApiClientFactory.createStepUpOkHttp(
@@ -116,7 +119,9 @@ class AppContainer(
             scope = appScope,
         )
     }
-    val stepUpApi: DoorkingApi by lazy { ApiClientFactory.createApi(stepUpOkHttpClient) }
+    val stepUpApi: DoorkingApi by lazy {
+        ApiClientFactory.createApi(stepUpOkHttpClient, baseUrl = BuildConfig.DEFAULT_SERVER_URL)
+    }
 
     val mediaOkHttpClient: OkHttpClient by lazy {
         ApiClientFactory.createMediaOkHttp(
@@ -131,11 +136,14 @@ class AppContainer(
     }
 
     val gateSseClient: GateSseClient by lazy {
-        GateSseClient(baseClient = mediaOkHttpClient)
+        GateSseClient(baseClient = mediaOkHttpClient, baseUrl = BuildConfig.DEFAULT_SERVER_URL)
     }
 
     val cameraTestApi: DoorkingApi by lazy {
-        ApiClientFactory.createApi(ApiClientFactory.createCameraTestOkHttp(okHttpClient))
+        ApiClientFactory.createApi(
+            ApiClientFactory.createCameraTestOkHttp(okHttpClient),
+            baseUrl = BuildConfig.DEFAULT_SERVER_URL,
+        )
     }
 }
 

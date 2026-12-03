@@ -20,7 +20,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.concurrent.atomic.AtomicInteger
 
-const val DEFAULT_SERVER_URL = "https://gate.example.com"
+const val DEFAULT_SERVER_URL = "https://doorking.ardoin.me"
+const val UNCONFIGURED_BASE_URL = "https://unconfigured.invalid/"
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
@@ -65,13 +66,53 @@ interface SessionStorage {
 fun normalizeServerUrl(raw: String, fallback: String = DEFAULT_SERVER_URL): String {
     val trimmed = raw.trim().trimEnd('/')
     if (trimmed.isEmpty()) return fallback
-    return if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) trimmed else "https://$trimmed"
+    return if (trimmed.startsWith("https://", ignoreCase = true) || trimmed.startsWith("http://", ignoreCase = true)) {
+        trimmed
+    } else {
+        "https://$trimmed"
+    }
 }
 
-/** Returns canonical `scheme://host:port` origin for a server URL, or `null` if unparseable. */
+/**
+ * Strips default ports (`:443` for `https://`, `:80` for `http://`) and trailing slashes from an
+ * origin or server URL while preserving non-default ports (for example `:8443`).
+ */
+fun stripDefaultPort(origin: String): String {
+    val trimmed = origin.trim().trimEnd('/')
+    if (trimmed.isEmpty()) return ""
+    val parsed = trimmed.toHttpUrlOrNull() ?: return trimmed
+    val isDefaultPort = (parsed.isHttps && parsed.port == 443) || (!parsed.isHttps && parsed.port == 80)
+    val hostPart = if (parsed.host.contains(':')) "[${parsed.host}]" else parsed.host
+    val portPart = if (isDefaultPort) "" else ":${parsed.port}"
+    return "${parsed.scheme}://$hostPart$portPart"
+}
+
+/** Returns canonical `scheme://host:port` origin for a server URL, or `null` if blank/unparseable. */
 fun serverOriginOf(rawUrl: String): String? {
-    val parsed = normalizeServerUrl(rawUrl).toHttpUrlOrNull() ?: return null
-    return "${parsed.scheme}://${parsed.host}:${parsed.port}"
+    val normalized = normalizeServerUrl(rawUrl, fallback = "")
+    if (normalized.isEmpty()) return null
+    val parsed = normalized.toHttpUrlOrNull() ?: return null
+    val hostPart = if (parsed.host.contains(':')) "[${parsed.host}]" else parsed.host
+    return "${parsed.scheme}://$hostPart:${parsed.port}"
+}
+
+fun resolveStoredServerUrl(
+    storedServerUrl: String?,
+    tokenServerOrigin: String?,
+    defaultServerUrl: String = DEFAULT_SERVER_URL,
+): String {
+    val saved = storedServerUrl?.trim().orEmpty()
+    if (saved.isNotEmpty()) {
+        return normalizeServerUrl(saved, fallback = defaultServerUrl)
+    }
+    val origin = tokenServerOrigin?.trim().orEmpty()
+    if (origin.isNotEmpty()) {
+        val migrated = stripDefaultPort(origin)
+        if (migrated.toHttpUrlOrNull() != null) {
+            return migrated
+        }
+    }
+    return normalizeServerUrl(defaultServerUrl, fallback = defaultServerUrl)
 }
 
 private val Context.authDataStore: DataStore<Preferences> by preferencesDataStore(name = "doorking_auth")
@@ -86,7 +127,9 @@ class EncryptedSessionStore(
 
     private val appContext = context.applicationContext
     private val dataStore = appContext.authDataStore
-    private val _state = MutableStateFlow(StoredAuthState(serverUrl = normalizeServerUrl(defaultServerUrl)))
+    private val _state = MutableStateFlow(
+        StoredAuthState(serverUrl = normalizeServerUrl(defaultServerUrl, fallback = defaultServerUrl)),
+    )
     override val state: StateFlow<StoredAuthState> = _state.asStateFlow()
 
     @Volatile
@@ -96,6 +139,7 @@ class EncryptedSessionStore(
         scope.launch {
             val traceCookie = loadTraceCookie.getAndIncrement()
             var tracingInitialLoad = true
+            var backfilledServerUrl = false
             runCatching { Trace.beginAsyncSection("Doorking:SessionStore.initialLoad", traceCookie) }
             try {
                 dataStore.data.collect { prefs ->
@@ -113,7 +157,28 @@ class EncryptedSessionStore(
                             }
                         }
                     }
-                    val server = normalizeServerUrl(prefs[KEY_SERVER_URL] ?: defaultServerUrl, defaultServerUrl)
+                    val storedServerUrl = prefs[KEY_SERVER_URL]?.trim().orEmpty()
+                    val tokenOrigin = prefs[KEY_TOKEN_SERVER_ORIGIN]?.trim().orEmpty()
+                    val server = resolveStoredServerUrl(
+                        storedServerUrl = storedServerUrl,
+                        tokenServerOrigin = tokenOrigin,
+                        defaultServerUrl = defaultServerUrl,
+                    )
+                    if (!backfilledServerUrl && storedServerUrl.isEmpty() && tokenOrigin.isNotEmpty()) {
+                        val migrated = stripDefaultPort(tokenOrigin)
+                        if (migrated.toHttpUrlOrNull() != null) {
+                            backfilledServerUrl = true
+                            scope.launch {
+                                runCatching {
+                                    dataStore.edit { mutable ->
+                                        if (mutable[KEY_SERVER_URL].isNullOrBlank()) {
+                                            mutable[KEY_SERVER_URL] = migrated
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     val mode = prefs[KEY_THEME_MODE]?.let { name ->
                         ThemeMode.entries.firstOrNull { it.name == name }
                     } ?: ThemeMode.SYSTEM

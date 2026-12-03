@@ -12,6 +12,7 @@ import com.doorking.gate.core.network.AuthEventBus
 import com.doorking.gate.core.network.GateInfoDto
 import com.doorking.gate.core.network.SessionResponse
 import com.doorking.gate.fakes.FakeSessionStorage
+import com.doorking.gate.feature.auth.ParsedConfigureLink
 import com.doorking.gate.feature.auth.ParsedInviteLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -1161,6 +1162,350 @@ class SessionBootstrapViewModelTest {
             val countAfterInvite = server.requestCount
             vm.handleSsoCallbackParams(code = "stale_code_6666", errParam = null)
             assertEquals(countAfterInvite, server.requestCount)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun blankServerUrlSkipsSessionProbeAndRoutesDirectlyToSignIn() = runTest(testDispatcher) {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val storage = FakeSessionStorage(initialServerUrl = "")
+            val events = AuthEventBus()
+            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "")
+
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
+            val settled = awaitBootstrap(vm) { it is BootstrapState.Ready } as BootstrapState.Ready
+            assertEquals(AppRoute.SignIn, settled.startRoute)
+            assertNull(settled.session)
+            assertEquals(0, server.requestCount)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun configureDeepLinkSignedOutUpdatesServerAndProbesSessionAndIgnoresDuringSso() = runTest(testDispatcher) {
+        val serverA = MockWebServer()
+        val serverB = MockWebServer()
+        serverA.start()
+        serverB.start()
+        try {
+            val urlA = serverA.url("/").toString().trimEnd('/')
+            val urlB = serverB.url("/").toString().trimEnd('/')
+            val storage = FakeSessionStorage(initialServerUrl = urlA)
+            val events = AuthEventBus()
+            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$urlA/")
+
+            serverA.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":false}"""),
+            )
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
+            awaitBootstrap(vm) { it is BootstrapState.Ready }
+            serverA.takeRequest()
+
+            // 1. Arm SSO flow -> configure deep link must be ignored.
+            serverA.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"url":"https://idp.example.com/authorize","nativeVerifier":"v-sso-lock"}"""),
+            )
+            assertTrue(vm.startSso(urlA, "google").isSuccess)
+            serverA.takeRequest()
+
+            vm.handleParsedConfigureLink(ParsedConfigureLink(urlB, "main-gate"))
+            assertEquals(urlA, storage.currentServerUrl())
+            assertEquals(0, serverB.requestCount)
+
+            // 2. Once SSO is cleared, signed-out configure link switches server and probes /api/session.
+            vm.clearPendingSso()
+            serverB.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":false,"emailEnabled":true}"""),
+            )
+            vm.handleParsedConfigureLink(ParsedConfigureLink(urlB, "main-gate"))
+            assertEquals(urlB, storage.currentServerUrl())
+            val probed = serverB.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals("/api/session?gate=main-gate", probed?.path)
+            val ready = vm.bootstrap.value as BootstrapState.Ready
+            assertEquals(AppRoute.SignIn, ready.startRoute)
+            assertEquals(true, ready.session?.emailEnabled)
+            assertNull(vm.pendingServerSwitch.value)
+            assertTrue(vm.configureNotice.value.orEmpty().contains("Server set to"))
+        } finally {
+            serverA.shutdown()
+            serverB.shutdown()
+        }
+    }
+
+    @Test
+    fun configureDeepLinkWhenSignedInNoOpsSameOriginAndRequiresConfirmationForDifferentOrigin() = runTest(testDispatcher) {
+        val serverA = MockWebServer()
+        val serverB = MockWebServer()
+        serverA.start()
+        serverB.start()
+        try {
+            val urlA = serverA.url("/").toString().trimEnd('/')
+            val urlB = serverB.url("/").toString().trimEnd('/')
+            val tokenA = "dks_${"c".repeat(64)}"
+            val storage = FakeSessionStorage(initialServerUrl = urlA, initialToken = tokenA)
+            val events = AuthEventBus()
+            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$urlA/")
+
+            serverA.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":true,"user":"alice"}"""),
+            )
+
+            var beforeSignOutCalls = 0
+            var watchSignOutCalls = 0
+            var widgetSyncCalls = 0
+            val vm = SessionBootstrapViewModel(
+                sessionStorage = storage,
+                api = api,
+                authEvents = events,
+                passkeyAuthenticator = noopPasskey,
+                onWidgetSync = { widgetSyncCalls++ },
+                onWatchSignOut = { watchSignOutCalls++ },
+                onBeforeSignOut = { beforeSignOutCalls++ },
+            )
+            awaitBootstrap(vm) { it is BootstrapState.Ready }
+            serverA.takeRequest()
+
+            // 1. Same origin while signed in -> benign no-op.
+            vm.handleParsedConfigureLink(ParsedConfigureLink(urlA, null))
+            assertNull(vm.pendingServerSwitch.value)
+            assertEquals(tokenA, storage.currentSessionToken())
+            assertEquals(urlA, storage.currentServerUrl())
+            assertTrue(vm.configureNotice.value.orEmpty().contains("Already connected"))
+
+            // 2. Different origin while signed in -> prompts confirmation, does NOT sign out yet.
+            vm.handleParsedConfigureLink(ParsedConfigureLink(urlB, "east"))
+            val pending = vm.pendingServerSwitch.value
+            assertEquals(urlA, pending?.currentServerUrl)
+            assertEquals(urlB, pending?.targetLink?.serverUrl)
+            assertEquals(tokenA, storage.currentSessionToken())
+            assertEquals(urlA, storage.currentServerUrl())
+            assertEquals(0, beforeSignOutCalls)
+            assertEquals(0, watchSignOutCalls)
+
+            // 3. Upon confirmation -> revokes old session, clears push/widgets/Wear, switches server, navigates to SignIn.
+            serverA.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"ok":true}"""),
+            )
+            serverB.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":false,"emailEnabled":true}"""),
+            )
+            vm.executeConfirmedServerSwitch(pending!!.targetLink)
+
+            val revokeReq = serverA.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals("DELETE", revokeReq?.method)
+            assertEquals("/api/session", revokeReq?.path)
+            assertEquals("Bearer $tokenA", revokeReq?.getHeader("Authorization"))
+
+            val probeReq = serverB.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals("GET", probeReq?.method)
+            assertEquals("/api/session?gate=east", probeReq?.path)
+            assertNull(probeReq?.getHeader("Authorization"))
+
+            assertNull(storage.currentSessionToken())
+            assertEquals(urlB, storage.currentServerUrl())
+            assertEquals(1, beforeSignOutCalls)
+            assertEquals(1, watchSignOutCalls)
+            assertEquals(1, widgetSyncCalls)
+            assertNull(vm.pendingServerSwitch.value)
+            val ready = vm.bootstrap.value as BootstrapState.Ready
+            assertEquals(AppRoute.SignIn, ready.startRoute)
+            assertEquals(true, ready.session?.emailEnabled)
+        } finally {
+            serverA.shutdown()
+            serverB.shutdown()
+        }
+    }
+
+    @Test
+    fun configureDeepLinkWithGateSlugPassesGateQueryAndSurfacesBranding() = runTest(testDispatcher) {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val baseUrl = server.url("/").toString().trimEnd('/')
+            val storage = FakeSessionStorage(initialServerUrl = "")
+            val events = AuthEventBus()
+            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$baseUrl/")
+
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
+            awaitBootstrap(vm) { it is BootstrapState.Ready }
+
+            val logoPath = "/api/branding/0123456789abcdef0123456789abcdef"
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody(
+                        """{"loggedIn":false,"branding":{"siteName":"Oak Ridge HOA","logoUrl":"$logoPath","logoMode":"replace_name","slug":"oak-ridge"}}""",
+                    ),
+            )
+
+            vm.handleParsedConfigureLink(ParsedConfigureLink(baseUrl, "oak-ridge"))
+            val req = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals("GET", req?.method)
+            assertEquals("/api/session?gate=oak-ridge", req?.path)
+
+            val ready = vm.bootstrap.value as BootstrapState.Ready
+            assertEquals(AppRoute.SignIn, ready.startRoute)
+            assertEquals("Oak Ridge HOA", ready.session?.branding?.siteName)
+            assertEquals(logoPath, ready.session?.branding?.logoUrl)
+            assertEquals("replace_name", ready.session?.branding?.logoMode)
+            assertEquals("oak-ridge", ready.session?.branding?.slug)
+
+            // Subsequent probe keeps passing gate slug until manually cleared.
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":false}"""),
+            )
+            vm.probeServer(baseUrl)
+            val probeWithSlug = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals("/api/session?gate=oak-ridge", probeWithSlug?.path)
+
+            vm.onServerUrlEdited()
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":false}"""),
+            )
+            vm.probeServer(baseUrl)
+            val probeCleared = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals("/api/session", probeCleared?.path)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun lookupBrandingReturnsBrandingOnSingleGateMatchAndNullOnNoMatch() = runTest(testDispatcher) {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val baseUrl = server.url("/").toString().trimEnd('/')
+            val storage = FakeSessionStorage(initialServerUrl = baseUrl)
+            val events = AuthEventBus()
+            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$baseUrl/")
+
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":false}"""),
+            )
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
+            awaitBootstrap(vm) { it is BootstrapState.Ready }
+            server.takeRequest()
+
+            // Identifier shorter than 3 chars skips network completely.
+            assertNull(vm.lookupBranding(baseUrl, "ab"))
+            assertEquals(0, server.requestCount - 1)
+
+            // Single-gate match returns branding without sending Authorization.
+            val logoPath = "/api/branding/fedcba9876543210fedcba9876543210"
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody(
+                        """{"branding":{"siteName":"Cedar Creek","logoUrl":"$logoPath","logoMode":"with_name","slug":"cedar"},"providers":[]}""",
+                    ),
+            )
+            val matched = vm.lookupBranding(baseUrl, "resident@cedar.example")
+            assertEquals("Cedar Creek", matched?.siteName)
+            assertEquals(logoPath, matched?.logoUrl)
+            assertEquals("with_name", matched?.logoMode)
+            val matchReq = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals("POST", matchReq?.method)
+            assertEquals("/api/auth/lookup", matchReq?.path)
+            assertNull(matchReq?.getHeader("Authorization"))
+            assertTrue(matchReq?.body?.readUtf8().orEmpty().contains("resident@cedar.example"))
+
+            // Non-match (null branding) returns null cleanly.
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"branding":null,"providers":[]}"""),
+            )
+            assertNull(vm.lookupBranding(baseUrl, "unknown@example.com"))
+            val missReq = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals("/api/auth/lookup", missReq?.path)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun lookupAuthSurfacesProvidersAndSsoRequiredAndResetsCleanly() = runTest(testDispatcher) {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val baseUrl = server.url("/").toString().trimEnd('/')
+            val storage = FakeSessionStorage(initialServerUrl = baseUrl)
+            val events = AuthEventBus()
+            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$baseUrl/")
+
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":false}"""),
+            )
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
+            awaitBootstrap(vm) { it is BootstrapState.Ready }
+            server.takeRequest()
+
+            // Blank / short identifier skips network and returns null cleanly.
+            assertNull(vm.lookupAuth(baseUrl, ""))
+            assertNull(vm.lookupAuth(baseUrl, "  "))
+            assertNull(vm.lookupAuth(baseUrl, "ab"))
+            assertEquals(0, server.requestCount - 1)
+
+            // Staff email returns branding + discovered SSO provider + ssoRequired=true.
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody(
+                        """{"branding":{"siteName":"Oak Ridge"},"providers":[{"id":"gate-okta","name":"Corp Okta"}],"ssoRequired":true}""",
+                    ),
+            )
+            val requiredLookup = vm.lookupAuth(baseUrl, "staff@corp.example")
+            assertEquals("Oak Ridge", requiredLookup?.branding?.siteName)
+            assertEquals(true, requiredLookup?.ssoRequired)
+            assertEquals(listOf("gate-okta"), requiredLookup?.providers?.map { it.id })
+            assertNull(requiredLookup?.providers?.firstOrNull()?.googleClientId)
+
+            val req1 = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals("POST", req1?.method)
+            assertEquals("/api/auth/lookup", req1?.path)
+            assertNull(req1?.getHeader("Authorization"))
+
+            // Subsequent lookup with no SSO match resets cleanly to empty providers & ssoRequired=false.
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"branding":null,"providers":[],"ssoRequired":false}"""),
+            )
+            val emptyLookup = vm.lookupAuth(baseUrl, "resident@home.example")
+            assertEquals(false, emptyLookup?.ssoRequired)
+            assertTrue(emptyLookup?.providers.orEmpty().isEmpty())
+            server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
+
+            // Server failure resets cleanly to null.
+            server.enqueue(MockResponse().setResponseCode(500).setBody("""{"error":"boom"}"""))
+            assertNull(vm.lookupAuth(baseUrl, "error@corp.example"))
+            server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
         } finally {
             server.shutdown()
         }

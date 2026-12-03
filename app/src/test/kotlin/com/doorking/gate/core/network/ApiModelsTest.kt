@@ -360,4 +360,222 @@ class ApiModelsTest {
         val encodedTestReply = json.encodeToString(TestAlertReply.serializer(), testReply)
         assertEquals(testReply, json.decodeFromString(TestAlertReply.serializer(), encodedTestReply))
     }
+
+    @Test
+    fun decodesBrandingFieldsAcrossSessionGatePortalAndLogoResponses() {
+        val logoPath = "/api/branding/0123456789abcdef0123456789abcdef"
+        val session = json.decodeFromString<SessionResponse>(
+            """
+            {
+              "loggedIn": true,
+              "user": "alice",
+              "gate": {
+                "phoneNumber": "2145550100",
+                "siteName": "Oak Ridge",
+                "role": "admin",
+                "logoUrl": "$logoPath",
+                "logoMode": "replace_name",
+                "logoSlug": "oak-ridge"
+              },
+              "branding": {
+                "siteName": "Oak Ridge",
+                "logoUrl": "$logoPath",
+                "logoMode": "replace_name",
+                "slug": "oak-ridge"
+              }
+            }
+            """.trimIndent(),
+        )
+        assertEquals(logoPath, session.gate?.logoUrl)
+        assertEquals("replace_name", session.gate?.logoMode)
+        assertEquals("oak-ridge", session.gate?.logoSlug)
+        assertEquals("Oak Ridge", session.branding?.siteName)
+        assertEquals("oak-ridge", session.branding?.slug)
+
+        val portal = json.decodeFromString<PortalMeReply>(
+            """
+            {
+              "gate": {
+                "phoneNumber": "2145550100",
+                "siteName": "Oak Ridge",
+                "logoUrl": "$logoPath",
+                "logoMode": "with_name"
+              },
+              "logoUrl": "$logoPath",
+              "logoMode": "replace_name",
+              "units": [],
+              "unit": { "directoryCode": "101", "name": "Smith" },
+              "portal": {},
+              "reroll": {}
+            }
+            """.trimIndent(),
+        )
+        assertEquals(logoPath, portal.logoUrl)
+        assertEquals("replace_name", portal.logoMode)
+        assertEquals(logoPath, portal.gate.logoUrl)
+
+        val lookup = json.decodeFromString<AuthLookupResponse>(
+            """{"branding":{"siteName":"Oak Ridge","logoUrl":"$logoPath","logoMode":"with_name","slug":"oak-ridge"},"providers":[{"id":"okta","name":"Okta"}]}""",
+        )
+        assertEquals("Oak Ridge", lookup.branding?.siteName)
+        assertEquals(1, lookup.providers.size)
+
+        val uploadReq = LogoUploadRequest(data = "AAAA", contentType = "image/png", logoMode = "replace_name", slug = "oak-ridge")
+        val encodedUpload = json.encodeToString(LogoUploadRequest.serializer(), uploadReq)
+        assertEquals(uploadReq, json.decodeFromString(LogoUploadRequest.serializer(), encodedUpload))
+
+        val settingsReq = LogoSettingsRequest(logoMode = "with_name", slug = "")
+        val encodedSettings = json.encodeToString(LogoSettingsRequest.serializer(), settingsReq)
+        assertTrue(encodedSettings.contains("\"slug\":\"\""))
+        assertEquals(settingsReq, json.decodeFromString(LogoSettingsRequest.serializer(), encodedSettings))
+
+        val logoReply = json.decodeFromString<LogoActionResponse>(
+            """{"ok":true,"logoUrl":"$logoPath","logoMode":"replace_name","logoSlug":"oak-ridge"}""",
+        )
+        assertTrue(logoReply.ok)
+        assertEquals(logoPath, logoReply.logoUrl)
+        assertEquals("replace_name", logoReply.logoMode)
+        assertEquals("oak-ridge", logoReply.logoSlug)
+    }
+
+    @Test
+    fun roundTripsPerGateSsoModelsAuthLookupAndGateUserSsoFields() {
+        val listRaw = """
+            {
+              "providers": [
+                {
+                  "id": "p_okta_1",
+                  "name": "Corp Okta",
+                  "issuer": "https://corp.okta.com/oauth2/default",
+                  "clientId": "0oa12345",
+                  "hasClientSecret": true,
+                  "redirectUri": "https://gate.example.com/api/sso/p_okta_1/callback",
+                  "allowedDomains": ["corp.example"],
+                  "autoCreate": true,
+                  "roleMap": { "claim": "groups", "map": { "GateAdmins": "admin", "GateStaff": "editor" } },
+                  "strongAcrs": ["urn:okta:loa:2fa:any"],
+                  "maxAgeHours": 12,
+                  "passwords": false,
+                  "defaultForNew": true,
+                  "showOnLogin": false,
+                  "nativeGoogle": false,
+                  "enabled": true,
+                  "testedAt": "2026-12-03T10:15:00Z",
+                  "createdAt": "2026-12-01T08:00:00Z",
+                  "updatedAt": "2026-12-03T10:15:00Z",
+                  "unknownFutureField": "ignored"
+                }
+              ],
+              "globalProviders": [
+                {
+                  "id": "google",
+                  "name": "Google",
+                  "issuer": "https://accounts.google.com",
+                  "allowedDomains": ["global.example"]
+                }
+              ],
+              "callbackBaseUrl": "https://gate.example.com"
+            }
+        """.trimIndent()
+        val listReply = json.decodeFromString<GateSsoListReply>(listRaw)
+        assertEquals(1, listReply.providers.size)
+        assertEquals(1, listReply.globalProviders.size)
+        assertEquals("https://gate.example.com", listReply.callbackBaseUrl)
+        val provider = listReply.providers[0]
+        assertEquals("p_okta_1", provider.id)
+        assertTrue(provider.hasClientSecret)
+        assertEquals(listOf("corp.example"), provider.allowedDomains)
+        assertEquals("groups", provider.roleMap?.claim)
+        assertEquals("admin", provider.roleMap?.map?.get("GateAdmins"))
+        assertEquals(12, provider.maxAgeHours)
+        assertFalse(provider.passwords)
+        assertTrue(provider.defaultForNew)
+        assertFalse(provider.showOnLogin)
+        assertFalse(provider.nativeGoogle)
+        assertTrue(provider.enabled)
+        assertEquals("2026-12-03T10:15:00Z", provider.testedAt)
+
+        // Round-trip encoded GateSsoListReply with explicitNulls = false
+        val encodedList = json.encodeToString(GateSsoListReply.serializer(), listReply)
+        assertEquals(listReply, json.decodeFromString(GateSsoListReply.serializer(), encodedList))
+
+        val testReply = json.decodeFromString<GateSsoTestReply>(
+            """
+            {
+              "ok": true,
+              "issuerMatch": true,
+              "issuer": "https://corp.okta.com/oauth2/default",
+              "authorizationEndpoint": "https://corp.okta.com/oauth2/default/v1/authorize",
+              "tokenEndpoint": "https://corp.okta.com/oauth2/default/v1/token",
+              "jwksCount": 2,
+              "testedAt": "2026-12-03T10:20:00Z",
+              "extraField": 42
+            }
+            """.trimIndent(),
+        )
+        assertTrue(testReply.ok)
+        assertTrue(testReply.issuerMatch)
+        assertEquals(2, testReply.jwksCount)
+        assertNull(testReply.error)
+        val encodedTest = json.encodeToString(GateSsoTestReply.serializer(), testReply)
+        assertFalse(encodedTest.contains("\"error\""))
+        assertEquals(testReply, json.decodeFromString(GateSsoTestReply.serializer(), encodedTest))
+
+        val lookup = json.decodeFromString<AuthLookupResponse>(
+            """
+            {
+              "branding": { "siteName": "Oak Ridge" },
+              "providers": [
+                { "id": "p_okta_1", "name": "Corp Okta" },
+                { "id": "p_google_1", "name": "Workspace", "googleClientId": "123.apps.googleusercontent.com", "hostedDomain": "corp.example" }
+              ],
+              "ssoRequired": true
+            }
+            """.trimIndent(),
+        )
+        assertTrue(lookup.ssoRequired)
+        assertEquals(2, lookup.providers.size)
+        assertNull(lookup.providers[0].googleClientId)
+        assertEquals("123.apps.googleusercontent.com", lookup.providers[1].googleClientId)
+        assertEquals("corp.example", lookup.providers[1].hostedDomain)
+        val encodedLookup = json.encodeToString(AuthLookupResponse.serializer(), lookup)
+        assertEquals(lookup, json.decodeFromString(AuthLookupResponse.serializer(), encodedLookup))
+
+        // Default AuthLookupResponse without ssoRequired defaults to false
+        val defaultLookup = json.decodeFromString<AuthLookupResponse>("""{"providers":[]}""")
+        assertFalse(defaultLookup.ssoRequired)
+
+        // GateUserDto ssoMode and ssoProviderId defaults & round-trip
+        val staffUser = json.decodeFromString<GateUserDto>(
+            """{"username":"jane","role":"editor","ssoMode":"required","ssoProviderId":"p_okta_1"}""",
+        )
+        assertEquals("required", staffUser.ssoMode)
+        assertEquals("p_okta_1", staffUser.ssoProviderId)
+        val encodedUser = json.encodeToString(GateUserDto.serializer(), staffUser)
+        assertEquals(staffUser, json.decodeFromString(GateUserDto.serializer(), encodedUser))
+
+        val defaultUser = json.decodeFromString<GateUserDto>("""{"username":"bob"}""")
+        assertEquals("off", defaultUser.ssoMode)
+        assertNull(defaultUser.ssoProviderId)
+
+        // GateSsoWriteRequest omits null clientSecret with explicitNulls = false
+        val writeReq = GateSsoWriteRequest(
+            name = "Corp Okta",
+            issuer = "https://corp.okta.com/oauth2/default",
+            clientId = "0oa12345",
+            clientSecret = null,
+            allowedDomains = listOf("corp.example"),
+            showOnLogin = false,
+            nativeGoogle = false,
+        )
+        val encodedWrite = json.encodeToString(GateSsoWriteRequest.serializer(), writeReq)
+        assertFalse(encodedWrite.contains("\"clientSecret\""))
+        assertEquals(writeReq, json.decodeFromString(GateSsoWriteRequest.serializer(), encodedWrite))
+
+        // UpdateGateUserRequest omits null ssoProviderId when turning SSO off
+        val updateOff = UpdateGateUserRequest(ssoMode = "off", ssoProviderId = null)
+        val encodedUpdateOff = json.encodeToString(UpdateGateUserRequest.serializer(), updateOff)
+        assertTrue(encodedUpdateOff.contains("\"ssoMode\":\"off\""))
+        assertFalse(encodedUpdateOff.contains("\"ssoProviderId\""))
+    }
 }

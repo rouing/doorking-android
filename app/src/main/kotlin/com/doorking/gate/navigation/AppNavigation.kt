@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -63,16 +64,21 @@ import com.doorking.gate.core.auth.PasskeyResult
 import com.doorking.gate.core.auth.PendingStepUp
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.auth.ThemeMode
+import com.doorking.gate.core.auth.normalizeServerUrl
 import com.doorking.gate.core.auth.serverOriginOf
+import com.doorking.gate.core.auth.stripDefaultPort
 import com.doorking.gate.core.network.AcceptInviteRequest
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.AuthEvent
 import com.doorking.gate.core.network.AuthEventBus
+import com.doorking.gate.core.network.AuthLookupRequest
+import com.doorking.gate.core.network.AuthLookupResponse
 import com.doorking.gate.core.network.BiometricChallengeRequest
 import com.doorking.gate.core.network.ChangePasswordRequest
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.FirstSetupRequest
+import com.doorking.gate.core.network.GateBrandingDto
 import com.doorking.gate.core.network.GateInfoDto
 import com.doorking.gate.core.network.GoogleIdTokenRequest
 import com.doorking.gate.core.network.GoogleNonceRequest
@@ -84,6 +90,7 @@ import com.doorking.gate.core.network.PasskeyAssertionRequest
 import com.doorking.gate.core.network.PasskeyRegistrationRequest
 import com.doorking.gate.core.network.PasswordResetRequest
 import com.doorking.gate.core.network.RegisterBiometricKeyRequest
+import com.doorking.gate.core.network.ServerNotConfiguredException
 import com.doorking.gate.core.network.SessionResponse
 import com.doorking.gate.core.network.SsoStartRequest
 import com.doorking.gate.core.network.StepUpBiometricSignedRequest
@@ -95,8 +102,10 @@ import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.feature.admin.AccountSettingsScreen
 import com.doorking.gate.feature.auth.AcceptInviteScreen
 import com.doorking.gate.feature.auth.ForcedPasswordChangeScreen
+import com.doorking.gate.feature.auth.ParsedConfigureLink
 import com.doorking.gate.feature.auth.ParsedInviteLink
 import com.doorking.gate.feature.auth.SignInScreen
+import com.doorking.gate.feature.auth.parseConfigureDeepLink
 import com.doorking.gate.feature.auth.parseInviteDeepLink
 import com.doorking.gate.feature.gates.GatePickerScreen
 import com.doorking.gate.feature.portal.ResidentPortalScreen
@@ -143,6 +152,11 @@ sealed interface GoogleSsoOutcome {
     data object FallbackToBrowser : GoogleSsoOutcome
 }
 
+data class PendingServerSwitch(
+    val currentServerUrl: String,
+    val targetLink: ParsedConfigureLink,
+)
+
 internal data class PendingSsoState(
     val verifier: String,
     val serverOrigin: String,
@@ -161,6 +175,7 @@ class SessionBootstrapViewModel(
     private val passkeyAuthenticator: PasskeyAuthenticator,
     private val ssoCallbacks: SharedFlow<Uri>? = null,
     private val inviteLinks: SharedFlow<Uri>? = null,
+    private val configureLinks: SharedFlow<Uri>? = null,
     private val onWidgetSync: () -> Unit = {},
     private val onWatchSync: suspend (gateName: String) -> Unit = {},
     private val onWatchSignOut: suspend () -> Unit = {},
@@ -175,6 +190,15 @@ class SessionBootstrapViewModel(
     private val _ssoError = MutableStateFlow<String?>(null)
     val ssoError: StateFlow<String?> = _ssoError.asStateFlow()
 
+    private val _pendingServerSwitch = MutableStateFlow<PendingServerSwitch?>(null)
+    val pendingServerSwitch: StateFlow<PendingServerSwitch?> = _pendingServerSwitch.asStateFlow()
+
+    private val _configureNotice = MutableStateFlow<String?>(null)
+    val configureNotice: StateFlow<String?> = _configureNotice.asStateFlow()
+
+    private val _pendingGateSlug = MutableStateFlow<String?>(null)
+    val pendingGateSlug: StateFlow<String?> = _pendingGateSlug.asStateFlow()
+
     @Volatile
     private var pendingSsoState: PendingSsoState? = null
 
@@ -185,6 +209,8 @@ class SessionBootstrapViewModel(
                 when (event) {
                     AuthEvent.SessionExpired -> {
                         pendingSsoState = null
+                        _pendingGateSlug.value = null
+                        _pendingServerSwitch.value = null
                         _bootstrap.value = BootstrapState.Ready(AppRoute.SignIn, null)
                         onWidgetSync()
                     }
@@ -213,16 +239,102 @@ class SessionBootstrapViewModel(
                 }
             }
         }
+        if (configureLinks != null) {
+            viewModelScope.launch {
+                bootstrap.first { it !is BootstrapState.Loading }
+                configureLinks.collect { uri ->
+                    (configureLinks as? MutableSharedFlow<Uri>)?.resetReplayCache()
+                    val parsed = parseConfigureDeepLink(uri) ?: return@collect
+                    handleParsedConfigureLink(parsed)
+                }
+            }
+        }
     }
 
     internal suspend fun handleParsedInvite(parsed: ParsedInviteLink) {
         pendingSsoState = null
+        _pendingServerSwitch.value = null
         val readyState = bootstrap.first { it !is BootstrapState.Loading }
         val currentSession = (readyState as? BootstrapState.Ready)?.session
         _bootstrap.value = BootstrapState.Ready(
             AppRoute.AcceptInvite(parsed.serverUrl, parsed.token),
             currentSession,
         )
+    }
+
+    internal suspend fun handleParsedConfigureLink(link: ParsedConfigureLink) {
+        val activeSso = pendingSsoState
+        if (activeSso != null) {
+            val ageMs = clockMs() - activeSso.createdAtMs
+            if (ageMs in 0L..SSO_VERIFIER_TTL_MS) {
+                return
+            }
+            pendingSsoState = null
+        }
+        val readyState = bootstrap.first { it !is BootstrapState.Loading }
+        val stored = sessionStorage.awaitLoaded()
+        val signedIn = !stored.sessionToken.isNullOrBlank() ||
+            (readyState as? BootstrapState.Ready)?.session?.loggedIn == true
+        if (!signedIn) {
+            _ssoError.value = null
+            _pendingServerSwitch.value = null
+            _pendingGateSlug.value = link.gateSlug
+            sessionStorage.setServerUrl(link.serverUrl)
+            val info = runCatching { api.getSession(gate = link.gateSlug) }.getOrNull()
+            _bootstrap.value = BootstrapState.Ready(AppRoute.SignIn, info)
+            val host = link.serverUrl.removePrefix("https://").removePrefix("http://")
+            _configureNotice.value = "Server set to $host."
+            return
+        }
+        val currentServer = stored.serverUrl.ifBlank {
+            stored.tokenServerOrigin?.let(::stripDefaultPort).orEmpty()
+        }
+        val currentOrigin = serverOriginOf(currentServer) ?: stored.tokenServerOrigin
+        val newOrigin = serverOriginOf(link.serverUrl)
+        if (currentOrigin != null && newOrigin != null && currentOrigin.equals(newOrigin, ignoreCase = true)) {
+            _pendingServerSwitch.value = null
+            val host = link.serverUrl.removePrefix("https://").removePrefix("http://")
+            _configureNotice.value = "Already connected to $host."
+            return
+        }
+        _pendingServerSwitch.value = PendingServerSwitch(
+            currentServerUrl = currentServer,
+            targetLink = link,
+        )
+    }
+
+    fun clearConfigureNotice() {
+        _configureNotice.value = null
+    }
+
+    fun dismissPendingServerSwitch() {
+        _pendingServerSwitch.value = null
+    }
+
+    fun confirmPendingServerSwitch() {
+        val pending = _pendingServerSwitch.value ?: return
+        _pendingServerSwitch.value = null
+        viewModelScope.launch {
+            executeConfirmedServerSwitch(pending.targetLink)
+        }
+    }
+
+    internal suspend fun executeConfirmedServerSwitch(targetLink: ParsedConfigureLink) {
+        pendingSsoState = null
+        _pendingServerSwitch.value = null
+        _ssoError.value = null
+        val bioKeyId = sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
+        runCatching { onBeforeSignOut() }
+        runCatching { api.signOut(bioKeyId) }
+        sessionStorage.clearSessionToken()
+        withContext(Dispatchers.IO) { runCatching { onWatchSignOut() } }
+        _pendingGateSlug.value = targetLink.gateSlug
+        sessionStorage.setServerUrl(targetLink.serverUrl)
+        val info = runCatching { api.getSession(gate = targetLink.gateSlug) }.getOrNull()
+        _bootstrap.value = BootstrapState.Ready(AppRoute.SignIn, info)
+        onWidgetSync()
+        val host = targetLink.serverUrl.removePrefix("https://").removePrefix("http://")
+        _configureNotice.value = "Switched server to $host."
     }
 
     internal suspend fun handleSsoCallbackParams(code: String?, errParam: String?) {
@@ -267,13 +379,14 @@ class SessionBootstrapViewModel(
             if (!res.isSuccessful) error(parseErrorBody(res.errorBody()?.string(), res.code(), "SSO sign-in failed"))
             val token = res.body()?.sessionToken ?: error("Server did not return a native session token.")
             pendingSsoState = null
+            _pendingGateSlug.value = null
             sessionStorage.saveSessionToken(token)
             val session = api.getSession()
             _bootstrap.value = BootstrapState.Ready(resolveStartRoute(session, session.gate?.phoneNumber), session)
             onWidgetSync()
             syncWatches(session.gate?.siteName.orEmpty())
         }.onFailure { err ->
-            val info = runCatching { api.getSession() }.getOrNull()
+            val info = runCatching { api.getSession(gate = _pendingGateSlug.value) }.getOrNull()
             _ssoError.value = err.message ?: "SSO sign-in failed"
             _bootstrap.value = BootstrapState.Ready(AppRoute.SignIn, info)
         }
@@ -294,6 +407,11 @@ class SessionBootstrapViewModel(
         pendingSsoState = null
     }
 
+    fun onServerUrlEdited() {
+        pendingSsoState = null
+        _pendingGateSlug.value = null
+    }
+
     private fun syncWatches(gateName: String) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { onWatchSync(gateName) }
@@ -311,8 +429,12 @@ class SessionBootstrapViewModel(
             try {
                 _bootstrap.value = BootstrapState.Loading
                 val stored = sessionStorage.awaitLoaded()
+                if (stored.serverUrl.isBlank()) {
+                    _bootstrap.value = BootstrapState.Ready(AppRoute.SignIn, null)
+                    return@launch
+                }
                 if (stored.sessionToken.isNullOrBlank()) {
-                    val info = runCatching { api.getSession() }.getOrNull()
+                    val info = runCatching { api.getSession(gate = _pendingGateSlug.value) }.getOrNull()
                     _bootstrap.value = BootstrapState.Ready(AppRoute.SignIn, info)
                     return@launch
                 }
@@ -322,6 +444,7 @@ class SessionBootstrapViewModel(
                             sessionStorage.clearSessionToken()
                             _bootstrap.value = BootstrapState.Ready(AppRoute.SignIn, session)
                         } else {
+                            _pendingGateSlug.value = null
                             _bootstrap.value = BootstrapState.Ready(resolveStartRoute(session, stored.lastGatePhone), session)
                             if (syncWidgetsOnLogin) {
                                 onWidgetSync()
@@ -343,9 +466,39 @@ class SessionBootstrapViewModel(
         sessionStorage.setServerUrl(serverUrl)
         if (serverOriginOf(sessionStorage.currentServerUrl()) != prevOrigin) {
             pendingSsoState = null
+            _pendingGateSlug.value = null
         }
-        return runCatching { api.getSession() }
+        if (sessionStorage.currentServerUrl().isBlank()) {
+            return Result.failure(ServerNotConfiguredException())
+        }
+        return runCatching { api.getSession(gate = _pendingGateSlug.value) }
     }
+
+    suspend fun lookupAuth(serverUrl: String, identifier: String): AuthLookupResponse? {
+        val trimmed = identifier.trim()
+        if (trimmed.length < 3) return null
+        val normalized = normalizeServerUrl(serverUrl, fallback = "")
+        if (normalized.isBlank()) return null
+        val prevOrigin = serverOriginOf(sessionStorage.currentServerUrl())
+        if (!normalized.equals(sessionStorage.currentServerUrl(), ignoreCase = true)) {
+            sessionStorage.setServerUrl(normalized)
+        }
+        if (serverOriginOf(sessionStorage.currentServerUrl()) != prevOrigin) {
+            pendingSsoState = null
+            _pendingGateSlug.value = null
+        }
+        return try {
+            val res = api.lookupAuth(AuthLookupRequest(identifier = trimmed))
+            if (res.isSuccessful) res.body() else null
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    suspend fun lookupBranding(serverUrl: String, identifier: String): GateBrandingDto? =
+        lookupAuth(serverUrl, identifier)?.branding
 
     suspend fun signInPassword(serverUrl: String, identifier: String, password: String): Result<SessionResponse> {
         sessionStorage.setServerUrl(serverUrl)
@@ -355,6 +508,7 @@ class SessionBootstrapViewModel(
             if (!response.isSuccessful) error(parseErrorBody(response.errorBody()?.string(), response.code(), "Sign-in failed"))
             val token = response.body()?.sessionToken
                 ?: error("Server did not return a native session token. Update the server to the latest build.")
+            _pendingGateSlug.value = null
             sessionStorage.saveSessionToken(token)
             val session = api.getSession()
             _bootstrap.value = BootstrapState.Ready(resolveStartRoute(session, session.gate?.phoneNumber), session)
@@ -384,6 +538,7 @@ class SessionBootstrapViewModel(
             )
             val token = response.sessionToken
                 ?: error("Server did not return a native session token. Update the server to the latest build.")
+            _pendingGateSlug.value = null
             sessionStorage.saveSessionToken(token)
             val session = api.getSession()
             _bootstrap.value = BootstrapState.Ready(resolveStartRoute(session, session.gate?.phoneNumber), session)
@@ -413,6 +568,7 @@ class SessionBootstrapViewModel(
                     if (!loginRes.isSuccessful) error(parseErrorBody(loginRes.errorBody()?.string(), loginRes.code(), "Passkey sign-in refused"))
                     val token = loginRes.body()?.sessionToken
                         ?: error("Server did not return a native session token.")
+                    _pendingGateSlug.value = null
                     sessionStorage.saveSessionToken(token)
                     val session = api.getSession()
                     _bootstrap.value = BootstrapState.Ready(resolveStartRoute(session, session.gate?.phoneNumber), session)
@@ -503,6 +659,7 @@ class SessionBootstrapViewModel(
                     }
                     val token = loginRes.body()?.sessionToken
                         ?: error("Server did not return a native session token.")
+                    _pendingGateSlug.value = null
                     sessionStorage.saveSessionToken(token)
                     val session = api.getSession()
                     _bootstrap.value = BootstrapState.Ready(resolveStartRoute(session, session.gate?.phoneNumber), session)
@@ -550,6 +707,7 @@ class SessionBootstrapViewModel(
         if (!res.isSuccessful) error(parseErrorBody(res.errorBody()?.string(), res.code(), "Could not accept invitation"))
         val sessionToken = res.body()?.sessionToken
             ?: error("Server did not return a native session token.")
+        _pendingGateSlug.value = null
         sessionStorage.saveSessionToken(sessionToken)
         api.getSession()
     }
@@ -763,15 +921,42 @@ class SessionBootstrapViewModel(
         }
     }
 
+    fun updateActiveGateBranding(
+        gatePhone: String,
+        logoUrl: String?,
+        logoMode: String,
+        logoSlug: String?,
+    ) {
+        val current = _bootstrap.value as? BootstrapState.Ready ?: return
+        val session = current.session ?: return
+        val gate = session.gate ?: return
+        if (gate.phoneNumber != gatePhone) return
+        _bootstrap.value = current.copy(
+            session = session.copy(
+                gate = gate.copy(
+                    logoUrl = logoUrl,
+                    logoMode = logoMode,
+                    logoSlug = logoSlug,
+                ),
+            ),
+        )
+    }
+
     fun signOut() {
         pendingSsoState = null
+        _pendingGateSlug.value = null
+        _pendingServerSwitch.value = null
         viewModelScope.launch {
             val bioKeyId = sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
             runCatching { onBeforeSignOut() }
             runCatching { api.signOut(bioKeyId) }
             sessionStorage.clearSessionToken()
             launch(Dispatchers.IO) { runCatching { onWatchSignOut() } }
-            val info = runCatching { api.getSession() }.getOrNull()
+            val info = if (sessionStorage.currentServerUrl().isNotBlank()) {
+                runCatching { api.getSession() }.getOrNull()
+            } else {
+                null
+            }
             _bootstrap.value = BootstrapState.Ready(AppRoute.SignIn, info)
             onWidgetSync()
         }
@@ -830,6 +1015,7 @@ class SessionBootstrapViewModel(
                     passkeyAuthenticator = container.passkeyAuthenticator,
                     ssoCallbacks = container.ssoCallbacks,
                     inviteLinks = container.inviteLinks,
+                    configureLinks = container.configureLinks,
                     onWidgetSync = { GateWidgetUpdater.enqueueSync(container.appContext) },
                     onWatchSync = { gateName ->
                         WearPhoneSyncHelper.pushSessionToWatches(
@@ -860,12 +1046,21 @@ fun DoorkingNavRoot(container: AppContainer) {
     val vm: SessionBootstrapViewModel = viewModel(factory = factory)
     val bootstrap by vm.bootstrap.collectAsStateWithLifecycle()
     val ssoError by vm.ssoError.collectAsStateWithLifecycle()
+    val pendingServerSwitch by vm.pendingServerSwitch.collectAsStateWithLifecycle()
+    val configureNotice by vm.configureNotice.collectAsStateWithLifecycle()
     val storedAuth by container.sessionStorage.state.collectAsStateWithLifecycle()
     val pendingStepUp by container.stepUpCoordinator.pending.collectAsStateWithLifecycle()
     val backStack = remember { mutableStateListOf<AppRoute>(AppRoute.Splash) }
+    val rootSnackbar = remember { SnackbarHostState() }
     val currentSession = (bootstrap as? BootstrapState.Ready)?.session
 
     ReportDrawnWhen { bootstrap !is BootstrapState.Loading }
+
+    LaunchedEffect(configureNotice) {
+        val msg = configureNotice ?: return@LaunchedEffect
+        rootSnackbar.showSnackbar(msg)
+        vm.clearConfigureNotice()
+    }
 
     LaunchedEffect(bootstrap) {
         when (val state = bootstrap) {
@@ -912,146 +1107,187 @@ fun DoorkingNavRoot(container: AppContainer) {
         )
     }
 
-    if (bootstrap is BootstrapState.OfflineError) {
-        val msg = (bootstrap as BootstrapState.OfflineError).message
-        Scaffold { padding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .consumeWindowInsets(padding)
-                    .padding(padding)
-                    .padding(24.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                ErrorBanner(message = msg)
-                Spacer(Modifier.height(16.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Button(onClick = vm::refreshSession, modifier = Modifier.weight(1f)) {
-                        Text("Retry")
-                    }
-                    OutlinedButton(onClick = vm::signOut, modifier = Modifier.weight(1f)) {
-                        Text("Sign in")
-                    }
+    val switchRequest = pendingServerSwitch
+    if (switchRequest != null) {
+        val oldHost = switchRequest.currentServerUrl
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .ifBlank { "your current server" }
+        val newHost = switchRequest.targetLink.serverUrl
+            .removePrefix("https://")
+            .removePrefix("http://")
+        AlertDialog(
+            onDismissRequest = vm::dismissPendingServerSwitch,
+            title = { Text("Switch DoorKing server?") },
+            text = {
+                Text(
+                    "You are currently signed in to $oldHost. Switching will sign you out of $oldHost and connect DoorKing Gate to $newHost.",
+                )
+            },
+            confirmButton = {
+                Button(onClick = vm::confirmPendingServerSwitch) {
+                    Text("Switch server")
                 }
-            }
-        }
-        return
+            },
+            dismissButton = {
+                TextButton(onClick = vm::dismissPendingServerSwitch) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 
-    NavDisplay(
-        backStack = backStack,
-        onBack = {
-            if (backStack.size > 1) backStack.removeLastOrNull()
-        },
-        entryProvider = { key ->
-            when (key) {
-                AppRoute.Splash -> NavEntry(key) {
-                    FullScreenLoading("Connecting to DoorKing…")
-                }
-
-                AppRoute.SignIn -> NavEntry(key) {
-                    SignInScreen(
-                        initialServerUrl = storedAuth.serverUrl,
-                        initialSessionInfo = currentSession,
-                        externalError = ssoError,
-                        onClearExternalError = vm::clearSsoError,
-                        onServerUrlChanged = vm::clearPendingSso,
-                        onProbeServer = vm::probeServer,
-                        onSignInPassword = vm::signInPassword,
-                        onSignInPasskey = vm::signInPasskey,
-                        onRequestPasswordReset = vm::requestPasswordReset,
-                        onStartSso = vm::startSso,
-                        onSignInGoogleNative = vm::signInWithGoogleNative,
-                        onFirstSetup = vm::completeFirstSetup,
-                    )
-                }
-
-                is AppRoute.AcceptInvite -> NavEntry(key) {
-                    AcceptInviteScreen(
-                        serverUrl = key.serverUrl,
-                        token = key.token,
-                        signedInUser = currentSession?.takeIf { it.loggedIn }?.user,
-                        onCheckInvite = vm::checkInvite,
-                        onAcceptInvite = vm::acceptInvite,
-                        onRegisterPasskey = { ctx -> vm.registerPasskeyAfterInvite(ctx) },
-                        onEnableBiometricLock = vm::enableBiometricLock,
-                        onComplete = vm::completeInviteOnboarding,
-                        onCancel = vm::cancelInvite,
-                    )
-                }
-
-                AppRoute.ForcedPasswordChange -> NavEntry(key) {
-                    ForcedPasswordChangeScreen(
-                        username = currentSession?.user.orEmpty(),
-                        onChangePassword = vm::changePassword,
-                        onSignOut = vm::signOut,
-                    )
-                }
-
-                AppRoute.GatePicker -> NavEntry(key) {
-                    GatePickerScreen(
-                        container = container,
-                        session = currentSession,
-                        themeMode = storedAuth.themeMode,
-                        onCycleTheme = vm::cycleThemeMode,
-                        onOpenAccountSettings = {
-                            if (backStack.lastOrNull() != AppRoute.AccountSettings) {
-                                backStack.add(AppRoute.AccountSettings)
-                            }
-                        },
-                        onGateOpened = vm::onGateSelected,
-                        onSignOut = vm::signOut,
-                    )
-                }
-
-                AppRoute.AccountSettings -> NavEntry(key) {
-                    StandaloneUserSettingsScreen(
-                        container = container,
-                        session = currentSession,
-                        themeMode = storedAuth.themeMode,
-                        onSelectTheme = vm::setThemeMode,
-                        onBack = {
-                            if (backStack.size > 1) backStack.removeLastOrNull()
-                        },
-                        onSignOut = vm::signOut,
-                    )
-                }
-
-                is AppRoute.ResidentPortal -> NavEntry(key) {
-                    ResidentPortalScreen(
-                        container = container,
-                        gatePhone = key.gatePhone,
-                        session = currentSession,
-                        themeMode = storedAuth.themeMode,
-                        onSelectTheme = vm::setThemeMode,
-                        onSwitchToStaff = if (currentSession?.isResidentOnly == false) {
-                            { vm.openStaffGate(key.gatePhone) }
-                        } else {
-                            null
-                        },
-                        onSignOut = vm::signOut,
-                    )
-                }
-
-                is AppRoute.StaffGate -> NavEntry(key) {
-                    StaffGateShell(
-                        container = container,
-                        gatePhone = key.gatePhone,
-                        session = currentSession,
-                        themeMode = storedAuth.themeMode,
-                        onSelectTheme = vm::setThemeMode,
-                        onSwitchGate = vm::returnToGatePicker,
-                        onOpenResidentPortal = { vm.openResidentPortal(key.gatePhone) },
-                        onSignOut = vm::signOut,
-                    )
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (bootstrap is BootstrapState.OfflineError) {
+            val msg = (bootstrap as BootstrapState.OfflineError).message
+            Scaffold { padding ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .consumeWindowInsets(padding)
+                        .padding(padding)
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    ErrorBanner(message = msg)
+                    Spacer(Modifier.height(16.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Button(onClick = vm::refreshSession, modifier = Modifier.weight(1f)) {
+                            Text("Retry")
+                        }
+                        OutlinedButton(onClick = vm::signOut, modifier = Modifier.weight(1f)) {
+                            Text("Sign in")
+                        }
+                    }
                 }
             }
-        },
-    )
+        } else {
+            NavDisplay(
+                backStack = backStack,
+                onBack = {
+                    if (backStack.size > 1) backStack.removeLastOrNull()
+                },
+                entryProvider = { key ->
+                    when (key) {
+                        AppRoute.Splash -> NavEntry(key) {
+                            FullScreenLoading("Connecting to DoorKing…")
+                        }
+
+                        AppRoute.SignIn -> NavEntry(key) {
+                            SignInScreen(
+                                initialServerUrl = storedAuth.serverUrl,
+                                initialSessionInfo = currentSession,
+                                externalError = ssoError,
+                                onClearExternalError = vm::clearSsoError,
+                                onServerUrlChanged = vm::onServerUrlEdited,
+                                onProbeServer = vm::probeServer,
+                                onSignInPassword = vm::signInPassword,
+                                onSignInPasskey = vm::signInPasskey,
+                                onRequestPasswordReset = vm::requestPasswordReset,
+                                onStartSso = vm::startSso,
+                                onSignInGoogleNative = vm::signInWithGoogleNative,
+                                onFirstSetup = vm::completeFirstSetup,
+                                onLookupAuth = vm::lookupAuth,
+                            )
+                        }
+
+                        is AppRoute.AcceptInvite -> NavEntry(key) {
+                            AcceptInviteScreen(
+                                serverUrl = key.serverUrl,
+                                token = key.token,
+                                signedInUser = currentSession?.takeIf { it.loggedIn }?.user,
+                                onCheckInvite = vm::checkInvite,
+                                onAcceptInvite = vm::acceptInvite,
+                                onRegisterPasskey = { ctx -> vm.registerPasskeyAfterInvite(ctx) },
+                                onEnableBiometricLock = vm::enableBiometricLock,
+                                onComplete = vm::completeInviteOnboarding,
+                                onCancel = vm::cancelInvite,
+                            )
+                        }
+
+                        AppRoute.ForcedPasswordChange -> NavEntry(key) {
+                            ForcedPasswordChangeScreen(
+                                username = currentSession?.user.orEmpty(),
+                                onChangePassword = vm::changePassword,
+                                onSignOut = vm::signOut,
+                            )
+                        }
+
+                        AppRoute.GatePicker -> NavEntry(key) {
+                            GatePickerScreen(
+                                container = container,
+                                session = currentSession,
+                                themeMode = storedAuth.themeMode,
+                                onCycleTheme = vm::cycleThemeMode,
+                                onOpenAccountSettings = {
+                                    if (backStack.lastOrNull() != AppRoute.AccountSettings) {
+                                        backStack.add(AppRoute.AccountSettings)
+                                    }
+                                },
+                                onGateOpened = vm::onGateSelected,
+                                onSignOut = vm::signOut,
+                            )
+                        }
+
+                        AppRoute.AccountSettings -> NavEntry(key) {
+                            StandaloneUserSettingsScreen(
+                                container = container,
+                                session = currentSession,
+                                themeMode = storedAuth.themeMode,
+                                onSelectTheme = vm::setThemeMode,
+                                onBack = {
+                                    if (backStack.size > 1) backStack.removeLastOrNull()
+                                },
+                                onSignOut = vm::signOut,
+                            )
+                        }
+
+                        is AppRoute.ResidentPortal -> NavEntry(key) {
+                            ResidentPortalScreen(
+                                container = container,
+                                gatePhone = key.gatePhone,
+                                session = currentSession,
+                                themeMode = storedAuth.themeMode,
+                                onSelectTheme = vm::setThemeMode,
+                                onSwitchToStaff = if (currentSession?.isResidentOnly == false) {
+                                    { vm.openStaffGate(key.gatePhone) }
+                                } else {
+                                    null
+                                },
+                                onSignOut = vm::signOut,
+                            )
+                        }
+
+                        is AppRoute.StaffGate -> NavEntry(key) {
+                            StaffGateShell(
+                                container = container,
+                                gatePhone = key.gatePhone,
+                                session = currentSession,
+                                themeMode = storedAuth.themeMode,
+                                onSelectTheme = vm::setThemeMode,
+                                onSwitchGate = vm::returnToGatePicker,
+                                onOpenResidentPortal = { vm.openResidentPortal(key.gatePhone) },
+                                onSignOut = vm::signOut,
+                                onGateBrandingChanged = { logoUrl, logoMode, logoSlug ->
+                                    vm.updateActiveGateBranding(key.gatePhone, logoUrl, logoMode, logoSlug)
+                                },
+                            )
+                        }
+                    }
+                },
+            )
+        }
+        SnackbarHost(
+            hostState = rootSnackbar,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding(),
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -455,7 +455,8 @@ class BuzzGateWidgetWorker(
         var refreshed = false
         GateWidgetUpdater.buzzInFlight.set(true)
         try {
-            if (app.container.sessionStorage.awaitLoaded().sessionToken.isNullOrBlank()) {
+            val stored = app.container.sessionStorage.awaitLoaded()
+            if (stored.sessionToken.isNullOrBlank() || stored.serverUrl.isBlank()) {
                 GateWidgetUpdater.writeSnapshotToAll(applicationContext, GateWidgetSnapshot())
                 refreshed = true
                 return Result.failure()

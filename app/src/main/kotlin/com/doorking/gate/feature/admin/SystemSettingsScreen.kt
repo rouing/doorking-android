@@ -3,6 +3,13 @@ package com.doorking.gate.feature.admin
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +36,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -91,7 +99,15 @@ import com.doorking.gate.core.network.GateAlertSettings
 import com.doorking.gate.core.network.GateLoginDto
 import com.doorking.gate.core.network.GateLoginUpdateRequest
 import com.doorking.gate.core.network.GatePrefsDto
+import com.doorking.gate.core.network.GateSsoApplyAllRequest
+import com.doorking.gate.core.network.GateSsoListReply
+import com.doorking.gate.core.network.GateSsoProviderDto
+import com.doorking.gate.core.network.GateSsoRoleMapDto
+import com.doorking.gate.core.network.GateSsoTestReply
+import com.doorking.gate.core.network.GateSsoWriteRequest
 import com.doorking.gate.core.network.GateUserDto
+import com.doorking.gate.core.network.LogoSettingsRequest
+import com.doorking.gate.core.network.LogoUploadRequest
 import com.doorking.gate.core.network.RepeatedDeniedRule
 import com.doorking.gate.core.network.ResidentRequestDto
 import com.doorking.gate.core.network.ResolveReportRequest
@@ -104,22 +120,158 @@ import com.doorking.gate.core.network.WebhookInfoDto
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
+import com.doorking.gate.core.ui.components.GateBrandTitle
 import com.doorking.gate.core.ui.components.HelpIconButton
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.formatLocalDate
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import java.io.ByteArrayOutputStream
+import java.net.URI
+import kotlin.math.roundToInt
 
 private val NO_SEGMENT_BORDER = BorderStroke(0.dp, Color.Transparent)
 private val GATE_ROLE_OPTIONS = listOf("readonly", "editor", "admin")
+private val USER_SSO_MODE_OPTIONS = listOf("off" to "Off", "optional" to "Optional", "required" to "Required")
+private val SSO_ROLE_OPTIONS = listOf("readonly" to "Read only", "editor" to "Editor", "admin" to "Admin")
+
+internal enum class GateSsoPreset(
+    val label: String,
+    val defaultName: String,
+    val defaultIssuer: String,
+    val defaultGroupClaim: String,
+) {
+    GOOGLE(
+        label = "Google Workspace",
+        defaultName = "Google Workspace",
+        defaultIssuer = "https://accounts.google.com",
+        defaultGroupClaim = "",
+    ),
+    ENTRA(
+        label = "Microsoft Entra ID",
+        defaultName = "Microsoft Entra ID",
+        defaultIssuer = "https://login.microsoftonline.com/<tenant-id>/v2.0",
+        defaultGroupClaim = "groups",
+    ),
+    OKTA(
+        label = "Okta",
+        defaultName = "Okta",
+        defaultIssuer = "https://<your-domain>.okta.com/oauth2/default",
+        defaultGroupClaim = "groups",
+    ),
+    CUSTOM(
+        label = "Custom OIDC",
+        defaultName = "",
+        defaultIssuer = "",
+        defaultGroupClaim = "groups",
+    ),
+}
+
+internal data class SsoRoleMapRow(
+    val group: String = "",
+    val role: String = "readonly",
+)
+
+internal fun inferGateSsoPreset(issuer: String): GateSsoPreset {
+    val host = extractIssuerHost(issuer).lowercase()
+    return when {
+        host == "accounts.google.com" -> GateSsoPreset.GOOGLE
+        host == "login.microsoftonline.com" -> GateSsoPreset.ENTRA
+        host.endsWith(".okta.com") || host.endsWith(".oktapreview.com") || host.endsWith(".okta-emea.com") -> GateSsoPreset.OKTA
+        else -> GateSsoPreset.CUSTOM
+    }
+}
+
+internal fun extractIssuerHost(issuer: String): String {
+    val trimmed = issuer.trim()
+    if (trimmed.isEmpty()) return ""
+    return runCatching { URI(trimmed).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: trimmed
+}
+
+internal fun parseCommaSeparatedList(
+    raw: String,
+    lowercase: Boolean = false,
+    stripAt: Boolean = false,
+): List<String> = raw
+    .split(',', ';', '\n', ' ', '\t')
+    .mapNotNull { token ->
+        var value = token.trim()
+        if (stripAt) value = value.removePrefix("@").trim()
+        if (lowercase) value = value.lowercase()
+        value.takeIf { it.isNotEmpty() }
+    }
+    .distinct()
+
+internal fun effectiveUserSsoMode(role: String, mode: String): String {
+    if (role.equals("resident", ignoreCase = true)) return "off"
+    return when (mode.lowercase()) {
+        "optional", "required" -> mode.lowercase()
+        else -> "off"
+    }
+}
+
+internal fun buildGateSsoWriteRequest(
+    name: String,
+    issuer: String,
+    clientId: String,
+    clientSecret: String,
+    allowedDomainsRaw: String,
+    autoCreate: Boolean,
+    groupClaim: String,
+    roleRows: List<SsoRoleMapRow>,
+    strongAcrsRaw: String,
+    maxAgeHours: Int,
+    passwords: Boolean,
+    defaultForNew: Boolean,
+    showOnLogin: Boolean,
+    nativeGoogle: Boolean,
+    enabled: Boolean,
+    isEditing: Boolean = false,
+    hadRoleMap: Boolean = false,
+): GateSsoWriteRequest {
+    val cleanedMap = linkedMapOf<String, String>()
+    for (row in roleRows) {
+        val group = row.group.trim()
+        if (group.isNotEmpty() && row.role in GATE_ROLE_OPTIONS) {
+            cleanedMap[group] = row.role
+        }
+    }
+    val trimmedClaim = groupClaim.trim()
+    val roleMap = when {
+        cleanedMap.isNotEmpty() || trimmedClaim.isNotEmpty() -> GateSsoRoleMapDto(
+            claim = trimmedClaim.takeIf { it.isNotEmpty() },
+            map = cleanedMap,
+        )
+        isEditing && hadRoleMap -> GateSsoRoleMapDto(claim = null, map = emptyMap())
+        else -> null
+    }
+    return GateSsoWriteRequest(
+        name = name.trim(),
+        issuer = issuer.trim(),
+        clientId = clientId.trim(),
+        clientSecret = clientSecret.trim().takeIf { it.isNotEmpty() },
+        allowedDomains = parseCommaSeparatedList(allowedDomainsRaw, lowercase = true, stripAt = true),
+        autoCreate = autoCreate,
+        roleMap = roleMap,
+        strongAcrs = parseCommaSeparatedList(strongAcrsRaw),
+        maxAgeHours = maxAgeHours.coerceIn(0, 720),
+        passwords = passwords,
+        defaultForNew = defaultForNew,
+        showOnLogin = showOnLogin,
+        nativeGoogle = nativeGoogle,
+        enabled = enabled,
+    )
+}
 private val API_KEY_SCOPE_PRESETS = listOf(
     "full" to "Full role",
     "mcpRead" to "MCP Read-Only",
@@ -297,6 +449,12 @@ fun SystemSettingsScreen(
     isAdmin: Boolean,
     meUsername: String,
     cameraTestApi: DoorkingApi = api,
+    siteName: String = gatePhone,
+    serverUrl: String = "",
+    initialLogoUrl: String? = null,
+    initialLogoMode: String = "with_name",
+    initialLogoSlug: String? = null,
+    onGateBrandingChanged: (logoUrl: String?, logoMode: String, logoSlug: String?) -> Unit = { _, _, _ -> },
     onMessage: (String) -> Unit = {},
     onDeletedGate: () -> Unit,
     onReloadGate: () -> Unit,
@@ -306,6 +464,7 @@ fun SystemSettingsScreen(
     var login by remember { mutableStateOf<GateLoginDto?>(null) }
     var loginSyncVersion by remember { mutableIntStateOf(0) }
     var users by remember { mutableStateOf<List<GateUserDto>>(emptyList()) }
+    var ssoList by remember { mutableStateOf(GateSsoListReply()) }
     var apiKeys by remember { mutableStateOf<List<ApiKeyInfoDto>>(emptyList()) }
     var webhooks by remember { mutableStateOf<List<WebhookInfoDto>>(emptyList()) }
     var reports by remember { mutableStateOf<List<SuspiciousReportDto>>(emptyList()) }
@@ -324,7 +483,9 @@ fun SystemSettingsScreen(
 
     // Collapsible sections
     var openLogin by remember { mutableStateOf(true) }
+    var openBranding by remember { mutableStateOf(false) }
     var openUsers by remember { mutableStateOf(false) }
+    var openSso by remember { mutableStateOf(false) }
     var openPortal by remember { mutableStateOf(false) }
     var openAlerts by remember { mutableStateOf(false) }
     var openKeys by remember { mutableStateOf(false) }
@@ -332,6 +493,10 @@ fun SystemSettingsScreen(
     var openCameras by remember { mutableStateOf(false) }
     var openDanger by remember { mutableStateOf(false) }
     var confirmDeleteGate by remember { mutableStateOf(false) }
+
+    var logoUrl by remember(gatePhone, initialLogoUrl) { mutableStateOf(initialLogoUrl) }
+    var logoMode by remember(gatePhone, initialLogoMode) { mutableStateOf(initialLogoMode.ifBlank { "with_name" }) }
+    var logoSlug by remember(gatePhone, initialLogoSlug) { mutableStateOf(initialLogoSlug) }
 
     var hasLoadedOnce by remember(gatePhone) { mutableStateOf(false) }
 
@@ -358,6 +523,10 @@ fun SystemSettingsScreen(
 
     suspend fun refreshUsers() {
         safeSystemCall { api.getGateUsers(gatePhone).users }?.let { users = it }
+    }
+
+    suspend fun refreshSso() {
+        safeSystemCall { api.getGateSsoProviders(gatePhone) }?.let { ssoList = it }
     }
 
     suspend fun refreshApiKeys() {
@@ -395,21 +564,30 @@ fun SystemSettingsScreen(
                 coroutineScope {
                     val loginDef = async { safeSystemCall { api.getGateLogin(gatePhone) } }
                     val usersDef = async { safeSystemCall { api.getGateUsers(gatePhone).users } ?: emptyList() }
+                    val ssoDef = async { safeSystemCall { api.getGateSsoProviders(gatePhone) } ?: GateSsoListReply() }
                     val keysDef = async { safeSystemCall { api.getApiKeys(gatePhone).apiKeys } ?: emptyList() }
                     val webhooksDef = async { safeSystemCall { api.getWebhooks(gatePhone).webhooks } ?: emptyList() }
                     val reportsDef = async { safeSystemCall { api.getSuspiciousReports(gatePhone).reports } ?: emptyList() }
                     val requestsDef = async { safeSystemCall { api.getAdminResidentRequests(gatePhone).requests } ?: emptyList() }
                     val camsDef = async { safeSystemCall { api.getCameras(gatePhone).settings } }
+                    val sessionDef = async { safeSystemCall { api.getSession() } }
 
                     login = loginDef.await()
                     loginSyncVersion++
                     users = usersDef.await()
+                    ssoList = ssoDef.await()
                     apiKeys = keysDef.await()
                     webhooks = webhooksDef.await()
                     reports = reportsDef.await()
                     requests = requestsDef.await()
                     cameras = camsDef.await()
                     camerasSyncVersion++
+                    sessionDef.await()?.gate?.takeIf { it.phoneNumber == gatePhone }?.let { refreshedGate ->
+                        logoUrl = refreshedGate.logoUrl
+                        logoMode = refreshedGate.logoMode.ifBlank { "with_name" }
+                        logoSlug = refreshedGate.logoSlug
+                        onGateBrandingChanged(logoUrl, logoMode, logoSlug)
+                    }
                 }
             }
         }
@@ -436,6 +614,7 @@ fun SystemSettingsScreen(
             api = api,
             user = editUser,
             isSelf = editUser.username.equals(meUsername, ignoreCase = true),
+            ssoProviders = ssoList.providers,
             onUsersUpdated = { updated -> users = updated },
             onReloadGate = onReloadGate,
             onMessage = onMessage,
@@ -565,6 +744,34 @@ fun SystemSettingsScreen(
                     }
                 }
 
+                // 1b. Branding & Custom Logo
+                item(key = "branding", contentType = "section_branding") {
+                    CollapsibleSection(
+                        title = "Branding & Custom Logo",
+                        expanded = openBranding,
+                        onToggle = { openBranding = !openBranding },
+                        helpText = "Upload a custom gate logo shown in headers, the gate picker, resident portal, and sign-in screen. Optionally set a URL slug for direct branded sign-in links.",
+                    ) {
+                        GateBrandingSectionContent(
+                            gatePhone = gatePhone,
+                            api = api,
+                            siteName = siteName.ifBlank { gatePhone },
+                            serverUrl = serverUrl,
+                            logoUrl = logoUrl,
+                            logoMode = logoMode,
+                            logoSlug = logoSlug,
+                            onBrandingUpdated = { nextUrl, nextMode, nextSlug ->
+                                logoUrl = nextUrl
+                                logoMode = nextMode
+                                logoSlug = nextSlug
+                                onGateBrandingChanged(nextUrl, nextMode, nextSlug)
+                            },
+                            onError = { error = it },
+                            onMessage = onMessage,
+                        )
+                    }
+                }
+
                 // 2. Gate Users & Share (lazy user rows in parent LazyColumn)
                 item(key = "users-header", contentType = "section_header") {
                     SystemSectionHeader(
@@ -619,7 +826,11 @@ fun SystemSettingsScreen(
                                     ) {
                                         StatusPill(gateRoleLabel(u.role), tone = gateRoleTone(u.role))
                                         if (u.invited) StatusPill("Invited", tone = PillTone.Warning)
-                                        if (u.ssoProviders.isNotEmpty()) StatusPill("SSO", tone = PillTone.Primary)
+                                        when (effectiveUserSsoMode(u.role, u.ssoMode)) {
+                                            "required" -> StatusPill("SSO Required", tone = PillTone.Warning)
+                                            "optional" -> StatusPill("SSO Optional", tone = PillTone.Primary)
+                                            else -> if (u.ssoProviders.isNotEmpty()) StatusPill("SSO", tone = PillTone.Primary)
+                                        }
                                         if (mfaCount > 0) StatusPill("$mfaCount MFA", tone = PillTone.Success)
                                         u.portalUnits.forEach { code ->
                                             StatusPill("Unit $code", tone = PillTone.Neutral)
@@ -647,6 +858,28 @@ fun SystemSettingsScreen(
                             onUsersUpdated = { updated -> users = updated },
                             onShared = { refreshUsers() },
                             modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
+
+                // 2b. Single Sign-On (Per-Gate OAuth / OIDC — Staff/Admin Only)
+                item(key = "sso", contentType = "section_sso") {
+                    val ssoCount = ssoList.providers.size
+                    CollapsibleSection(
+                        title = if (ssoCount > 0) "Single Sign-On ($ssoCount)" else "Single Sign-On",
+                        expanded = openSso,
+                        onToggle = { openSso = !openSso },
+                        helpText = "Configure per-gate OAuth / OpenID Connect Single Sign-On providers (Google Workspace, Microsoft Entra ID, Okta, or custom OIDC) for staff and admin accounts. Resident Portal accounts always use password or passkey sign-in.",
+                    ) {
+                        GateSsoSectionContent(
+                            gatePhone = gatePhone,
+                            api = api,
+                            ssoList = ssoList,
+                            onError = { error = it },
+                            onMessage = onMessage,
+                            onRefreshSso = { refreshSso() },
+                            onUsersUpdated = { updated -> users = updated },
+                            onRefreshUsers = { refreshUsers() },
                         )
                     }
                 }
@@ -1148,13 +1381,14 @@ private fun GateLoginSectionContent(
     ) { Text("Save gate login") }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun EditGateUserDialog(
     gatePhone: String,
     api: DoorkingApi,
     user: GateUserDto,
     isSelf: Boolean,
+    ssoProviders: List<GateSsoProviderDto> = emptyList(),
     onUsersUpdated: (List<GateUserDto>) -> Unit,
     onReloadGate: () -> Unit,
     onMessage: (String) -> Unit,
@@ -1163,6 +1397,13 @@ private fun EditGateUserDialog(
     var selectedRole by remember(user.username, user.role) { mutableStateOf(user.role) }
     var email by remember(user.username, user.email) { mutableStateOf(user.email) }
     var phone by remember(user.username, user.phone) { mutableStateOf(user.phone) }
+    var selectedSsoMode by remember(user.username, user.ssoMode, user.role) {
+        mutableStateOf(effectiveUserSsoMode(user.role, user.ssoMode))
+    }
+    var selectedSsoProviderId by remember(user.username, user.ssoProviderId) {
+        mutableStateOf(user.ssoProviderId)
+    }
+    var ssoProviderMenuExpanded by remember { mutableStateOf(false) }
     var tempPassword by remember(user.username) { mutableStateOf("") }
     var busy by remember(user.username) { mutableStateOf(false) }
     var dialogError by remember(user.username) { mutableStateOf<String?>(null) }
@@ -1182,7 +1423,20 @@ private fun EditGateUserDialog(
     }
     val trimmedEmail = email.trim()
     val trimmedPhone = phone.trim()
-    val hasProfileChanges = selectedRole != user.role || trimmedEmail != user.email || trimmedPhone != user.phone
+    val initialSsoMode = effectiveUserSsoMode(user.role, user.ssoMode)
+    val effectiveSsoMode = effectiveUserSsoMode(selectedRole, selectedSsoMode)
+    val effectiveSsoProviderId = if (effectiveSsoMode == "off") {
+        null
+    } else {
+        selectedSsoProviderId?.takeIf { it.isNotBlank() }
+    }
+    val ssoChanged = effectiveSsoMode != initialSsoMode ||
+        (effectiveSsoMode != "off" && effectiveSsoProviderId != user.ssoProviderId)
+    val ssoValid = effectiveSsoMode == "off" || effectiveSsoProviderId != null
+    val hasProfileChanges = selectedRole != user.role ||
+        trimmedEmail != user.email ||
+        trimmedPhone != user.phone ||
+        ssoChanged
 
     if (confirmForceReset) {
         val usingTempPassword = tempPassword.isNotBlank()
@@ -1372,7 +1626,13 @@ private fun EditGateUserDialog(
                             FilterChip(
                                 selected = selectedRole == role,
                                 enabled = !busy,
-                                onClick = { selectedRole = role },
+                                onClick = {
+                                    selectedRole = role
+                                    if (role == "resident") {
+                                        selectedSsoMode = "off"
+                                        selectedSsoProviderId = null
+                                    }
+                                },
                                 label = { Text(gateRoleLabel(role)) },
                             )
                         }
@@ -1414,8 +1674,80 @@ private fun EditGateUserDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
+                if (ssoProviders.isNotEmpty() && !selectedRole.equals("resident", ignoreCase = true)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Single Sign-On", style = MaterialTheme.typography.labelLarge)
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            USER_SSO_MODE_OPTIONS.forEachIndexed { idx, (modeKey, modeLabel) ->
+                                SegmentedButton(
+                                    selected = selectedSsoMode == modeKey,
+                                    enabled = !busy,
+                                    onClick = {
+                                        selectedSsoMode = modeKey
+                                        if (modeKey == "off") {
+                                            selectedSsoProviderId = null
+                                        } else if (selectedSsoProviderId.isNullOrBlank() || ssoProviders.none { it.id == selectedSsoProviderId }) {
+                                            selectedSsoProviderId =
+                                                ssoProviders.firstOrNull { it.defaultForNew && it.enabled }?.id
+                                                    ?: ssoProviders.firstOrNull { it.enabled }?.id
+                                                    ?: ssoProviders.first().id
+                                        }
+                                    },
+                                    shape = SegmentedButtonDefaults.itemShape(idx, USER_SSO_MODE_OPTIONS.size),
+                                    border = NO_SEGMENT_BORDER,
+                                    label = { Text(modeLabel) },
+                                )
+                            }
+                        }
+                        if (selectedSsoMode != "off") {
+                            val selectedProvider = ssoProviders.firstOrNull { it.id == selectedSsoProviderId }
+                            val selectedLabel = selectedProvider?.let { p ->
+                                if (p.enabled) p.name.ifBlank { p.id } else "${p.name.ifBlank { p.id }} (disabled)"
+                            } ?: "Select provider"
+                            ExposedDropdownMenuBox(
+                                expanded = ssoProviderMenuExpanded,
+                                onExpandedChange = { if (!busy) ssoProviderMenuExpanded = !ssoProviderMenuExpanded },
+                            ) {
+                                OutlinedTextField(
+                                    value = selectedLabel,
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    enabled = !busy,
+                                    singleLine = true,
+                                    label = { Text("SSO provider") },
+                                    trailingIcon = {
+                                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = ssoProviderMenuExpanded)
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = !busy),
+                                )
+                                ExposedDropdownMenu(
+                                    expanded = ssoProviderMenuExpanded,
+                                    onDismissRequest = { ssoProviderMenuExpanded = false },
+                                ) {
+                                    ssoProviders.forEach { p ->
+                                        val itemLabel = if (p.enabled) {
+                                            p.name.ifBlank { p.id }
+                                        } else {
+                                            "${p.name.ifBlank { p.id }} (disabled)"
+                                        }
+                                        DropdownMenuItem(
+                                            text = { Text(itemLabel) },
+                                            onClick = {
+                                                selectedSsoProviderId = p.id
+                                                ssoProviderMenuExpanded = false
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 Button(
-                    enabled = !busy && hasProfileChanges,
+                    enabled = !busy && hasProfileChanges && ssoValid,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         busy = true
@@ -1429,6 +1761,8 @@ private fun EditGateUserDialog(
                                         role = selectedRole.takeIf { it != user.role },
                                         email = trimmedEmail.takeIf { it != user.email },
                                         phone = trimmedPhone.takeIf { it != user.phone },
+                                        ssoMode = effectiveSsoMode.takeIf { ssoChanged },
+                                        ssoProviderId = effectiveSsoProviderId.takeIf { ssoChanged && effectiveSsoMode != "off" },
                                     ),
                                 )
                             }
@@ -2888,4 +3222,1382 @@ private fun AlertRecipientDialog(
             TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancel") }
         },
     )
+}
+
+private const val MAX_GATE_LOGO_DIMENSION_PX = 256
+private const val MAX_GATE_LOGO_BYTES = 512 * 1024
+private val LOGO_SLUG_RE = Regex("^[a-z0-9][a-z0-9-]{0,63}$")
+
+private data class EncodedGateLogo(
+    val base64Data: String,
+    val contentType: String,
+    val sizeBytes: Int,
+)
+
+internal fun computeLogoInSampleSize(
+    srcWidth: Int,
+    srcHeight: Int,
+    targetMaxDim: Int = MAX_GATE_LOGO_DIMENSION_PX * 2,
+): Int {
+    if (srcWidth <= 0 || srcHeight <= 0) return 1
+    var sample = 1
+    while ((srcWidth / (sample * 2)) >= targetMaxDim && (srcHeight / (sample * 2)) >= targetMaxDim) {
+        sample *= 2
+    }
+    return sample
+}
+
+private fun encodeGateLogoPngBase64(context: Context, uri: Uri): Result<EncodedGateLogo> = runCatchingNonFatal {
+    // ImageDecoder applies EXIF orientation automatically and scales directly during decode (minSdk >= 34).
+    val source = ImageDecoder.createSource(context.contentResolver, uri)
+    val scaled = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        val srcW = info.size.width
+        val srcH = info.size.height
+        if (srcW <= 0 || srcH <= 0) {
+            error("Selected file is not a supported image.")
+        }
+        if (srcW > MAX_GATE_LOGO_DIMENSION_PX || srcH > MAX_GATE_LOGO_DIMENSION_PX) {
+            val scale = minOf(
+                MAX_GATE_LOGO_DIMENSION_PX.toFloat() / srcW.toFloat(),
+                MAX_GATE_LOGO_DIMENSION_PX.toFloat() / srcH.toFloat(),
+            )
+            val dstW = (srcW * scale).roundToInt().coerceIn(1, MAX_GATE_LOGO_DIMENSION_PX)
+            val dstH = (srcH * scale).roundToInt().coerceIn(1, MAX_GATE_LOGO_DIMENSION_PX)
+            decoder.setTargetSize(dstW, dstH)
+        }
+    }
+
+    val pngBytes = try {
+        ByteArrayOutputStream().use { out ->
+            if (!scaled.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                error("Failed to encode image as PNG.")
+            }
+            out.toByteArray()
+        }
+    } finally {
+        scaled.recycle()
+    }
+
+    if (pngBytes.size > MAX_GATE_LOGO_BYTES) {
+        error("Processed PNG logo exceeds 512 KB (${pngBytes.size / 1024} KB). Choose a simpler image.")
+    }
+
+    EncodedGateLogo(
+        base64Data = Base64.encodeToString(pngBytes, Base64.NO_WRAP),
+        contentType = "image/png",
+        sizeBytes = pngBytes.size,
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GateBrandingSectionContent(
+    gatePhone: String,
+    api: DoorkingApi,
+    siteName: String,
+    serverUrl: String,
+    logoUrl: String?,
+    logoMode: String,
+    logoSlug: String?,
+    onBrandingUpdated: (logoUrl: String?, logoMode: String, logoSlug: String?) -> Unit,
+    onError: (String?) -> Unit,
+    onMessage: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var draftMode by remember(gatePhone, logoMode) { mutableStateOf(logoMode.ifBlank { "with_name" }) }
+    var draftSlug by remember(gatePhone, logoSlug) { mutableStateOf(logoSlug.orEmpty()) }
+    var uploading by remember { mutableStateOf(false) }
+    var savingSettings by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf(false) }
+    var confirmRemove by remember { mutableStateOf(false) }
+
+    val busy = uploading || savingSettings || removing
+    val trimmedSlug = draftSlug.trim().lowercase()
+    val slugValid = trimmedSlug.isEmpty() || LOGO_SLUG_RE.matches(trimmedSlug)
+    val savedMode = logoMode.ifBlank { "with_name" }
+    val savedSlug = logoSlug.orEmpty()
+    val settingsDirty = draftMode != savedMode || trimmedSlug != savedSlug
+
+    val pickLogoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            uploading = true
+            onError(null)
+            runCatchingNonFatal {
+                val encoded = withContext(Dispatchers.IO) {
+                    encodeGateLogoPngBase64(context, uri).getOrThrow()
+                }
+                val res = api.uploadGateLogo(
+                    gatePhone,
+                    LogoUploadRequest(
+                        data = encoded.base64Data,
+                        contentType = encoded.contentType,
+                        logoMode = draftMode,
+                        slug = if (slugValid) trimmedSlug else null,
+                    ),
+                )
+                if (!res.isSuccessful) {
+                    error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Logo upload failed"))
+                }
+                res.body() ?: error("Empty response from logo upload")
+            }
+                .onSuccess { body ->
+                    onBrandingUpdated(
+                        body.logoUrl,
+                        body.logoMode.ifBlank { draftMode },
+                        body.logoSlug,
+                    )
+                    onMessage("Gate logo updated.")
+                }
+                .onFailure { err ->
+                    onError(err.message ?: ApiClientFactory.parseErrorMessage(err))
+                }
+            uploading = false
+        }
+    }
+
+    if (confirmRemove) {
+        AlertDialog(
+            onDismissRequest = { if (!removing) confirmRemove = false },
+            title = { Text("Remove gate logo?") },
+            text = { Text("Headers, the gate picker, resident portal, and sign-in screen will return to showing the gate name only.") },
+            confirmButton = {
+                Button(
+                    enabled = !removing,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    onClick = {
+                        confirmRemove = false
+                        scope.launch {
+                            removing = true
+                            onError(null)
+                            runCatchingNonFatal {
+                                val res = api.deleteGateLogo(gatePhone)
+                                if (!res.isSuccessful) {
+                                    error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Failed to remove logo"))
+                                }
+                                safeSystemCall { api.getSession() }?.gate?.takeIf { it.phoneNumber == gatePhone }
+                            }
+                                .onSuccess { refreshedGate ->
+                                    onBrandingUpdated(
+                                        refreshedGate?.logoUrl,
+                                        refreshedGate?.logoMode?.ifBlank { "with_name" } ?: "with_name",
+                                        refreshedGate?.logoSlug,
+                                    )
+                                    onMessage("Gate logo removed.")
+                                }
+                                .onFailure { err ->
+                                    onError(err.message ?: ApiClientFactory.parseErrorMessage(err))
+                                }
+                            removing = false
+                        }
+                    },
+                ) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton(enabled = !removing, onClick = { confirmRemove = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Surface(
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = "Header preview",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                GateBrandTitle(
+                    siteName = siteName,
+                    serverUrl = serverUrl,
+                    logoUrl = logoUrl,
+                    logoMode = draftMode,
+                    maxHeight = 32.dp,
+                    maxWidth = 150.dp,
+                    textStyle = MaterialTheme.typography.titleLarge,
+                )
+            }
+        }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilledTonalButton(
+                enabled = !busy,
+                onClick = {
+                    pickLogoLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                    )
+                },
+            ) {
+                if (uploading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Uploading…")
+                } else {
+                    Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (logoUrl.isNullOrBlank()) "Upload Logo" else "Replace Logo")
+                }
+            }
+
+            if (!logoUrl.isNullOrBlank()) {
+                OutlinedButton(
+                    enabled = !busy,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                    onClick = { confirmRemove = true },
+                ) {
+                    if (removing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Removing…")
+                    } else {
+                        Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Remove Logo")
+                    }
+                }
+            }
+        }
+
+        Text(
+            text = "Images are resized on-device to fit within 256×256 PNG (max 512 KB).",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Replace gate name in header", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    text = "Show only the logo instead of logo + gate name.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = draftMode == "replace_name",
+                enabled = !busy,
+                onCheckedChange = { checked ->
+                    draftMode = if (checked) "replace_name" else "with_name"
+                },
+            )
+        }
+
+        val shareLink = if (trimmedSlug.isNotEmpty() && slugValid && serverUrl.isNotBlank()) {
+            "${serverUrl.trimEnd('/')}/?gate=$trimmedSlug"
+        } else {
+            null
+        }
+        OutlinedTextField(
+            value = draftSlug,
+            onValueChange = { raw ->
+                draftSlug = raw.lowercase()
+                    .filter { it in 'a'..'z' || it in '0'..'9' || it == '-' }
+                    .take(64)
+            },
+            label = { Text("Direct sign-in URL slug (optional)") },
+            placeholder = { Text("e.g. oak-ridge") },
+            singleLine = true,
+            enabled = !busy,
+            isError = !slugValid,
+            trailingIcon = if (shareLink != null) {
+                {
+                    IconButton(
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText("Gate sign-in link", shareLink))
+                            onMessage("Copied branded sign-in link.")
+                        },
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy branded sign-in link")
+                    }
+                }
+            } else {
+                null
+            },
+            supportingText = {
+                Text(
+                    when {
+                        !slugValid -> "Must start and end with a letter or number (max 64 characters)."
+                        shareLink != null -> "Sign-in URL: $shareLink"
+                        else -> "Lowercase letters, numbers, and hyphens (max 64 characters)."
+                    },
+                )
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Button(
+            enabled = !busy && slugValid && settingsDirty,
+            onClick = {
+                scope.launch {
+                    savingSettings = true
+                    onError(null)
+                    runCatchingNonFatal {
+                        val res = api.updateGateLogoSettings(
+                            gatePhone,
+                            LogoSettingsRequest(
+                                logoMode = draftMode,
+                                slug = trimmedSlug,
+                            ),
+                        )
+                        if (!res.isSuccessful) {
+                            error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Save branding settings failed"))
+                        }
+                        res.body() ?: error("Empty response saving branding settings")
+                    }
+                        .onSuccess { body ->
+                            onBrandingUpdated(
+                                body.logoUrl ?: logoUrl,
+                                body.logoMode.ifBlank { draftMode },
+                                body.logoSlug,
+                            )
+                            onMessage("Branding settings saved.")
+                        }
+                        .onFailure { err ->
+                            onError(err.message ?: ApiClientFactory.parseErrorMessage(err))
+                        }
+                    savingSettings = false
+                }
+            },
+        ) {
+            if (savingSettings) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Saving…")
+            } else {
+                Text("Save Settings")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GateSsoSectionContent(
+    gatePhone: String,
+    api: DoorkingApi,
+    ssoList: GateSsoListReply,
+    onError: (String?) -> Unit,
+    onMessage: (String) -> Unit,
+    onRefreshSso: suspend () -> Unit,
+    onUsersUpdated: (List<GateUserDto>) -> Unit,
+    onRefreshUsers: suspend () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    var editorOpen by remember(gatePhone) { mutableStateOf(false) }
+    var editingProvider by remember(gatePhone) { mutableStateOf<GateSsoProviderDto?>(null) }
+    var deleteTarget by remember(gatePhone) { mutableStateOf<GateSsoProviderDto?>(null) }
+    var applyAllTarget by remember(gatePhone) { mutableStateOf<GateSsoProviderDto?>(null) }
+    var testingProviderId by remember(gatePhone) { mutableStateOf<String?>(null) }
+    var testResults by remember(gatePhone) { mutableStateOf<Map<String, GateSsoTestReply>>(emptyMap()) }
+    var deleting by remember(gatePhone) { mutableStateOf(false) }
+
+    fun copyRedirectUri(uri: String) {
+        val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clip?.setPrimaryClip(ClipData.newPlainText("SSO Redirect URI", uri))
+        onMessage("Redirect URI copied.")
+    }
+
+    if (editorOpen) {
+        GateSsoProviderDialog(
+            gatePhone = gatePhone,
+            api = api,
+            existing = editingProvider,
+            callbackBaseUrl = ssoList.callbackBaseUrl,
+            onCopyRedirectUri = ::copyRedirectUri,
+            onSaved = { savedProvider, created ->
+                editorOpen = false
+                editingProvider = null
+                onMessage(
+                    if (created) {
+                        "Added SSO provider \"${savedProvider.name}\"."
+                    } else {
+                        "Updated SSO provider \"${savedProvider.name}\"."
+                    },
+                )
+                scope.launch { onRefreshSso() }
+            },
+            onDismiss = {
+                editorOpen = false
+                editingProvider = null
+            },
+        )
+    }
+
+    val applyTarget = applyAllTarget
+    if (applyTarget != null) {
+        ApplyAllGateSsoDialog(
+            gatePhone = gatePhone,
+            api = api,
+            provider = applyTarget,
+            onApplied = { reply ->
+                applyAllTarget = null
+                if (reply.users.isNotEmpty()) {
+                    onUsersUpdated(reply.users)
+                } else {
+                    scope.launch { onRefreshUsers() }
+                }
+                onMessage("Applied \"${applyTarget.name}\" to ${reply.updatedCount} staff account(s).")
+            },
+            onDismiss = { applyAllTarget = null },
+        )
+    }
+
+    val pendingDelete = deleteTarget
+    if (pendingDelete != null) {
+        AlertDialog(
+            onDismissRequest = { if (!deleting) deleteTarget = null },
+            title = { Text("Delete SSO provider \"${pendingDelete.name}\"?") },
+            text = {
+                Text(
+                    "Removes this provider from the gate and clears its assignment from staff users. Existing password and passkey sign-in continues to work.",
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = !deleting,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    onClick = {
+                        deleting = true
+                        onError(null)
+                        scope.launch {
+                            runCatchingNonFatal {
+                                val res = api.deleteGateSsoProvider(gatePhone, pendingDelete.id)
+                                if (!res.isSuccessful) {
+                                    error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Delete failed"))
+                                }
+                            }
+                                .onSuccess {
+                                    deleteTarget = null
+                                    testResults = testResults - pendingDelete.id
+                                    onMessage("Deleted SSO provider \"${pendingDelete.name}\".")
+                                    onRefreshSso()
+                                    onRefreshUsers()
+                                }
+                                .onFailure { err ->
+                                    onError(err.message ?: ApiClientFactory.parseErrorMessage(err))
+                                }
+                            deleting = false
+                        }
+                    },
+                ) { Text(if (deleting) "Deleting…" else "Delete") }
+            },
+            dismissButton = {
+                TextButton(enabled = !deleting, onClick = { deleteTarget = null }) { Text("Cancel") }
+            },
+        )
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (ssoList.globalProviders.isNotEmpty()) {
+            BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                Text(
+                    text = "Server-wide SSO providers (read-only)",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                ssoList.globalProviders.forEach { gp ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(gp.name.ifBlank { gp.id }, style = MaterialTheme.typography.bodyMedium)
+                        val host = extractIssuerHost(gp.issuer)
+                        val domains = gp.allowedDomains.takeIf { it.isNotEmpty() }?.joinToString(", ")
+                        Text(
+                            text = listOfNotNull(host.takeIf { it.isNotBlank() }, domains?.let { "Domains: $it" })
+                                .joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (ssoList.providers.isEmpty()) {
+            Text(
+                text = "No per-gate SSO providers configured yet. Add Google Workspace, Microsoft Entra ID, Okta, or a custom OIDC provider for staff and admin accounts.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            ssoList.providers.forEach { provider ->
+                val issuerHost = remember(provider.issuer) { extractIssuerHost(provider.issuer) }
+                val redirectUri = remember(provider.redirectUri, ssoList.callbackBaseUrl, provider.id) {
+                    provider.redirectUri.ifBlank {
+                        val base = ssoList.callbackBaseUrl.trimEnd('/')
+                        if (base.isNotEmpty()) "$base/api/sso/${provider.id}/callback" else ""
+                    }
+                }
+                val isTesting = testingProviderId == provider.id
+                val testReply = testResults[provider.id]
+                val lastTestedLabel = remember(provider.testedAt) {
+                    formatLocalDate(provider.testedAt)
+                }
+
+                BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = provider.name.ifBlank { provider.id },
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            if (issuerHost.isNotBlank()) {
+                                Text(
+                                    text = issuerHost,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                StatusPill(
+                                    text = if (provider.enabled) "Enabled" else "Disabled",
+                                    tone = if (provider.enabled) PillTone.Success else PillTone.Neutral,
+                                )
+                                StatusPill(
+                                    text = if (provider.showOnLogin) "Show on login" else "Email-first",
+                                    tone = if (provider.showOnLogin) PillTone.Primary else PillTone.Neutral,
+                                )
+                                if (provider.defaultForNew) {
+                                    StatusPill("Default for new", tone = PillTone.Neutral)
+                                }
+                                if (provider.nativeGoogle) {
+                                    StatusPill("Native Google", tone = PillTone.Primary)
+                                }
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = {
+                                    editingProvider = provider
+                                    editorOpen = true
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Edit,
+                                    contentDescription = "Edit ${provider.name}",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            IconButton(
+                                onClick = { deleteTarget = provider },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Delete,
+                                    contentDescription = "Delete ${provider.name}",
+                                    tint = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                    }
+
+                    if (provider.allowedDomains.isNotEmpty()) {
+                        Text(
+                            text = "Allowed domains: ${provider.allowedDomains.joinToString(", ")}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    if (redirectUri.isNotBlank()) {
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { copyRedirectUri(redirectUri) },
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = "Redirect URI (tap to copy)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = redirectUri,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = "Copy Redirect URI",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    if (testReply != null) {
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = if (testReply.ok) {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            } else {
+                                MaterialTheme.colorScheme.errorContainer
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                if (testReply.ok) {
+                                    StatusPill(
+                                        text = if (testReply.issuerMatch) {
+                                            "Discovery OK · Issuer matched"
+                                        } else {
+                                            "Discovery OK · Issuer mismatch"
+                                        },
+                                        tone = if (testReply.issuerMatch) PillTone.Success else PillTone.Warning,
+                                    )
+                                    testReply.issuer?.takeIf { it.isNotBlank() }?.let {
+                                        Text("Issuer: $it", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    testReply.authorizationEndpoint?.takeIf { it.isNotBlank() }?.let {
+                                        Text(
+                                            text = "Auth: $it",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    testReply.tokenEndpoint?.takeIf { it.isNotBlank() }?.let {
+                                        Text(
+                                            text = "Token: $it",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Text(
+                                        text = "JWKS keys: ${testReply.jwksCount}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                } else {
+                                    Text(
+                                        text = testReply.error?.takeIf { it.isNotBlank() } ?: "Discovery test failed",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                    )
+                                }
+                            }
+                        }
+                    } else if (lastTestedLabel.isNotBlank()) {
+                        Text(
+                            text = "Last tested: $lastTestedLabel",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            enabled = !isTesting,
+                            onClick = {
+                                testingProviderId = provider.id
+                                onError(null)
+                                scope.launch {
+                                    val result = runCatchingNonFatal {
+                                        val res = api.testGateSsoProvider(gatePhone, provider.id)
+                                        if (res.isSuccessful) {
+                                            res.body() ?: GateSsoTestReply(ok = false, error = "Empty discovery response")
+                                        } else {
+                                            val rawErr = res.errorBody()?.string()
+                                            val parsedReply = rawErr?.let {
+                                                runCatching {
+                                                    ApiClientFactory.json.decodeFromString<GateSsoTestReply>(it)
+                                                }.getOrNull()
+                                            }
+                                            if (parsedReply != null && !parsedReply.error.isNullOrBlank()) {
+                                                parsedReply
+                                            } else {
+                                                GateSsoTestReply(
+                                                    ok = false,
+                                                    error = parseSystemApiError(rawErr, res.code(), "Discovery test failed"),
+                                                )
+                                            }
+                                        }
+                                    }.getOrElse { err ->
+                                        GateSsoTestReply(
+                                            ok = false,
+                                            error = err.message ?: ApiClientFactory.parseErrorMessage(err),
+                                        )
+                                    }
+                                    testResults = testResults + (provider.id to result)
+                                    testingProviderId = null
+                                    if (result.ok) {
+                                        onRefreshSso()
+                                    }
+                                }
+                            },
+                        ) {
+                            if (isTesting) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Testing…")
+                            } else {
+                                Text("Test Discovery")
+                            }
+                        }
+
+                        FilledTonalButton(
+                            onClick = { applyAllTarget = provider },
+                        ) {
+                            Text("Apply to staff")
+                        }
+                    }
+                }
+            }
+        }
+
+        FilledTonalButton(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                editingProvider = null
+                editorOpen = true
+            },
+        ) {
+            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+            Text("Add SSO provider")
+        }
+    }
+}
+
+@Composable
+private fun ApplyAllGateSsoDialog(
+    gatePhone: String,
+    api: DoorkingApi,
+    provider: GateSsoProviderDto,
+    onApplied: (com.doorking.gate.core.network.GateSsoApplyAllReply) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var selectedMode by remember(provider.id) { mutableStateOf("optional") }
+    var busy by remember { mutableStateOf(false) }
+    var dialogError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Apply \"${provider.name}\" to staff") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Assign this SSO provider to all staff and admin accounts on this gate. Resident Portal accounts are never modified.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    val modes = listOf("optional" to "Optional", "required" to "Required")
+                    modes.forEachIndexed { idx, (key, label) ->
+                        SegmentedButton(
+                            selected = selectedMode == key,
+                            enabled = !busy,
+                            onClick = { selectedMode = key },
+                            shape = SegmentedButtonDefaults.itemShape(idx, modes.size),
+                            border = NO_SEGMENT_BORDER,
+                            label = { Text(label) },
+                        )
+                    }
+                }
+                Text(
+                    text = if (selectedMode == "required") {
+                        "Required: staff must sign in via ${provider.name} (or a passkey); password sign-in is hidden on the sign-in screen."
+                    } else {
+                        "Optional: ${provider.name} appears alongside password and passkey sign-in when staff enter their email."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (dialogError != null) {
+                    ErrorBanner(dialogError!!)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !busy,
+                onClick = {
+                    busy = true
+                    dialogError = null
+                    scope.launch {
+                        runCatchingNonFatal {
+                            val res = api.applyAllGateSso(
+                                phone = gatePhone,
+                                id = provider.id,
+                                body = GateSsoApplyAllRequest(ssoMode = selectedMode),
+                            )
+                            if (!res.isSuccessful) {
+                                error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Apply failed"))
+                            }
+                            res.body() ?: error("Empty response from server")
+                        }
+                            .onSuccess { reply ->
+                                busy = false
+                                onApplied(reply)
+                            }
+                            .onFailure { err ->
+                                busy = false
+                                dialogError = err.message ?: ApiClientFactory.parseErrorMessage(err)
+                            }
+                    }
+                },
+            ) { Text(if (busy) "Applying…" else "Apply to staff") }
+        },
+        dismissButton = {
+            TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GateSsoProviderDialog(
+    gatePhone: String,
+    api: DoorkingApi,
+    existing: GateSsoProviderDto?,
+    callbackBaseUrl: String,
+    onCopyRedirectUri: (String) -> Unit,
+    onSaved: (GateSsoProviderDto, Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val isEditing = existing != null
+    val initialPreset = remember(existing?.id, existing?.issuer) {
+        if (existing != null) inferGateSsoPreset(existing.issuer) else GateSsoPreset.GOOGLE
+    }
+    var selectedPreset by remember(existing?.id) { mutableStateOf(initialPreset) }
+    var name by remember(existing?.id) {
+        mutableStateOf(existing?.name ?: initialPreset.defaultName)
+    }
+    var issuer by remember(existing?.id) {
+        mutableStateOf(existing?.issuer ?: initialPreset.defaultIssuer)
+    }
+    var clientId by remember(existing?.id) { mutableStateOf(existing?.clientId.orEmpty()) }
+    var clientSecret by remember(existing?.id) { mutableStateOf("") }
+    var allowedDomainsRaw by remember(existing?.id) {
+        mutableStateOf(existing?.allowedDomains.orEmpty().joinToString(", "))
+    }
+    var groupClaim by remember(existing?.id) {
+        mutableStateOf(existing?.roleMap?.claim.orEmpty())
+    }
+    var roleRows by remember(existing?.id) {
+        mutableStateOf<List<SsoRoleMapRow>>(
+            existing?.roleMap?.map
+                ?.entries
+                ?.map { (group, role) -> SsoRoleMapRow(group = group, role = role) }
+                ?: emptyList(),
+        )
+    }
+    var strongAcrsRaw by remember(existing?.id) {
+        mutableStateOf(existing?.strongAcrs.orEmpty().joinToString(", "))
+    }
+    var maxAgeText by remember(existing?.id) {
+        mutableStateOf((existing?.maxAgeHours ?: 0).toString())
+    }
+    var enabled by remember(existing?.id) { mutableStateOf(existing?.enabled ?: true) }
+    var passwords by remember(existing?.id) { mutableStateOf(existing?.passwords ?: true) }
+    var autoCreate by remember(existing?.id) { mutableStateOf(existing?.autoCreate ?: false) }
+    var defaultForNew by remember(existing?.id) { mutableStateOf(existing?.defaultForNew ?: false) }
+    var showOnLogin by remember(existing?.id) { mutableStateOf(existing?.showOnLogin ?: false) }
+    var nativeGoogle by remember(existing?.id) { mutableStateOf(existing?.nativeGoogle ?: false) }
+
+    var saving by remember { mutableStateOf(false) }
+    var dialogError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    val parsedDomains = remember(allowedDomainsRaw) {
+        parseCommaSeparatedList(allowedDomainsRaw, lowercase = true, stripAt = true)
+    }
+    val parsedMaxAge = maxAgeText.trim().ifEmpty { "0" }.toIntOrNull()
+    val maxAgeValid = parsedMaxAge != null && parsedMaxAge in 0..720
+
+    val existingRedirectUri = remember(existing?.redirectUri, callbackBaseUrl, existing?.id) {
+        existing?.let { p ->
+            p.redirectUri.ifBlank {
+                val base = callbackBaseUrl.trimEnd('/')
+                if (base.isNotEmpty()) "$base/api/sso/${p.id}/callback" else ""
+            }
+        }.orEmpty()
+    }
+
+    fun applyPreset(preset: GateSsoPreset) {
+        val prevPreset = selectedPreset
+        selectedPreset = preset
+        if (preset == GateSsoPreset.CUSTOM) {
+            if (issuer == prevPreset.defaultIssuer && issuer.contains("<")) {
+                issuer = ""
+            }
+            return
+        }
+        if (name.isBlank() || name == prevPreset.defaultName) {
+            name = preset.defaultName
+        }
+        if (issuer.isBlank() || issuer == prevPreset.defaultIssuer) {
+            issuer = preset.defaultIssuer
+        }
+        if (groupClaim.isBlank() || groupClaim == prevPreset.defaultGroupClaim) {
+            groupClaim = preset.defaultGroupClaim
+        }
+        if (preset != GateSsoPreset.GOOGLE) {
+            nativeGoogle = false
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text(if (isEditing) "Edit SSO provider" else "Add SSO provider") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (dialogError != null) {
+                    ErrorBanner(dialogError!!)
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Provider preset", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        GateSsoPreset.entries.forEach { preset ->
+                            FilterChip(
+                                selected = selectedPreset == preset,
+                                enabled = !saving,
+                                onClick = { applyPreset(preset) },
+                                label = { Text(preset.label) },
+                            )
+                        }
+                    }
+                }
+
+                if (existingRedirectUri.isNotBlank()) {
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onCopyRedirectUri(existingRedirectUri) },
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Redirect URI (tap to copy)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = existingRedirectUri,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = "Copy Redirect URI",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                } else if (callbackBaseUrl.isNotBlank()) {
+                    Text(
+                        text = "Redirect URI will be created under ${callbackBaseUrl.trimEnd('/')}/api/sso/<id>/callback after saving.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    enabled = !saving,
+                    label = { Text("Display name") },
+                    placeholder = { Text("e.g. Company Okta") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                OutlinedTextField(
+                    value = issuer,
+                    onValueChange = { issuer = it },
+                    enabled = !saving,
+                    label = { Text("Issuer URL") },
+                    placeholder = { Text("https://...") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Uri,
+                        autoCorrectEnabled = false,
+                    ),
+                    supportingText = {
+                        Text("HTTPS OIDC issuer URL (for Entra ID, use your specific tenant ID, not common).")
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                OutlinedTextField(
+                    value = clientId,
+                    onValueChange = { clientId = it },
+                    enabled = !saving,
+                    label = { Text("Client ID") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Ascii,
+                        autoCorrectEnabled = false,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                PasswordOutlinedField(
+                    value = clientSecret,
+                    onValueChange = { clientSecret = it },
+                    label = if (isEditing && existing.hasClientSecret) {
+                        "Client secret (blank keeps saved)"
+                    } else {
+                        "Client secret (optional for PKCE)"
+                    },
+                    enabled = !saving,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                OutlinedTextField(
+                    value = allowedDomainsRaw,
+                    onValueChange = { allowedDomainsRaw = it },
+                    enabled = !saving,
+                    label = { Text("Allowed domains (comma-separated)") },
+                    placeholder = { Text("example.com, corp.example.com") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                        autoCorrectEnabled = false,
+                    ),
+                    supportingText = {
+                        Text("Email domains matched for email-first discovery and optional auto-creation.")
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                HorizontalDivider()
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Group Claim & Role Mapping", style = MaterialTheme.typography.titleSmall)
+                    OutlinedTextField(
+                        value = groupClaim,
+                        onValueChange = { groupClaim = it },
+                        enabled = !saving,
+                        label = { Text("Group claim (optional)") },
+                        placeholder = { Text("groups") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Ascii,
+                            autoCorrectEnabled = false,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    roleRows.forEachIndexed { idx, row ->
+                        BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                OutlinedTextField(
+                                    value = row.group,
+                                    onValueChange = { nextGroup ->
+                                        roleRows = roleRows.toMutableList().apply {
+                                            set(idx, row.copy(group = nextGroup))
+                                        }
+                                    },
+                                    enabled = !saving,
+                                    label = { Text("Group / role value") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    enabled = !saving,
+                                    onClick = {
+                                        roleRows = roleRows.filterIndexed { i, _ -> i != idx }
+                                    },
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Delete,
+                                        contentDescription = "Remove role mapping",
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                SSO_ROLE_OPTIONS.forEach { (roleKey, roleLabel) ->
+                                    FilterChip(
+                                        selected = row.role == roleKey,
+                                        enabled = !saving,
+                                        onClick = {
+                                            roleRows = roleRows.toMutableList().apply {
+                                                set(idx, row.copy(role = roleKey))
+                                            }
+                                        },
+                                        label = { Text(roleLabel) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    OutlinedButton(
+                        enabled = !saving,
+                        onClick = { roleRows = roleRows + SsoRoleMapRow() },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                        Text("Add role mapping")
+                    }
+                }
+
+                HorizontalDivider()
+
+                OutlinedTextField(
+                    value = maxAgeText,
+                    onValueChange = { raw -> maxAgeText = raw.filter(Char::isDigit).take(3) },
+                    enabled = !saving,
+                    label = { Text("Max age hours (0–720)") },
+                    isError = !maxAgeValid,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    supportingText = { Text("0 = no limit on identity provider auth_time age.") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                OutlinedTextField(
+                    value = strongAcrsRaw,
+                    onValueChange = { strongAcrsRaw = it },
+                    enabled = !saving,
+                    label = { Text("Strong ACR values (optional, comma-separated)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Ascii,
+                        autoCorrectEnabled = false,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                HorizontalDivider()
+
+                SsoSwitchRow(
+                    title = "Enabled",
+                    subtitle = "Allow staff accounts to authenticate with this provider.",
+                    checked = enabled,
+                    enabled = !saving,
+                    onCheckedChange = { enabled = it },
+                )
+                SsoSwitchRow(
+                    title = "Allow passwords",
+                    subtitle = "Allow accounts linked to this provider to continue signing in with passwords.",
+                    checked = passwords,
+                    enabled = !saving,
+                    onCheckedChange = { passwords = it },
+                )
+                SsoSwitchRow(
+                    title = "Auto-create staff",
+                    subtitle = "Automatically provision staff accounts from Allowed Domains on first SSO sign-in.",
+                    checked = autoCreate,
+                    enabled = !saving,
+                    onCheckedChange = { autoCreate = it },
+                )
+                SsoSwitchRow(
+                    title = "Default for new staff",
+                    subtitle = "Pre-select this provider for newly created or invited staff accounts.",
+                    checked = defaultForNew,
+                    enabled = !saving,
+                    onCheckedChange = { defaultForNew = it },
+                )
+                SsoSwitchRow(
+                    title = "Show on login screen",
+                    subtitle = "Off keeps this provider hidden until a matching email is entered (email-first discovery).",
+                    checked = showOnLogin,
+                    enabled = !saving,
+                    onCheckedChange = { showOnLogin = it },
+                )
+                SsoSwitchRow(
+                    title = "Native Android Google Sign-In",
+                    subtitle = "Uses Android Credential Manager instead of browser OIDC. Requires a Google Web Client ID matched with your Android app SHA-256 fingerprint.",
+                    checked = nativeGoogle,
+                    enabled = !saving,
+                    onCheckedChange = { nativeGoogle = it },
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !saving && name.isNotBlank() && issuer.isNotBlank() && clientId.isNotBlank() && maxAgeValid,
+                onClick = {
+                    val trimmedIssuer = issuer.trim()
+                    if (!trimmedIssuer.startsWith("https://", ignoreCase = true) &&
+                        !trimmedIssuer.startsWith("http://localhost", ignoreCase = true) &&
+                        !trimmedIssuer.startsWith("http://127.0.0.1", ignoreCase = true)
+                    ) {
+                        dialogError = "Issuer URL must start with https://."
+                        return@Button
+                    }
+                    if (autoCreate && parsedDomains.isEmpty()) {
+                        dialogError = "Auto-create staff requires at least one allowed domain."
+                        return@Button
+                    }
+                    val maxAge = parsedMaxAge ?: 0
+                    val payload = buildGateSsoWriteRequest(
+                        name = name,
+                        issuer = trimmedIssuer,
+                        clientId = clientId,
+                        clientSecret = clientSecret,
+                        allowedDomainsRaw = allowedDomainsRaw,
+                        autoCreate = autoCreate,
+                        groupClaim = groupClaim,
+                        roleRows = roleRows,
+                        strongAcrsRaw = strongAcrsRaw,
+                        maxAgeHours = maxAge,
+                        passwords = passwords,
+                        defaultForNew = defaultForNew,
+                        showOnLogin = showOnLogin,
+                        nativeGoogle = nativeGoogle,
+                        enabled = enabled,
+                        isEditing = isEditing,
+                        hadRoleMap = existing?.roleMap != null,
+                    )
+                    saving = true
+                    dialogError = null
+                    scope.launch {
+                        runCatchingNonFatal {
+                            val res = if (existing == null) {
+                                api.createGateSsoProvider(gatePhone, payload)
+                            } else {
+                                api.updateGateSsoProvider(gatePhone, existing.id, payload)
+                            }
+                            if (!res.isSuccessful) {
+                                error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Save failed"))
+                            }
+                            res.body()?.provider ?: error("Empty provider response from server")
+                        }
+                            .onSuccess { saved ->
+                                saving = false
+                                onSaved(saved, existing == null)
+                            }
+                            .onFailure { err ->
+                                saving = false
+                                dialogError = err.message ?: ApiClientFactory.parseErrorMessage(err)
+                            }
+                    }
+                },
+            ) { Text(if (saving) "Saving…" else if (isEditing) "Save provider" else "Add provider") }
+        },
+        dismissButton = {
+            TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun SsoSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = onCheckedChange,
+        )
+    }
 }

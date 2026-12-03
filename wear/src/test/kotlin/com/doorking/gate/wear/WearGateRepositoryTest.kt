@@ -81,7 +81,7 @@ private class FakeWearSessionStorage(
 ) : SessionStorage {
     private val _state = MutableStateFlow(
         StoredAuthState(
-            serverUrl = normalizeServerUrl(initialServerUrl),
+            serverUrl = normalizeServerUrl(initialServerUrl, fallback = ""),
             sessionToken = initialToken,
             lastGatePhone = initialLastGate,
             loaded = true,
@@ -112,7 +112,7 @@ private class FakeWearSessionStorage(
     }
 
     override suspend fun setServerUrl(url: String) {
-        _state.value = _state.value.copy(serverUrl = normalizeServerUrl(url), loaded = true)
+        _state.value = _state.value.copy(serverUrl = normalizeServerUrl(url, fallback = ""), loaded = true)
     }
 
     override suspend fun setLastGatePhone(phone: String?) {
@@ -451,6 +451,17 @@ class WearGateRepositoryTest {
             store.clear()
             Dispatchers.resetMain()
         }
+    }
+
+    @Test
+    fun blankServerUrlReturnsUnlinkedWithoutNetwork() = runTest {
+        val storage = FakeWearSessionStorage(initialServerUrl = "", initialToken = "dks_wear_tok")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "")
+        val cache = InMemoryWearSnapshotCache()
+        val repo = WearGateRepository(storage, api, cache)
+
+        assertEquals(WearLoadResult.Unlinked, repo.loadGateData())
+        assertEquals(0, server.requestCount)
     }
 
     private fun createViewModel(

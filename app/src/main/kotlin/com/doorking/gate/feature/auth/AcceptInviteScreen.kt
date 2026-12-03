@@ -66,7 +66,46 @@ data class ParsedInviteLink(
     val token: String,
 )
 
+data class ParsedConfigureLink(
+    val serverUrl: String,
+    val gateSlug: String?,
+)
+
 private val INVITE_TOKEN_RE = Regex("^[A-Za-z0-9_-]{16,128}$")
+private val GATE_SLUG_RE = Regex("^[a-z0-9][a-z0-9-]{0,63}$")
+
+private fun validateDeepLinkServerOrigin(
+    rawServer: String?,
+    allowLocalHttp: Boolean,
+    rejectQueryOrFragment: Boolean,
+): String? {
+    val serverStr = rawServer?.trim().orEmpty()
+    if (
+        serverStr.isBlank() ||
+        serverStr.startsWith("https:///", ignoreCase = true) ||
+        serverStr.startsWith("http:///", ignoreCase = true)
+    ) {
+        return null
+    }
+    val authorityPart = serverStr
+        .substringAfter("://", "")
+        .substringBefore("/")
+        .substringBefore("?")
+        .substringBefore("#")
+    if (authorityPart.contains('@')) return null
+    if (rejectQueryOrFragment && (serverStr.contains('?') || serverStr.contains('#'))) return null
+    val parsed = serverStr.toHttpUrlOrNull() ?: return null
+    if (rejectQueryOrFragment && (parsed.encodedQuery != null || parsed.encodedFragment != null)) return null
+    val host = parsed.host.lowercase()
+    if (host.isBlank()) return null
+    if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return null
+    val isLocal = host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2"
+    if (!parsed.isHttps && !(allowLocalHttp && parsed.scheme == "http" && isLocal)) return null
+    val isDefaultPort = (parsed.isHttps && parsed.port == 443) || (!parsed.isHttps && parsed.port == 80)
+    val hostPart = if (host.contains(':')) "[$host]" else host
+    val portPart = if (isDefaultPort) "" else ":${parsed.port}"
+    return "${parsed.scheme}://$hostPart$portPart"
+}
 
 /**
  * Validates and parses a `doorking://invite?server=<https://...>&token=<token>` deep link.
@@ -80,17 +119,11 @@ fun parseInviteDeepLink(
 ): ParsedInviteLink? {
     val token = rawToken?.trim().orEmpty()
     if (!INVITE_TOKEN_RE.matches(token)) return null
-    val serverStr = rawServer?.trim().orEmpty()
-    if (serverStr.isBlank() || serverStr.startsWith("https:///", ignoreCase = true) || serverStr.startsWith("http:///", ignoreCase = true)) return null
-    val parsed = serverStr.toHttpUrlOrNull() ?: return null
-    val host = parsed.host.lowercase()
-    if (host.isBlank()) return null
-    if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return null
-    val isLocal = host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2"
-    if (!parsed.isHttps && !(allowLocalHttp && parsed.scheme == "http" && isLocal)) return null
-    val isDefaultPort = (parsed.isHttps && parsed.port == 443) || (!parsed.isHttps && parsed.port == 80)
-    val portPart = if (isDefaultPort) "" else ":${parsed.port}"
-    val normalizedServer = "${parsed.scheme}://$host$portPart"
+    val normalizedServer = validateDeepLinkServerOrigin(
+        rawServer = rawServer,
+        allowLocalHttp = allowLocalHttp,
+        rejectQueryOrFragment = false,
+    ) ?: return null
     return ParsedInviteLink(serverUrl = normalizedServer, token = token)
 }
 
@@ -101,6 +134,51 @@ fun parseInviteDeepLink(uri: Uri, allowLocalHttp: Boolean = BuildConfig.DEBUG): 
     return parseInviteDeepLink(
         rawServer = uri.getQueryParameter("server"),
         rawToken = uri.getQueryParameter("token"),
+        allowLocalHttp = allowLocalHttp,
+    )
+}
+
+/**
+ * Validates and parses a `doorking://configure?server=<https://...>[&gate=<slug>]` deep link.
+ * Requires an HTTPS origin (or localhost/10.0.2.2 when [allowLocalHttp] is enabled) with no
+ * embedded credentials, query, or fragment; normalizes to origin without trailing slash and
+ * validates optional `gate` against `^[a-z0-9][a-z0-9-]{0,63}$` (lowercased).
+ */
+fun parseConfigureDeepLink(
+    rawServer: String?,
+    rawGate: String? = null,
+    allowLocalHttp: Boolean = BuildConfig.DEBUG,
+): ParsedConfigureLink? {
+    val normalizedServer = validateDeepLinkServerOrigin(
+        rawServer = rawServer,
+        allowLocalHttp = allowLocalHttp,
+        rejectQueryOrFragment = true,
+    ) ?: return null
+    val gateSlug = if (rawGate == null) {
+        null
+    } else {
+        val lowered = rawGate.trim().lowercase()
+        if (lowered.isEmpty()) {
+            null
+        } else if (!GATE_SLUG_RE.matches(lowered)) {
+            return null
+        } else {
+            lowered
+        }
+    }
+    return ParsedConfigureLink(serverUrl = normalizedServer, gateSlug = gateSlug)
+}
+
+fun parseConfigureDeepLink(
+    uri: Uri?,
+    allowLocalHttp: Boolean = BuildConfig.DEBUG,
+): ParsedConfigureLink? {
+    if (uri == null || uri.scheme != "doorking" || uri.host != "configure") return null
+    val path = uri.path.orEmpty()
+    if (path.isNotEmpty() && path != "/") return null
+    return parseConfigureDeepLink(
+        rawServer = uri.getQueryParameter("server"),
+        rawGate = uri.getQueryParameter("gate"),
         allowLocalHttp = allowLocalHttp,
     )
 }

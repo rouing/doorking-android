@@ -49,6 +49,50 @@ data class SsoProviderInfo(
     val hostedDomain: String? = null,
 )
 
+typealias SsoProviderDto = SsoProviderInfo
+
+@Serializable
+data class GateBrandingDto(
+    val siteName: String = "",
+    val logoUrl: String = "",
+    val logoMode: String = "with_name",
+    val slug: String? = null,
+)
+
+@Serializable
+data class AuthLookupRequest(
+    val identifier: String,
+)
+
+@Serializable
+data class AuthLookupResponse(
+    val branding: GateBrandingDto? = null,
+    val providers: List<SsoProviderInfo> = emptyList(),
+    val ssoRequired: Boolean = false,
+)
+
+@Serializable
+data class LogoUploadRequest(
+    val data: String,
+    val contentType: String,
+    val logoMode: String? = null,
+    val slug: String? = null,
+)
+
+@Serializable
+data class LogoSettingsRequest(
+    val logoMode: String? = null,
+    val slug: String? = null,
+)
+
+@Serializable
+data class LogoActionResponse(
+    val ok: Boolean = true,
+    val logoUrl: String? = null,
+    val logoMode: String = "with_name",
+    val logoSlug: String? = null,
+)
+
 @Serializable
 data class GateConfigDto(
     val siteName: String = "",
@@ -65,6 +109,9 @@ data class GateInfoDto(
     val siteName: String = "",
     val addedAt: String = "",
     val role: String = "readonly",
+    val logoUrl: String? = null,
+    val logoMode: String = "with_name",
+    val logoSlug: String? = null,
 )
 
 @Serializable
@@ -99,6 +146,7 @@ data class SessionResponse(
     val gate: GateInfoDto? = null,
     val defaults: GateConfigDto? = null,
     val holidayList: List<HolidayItemDto> = emptyList(),
+    val branding: GateBrandingDto? = null,
 )
 
 @Serializable
@@ -365,6 +413,8 @@ data class PortalGateDto(
     val siteName: String = "",
     val adminPhone: String = "",
     val grantAccessDigit: String = "9",
+    val logoUrl: String? = null,
+    val logoMode: String = "with_name",
 )
 
 @Serializable
@@ -429,7 +479,22 @@ data class PortalMeReply(
     val unit: PortalUnitDto,
     val portal: PortalCapabilitiesDto,
     val reroll: PortalRerollStatusDto,
-)
+    val logoUrl: String? = null,
+    val logoMode: String = "with_name",
+) {
+    val effectiveLogoUrl: String?
+        get() = gate.logoUrl ?: logoUrl
+
+    val effectiveLogoMode: String
+        get() = when {
+            gate.logoUrl != null -> gate.logoMode
+            logoUrl != null -> logoMode
+            gate.logoMode != "with_name" -> gate.logoMode
+            else -> logoMode
+        }
+}
+
+typealias PortalMeResponse = PortalMeReply
 
 @Serializable
 data class PortalStatusReply(
@@ -843,6 +908,8 @@ data class UpdateGateUserRequest(
     val role: String? = null,
     val email: String? = null,
     val phone: String? = null,
+    val ssoMode: String? = null,
+    val ssoProviderId: String? = null,
 )
 
 @Serializable
@@ -1103,6 +1170,8 @@ data class GateUserDto(
     val grantedAt: String = "",
     val lastSignIn: String? = null,
     val ssoProviders: List<String> = emptyList(),
+    val ssoProviderId: String? = null,
+    val ssoMode: String = "off",
     val passkeyCount: Int = 0,
     val biometricKeyCount: Int = 0,
     val portalUnits: List<String> = emptyList(),
@@ -1413,4 +1482,100 @@ data class TestAlertReply(
     val ok: Boolean = true,
     val emailed: Int = 0,
     val pushed: Int = 0,
+)
+
+// --- Per-Gate OAuth / OIDC SSO (Staff/Admin Only) ---
+
+@Serializable
+data class GateSsoRoleMapDto(
+    val claim: String? = null,
+    val map: Map<String, String> = emptyMap(),
+)
+
+@Serializable
+data class GateSsoProviderDto(
+    val id: String,
+    val name: String = "",
+    val issuer: String = "",
+    val clientId: String = "",
+    val hasClientSecret: Boolean = false,
+    val redirectUri: String = "",
+    val allowedDomains: List<String> = emptyList(),
+    val autoCreate: Boolean = false,
+    val roleMap: GateSsoRoleMapDto? = null,
+    val strongAcrs: List<String> = emptyList(),
+    val maxAgeHours: Int = 0,
+    val passwords: Boolean = true,
+    val defaultForNew: Boolean = false,
+    val showOnLogin: Boolean = false,
+    val nativeGoogle: Boolean = false,
+    val enabled: Boolean = true,
+    val testedAt: String? = null,
+    val createdAt: String = "",
+    val updatedAt: String = "",
+)
+
+@Serializable
+data class GlobalSsoProviderSummaryDto(
+    val id: String,
+    val name: String = "",
+    val issuer: String = "",
+    val allowedDomains: List<String> = emptyList(),
+)
+
+@Serializable
+data class GateSsoListReply(
+    val providers: List<GateSsoProviderDto> = emptyList(),
+    val globalProviders: List<GlobalSsoProviderSummaryDto> = emptyList(),
+    val callbackBaseUrl: String = "",
+)
+
+@Serializable
+data class GateSsoProviderReply(
+    val provider: GateSsoProviderDto,
+)
+
+@Serializable
+data class GateSsoWriteRequest(
+    val name: String,
+    val issuer: String,
+    val clientId: String,
+    val clientSecret: String? = null,
+    val allowedDomains: List<String> = emptyList(),
+    val autoCreate: Boolean = false,
+    val roleMap: GateSsoRoleMapDto? = null,
+    val strongAcrs: List<String> = emptyList(),
+    val maxAgeHours: Int = 0,
+    val passwords: Boolean = true,
+    val defaultForNew: Boolean = false,
+    val showOnLogin: Boolean = false,
+    val nativeGoogle: Boolean = false,
+    val enabled: Boolean = true,
+)
+
+typealias GateSsoCreateRequest = GateSsoWriteRequest
+typealias GateSsoUpdateRequest = GateSsoWriteRequest
+
+@Serializable
+data class GateSsoTestReply(
+    val ok: Boolean = false,
+    val issuerMatch: Boolean = false,
+    val issuer: String? = null,
+    val authorizationEndpoint: String? = null,
+    val tokenEndpoint: String? = null,
+    val jwksCount: Int = 0,
+    val testedAt: String? = null,
+    val error: String? = null,
+)
+
+@Serializable
+data class GateSsoApplyAllRequest(
+    val ssoMode: String,
+)
+
+@Serializable
+data class GateSsoApplyAllReply(
+    val ok: Boolean = true,
+    val updatedCount: Int = 0,
+    val users: List<GateUserDto> = emptyList(),
 )

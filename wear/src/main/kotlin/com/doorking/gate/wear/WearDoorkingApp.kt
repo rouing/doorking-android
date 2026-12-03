@@ -81,6 +81,7 @@ class WearDoorkingApp : Application(), Configuration.Provider, WearSessionNotifi
         snapshotCache = SharedPreferencesWearSnapshotCache(this)
         sessionStorage = EncryptedSessionStore(
             context = this,
+            defaultServerUrl = "",
             onSessionCleared = {
                 snapshotCache.clear()
             },

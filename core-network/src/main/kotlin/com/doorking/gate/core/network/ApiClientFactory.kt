@@ -2,10 +2,12 @@ package com.doorking.gate.core.network
 
 import com.doorking.gate.core.auth.DEFAULT_SERVER_URL
 import com.doorking.gate.core.auth.SessionStorage
+import com.doorking.gate.core.auth.UNCONFIGURED_BASE_URL
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.json.Json
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -148,9 +150,20 @@ object ApiClientFactory {
         okHttpClient: OkHttpClient,
         baseUrl: String = "$DEFAULT_SERVER_URL/",
     ): DoorkingApi {
-        val normalized = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
+        val trimmed = baseUrl.trim()
+        val candidate = when {
+            trimmed.isEmpty() -> UNCONFIGURED_BASE_URL
+            trimmed.endsWith("/") -> trimmed
+            else -> "$trimmed/"
+        }
+        val parsed = candidate.toHttpUrlOrNull()
+        val safeBaseUrl = if (parsed != null && parsed.encodedQuery == null && parsed.fragment == null) {
+            candidate
+        } else {
+            UNCONFIGURED_BASE_URL
+        }
         return Retrofit.Builder()
-            .baseUrl(normalized)
+            .baseUrl(safeBaseUrl)
             .client(okHttpClient)
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()

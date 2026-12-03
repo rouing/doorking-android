@@ -57,6 +57,14 @@ class CarGateRepositoryTest {
     }
 
     @Test
+    fun blankServerUrlReturnsSignedOutWithoutNetwork() = runTest {
+        val storage = FakeSessionStorage(initialServerUrl = "", initialToken = "dks_testtoken")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "")
+        assertEquals(CarGateUiState.SignedOut, CarGateRepository.fetchState(storage, api))
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
     fun residentWithMultipleRelaysSkipsListGatesAndReturnsReadyTilesAndBuzzCooldown() = runTest {
         val listGatesCalls = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {

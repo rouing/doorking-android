@@ -5,6 +5,7 @@ import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BuzzRequest
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.ServerNotConfiguredException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -61,12 +62,13 @@ object GateWidgetRepository {
         api: DoorkingApi,
     ): GateWidgetSnapshot {
         val stored = sessionStorage.awaitLoaded()
-        if (stored.sessionToken.isNullOrBlank()) {
+        if (stored.sessionToken.isNullOrBlank() || stored.serverUrl.isBlank()) {
             return GateWidgetSnapshot()
         }
 
         val session = runCatching { api.getSession() }.getOrElse { err ->
             if (err is CancellationException) throw err
+            if (err is ServerNotConfiguredException) return GateWidgetSnapshot()
             return GateWidgetSnapshot(
                 signedIn = true,
                 gatePhone = stored.lastGatePhone.orEmpty(),

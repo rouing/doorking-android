@@ -1,6 +1,7 @@
 package com.doorking.gate.core.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,7 +12,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,20 +75,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.size
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import coil3.size.Size
 import com.doorking.gate.core.auth.ThemeMode
 import com.doorking.gate.core.ui.theme.LocalDoorkingColors
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 enum class PillTone {
     Neutral,
@@ -869,6 +883,133 @@ fun FullScreenLoading(
                 text = label,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private val BRANDING_PATH_RE = Regex("^/api/branding/[0-9a-fA-F]{32}$")
+
+/**
+ * Resolves a relative `/api/branding/<token>` path against [serverUrl].
+ * Strictly rejects blank inputs, external/absolute URLs, path traversal, credentials, and query/fragment injection.
+ */
+fun resolveBrandingImageUrl(serverUrl: String, logoUrl: String?): String? {
+    val rawBase = serverUrl.trim().trimEnd('/')
+    if (rawBase.isEmpty()) return null
+    val parsedBase = rawBase.toHttpUrlOrNull() ?: return null
+    if (parsedBase.host.isBlank() || parsedBase.encodedQuery != null || parsedBase.encodedFragment != null) return null
+    if (parsedBase.username.isNotEmpty() || parsedBase.password.isNotEmpty()) return null
+    val rawPath = logoUrl?.trim().orEmpty()
+    if (!BRANDING_PATH_RE.matches(rawPath)) return null
+    return "$rawBase$rawPath"
+}
+
+/**
+ * Renders a gate's custom logo alongside or replacing its [siteName], with automatic dark-theme contrast
+ * backing and silent fallback to plain text when no logo is configured or image loading fails.
+ */
+@Composable
+fun GateBrandTitle(
+    siteName: String,
+    serverUrl: String,
+    logoUrl: String?,
+    logoMode: String = "with_name",
+    maxHeight: Dp = 32.dp,
+    maxWidth: Dp = 150.dp,
+    textStyle: TextStyle = MaterialTheme.typography.titleMedium,
+    modifier: Modifier = Modifier,
+) {
+    val resolvedUrl = remember(serverUrl, logoUrl) { resolveBrandingImageUrl(serverUrl, logoUrl) }
+    var loadFailed by remember(resolvedUrl) { mutableStateOf(false) }
+    var loaded by remember(resolvedUrl) { mutableStateOf(false) }
+
+    if (resolvedUrl == null || loadFailed) {
+        Text(
+            text = siteName,
+            style = textStyle,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = modifier,
+        )
+        return
+    }
+
+    val context = LocalContext.current
+    val request = remember(context, resolvedUrl) {
+        ImageRequest.Builder(context)
+            .data(resolvedUrl)
+            .size(Size.ORIGINAL)
+            .crossfade(true)
+            .build()
+    }
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val replaceName = logoMode == "replace_name"
+    val imageHeight = if (isDark) (maxHeight - 4.dp).coerceAtLeast(16.dp) else maxHeight
+    val logoContainerModifier = if (isDark && loaded) {
+        Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color.White.copy(alpha = 0.92f))
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+    } else {
+        Modifier
+    }
+
+    if (replaceName) {
+        Box(
+            modifier = modifier,
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!loaded) {
+                Text(
+                    text = siteName,
+                    style = textStyle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Box(
+                modifier = logoContainerModifier,
+                contentAlignment = Alignment.Center,
+            ) {
+                AsyncImage(
+                    model = request,
+                    contentDescription = siteName,
+                    contentScale = ContentScale.Fit,
+                    onSuccess = { loaded = true },
+                    onError = { loadFailed = true },
+                    modifier = Modifier
+                        .heightIn(max = imageHeight)
+                        .widthIn(max = maxWidth),
+                )
+            }
+        }
+    } else {
+        Row(
+            modifier = modifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (loaded) 8.dp else 0.dp),
+        ) {
+            Box(
+                modifier = logoContainerModifier,
+                contentAlignment = Alignment.Center,
+            ) {
+                AsyncImage(
+                    model = request,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    onSuccess = { loaded = true },
+                    onError = { loadFailed = true },
+                    modifier = Modifier
+                        .heightIn(max = imageHeight)
+                        .widthIn(max = maxWidth),
+                )
+            }
+            Text(
+                text = siteName,
+                style = textStyle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
