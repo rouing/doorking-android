@@ -1500,6 +1500,7 @@ data class GateSsoProviderDto(
     val clientId: String = "",
     val hasClientSecret: Boolean = false,
     val redirectUri: String = "",
+    val redirectUris: List<String> = emptyList(),
     val allowedDomains: List<String> = emptyList(),
     val autoCreate: Boolean = false,
     val roleMap: GateSsoRoleMapDto? = null,
@@ -1516,17 +1517,8 @@ data class GateSsoProviderDto(
 )
 
 @Serializable
-data class GlobalSsoProviderSummaryDto(
-    val id: String,
-    val name: String = "",
-    val issuer: String = "",
-    val allowedDomains: List<String> = emptyList(),
-)
-
-@Serializable
 data class GateSsoListReply(
     val providers: List<GateSsoProviderDto> = emptyList(),
-    val globalProviders: List<GlobalSsoProviderSummaryDto> = emptyList(),
     val callbackBaseUrl: String = "",
 )
 
@@ -1578,4 +1570,104 @@ data class GateSsoApplyAllReply(
     val ok: Boolean = true,
     val updatedCount: Int = 0,
     val users: List<GateUserDto> = emptyList(),
+)
+
+// --- Per-Gate Custom Domains (Admin Only) ---
+
+@Serializable
+data class GateDomainRecordDto(
+    val domain: String = "",
+    val status: String = "pending",
+    val recordType: String? = null,
+    val verifiedAt: String? = null,
+    val lastCheckedAt: String? = null,
+    val lastError: String? = null,
+)
+
+@Serializable
+data class GateDomainExpectedDto(
+    val cnameTarget: String = "",
+    val aTargets: List<String> = emptyList(),
+    val txtName: String? = null,
+    val txtValue: String? = null,
+    val requireTxt: Boolean = true,
+)
+
+@Serializable
+data class GateDomainReply(
+    val enabled: Boolean = false,
+    val domain: GateDomainRecordDto? = null,
+    val expected: GateDomainExpectedDto = GateDomainExpectedDto(),
+)
+
+@Serializable
+data class GateDomainWriteRequest(
+    val domain: String,
+)
+
+@Serializable
+data class GateDomainVerifyReply(
+    val ok: Boolean = false,
+    val error: String? = null,
+    val enabled: Boolean = false,
+    val domain: GateDomainRecordDto? = null,
+    val expected: GateDomainExpectedDto = GateDomainExpectedDto(),
+)
+
+// --- Per-Gate Outbound Email / Custom SMTP (Admin Only) ---
+
+@Serializable
+data class GateSmtpPublicInfo(
+    val host: String = "",
+    val port: Int = 587,
+    val security: String = "starttls",
+    val username: String = "",
+    val hasPassword: Boolean = false,
+    val fromAddress: String = "",
+)
+
+@Serializable
+data class GateEmailSettingsReply(
+    val mode: String = "default",
+    val fromName: String? = null,
+    val replyTo: String? = null,
+    val smtp: GateSmtpPublicInfo? = null,
+    val testedAt: String? = null,
+    val updatedBy: String? = null,
+    val updatedAt: String? = null,
+    val platformEmailEnabled: Boolean = false,
+    val platformFromAddress: String? = null,
+)
+
+@Serializable
+data class GateSmtpWriteRequest(
+    val host: String = "",
+    val port: Int = 587,
+    val security: String = "starttls",
+    val username: String = "",
+    val password: String? = null,
+    val fromAddress: String = "",
+)
+
+@Serializable
+data class UpdateGateEmailRequest(
+    val mode: String = "default",
+    val fromName: String = "",
+    val replyTo: String = "",
+    val smtp: GateSmtpWriteRequest? = null,
+)
+
+@Serializable
+data class DeleteGateEmailReply(
+    val ok: Boolean = true,
+    val email: GateEmailSettingsReply? = null,
+)
+
+@Serializable
+data class GateEmailTestReply(
+    val ok: Boolean = false,
+    val mode: String = "default",
+    val sentTo: String? = null,
+    val testedAt: String? = null,
+    val error: String? = null,
 )

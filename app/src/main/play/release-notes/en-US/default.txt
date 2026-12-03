@@ -1,3 +1,3 @@
-• Clickable sign-in & invite links auto-fill your server address with no hardcoded default server
-• Custom per-gate community branding, logos, and accent colors on sign-in, gate headers, and Resident Portal
-• Per-gate staff/admin OIDC Single Sign-On (Google Workspace, Entra ID, Okta, custom OIDC) with email-first sign-in reveal, System Settings SSO configuration, and per-user SSO mode
+• Per-gate Outbound Email in System Settings: use the platform sender with a custom From display name & Reply-To, or configure custom BYO SMTP (STARTTLS/SMTPS, encrypted credentials, and one-tap Send Test Email)
+• Per-gate custom domains with CNAME/A/AAAA & TXT DNS verification, one-tap copy buttons, and automatic HTTPS status
+• Multi-URI Gate SSO callbacks, email-first SSO discovery on sign-in, and custom community logos across sign-in, Gate Picker, and Resident Portal

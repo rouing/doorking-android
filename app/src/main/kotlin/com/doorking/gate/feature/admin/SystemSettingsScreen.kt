@@ -96,9 +96,16 @@ import com.doorking.gate.core.network.CreateWebhookRequest
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.ForcePasswordResetRequest
 import com.doorking.gate.core.network.GateAlertSettings
+import com.doorking.gate.core.network.GateDomainRecordDto
+import com.doorking.gate.core.network.GateDomainReply
+import com.doorking.gate.core.network.GateDomainVerifyReply
+import com.doorking.gate.core.network.GateDomainWriteRequest
+import com.doorking.gate.core.network.GateEmailSettingsReply
+import com.doorking.gate.core.network.GateEmailTestReply
 import com.doorking.gate.core.network.GateLoginDto
 import com.doorking.gate.core.network.GateLoginUpdateRequest
 import com.doorking.gate.core.network.GatePrefsDto
+import com.doorking.gate.core.network.GateSmtpWriteRequest
 import com.doorking.gate.core.network.GateSsoApplyAllRequest
 import com.doorking.gate.core.network.GateSsoListReply
 import com.doorking.gate.core.network.GateSsoProviderDto
@@ -115,6 +122,7 @@ import com.doorking.gate.core.network.ReviewResidentRequestBody
 import com.doorking.gate.core.network.ShareGateRequest
 import com.doorking.gate.core.network.SuspiciousReportDto
 import com.doorking.gate.core.network.TestAlertRequest
+import com.doorking.gate.core.network.UpdateGateEmailRequest
 import com.doorking.gate.core.network.UpdateGateUserRequest
 import com.doorking.gate.core.network.WebhookInfoDto
 import com.doorking.gate.core.ui.components.BubbleCard
@@ -126,6 +134,7 @@ import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.formatLocalDate
+import com.doorking.gate.core.ui.theme.LocalDoorkingColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -220,6 +229,118 @@ internal fun effectiveUserSsoMode(role: String, mode: String): String {
     }
 }
 
+internal fun effectiveSsoRedirectUris(
+    provider: GateSsoProviderDto,
+    callbackBaseUrl: String,
+): List<String> {
+    val fromList = provider.redirectUris
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+    if (fromList.isNotEmpty()) return fromList
+    val single = provider.redirectUri.trim()
+    if (single.isNotEmpty()) return listOf(single)
+    val base = callbackBaseUrl.trimEnd('/')
+    if (base.isEmpty() || provider.id.isBlank()) return emptyList()
+    val prefix = if (base.endsWith("/api/sso")) base else "$base/api/sso"
+    return listOf("$prefix/${provider.id}/callback")
+}
+
+internal data class GateDomainStatusBadge(
+    val label: String,
+    val tone: PillTone,
+)
+
+internal fun gateDomainStatusBadge(record: GateDomainRecordDto?): GateDomainStatusBadge {
+    if (record == null || record.domain.isBlank()) {
+        return GateDomainStatusBadge("Not configured", PillTone.Neutral)
+    }
+    if (record.status.equals("verified", ignoreCase = true)) {
+        val recordSuffix = when (record.recordType?.lowercase()) {
+            "cname" -> " · CNAME"
+            "a" -> " · A/AAAA"
+            else -> ""
+        }
+        return GateDomainStatusBadge("Verified · HTTPS active$recordSuffix", PillTone.Success)
+    }
+    return GateDomainStatusBadge("Pending DNS", PillTone.Warning)
+}
+
+private val CUSTOM_DOMAIN_IPV4_REGEX = Regex("""^\d+(\.\d+){3}$""")
+private val CUSTOM_DOMAIN_LABEL_REGEX = Regex("""^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$""")
+private val CUSTOM_DOMAIN_TLD_ALPHA_REGEX = Regex("""^[a-z]{2,}$""")
+private val RESERVED_CUSTOM_DOMAIN_TLDS = setOf(
+    "local",
+    "localhost",
+    "internal",
+    "arpa",
+    "example",
+    "invalid",
+    "test",
+)
+
+internal fun isValidCustomDomainInput(raw: String): Boolean {
+    val trimmed = raw.trim().lowercase()
+    if (trimmed.isEmpty()) return false
+    if (trimmed.any { it.isWhitespace() || it.code > 0x7F }) return false
+    if ("://" in trimmed || '/' in trimmed || ':' in trimmed) return false
+    val candidate = trimmed.removeSuffix(".")
+    if (candidate.isEmpty() || candidate.length > 253) return false
+    if (CUSTOM_DOMAIN_IPV4_REGEX.matches(candidate)) return false
+    val labels = candidate.split('.')
+    if (labels.size < 2) return false
+    if (labels.any { !CUSTOM_DOMAIN_LABEL_REGEX.matches(it) || it.startsWith("xn--") }) return false
+    val tld = labels.last()
+    if (tld in RESERVED_CUSTOM_DOMAIN_TLDS) return false
+    return CUSTOM_DOMAIN_TLD_ALPHA_REGEX.matches(tld)
+}
+
+internal fun normalizeCustomDomainInput(raw: String): String {
+    val trimmed = raw.trim().lowercase()
+    if (trimmed.isEmpty()) return ""
+    val withoutScheme = trimmed
+        .removePrefix("https://")
+        .removePrefix("http://")
+    return withoutScheme
+        .substringBefore('/')
+        .substringBefore('?')
+        .substringBefore('#')
+        .substringBefore(':')
+        .trimEnd('.')
+}
+
+internal fun serverHostMatchesDomain(serverUrl: String, domain: String?): Boolean {
+    val normalizedDomain = normalizeCustomDomainInput(domain.orEmpty())
+    if (normalizedDomain.isEmpty()) return false
+    val serverHost = extractIssuerHost(serverUrl).lowercase().trimEnd('.')
+    return serverHost.isNotEmpty() && serverHost == normalizedDomain
+}
+
+internal fun shouldConfirmReplaceVerifiedDomain(
+    current: GateDomainRecordDto?,
+    nextDomain: String,
+): Boolean {
+    if (current == null || !current.status.equals("verified", ignoreCase = true)) return false
+    val existing = normalizeCustomDomainInput(current.domain)
+    val candidate = normalizeCustomDomainInput(nextDomain)
+    return existing.isNotEmpty() && candidate.isNotEmpty() && existing != candidate
+}
+
+internal fun mergeGateDomainVerifyReply(
+    current: GateDomainReply,
+    verify: GateDomainVerifyReply,
+): GateDomainReply {
+    val hasExpected = verify.expected.cnameTarget.isNotBlank() ||
+        verify.expected.aTargets.isNotEmpty() ||
+        !verify.expected.txtName.isNullOrBlank() ||
+        !verify.expected.txtValue.isNullOrBlank()
+    return GateDomainReply(
+        enabled = verify.enabled || current.enabled,
+        domain = verify.domain ?: current.domain,
+        expected = if (hasExpected) verify.expected else current.expected,
+    )
+}
+
 internal fun buildGateSsoWriteRequest(
     name: String,
     issuer: String,
@@ -299,6 +420,230 @@ private const val DEFAULT_CAMERA_CHANNEL_ROWS = 4
 private const val MAX_ALERT_RECIPIENTS = 10
 private val ALERT_EMAIL_REGEX = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
 private val ALERT_CATEGORY_LABEL_MAP = ALERT_CATEGORY_META.associate { it.key to it.label }
+
+private val GATE_EMAIL_MODE_OPTIONS = listOf("default" to "Platform default", "smtp" to "Custom SMTP")
+private val GATE_EMAIL_PORT_OPTIONS = listOf(
+    587 to "587 — STARTTLS (recommended)",
+    465 to "465 — SSL/TLS (SMTPS)",
+    2525 to "2525 — Alternate STARTTLS",
+    25 to "25 — Standard SMTP",
+)
+private val GATE_EMAIL_SECURITY_OPTIONS = listOf(
+    "starttls" to "STARTTLS",
+    "smtps" to "SSL/TLS (SMTPS)",
+    "auto" to "Auto",
+)
+private val SMTP_HOST_REGEX = Regex("^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
+private val IPV6_HEXTET_REGEX = Regex("^[0-9A-Fa-f]{1,4}$")
+
+internal data class GateEmailFormState(
+    val mode: String = "default",
+    val fromName: String = "",
+    val replyTo: String = "",
+    val host: String = "",
+    val port: Int = 587,
+    val security: String = "starttls",
+    val fromAddress: String = "",
+    val username: String = "",
+    val password: String = "",
+)
+
+internal fun normalizeGateEmailSecurity(raw: String?): String = when (raw?.trim()?.lowercase()) {
+    "smtps" -> "smtps"
+    "auto" -> "auto"
+    else -> "starttls"
+}
+
+internal fun defaultEmailSecurityForPort(port: Int, currentSecurity: String): String = when (port) {
+    465 -> "smtps"
+    587, 2525 -> "starttls"
+    else -> normalizeGateEmailSecurity(currentSecurity)
+}
+
+private fun isValidIpv4Literal(value: String): Boolean {
+    val parts = value.split('.')
+    if (parts.size != 4) return false
+    return parts.all { part ->
+        if (part.isEmpty() || part.length > 3) return false
+        if (part.length > 1 && part.startsWith('0')) return false
+        val num = part.toIntOrNull() ?: return false
+        num in 0..255
+    }
+}
+
+private fun isValidIpv6Literal(value: String): Boolean {
+    if (value.isEmpty() || value.length > 45) return false
+    if (value.count { it == ':' } < 2) return false
+    if (":::" in value) return false
+    val doubleColonParts = value.split("::")
+    if (doubleColonParts.size > 2) return false
+
+    val hasCompression = doubleColonParts.size == 2
+    val leftTokens = if (doubleColonParts[0].isEmpty()) emptyList() else doubleColonParts[0].split(':')
+    val rightTokens = if (!hasCompression || doubleColonParts[1].isEmpty()) {
+        emptyList()
+    } else {
+        doubleColonParts[1].split(':')
+    }
+
+    if (leftTokens.any { it.isEmpty() } || rightTokens.any { it.isEmpty() }) return false
+
+    val allTokens = leftTokens + rightTokens
+    var groupCount = 0
+    allTokens.forEachIndexed { idx, token ->
+        val isLast = idx == allTokens.lastIndex
+        if (isLast && '.' in token) {
+            if (hasCompression && rightTokens.isEmpty()) return false
+            if (!isValidIpv4Literal(token)) return false
+            groupCount += 2
+        } else {
+            if (!IPV6_HEXTET_REGEX.matches(token)) return false
+            groupCount += 1
+        }
+    }
+    return if (hasCompression) groupCount < 8 else groupCount == 8
+}
+
+internal fun isValidSmtpHost(raw: String): Boolean {
+    val host = raw.trim()
+    if (host.isEmpty() || host.length > 253) return false
+    if (host.any { it.isWhitespace() } || '/' in host || '@' in host || '?' in host || '#' in host || '\\' in host) {
+        return false
+    }
+    if (host.startsWith('[') || host.endsWith(']')) {
+        if (!host.startsWith('[') || !host.endsWith(']')) return false
+        return isValidIpv6Literal(host.substring(1, host.length - 1))
+    }
+    if (':' in host) {
+        return isValidIpv6Literal(host)
+    }
+    if (".." in host) return false
+    return SMTP_HOST_REGEX.matches(host)
+}
+
+internal fun gateEmailFormStateFrom(reply: GateEmailSettingsReply?): GateEmailFormState {
+    val smtp = reply?.smtp
+    return GateEmailFormState(
+        mode = if (reply?.mode.equals("smtp", ignoreCase = true)) "smtp" else "default",
+        fromName = reply?.fromName.orEmpty(),
+        replyTo = reply?.replyTo.orEmpty(),
+        host = smtp?.host.orEmpty(),
+        port = smtp?.port?.takeIf { it in 1..65535 } ?: 587,
+        security = normalizeGateEmailSecurity(smtp?.security),
+        fromAddress = smtp?.fromAddress.orEmpty(),
+        username = smtp?.username.orEmpty(),
+        password = "",
+    )
+}
+
+internal fun isGateEmailSmtpIdentityChanged(
+    saved: GateEmailSettingsReply?,
+    form: GateEmailFormState,
+): Boolean {
+    val smtp = saved?.smtp ?: return false
+    if (!smtp.hasPassword) return false
+    val savedPort = smtp.port.takeIf { it in 1..65535 } ?: 587
+    return !form.host.trim().equals(smtp.host.trim(), ignoreCase = true) ||
+        form.port != savedPort ||
+        normalizeGateEmailSecurity(form.security) != normalizeGateEmailSecurity(smtp.security) ||
+        form.username.trim() != smtp.username.trim()
+}
+
+internal fun gateEmailPasswordHelperText(
+    savedHasPassword: Boolean,
+    identityChanged: Boolean,
+): String = when {
+    savedHasPassword && identityChanged ->
+        "Host, port, security mode, or username changed — re-enter the SMTP password."
+    savedHasPassword ->
+        "Password saved. Leave blank to keep the existing password."
+    else ->
+        "Optional only for unauthenticated relays. Stored encrypted on the server."
+}
+
+internal fun isGateEmailDirty(
+    saved: GateEmailSettingsReply?,
+    form: GateEmailFormState,
+): Boolean {
+    val base = gateEmailFormStateFrom(saved)
+    if (form.mode != base.mode) return true
+    if (form.fromName.trim() != base.fromName.trim()) return true
+    if (form.replyTo.trim() != base.replyTo.trim()) return true
+    if (form.mode == "smtp") {
+        if (form.host.trim() != base.host.trim()) return true
+        if (form.port != base.port) return true
+        if (normalizeGateEmailSecurity(form.security) != base.security) return true
+        if (form.fromAddress.trim() != base.fromAddress.trim()) return true
+        if (form.username.trim() != base.username.trim()) return true
+        if (form.password.isNotEmpty()) return true
+    }
+    return false
+}
+
+internal fun isGateEmailFormValid(
+    saved: GateEmailSettingsReply?,
+    form: GateEmailFormState,
+): Boolean {
+    val trimmedReplyTo = form.replyTo.trim()
+    if (trimmedReplyTo.isNotEmpty() && !ALERT_EMAIL_REGEX.matches(trimmedReplyTo)) return false
+    if (form.mode != "smtp") return true
+    if (!isValidSmtpHost(form.host)) return false
+    if (form.port !in 1..65535) return false
+    val trimmedFrom = form.fromAddress.trim()
+    if (trimmedFrom.isEmpty() || !ALERT_EMAIL_REGEX.matches(trimmedFrom)) return false
+    if (isGateEmailSmtpIdentityChanged(saved, form) &&
+        form.username.trim().isNotEmpty() &&
+        form.password.isEmpty()
+    ) {
+        return false
+    }
+    return true
+}
+
+internal fun hasCustomGateEmailSettings(saved: GateEmailSettingsReply?): Boolean {
+    if (saved == null) return false
+    return saved.mode.equals("smtp", ignoreCase = true) ||
+        !saved.fromName.isNullOrBlank() ||
+        !saved.replyTo.isNullOrBlank() ||
+        saved.smtp != null
+}
+
+internal fun canSendTestGateEmail(
+    saved: GateEmailSettingsReply?,
+    form: GateEmailFormState,
+): Boolean {
+    if (saved == null) return false
+    if (isGateEmailDirty(saved, form)) return false
+    val savedIsSmtp = saved.mode.equals("smtp", ignoreCase = true)
+    return if (savedIsSmtp) {
+        val smtp = saved.smtp
+        smtp != null && smtp.host.isNotBlank() && smtp.fromAddress.isNotBlank()
+    } else {
+        saved.platformEmailEnabled
+    }
+}
+
+internal fun buildUpdateGateEmailRequest(form: GateEmailFormState): UpdateGateEmailRequest {
+    val normalizedMode = if (form.mode.equals("smtp", ignoreCase = true)) "smtp" else "default"
+    val smtp = if (normalizedMode == "smtp") {
+        GateSmtpWriteRequest(
+            host = form.host.trim(),
+            port = form.port,
+            security = normalizeGateEmailSecurity(form.security),
+            username = form.username.trim(),
+            password = form.password.takeIf { it.isNotEmpty() },
+            fromAddress = form.fromAddress.trim(),
+        )
+    } else {
+        null
+    }
+    return UpdateGateEmailRequest(
+        mode = normalizedMode,
+        fromName = form.fromName.trim(),
+        replyTo = form.replyTo.trim(),
+        smtp = smtp,
+    )
+}
 
 internal data class CameraChannelFormRow(
     val channel: String = "",
@@ -465,6 +810,14 @@ fun SystemSettingsScreen(
     var loginSyncVersion by remember { mutableIntStateOf(0) }
     var users by remember { mutableStateOf<List<GateUserDto>>(emptyList()) }
     var ssoList by remember { mutableStateOf(GateSsoListReply()) }
+    var gateDomain by remember(gatePhone) { mutableStateOf<GateDomainReply?>(null) }
+    var domainSyncVersion by remember(gatePhone) { mutableIntStateOf(0) }
+    var gateEmail by remember(gatePhone) { mutableStateOf<GateEmailSettingsReply?>(null) }
+    var emailSyncVersion by remember(gatePhone) { mutableIntStateOf(0) }
+    var emailLoading by remember(gatePhone) { mutableStateOf(false) }
+    var emailSaving by remember(gatePhone) { mutableStateOf(false) }
+    var emailTesting by remember(gatePhone) { mutableStateOf(false) }
+    var emailTestResult by remember(gatePhone) { mutableStateOf<GateEmailTestReply?>(null) }
     var apiKeys by remember { mutableStateOf<List<ApiKeyInfoDto>>(emptyList()) }
     var webhooks by remember { mutableStateOf<List<WebhookInfoDto>>(emptyList()) }
     var reports by remember { mutableStateOf<List<SuspiciousReportDto>>(emptyList()) }
@@ -484,9 +837,11 @@ fun SystemSettingsScreen(
     // Collapsible sections
     var openLogin by remember { mutableStateOf(true) }
     var openBranding by remember { mutableStateOf(false) }
+    var openDomain by remember { mutableStateOf(false) }
     var openUsers by remember { mutableStateOf(false) }
     var openSso by remember { mutableStateOf(false) }
     var openPortal by remember { mutableStateOf(false) }
+    var openEmail by remember { mutableStateOf(false) }
     var openAlerts by remember { mutableStateOf(false) }
     var openKeys by remember { mutableStateOf(false) }
     var openWebhooks by remember { mutableStateOf(false) }
@@ -529,6 +884,136 @@ fun SystemSettingsScreen(
         safeSystemCall { api.getGateSsoProviders(gatePhone) }?.let { ssoList = it }
     }
 
+    suspend fun refreshDomain() {
+        safeSystemCall {
+            val res = api.getGateDomain(gatePhone)
+            if (res.isSuccessful) res.body() else null
+        }?.let { loaded ->
+            gateDomain = loaded
+            domainSyncVersion++
+        }
+    }
+
+    suspend fun refreshEmail() {
+        emailLoading = true
+        try {
+            safeSystemCall {
+                val res = api.getGateEmail(gatePhone)
+                if (res.isSuccessful) res.body() else null
+            }?.let { loaded ->
+                gateEmail = loaded
+                emailSyncVersion++
+            }
+        } finally {
+            emailLoading = false
+        }
+    }
+
+    suspend fun saveGateEmail(request: UpdateGateEmailRequest): Boolean {
+        emailSaving = true
+        emailTestResult = null
+        error = null
+        return try {
+            runCatchingNonFatal {
+                val res = api.updateGateEmail(gatePhone, request)
+                if (!res.isSuccessful) {
+                    error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Failed to save email settings"))
+                }
+                res.body() ?: error("Empty response saving email settings")
+            }
+                .onSuccess { updated ->
+                    gateEmail = updated
+                    emailSyncVersion++
+                    onMessage("Outbound email settings saved.")
+                }
+                .onFailure { err ->
+                    error = err.message ?: ApiClientFactory.parseErrorMessage(err)
+                }
+                .isSuccess
+        } finally {
+            emailSaving = false
+        }
+    }
+
+    suspend fun deleteGateEmail(): Boolean {
+        emailSaving = true
+        emailTestResult = null
+        error = null
+        return try {
+            runCatchingNonFatal {
+                val res = api.deleteGateEmail(gatePhone)
+                if (!res.isSuccessful) {
+                    error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Failed to reset email settings"))
+                }
+                res.body()
+            }
+                .onSuccess { reply ->
+                    if (reply?.email != null) {
+                        gateEmail = reply.email
+                        emailSyncVersion++
+                    } else {
+                        refreshEmail()
+                    }
+                    onMessage("Outbound email reset to platform default.")
+                }
+                .onFailure { err ->
+                    error = err.message ?: ApiClientFactory.parseErrorMessage(err)
+                }
+                .isSuccess
+        } finally {
+            emailSaving = false
+        }
+    }
+
+    suspend fun testGateEmail() {
+        emailTesting = true
+        emailTestResult = null
+        error = null
+        try {
+            runCatchingNonFatal {
+                val res = api.testGateEmail(gatePhone)
+                if (res.isSuccessful) {
+                    res.body() ?: error("Empty response testing outbound email")
+                } else {
+                    val rawErr = res.errorBody()?.string()
+                    val parsed = rawErr?.takeIf { it.isNotBlank() }?.let { raw ->
+                        runCatching {
+                            ApiClientFactory.json.decodeFromString<GateEmailTestReply>(raw)
+                        }.getOrNull()
+                    }
+                    if (parsed != null && !parsed.error.isNullOrBlank()) {
+                        parsed
+                    } else {
+                        error(parseSystemApiError(rawErr, res.code(), "Test email failed"))
+                    }
+                }
+            }
+                .onSuccess { reply ->
+                    emailTestResult = reply
+                    if (reply.ok) {
+                        val current = gateEmail
+                        if (current != null && !reply.testedAt.isNullOrBlank()) {
+                            gateEmail = current.copy(testedAt = reply.testedAt)
+                        } else {
+                            refreshEmail()
+                        }
+                        val dest = reply.sentTo?.takeIf { it.isNotBlank() }
+                        onMessage(if (dest != null) "Test email sent to $dest." else "Test email sent.")
+                    }
+                }
+                .onFailure { err ->
+                    val msg = err.message ?: ApiClientFactory.parseErrorMessage(err)
+                    emailTestResult = GateEmailTestReply(
+                        ok = false,
+                        mode = gateEmail?.mode ?: "default",
+                        error = msg,
+                    )
+                }
+        } finally {
+            emailTesting = false
+        }
+    }
+
     suspend fun refreshApiKeys() {
         safeSystemCall { api.getApiKeys(gatePhone).apiKeys }?.let { apiKeys = it }
     }
@@ -561,33 +1046,54 @@ fun SystemSettingsScreen(
             prefs = p
             prefsSyncVersion++
             if (isAdmin) {
-                coroutineScope {
-                    val loginDef = async { safeSystemCall { api.getGateLogin(gatePhone) } }
-                    val usersDef = async { safeSystemCall { api.getGateUsers(gatePhone).users } ?: emptyList() }
-                    val ssoDef = async { safeSystemCall { api.getGateSsoProviders(gatePhone) } ?: GateSsoListReply() }
-                    val keysDef = async { safeSystemCall { api.getApiKeys(gatePhone).apiKeys } ?: emptyList() }
-                    val webhooksDef = async { safeSystemCall { api.getWebhooks(gatePhone).webhooks } ?: emptyList() }
-                    val reportsDef = async { safeSystemCall { api.getSuspiciousReports(gatePhone).reports } ?: emptyList() }
-                    val requestsDef = async { safeSystemCall { api.getAdminResidentRequests(gatePhone).requests } ?: emptyList() }
-                    val camsDef = async { safeSystemCall { api.getCameras(gatePhone).settings } }
-                    val sessionDef = async { safeSystemCall { api.getSession() } }
+                emailLoading = true
+                try {
+                    coroutineScope {
+                        val loginDef = async { safeSystemCall { api.getGateLogin(gatePhone) } }
+                        val usersDef = async { safeSystemCall { api.getGateUsers(gatePhone).users } ?: emptyList() }
+                        val ssoDef = async { safeSystemCall { api.getGateSsoProviders(gatePhone) } ?: GateSsoListReply() }
+                        val domainDef = async {
+                            safeSystemCall {
+                                val res = api.getGateDomain(gatePhone)
+                                if (res.isSuccessful) res.body() else null
+                            }
+                        }
+                        val emailDef = async {
+                            safeSystemCall {
+                                val res = api.getGateEmail(gatePhone)
+                                if (res.isSuccessful) res.body() else null
+                            }
+                        }
+                        val keysDef = async { safeSystemCall { api.getApiKeys(gatePhone).apiKeys } ?: emptyList() }
+                        val webhooksDef = async { safeSystemCall { api.getWebhooks(gatePhone).webhooks } ?: emptyList() }
+                        val reportsDef = async { safeSystemCall { api.getSuspiciousReports(gatePhone).reports } ?: emptyList() }
+                        val requestsDef = async { safeSystemCall { api.getAdminResidentRequests(gatePhone).requests } ?: emptyList() }
+                        val camsDef = async { safeSystemCall { api.getCameras(gatePhone).settings } }
+                        val sessionDef = async { safeSystemCall { api.getSession() } }
 
-                    login = loginDef.await()
-                    loginSyncVersion++
-                    users = usersDef.await()
-                    ssoList = ssoDef.await()
-                    apiKeys = keysDef.await()
-                    webhooks = webhooksDef.await()
-                    reports = reportsDef.await()
-                    requests = requestsDef.await()
-                    cameras = camsDef.await()
-                    camerasSyncVersion++
-                    sessionDef.await()?.gate?.takeIf { it.phoneNumber == gatePhone }?.let { refreshedGate ->
-                        logoUrl = refreshedGate.logoUrl
-                        logoMode = refreshedGate.logoMode.ifBlank { "with_name" }
-                        logoSlug = refreshedGate.logoSlug
-                        onGateBrandingChanged(logoUrl, logoMode, logoSlug)
+                        login = loginDef.await()
+                        loginSyncVersion++
+                        users = usersDef.await()
+                        ssoList = ssoDef.await()
+                        gateDomain = domainDef.await()
+                        domainSyncVersion++
+                        gateEmail = emailDef.await()
+                        emailSyncVersion++
+                        apiKeys = keysDef.await()
+                        webhooks = webhooksDef.await()
+                        reports = reportsDef.await()
+                        requests = requestsDef.await()
+                        cameras = camsDef.await()
+                        camerasSyncVersion++
+                        sessionDef.await()?.gate?.takeIf { it.phoneNumber == gatePhone }?.let { refreshedGate ->
+                            logoUrl = refreshedGate.logoUrl
+                            logoMode = refreshedGate.logoMode.ifBlank { "with_name" }
+                            logoSlug = refreshedGate.logoSlug
+                            onGateBrandingChanged(logoUrl, logoMode, logoSlug)
+                        }
                     }
+                } finally {
+                    emailLoading = false
                 }
             }
         }
@@ -766,6 +1272,33 @@ fun SystemSettingsScreen(
                                 logoSlug = nextSlug
                                 onGateBrandingChanged(nextUrl, nextMode, nextSlug)
                             },
+                            onError = { error = it },
+                            onMessage = onMessage,
+                        )
+                    }
+                }
+
+                // 1c. Custom Domain
+                item(key = "custom-domain", contentType = "section_domain") {
+                    val domainSubtitle = gateDomain?.domain?.domain?.takeIf { it.isNotBlank() }
+                    CollapsibleSection(
+                        title = if (domainSubtitle != null) "Custom Domain ($domainSubtitle)" else "Custom Domain",
+                        expanded = openDomain,
+                        onToggle = { openDomain = !openDomain },
+                        helpText = "Connect your own hostname (for example gate.yourcommunity.org) with automatic HTTPS, branded sign-in, Resident Portal links, and custom-domain SSO callback URLs.",
+                    ) {
+                        GateCustomDomainSectionContent(
+                            gatePhone = gatePhone,
+                            api = api,
+                            serverUrl = serverUrl,
+                            domainReply = gateDomain,
+                            syncVersion = domainSyncVersion,
+                            onDomainUpdated = { updated ->
+                                gateDomain = updated
+                                domainSyncVersion++
+                            },
+                            onRefreshDomain = { refreshDomain() },
+                            onRefreshSso = { refreshSso() },
                             onError = { error = it },
                             onMessage = onMessage,
                         )
@@ -1096,7 +1629,36 @@ fun SystemSettingsScreen(
                     }
                 }
 
-                // 3b. Email & Gate Alerts
+                // 3b. Outbound Email (Per-Gate Email / Custom SMTP)
+                item(key = "outbound-email", contentType = "section_email") {
+                    val emailTitle = if (gateEmail?.mode.equals("smtp", ignoreCase = true)) {
+                        "Outbound Email (Custom SMTP)"
+                    } else {
+                        "Outbound Email"
+                    }
+                    CollapsibleSection(
+                        title = emailTitle,
+                        expanded = openEmail,
+                        onToggle = { openEmail = !openEmail },
+                        helpText = "Customize the sender display name, reply-to address, or connect your own SMTP server for invites, alerts, and resident portal emails sent by this gate.",
+                    ) {
+                        GateOutboundEmailSectionContent(
+                            gatePhone = gatePhone,
+                            emailReply = gateEmail,
+                            loading = emailLoading,
+                            saving = emailSaving,
+                            testing = emailTesting,
+                            testResult = emailTestResult,
+                            syncVersion = emailSyncVersion,
+                            onSave = { req -> saveGateEmail(req) },
+                            onDelete = { deleteGateEmail() },
+                            onTest = { testGateEmail() },
+                            onClearTestResult = { emailTestResult = null },
+                        )
+                    }
+                }
+
+                // 3c. Email & Gate Alerts
                 item(key = "alerts", contentType = "section_alerts") {
                     val recipientCount = prefs.alerts?.extraRecipients?.size ?: 0
                     CollapsibleSection(
@@ -2766,6 +3328,481 @@ private fun CollapsibleSection(
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
+private fun GateOutboundEmailSectionContent(
+    gatePhone: String,
+    emailReply: GateEmailSettingsReply?,
+    loading: Boolean,
+    saving: Boolean,
+    testing: Boolean,
+    testResult: GateEmailTestReply?,
+    syncVersion: Int,
+    onSave: suspend (UpdateGateEmailRequest) -> Boolean,
+    onDelete: suspend () -> Boolean,
+    onTest: suspend () -> Unit,
+    onClearTestResult: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+
+    if (emailReply == null) {
+        if (loading) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                Text(
+                    text = "Loading outbound email settings…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            Text(
+                text = "Outbound email configuration is not available on this server.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
+
+    var form by remember(gatePhone, syncVersion) { mutableStateOf(gateEmailFormStateFrom(emailReply)) }
+    var portExpanded by remember(gatePhone) { mutableStateOf(false) }
+    var securityExpanded by remember(gatePhone) { mutableStateOf(false) }
+    var confirmReset by remember(gatePhone) { mutableStateOf(false) }
+
+    val busy = loading || saving || testing
+    val savedIsSmtp = emailReply.mode.equals("smtp", ignoreCase = true)
+    val savedHasPassword = emailReply.smtp?.hasPassword == true
+    val isTested = !emailReply.testedAt.isNullOrBlank()
+    val testedAtLabel = remember(emailReply.testedAt) { formatLocalDate(emailReply.testedAt) }
+    val updatedAtLabel = remember(emailReply.updatedAt) { formatLocalDate(emailReply.updatedAt) }
+    val identityChanged = remember(emailReply, form.host, form.port, form.security, form.username) {
+        isGateEmailSmtpIdentityChanged(emailReply, form)
+    }
+    val formDirty = remember(emailReply, form) { isGateEmailDirty(emailReply, form) }
+    val formValid = remember(emailReply, form) { isGateEmailFormValid(emailReply, form) }
+    val canTest = remember(emailReply, form) { canSendTestGateEmail(emailReply, form) }
+    val hasCustom = remember(emailReply) { hasCustomGateEmailSettings(emailReply) }
+
+    val replyToTrimmed = form.replyTo.trim()
+    val replyToInvalid = replyToTrimmed.isNotEmpty() && !ALERT_EMAIL_REGEX.matches(replyToTrimmed)
+    val hostInvalid = form.mode == "smtp" && form.host.isNotBlank() && !isValidSmtpHost(form.host)
+    val fromTrimmed = form.fromAddress.trim()
+    val fromInvalid = form.mode == "smtp" && fromTrimmed.isNotEmpty() && !ALERT_EMAIL_REGEX.matches(fromTrimmed)
+    val passwordRequiredNow = savedHasPassword && identityChanged && form.username.trim().isNotEmpty() && form.password.isEmpty()
+
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { if (!saving) confirmReset = false },
+            title = { Text("Reset outbound email to default?") },
+            text = {
+                Text(
+                    "Removes custom SMTP credentials, From Name, and Reply-To settings for this gate and reverts to the platform default sender.",
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = !saving,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    onClick = {
+                        confirmReset = false
+                        scope.launch { onDelete() }
+                    },
+                ) { Text("Reset to Default") }
+            },
+            dismissButton = {
+                TextButton(enabled = !saving, onClick = { confirmReset = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            StatusPill(
+                text = if (savedIsSmtp) "Custom SMTP" else "Platform Default",
+                tone = if (savedIsSmtp) PillTone.Primary else PillTone.Neutral,
+            )
+            StatusPill(
+                text = if (isTested) "Tested" else "Not tested",
+                tone = when {
+                    isTested -> PillTone.Success
+                    savedIsSmtp -> PillTone.Warning
+                    else -> PillTone.Neutral
+                },
+            )
+            if (!emailReply.platformEmailEnabled && !savedIsSmtp) {
+                StatusPill(text = "Platform email off", tone = PillTone.Warning)
+            }
+        }
+
+        if (testedAtLabel.isNotBlank() || updatedAtLabel.isNotBlank()) {
+            val metaParts = buildList {
+                if (testedAtLabel.isNotBlank()) add("Last tested $testedAtLabel")
+                if (updatedAtLabel.isNotBlank()) {
+                    val by = emailReply.updatedBy?.takeIf { it.isNotBlank() }
+                    add(if (by != null) "Updated $updatedAtLabel by $by" else "Updated $updatedAtLabel")
+                }
+            }
+            Text(
+                text = metaParts.joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        SingleChoiceSegmentedButtonRow(
+            modifier = Modifier.fillMaxWidth(),
+            space = 2.dp,
+        ) {
+            GATE_EMAIL_MODE_OPTIONS.forEachIndexed { idx, (modeKey, modeLabel) ->
+                SegmentedButton(
+                    selected = form.mode == modeKey,
+                    enabled = !busy,
+                    onClick = {
+                        if (form.mode != modeKey) {
+                            form = form.copy(mode = modeKey)
+                            onClearTestResult()
+                        }
+                    },
+                    shape = SegmentedButtonDefaults.itemShape(index = idx, count = GATE_EMAIL_MODE_OPTIONS.size),
+                    border = NO_SEGMENT_BORDER,
+                    colors = SegmentedButtonDefaults.colors(
+                        inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        activeBorderColor = Color.Transparent,
+                        inactiveBorderColor = Color.Transparent,
+                    ),
+                    label = { Text(modeLabel, maxLines = 1) },
+                )
+            }
+        }
+
+        if (form.mode == "default") {
+            if (!emailReply.platformEmailEnabled) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = LocalDoorkingColors.current.warningContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "Platform outbound email is not enabled on this server. Switch to Custom SMTP to send invites and alerts from this gate.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LocalDoorkingColors.current.onWarningContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            } else {
+                val platformFrom = emailReply.platformFromAddress?.takeIf { it.isNotBlank() }
+                if (platformFrom != null) {
+                    Text(
+                        text = "Platform sender: $platformFrom",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        OutlinedTextField(
+            value = form.fromName,
+            onValueChange = { form = form.copy(fromName = it) },
+            label = { Text("From Name") },
+            placeholder = { Text("e.g. Community Gate") },
+            singleLine = true,
+            enabled = !busy,
+            supportingText = { Text("Optional display name shown in recipients' inboxes.") },
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        OutlinedTextField(
+            value = form.replyTo,
+            onValueChange = { form = form.copy(replyTo = it) },
+            label = { Text("Reply-To Email") },
+            placeholder = { Text("e.g. board@example.org") },
+            singleLine = true,
+            enabled = !busy,
+            isError = replyToInvalid,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false),
+            supportingText = {
+                Text(
+                    if (replyToInvalid) {
+                        "Enter a valid email address."
+                    } else {
+                        "Optional address where replies are directed."
+                    },
+                )
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        if (form.mode == "smtp") {
+            HorizontalDivider()
+            Text("SMTP Server", style = MaterialTheme.typography.titleSmall)
+
+            OutlinedTextField(
+                value = form.host,
+                onValueChange = { form = form.copy(host = it) },
+                label = { Text("SMTP Host") },
+                placeholder = { Text("e.g. smtp.gmail.com") },
+                singleLine = true,
+                enabled = !busy,
+                isError = hostInvalid,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                supportingText = if (hostInvalid) {
+                    { Text("Enter a hostname or IP address only (no scheme, port, or spaces).") }
+                } else {
+                    null
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            val portDisplayLabel = GATE_EMAIL_PORT_OPTIONS
+                .firstOrNull { it.first == form.port }
+                ?.second
+                ?: form.port.toString()
+            ExposedDropdownMenuBox(
+                expanded = portExpanded,
+                onExpandedChange = { if (!busy) portExpanded = !portExpanded },
+            ) {
+                OutlinedTextField(
+                    value = portDisplayLabel,
+                    onValueChange = {},
+                    readOnly = true,
+                    enabled = !busy,
+                    singleLine = true,
+                    label = { Text("Port") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = portExpanded) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = !busy),
+                )
+                ExposedDropdownMenu(
+                    expanded = portExpanded,
+                    onDismissRequest = { portExpanded = false },
+                ) {
+                    GATE_EMAIL_PORT_OPTIONS.forEach { (portVal, label) ->
+                        DropdownMenuItem(
+                            text = { Text(label) },
+                            onClick = {
+                                val nextSecurity = defaultEmailSecurityForPort(portVal, form.security)
+                                form = form.copy(port = portVal, security = nextSecurity)
+                                portExpanded = false
+                            },
+                        )
+                    }
+                }
+            }
+
+            val securityDisplayLabel = GATE_EMAIL_SECURITY_OPTIONS
+                .firstOrNull { it.first == form.security }
+                ?.second
+                ?: "STARTTLS"
+            ExposedDropdownMenuBox(
+                expanded = securityExpanded,
+                onExpandedChange = { if (!busy) securityExpanded = !securityExpanded },
+            ) {
+                OutlinedTextField(
+                    value = securityDisplayLabel,
+                    onValueChange = {},
+                    readOnly = true,
+                    enabled = !busy,
+                    singleLine = true,
+                    label = { Text("Security") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = securityExpanded) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = !busy),
+                )
+                ExposedDropdownMenu(
+                    expanded = securityExpanded,
+                    onDismissRequest = { securityExpanded = false },
+                ) {
+                    GATE_EMAIL_SECURITY_OPTIONS.forEach { (secKey, secLabel) ->
+                        DropdownMenuItem(
+                            text = { Text(secLabel) },
+                            onClick = {
+                                form = form.copy(security = secKey)
+                                securityExpanded = false
+                            },
+                        )
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = form.fromAddress,
+                onValueChange = { form = form.copy(fromAddress = it) },
+                label = { Text("From Email Address") },
+                placeholder = { Text("e.g. gate@example.org") },
+                singleLine = true,
+                enabled = !busy,
+                isError = fromInvalid,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false),
+                supportingText = {
+                    Text(
+                        if (fromInvalid) {
+                            "Enter a valid email address."
+                        } else {
+                            "Required sender address authorized by your SMTP server."
+                        },
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            OutlinedTextField(
+                value = form.username,
+                onValueChange = { form = form.copy(username = it) },
+                label = { Text("SMTP Username") },
+                placeholder = { Text("e.g. gate@example.org") },
+                singleLine = true,
+                enabled = !busy,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                PasswordOutlinedField(
+                    value = form.password,
+                    onValueChange = { form = form.copy(password = it) },
+                    label = "SMTP Password",
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = gateEmailPasswordHelperText(
+                        savedHasPassword = savedHasPassword,
+                        identityChanged = identityChanged,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (passwordRequiredNow) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
+        }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                enabled = !busy && formValid && formDirty,
+                onClick = {
+                    scope.launch {
+                        val savedOk = onSave(buildUpdateGateEmailRequest(form))
+                        if (savedOk) {
+                            form = form.copy(password = "")
+                        }
+                    }
+                },
+            ) {
+                if (saving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Saving…")
+                } else {
+                    Text("Save")
+                }
+            }
+
+            FilledTonalButton(
+                enabled = !busy && canTest,
+                onClick = {
+                    scope.launch { onTest() }
+                },
+            ) {
+                if (testing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Testing…")
+                } else {
+                    Text("Send Test Email")
+                }
+            }
+
+            if (hasCustom) {
+                OutlinedButton(
+                    enabled = !busy,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                    onClick = { confirmReset = true },
+                ) {
+                    Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Reset to Default")
+                }
+            }
+        }
+
+        if (formDirty && !busy) {
+            Text(
+                text = "Save changes before sending a test email.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        if (testResult != null) {
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = if (testResult.ok) {
+                    LocalDoorkingColors.current.successContainer
+                } else {
+                    MaterialTheme.colorScheme.errorContainer
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                val resultText = if (testResult.ok) {
+                    val modeText = if (testResult.mode.equals("smtp", ignoreCase = true)) {
+                        "Custom SMTP"
+                    } else {
+                        "Platform Default"
+                    }
+                    val dest = testResult.sentTo?.takeIf { it.isNotBlank() }
+                    val testedTime = formatLocalDate(testResult.testedAt)
+                    buildString {
+                        append(if (dest != null) "Test email sent to $dest via $modeText." else "Test email sent via $modeText.")
+                        if (testedTime.isNotBlank()) append(" ($testedTime)")
+                    }
+                } else {
+                    testResult.error?.takeIf { it.isNotBlank() } ?: "Test email failed."
+                }
+                Text(
+                    text = resultText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (testResult.ok) {
+                        LocalDoorkingColors.current.onSuccessContainer
+                    } else {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
 private fun GateAlertsSectionContent(
     gatePhone: String,
     api: DoorkingApi,
@@ -3608,6 +4645,605 @@ private fun GateBrandingSectionContent(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+private fun GateCustomDomainSectionContent(
+    gatePhone: String,
+    api: DoorkingApi,
+    serverUrl: String,
+    domainReply: GateDomainReply?,
+    syncVersion: Int,
+    onDomainUpdated: (GateDomainReply) -> Unit,
+    onRefreshDomain: suspend () -> Unit,
+    onRefreshSso: suspend () -> Unit,
+    onError: (String?) -> Unit,
+    onMessage: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    if (domainReply == null) {
+        Text(
+            text = "Custom domain configuration is not available on this server.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+
+    if (!domainReply.enabled) {
+        Text(
+            text = "Custom domains are not enabled on this server.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+
+    val savedRecord = domainReply.domain
+    val expected = domainReply.expected
+    val badge = remember(savedRecord) { gateDomainStatusBadge(savedRecord) }
+    val verifiedAtLabel = remember(savedRecord?.verifiedAt) { formatLocalDate(savedRecord?.verifiedAt) }
+    val lastCheckedLabel = remember(savedRecord?.lastCheckedAt) { formatLocalDate(savedRecord?.lastCheckedAt) }
+
+    var draftDomain by remember(gatePhone, savedRecord?.domain, syncVersion) {
+        mutableStateOf(savedRecord?.domain.orEmpty())
+    }
+    var saving by remember(gatePhone) { mutableStateOf(false) }
+    var verifying by remember(gatePhone) { mutableStateOf(false) }
+    var removing by remember(gatePhone) { mutableStateOf(false) }
+    var confirmReplaceDomain by remember(gatePhone) { mutableStateOf<String?>(null) }
+    var confirmRemove by remember(gatePhone) { mutableStateOf(false) }
+    var verifyError by remember(gatePhone, savedRecord?.domain, syncVersion) {
+        mutableStateOf<String?>(null)
+    }
+
+    val busy = saving || verifying || removing
+    val normalizedDraft = remember(draftDomain) { normalizeCustomDomainInput(draftDomain) }
+    val normalizedSaved = remember(savedRecord?.domain) { normalizeCustomDomainInput(savedRecord?.domain.orEmpty()) }
+    val draftDirty = normalizedDraft != normalizedSaved
+    val draftValid = remember(draftDomain) { isValidCustomDomainInput(draftDomain) }
+    val connectedMatchesDomain = remember(serverUrl, savedRecord?.domain) {
+        serverHostMatchesDomain(serverUrl, savedRecord?.domain)
+    }
+    val activeError = verifyError
+        ?: savedRecord
+            ?.takeUnless { it.status.equals("verified", ignoreCase = true) }
+            ?.lastError
+            ?.takeIf { it.isNotBlank() }
+
+    fun copyDnsValue(label: String, value: String, toast: String) {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText(label, value))
+        onMessage(toast)
+    }
+
+    fun performSave(targetDomain: String) {
+        scope.launch {
+            saving = true
+            verifyError = null
+            onError(null)
+            val wasVerified = savedRecord?.status.equals("verified", ignoreCase = true)
+            runCatchingNonFatal {
+                val res = api.setGateDomain(gatePhone, GateDomainWriteRequest(domain = targetDomain))
+                if (!res.isSuccessful) {
+                    error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Save custom domain failed"))
+                }
+                res.body() ?: error("Empty response saving custom domain")
+            }
+                .onSuccess { updated ->
+                    onDomainUpdated(updated)
+                    draftDomain = updated.domain?.domain.orEmpty()
+                    onMessage("Custom domain saved. Configure DNS records and tap Verify DNS.")
+                    if (wasVerified) {
+                        onRefreshSso()
+                    }
+                }
+                .onFailure { err ->
+                    onError(err.message ?: ApiClientFactory.parseErrorMessage(err))
+                }
+            saving = false
+        }
+    }
+
+    val pendingReplace = confirmReplaceDomain
+    if (pendingReplace != null && savedRecord != null) {
+        AlertDialog(
+            onDismissRequest = { if (!saving) confirmReplaceDomain = null },
+            title = { Text("Replace verified custom domain?") },
+            text = {
+                val baseText = "Changing from ${savedRecord.domain} to $pendingReplace resets DNS verification until the new domain is verified. Traffic and custom-domain SSO callbacks on ${savedRecord.domain} will stop working."
+                val connectedNote = if (connectedMatchesDomain) {
+                    "\n\nWarning: This app is currently connected via ${savedRecord.domain}. You may need to sign in again using the server's primary address."
+                } else {
+                    ""
+                }
+                Text(baseText + connectedNote)
+            },
+            confirmButton = {
+                Button(
+                    enabled = !saving,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    onClick = {
+                        confirmReplaceDomain = null
+                        performSave(pendingReplace)
+                    },
+                ) { Text("Replace") }
+            },
+            dismissButton = {
+                TextButton(enabled = !saving, onClick = { confirmReplaceDomain = null }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (confirmRemove && savedRecord != null) {
+        AlertDialog(
+            onDismissRequest = { if (!removing) confirmRemove = false },
+            title = { Text("Remove custom domain \"${savedRecord.domain}\"?") },
+            text = {
+                val baseText = "Removes this custom domain from the gate. HTTPS access, branded sign-in, and custom-domain SSO callback URLs on ${savedRecord.domain} will stop working."
+                val connectedNote = if (connectedMatchesDomain) {
+                    "\n\nWarning: This app is currently connected via ${savedRecord.domain}. After removing it, you may need to reconnect using the server's primary address."
+                } else {
+                    ""
+                }
+                Text(baseText + connectedNote)
+            },
+            confirmButton = {
+                Button(
+                    enabled = !removing,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    onClick = {
+                        confirmRemove = false
+                        scope.launch {
+                            removing = true
+                            verifyError = null
+                            onError(null)
+                            runCatchingNonFatal {
+                                val res = api.deleteGateDomain(gatePhone)
+                                if (!res.isSuccessful) {
+                                    error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Failed to remove custom domain"))
+                                }
+                            }
+                                .onSuccess {
+                                    onDomainUpdated(
+                                        domainReply.copy(
+                                            domain = null,
+                                            expected = expected.copy(txtName = null, txtValue = null),
+                                        ),
+                                    )
+                                    draftDomain = ""
+                                    onMessage("Custom domain removed.")
+                                    onRefreshDomain()
+                                    onRefreshSso()
+                                }
+                                .onFailure { err ->
+                                    onError(err.message ?: ApiClientFactory.parseErrorMessage(err))
+                                }
+                            removing = false
+                        }
+                    },
+                ) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton(enabled = !removing, onClick = { confirmRemove = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            StatusPill(text = badge.label, tone = badge.tone)
+            if (savedRecord?.status.equals("verified", ignoreCase = true) && verifiedAtLabel.isNotBlank()) {
+                StatusPill(text = "Verified $verifiedAtLabel", tone = PillTone.Neutral)
+            } else if (lastCheckedLabel.isNotBlank()) {
+                StatusPill(text = "Checked $lastCheckedLabel", tone = PillTone.Neutral)
+            }
+        }
+
+        if (!expected.requireTxt) {
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = LocalDoorkingColors.current.warningContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "TXT ownership verification is disabled on this server. DNS checks verify only CNAME or A/AAAA records.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LocalDoorkingColors.current.onWarningContainer,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
+        }
+
+        OutlinedTextField(
+            value = draftDomain,
+            onValueChange = { draftDomain = it },
+            label = { Text("Custom hostname") },
+            placeholder = { Text("e.g. gate.yourcommunity.org") },
+            singleLine = true,
+            enabled = !busy,
+            isError = draftDomain.isNotBlank() && !draftValid,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            supportingText = {
+                Text(
+                    when {
+                        draftDomain.isNotBlank() && !draftValid ->
+                            "Enter a valid public domain name (e.g. gate.yourcommunity.org) without https://, ports, or paths."
+                        draftDirty && savedRecord != null -> "Save changes before verifying DNS."
+                        else -> "Hostname only (no https:// or path)."
+                    },
+                )
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                enabled = !busy && draftValid && draftDirty,
+                onClick = {
+                    if (shouldConfirmReplaceVerifiedDomain(savedRecord, normalizedDraft)) {
+                        confirmReplaceDomain = normalizedDraft
+                    } else {
+                        performSave(normalizedDraft)
+                    }
+                },
+            ) {
+                if (saving) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Saving…")
+                } else {
+                    Text("Save")
+                }
+            }
+
+            if (savedRecord != null) {
+                FilledTonalButton(
+                    enabled = !busy && !draftDirty,
+                    onClick = {
+                        scope.launch {
+                            verifying = true
+                            verifyError = null
+                            onError(null)
+                            runCatchingNonFatal {
+                                val res = api.verifyGateDomain(gatePhone)
+                                if (res.isSuccessful) {
+                                    res.body() ?: error("Empty response verifying DNS")
+                                } else {
+                                    val rawErr = res.errorBody()?.string()
+                                    val parsed = rawErr?.takeIf { it.isNotBlank() }?.let { raw ->
+                                        runCatching {
+                                            ApiClientFactory.json.decodeFromString<GateDomainVerifyReply>(raw)
+                                        }.getOrNull()
+                                    }
+                                    if (parsed != null && (!parsed.error.isNullOrBlank() || parsed.domain != null)) {
+                                        parsed
+                                    } else {
+                                        error(parseSystemApiError(rawErr, res.code(), "DNS verification failed"))
+                                    }
+                                }
+                            }
+                                .onSuccess { reply ->
+                                    val merged = mergeGateDomainVerifyReply(domainReply, reply)
+                                    onDomainUpdated(merged)
+                                    if (reply.ok) {
+                                        verifyError = null
+                                        onMessage("Custom domain verified. HTTPS is now active.")
+                                        onRefreshSso()
+                                    } else {
+                                        verifyError = reply.error?.takeIf { it.isNotBlank() }
+                                            ?: reply.domain?.lastError?.takeIf { it.isNotBlank() }
+                                            ?: "DNS verification failed."
+                                    }
+                                }
+                                .onFailure { err ->
+                                    verifyError = err.message ?: ApiClientFactory.parseErrorMessage(err)
+                                }
+                            verifying = false
+                        }
+                    },
+                ) {
+                    if (verifying) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Verifying…")
+                    } else {
+                        Text("Verify DNS")
+                    }
+                }
+
+                OutlinedButton(
+                    enabled = !busy,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
+                    onClick = { confirmRemove = true },
+                ) {
+                    if (removing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Removing…")
+                    } else {
+                        Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Remove")
+                    }
+                }
+            }
+        }
+
+        if (activeError != null) {
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = activeError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
+        }
+
+        val cleanedATargets = remember(expected.aTargets) {
+            expected.aTargets.map { it.trim() }.filter { it.isNotEmpty() }
+        }
+        val showDnsSetup = savedRecord != null || expected.cnameTarget.isNotBlank() || cleanedATargets.isNotEmpty()
+        if (showDnsSetup) {
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "DNS setup",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        text = if (cleanedATargets.isNotEmpty() && expected.cnameTarget.isNotBlank()) {
+                            "Point your hostname using either the CNAME target or an A/AAAA record below."
+                        } else if (cleanedATargets.isNotEmpty()) {
+                            "Point your hostname using the A/AAAA record below."
+                        } else {
+                            "Add a CNAME record pointing your hostname to the target below."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    if (expected.cnameTarget.isNotBlank()) {
+                        CopyableDnsRow(
+                            label = if (normalizedSaved.isNotEmpty()) "CNAME target (for $normalizedSaved)" else "CNAME target",
+                            value = expected.cnameTarget,
+                            onCopy = { copyDnsValue("CNAME target", expected.cnameTarget, "CNAME target copied.") },
+                        )
+                    }
+
+                    cleanedATargets.forEach { targetIp ->
+                        val recordKind = if (':' in targetIp) "AAAA target" else "A target"
+                        CopyableDnsRow(
+                            label = if (normalizedSaved.isNotEmpty()) "$recordKind (for $normalizedSaved)" else recordKind,
+                            value = targetIp,
+                            onCopy = { copyDnsValue(recordKind, targetIp, "$recordKind copied.") },
+                        )
+                    }
+
+                    if (expected.requireTxt) {
+                        val txtName = expected.txtName?.takeIf { it.isNotBlank() }
+                        val txtValue = expected.txtValue?.takeIf { it.isNotBlank() }
+                        if (txtName != null || txtValue != null) {
+                            if (txtName != null) {
+                                CopyableDnsRow(
+                                    label = "TXT record host (_doorking-verify)",
+                                    value = txtName,
+                                    onCopy = { copyDnsValue("TXT record host", txtName, "TXT host copied.") },
+                                )
+                            }
+                            if (txtValue != null) {
+                                CopyableDnsRow(
+                                    label = "TXT record value",
+                                    value = txtValue,
+                                    onCopy = { copyDnsValue("TXT record value", txtValue, "TXT value copied.") },
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = "Save a hostname above to generate your _doorking-verify TXT ownership record.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Cloudflare users: set proxy status to DNS only (gray cloud) so automatic HTTPS certificates can be issued.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = "Passkeys are bound to each domain — register a passkey on your custom domain after switching.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun CopyableDnsRow(
+    label: String,
+    value: String,
+    onCopy: () -> Unit,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onCopy),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                )
+            }
+            IconButton(onClick = onCopy) {
+                Icon(
+                    imageVector = Icons.Rounded.ContentCopy,
+                    contentDescription = "Copy $label",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SsoRedirectUrisBlock(
+    uris: List<String>,
+    onCopy: (String) -> Unit,
+) {
+    if (uris.isEmpty()) return
+    if (uris.size == 1) {
+        val uri = uris.first()
+        Surface(
+            shape = MaterialTheme.shapes.small,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onCopy(uri) },
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "Redirect URI (tap to copy)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = uri,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    )
+                }
+                IconButton(onClick = { onCopy(uri) }) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = "Copy Redirect URI",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+    } else {
+        Surface(
+            shape = MaterialTheme.shapes.small,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = "Redirect URIs (add all in your IdP)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                uris.forEachIndexed { index, uri ->
+                    if (index > 0) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onCopy(uri) },
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = uri,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(onClick = { onCopy(uri) }) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = "Copy Redirect URI ${index + 1}",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun GateSsoSectionContent(
     gatePhone: String,
     api: DoorkingApi,
@@ -3729,28 +5365,6 @@ private fun GateSsoSectionContent(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (ssoList.globalProviders.isNotEmpty()) {
-            BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                Text(
-                    text = "Server-wide SSO providers (read-only)",
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                ssoList.globalProviders.forEach { gp ->
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(gp.name.ifBlank { gp.id }, style = MaterialTheme.typography.bodyMedium)
-                        val host = extractIssuerHost(gp.issuer)
-                        val domains = gp.allowedDomains.takeIf { it.isNotEmpty() }?.joinToString(", ")
-                        Text(
-                            text = listOfNotNull(host.takeIf { it.isNotBlank() }, domains?.let { "Domains: $it" })
-                                .joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-
         if (ssoList.providers.isEmpty()) {
             Text(
                 text = "No per-gate SSO providers configured yet. Add Google Workspace, Microsoft Entra ID, Okta, or a custom OIDC provider for staff and admin accounts.",
@@ -3760,11 +5374,8 @@ private fun GateSsoSectionContent(
         } else {
             ssoList.providers.forEach { provider ->
                 val issuerHost = remember(provider.issuer) { extractIssuerHost(provider.issuer) }
-                val redirectUri = remember(provider.redirectUri, ssoList.callbackBaseUrl, provider.id) {
-                    provider.redirectUri.ifBlank {
-                        val base = ssoList.callbackBaseUrl.trimEnd('/')
-                        if (base.isNotEmpty()) "$base/api/sso/${provider.id}/callback" else ""
-                    }
+                val redirectUris = remember(provider.redirectUris, provider.redirectUri, ssoList.callbackBaseUrl, provider.id) {
+                    effectiveSsoRedirectUris(provider, ssoList.callbackBaseUrl)
                 }
                 val isTesting = testingProviderId == provider.id
                 val testReply = testResults[provider.id]
@@ -3846,44 +5457,10 @@ private fun GateSsoSectionContent(
                         )
                     }
 
-                    if (redirectUri.isNotBlank()) {
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { copyRedirectUri(redirectUri) },
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    Text(
-                                        text = "Redirect URI (tap to copy)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Text(
-                                        text = redirectUri,
-                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                    )
-                                }
-                                Icon(
-                                    imageVector = Icons.Rounded.ContentCopy,
-                                    contentDescription = "Copy Redirect URI",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                    }
+                    SsoRedirectUrisBlock(
+                        uris = redirectUris,
+                        onCopy = ::copyRedirectUri,
+                    )
 
                     if (testReply != null) {
                         Surface(
@@ -4176,13 +5753,8 @@ private fun GateSsoProviderDialog(
     val parsedMaxAge = maxAgeText.trim().ifEmpty { "0" }.toIntOrNull()
     val maxAgeValid = parsedMaxAge != null && parsedMaxAge in 0..720
 
-    val existingRedirectUri = remember(existing?.redirectUri, callbackBaseUrl, existing?.id) {
-        existing?.let { p ->
-            p.redirectUri.ifBlank {
-                val base = callbackBaseUrl.trimEnd('/')
-                if (base.isNotEmpty()) "$base/api/sso/${p.id}/callback" else ""
-            }
-        }.orEmpty()
+    val existingRedirectUris = remember(existing?.redirectUris, existing?.redirectUri, callbackBaseUrl, existing?.id) {
+        existing?.let { p -> effectiveSsoRedirectUris(p, callbackBaseUrl) }.orEmpty()
     }
 
     fun applyPreset(preset: GateSsoPreset) {
@@ -4239,43 +5811,16 @@ private fun GateSsoProviderDialog(
                     }
                 }
 
-                if (existingRedirectUri.isNotBlank()) {
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onCopyRedirectUri(existingRedirectUri) },
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Redirect URI (tap to copy)",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = existingRedirectUri,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.Rounded.ContentCopy,
-                                contentDescription = "Copy Redirect URI",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
+                if (existingRedirectUris.isNotEmpty()) {
+                    SsoRedirectUrisBlock(
+                        uris = existingRedirectUris,
+                        onCopy = onCopyRedirectUri,
+                    )
                 } else if (callbackBaseUrl.isNotBlank()) {
+                    val base = callbackBaseUrl.trimEnd('/')
+                    val prefix = if (base.endsWith("/api/sso")) base else "$base/api/sso"
                     Text(
-                        text = "Redirect URI will be created under ${callbackBaseUrl.trimEnd('/')}/api/sso/<id>/callback after saving.",
+                        text = "Redirect URI will be created under $prefix/<id>/callback after saving.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -4487,8 +6032,8 @@ private fun GateSsoProviderDialog(
                     onCheckedChange = { defaultForNew = it },
                 )
                 SsoSwitchRow(
-                    title = "Show on login screen",
-                    subtitle = "Off keeps this provider hidden until a matching email is entered (email-first discovery).",
+                    title = "Show on branded ?gate= link",
+                    subtitle = "Shows button on this gate's branded ?gate= URL. Verified custom domains always show this gate's SSO; the generic hub always uses email-first discovery.",
                     checked = showOnLogin,
                     enabled = !saving,
                     onCheckedChange = { showOnLogin = it },

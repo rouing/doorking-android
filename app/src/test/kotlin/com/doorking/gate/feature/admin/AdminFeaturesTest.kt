@@ -8,9 +8,19 @@ import com.doorking.gate.core.network.ConflictDecisionRequest
 import com.doorking.gate.core.network.ConfirmRequest
 import com.doorking.gate.core.network.DeviceRangeDto
 import com.doorking.gate.core.network.ForcePasswordResetRequest
+import com.doorking.gate.core.network.GateDomainExpectedDto
+import com.doorking.gate.core.network.GateDomainRecordDto
+import com.doorking.gate.core.network.GateDomainReply
+import com.doorking.gate.core.network.GateDomainVerifyReply
+import com.doorking.gate.core.network.GateDomainWriteRequest
+import com.doorking.gate.core.network.GateEmailSettingsReply
+import com.doorking.gate.core.network.GateEmailTestReply
 import com.doorking.gate.core.network.GateSettingRowDto
+import com.doorking.gate.core.network.GateSmtpPublicInfo
 import com.doorking.gate.core.network.GateSsoApplyAllRequest
+import com.doorking.gate.core.network.GateSsoProviderDto
 import com.doorking.gate.core.network.UpdateGateUserRequest
+import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.formatTime12Hour
 import com.doorking.gate.fakes.FakeSessionStorage
 import kotlinx.coroutines.runBlocking
@@ -375,7 +385,7 @@ class AdminFeaturesTest {
 
         server.enqueue(
             MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
-                .setBody("""{"providers":[{"id":"p1","name":"Corp Okta","issuer":"https://corp.okta.com/oauth2/default"}],"globalProviders":[],"callbackBaseUrl":"https://gate.example.com"}"""),
+                .setBody("""{"providers":[{"id":"p1","name":"Corp Okta","issuer":"https://corp.okta.com/oauth2/default","redirectUri":"https://gate.example.com/api/sso/p1/callback","redirectUris":["https://gate.example.com/api/sso/p1/callback","https://portal.oakridge.example/api/sso/p1/callback"]}],"callbackBaseUrl":"https://gate.example.com"}"""),
         )
         server.enqueue(
             MockResponse().setResponseCode(201).addHeader("Content-Type", "application/json")
@@ -404,6 +414,13 @@ class AdminFeaturesTest {
 
         val list = api.getGateSsoProviders("2145550100")
         assertEquals(1, list.providers.size)
+        assertEquals(
+            listOf(
+                "https://gate.example.com/api/sso/p1/callback",
+                "https://portal.oakridge.example/api/sso/p1/callback",
+            ),
+            list.providers.first().redirectUris,
+        )
         val listReq = server.takeRequest()
         assertEquals("GET", listReq.method)
         assertEquals("/api/gates/2145550100/sso", listReq.path)
@@ -456,5 +473,439 @@ class AdminFeaturesTest {
         val userBody = userReq.body.readUtf8()
         assertTrue(userBody.contains(""""ssoMode":"optional""""))
         assertTrue(userBody.contains(""""ssoProviderId":"p1""""))
+    }
+
+    @Test
+    fun managesGateCustomDomainEndpointsAndHelpers() = runBlocking {
+        // Redirect URI fallback helper
+        val multiUriProvider = GateSsoProviderDto(
+            id = "p1",
+            redirectUri = "https://primary.example/api/sso/p1/callback",
+            redirectUris = listOf(
+                "https://primary.example/api/sso/p1/callback",
+                "https://gate.oakridge.example/api/sso/p1/callback",
+                "https://primary.example/api/sso/p1/callback",
+            ),
+        )
+        assertEquals(
+            listOf(
+                "https://primary.example/api/sso/p1/callback",
+                "https://gate.oakridge.example/api/sso/p1/callback",
+            ),
+            effectiveSsoRedirectUris(multiUriProvider, "https://primary.example"),
+        )
+        val singleUriProvider = GateSsoProviderDto(
+            id = "p2",
+            redirectUri = "https://primary.example/api/sso/p2/callback",
+        )
+        assertEquals(
+            listOf("https://primary.example/api/sso/p2/callback"),
+            effectiveSsoRedirectUris(singleUriProvider, "https://primary.example"),
+        )
+        val fallbackProvider = GateSsoProviderDto(id = "p3")
+        assertEquals(
+            listOf("https://primary.example/api/sso/p3/callback"),
+            effectiveSsoRedirectUris(fallbackProvider, "https://primary.example/"),
+        )
+        assertEquals(
+            listOf("https://primary.example/api/sso/p3/callback"),
+            effectiveSsoRedirectUris(fallbackProvider, "https://primary.example/api/sso"),
+        )
+        assertEquals(
+            listOf("https://primary.example/api/sso/p3/callback"),
+            effectiveSsoRedirectUris(fallbackProvider, "https://primary.example/api/sso/"),
+        )
+
+        // Custom domain client-side validation
+        assertTrue(isValidCustomDomainInput("gate.yourcommunity.org"))
+        assertTrue(isValidCustomDomainInput("  Gate.Your-Community.COM  "))
+        assertTrue(isValidCustomDomainInput("gate.yourcommunity.org."))
+        assertFalse(isValidCustomDomainInput("gate.xn--p1ai"))
+        assertFalse(isValidCustomDomainInput("xn--bcher-kva.example"))
+        assertFalse(isValidCustomDomainInput("xn--bcher-kva.org"))
+        assertFalse(isValidCustomDomainInput("sub.XN--bcher-kva.com"))
+        assertFalse(isValidCustomDomainInput(""))
+        assertFalse(isValidCustomDomainInput("   "))
+        assertFalse(isValidCustomDomainInput("localhost"))
+        assertFalse(isValidCustomDomainInput("https://gate.yourcommunity.org"))
+        assertFalse(isValidCustomDomainInput("gate.yourcommunity.org/path"))
+        assertFalse(isValidCustomDomainInput("gate.yourcommunity.org:443"))
+        assertFalse(isValidCustomDomainInput("gate .yourcommunity.org"))
+        assertFalse(isValidCustomDomainInput("gäte.yourcommunity.org"))
+        assertFalse(isValidCustomDomainInput("203.0.113.10"))
+        assertFalse(isValidCustomDomainInput("gate.local"))
+        assertFalse(isValidCustomDomainInput("gate.localhost"))
+        assertFalse(isValidCustomDomainInput("gate.internal"))
+        assertFalse(isValidCustomDomainInput("gate.arpa"))
+        assertFalse(isValidCustomDomainInput("gate.example"))
+        assertFalse(isValidCustomDomainInput("gate.invalid"))
+        assertFalse(isValidCustomDomainInput("gate.test"))
+        assertFalse(isValidCustomDomainInput("-bad.yourcommunity.org"))
+        assertFalse(isValidCustomDomainInput("bad-.yourcommunity.org"))
+        assertFalse(isValidCustomDomainInput("gate.yourcommunity.org.."))
+        assertFalse(isValidCustomDomainInput("gate.a"))
+        assertFalse(isValidCustomDomainInput("gate.123"))
+        assertFalse(isValidCustomDomainInput("gate.xn--a"))
+        assertFalse(isValidCustomDomainInput("${"a".repeat(64)}.org"))
+        assertFalse(isValidCustomDomainInput("${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(63)}.org"))
+
+        // Status badges & domain helpers
+        assertEquals(GateDomainStatusBadge("Not configured", PillTone.Neutral), gateDomainStatusBadge(null))
+        assertEquals(
+            GateDomainStatusBadge("Pending DNS", PillTone.Warning),
+            gateDomainStatusBadge(GateDomainRecordDto(domain = "gate.oakridge.example", status = "pending")),
+        )
+        assertEquals(
+            GateDomainStatusBadge("Verified · HTTPS active · CNAME", PillTone.Success),
+            gateDomainStatusBadge(GateDomainRecordDto(domain = "gate.oakridge.example", status = "verified", recordType = "cname")),
+        )
+        assertEquals(
+            GateDomainStatusBadge("Verified · HTTPS active · A/AAAA", PillTone.Success),
+            gateDomainStatusBadge(GateDomainRecordDto(domain = "gate.oakridge.example", status = "verified", recordType = "a")),
+        )
+        assertEquals(
+            GateDomainStatusBadge("Verified · HTTPS active", PillTone.Success),
+            gateDomainStatusBadge(GateDomainRecordDto(domain = "gate.oakridge.example", status = "verified")),
+        )
+
+        assertEquals("gate.oakridge.example", normalizeCustomDomainInput(" HTTPS://Gate.Oakridge.Example:443/login?a=1 "))
+        assertTrue(serverHostMatchesDomain("https://GATE.OAKRIDGE.EXAMPLE:8443", "gate.oakridge.example"))
+        assertFalse(serverHostMatchesDomain("https://primary.example", "gate.oakridge.example"))
+
+        val verifiedRecord = GateDomainRecordDto(domain = "gate.oakridge.example", status = "verified")
+        val pendingRecord = GateDomainRecordDto(domain = "gate.oakridge.example", status = "pending")
+        assertTrue(shouldConfirmReplaceVerifiedDomain(verifiedRecord, "portal.oakridge.example"))
+        assertFalse(shouldConfirmReplaceVerifiedDomain(verifiedRecord, "gate.oakridge.example"))
+        assertFalse(shouldConfirmReplaceVerifiedDomain(pendingRecord, "portal.oakridge.example"))
+
+        val existingState = GateDomainReply(
+            enabled = true,
+            domain = pendingRecord,
+            expected = GateDomainExpectedDto(cnameTarget = "app.example.net", requireTxt = true),
+        )
+        val merged = mergeGateDomainVerifyReply(
+            current = existingState,
+            verify = GateDomainVerifyReply(
+                ok = true,
+                enabled = false,
+                domain = verifiedRecord,
+                expected = GateDomainExpectedDto(),
+            ),
+        )
+        assertTrue(merged.enabled)
+        assertEquals("verified", merged.domain?.status)
+        assertEquals("app.example.net", merged.expected.cnameTarget)
+
+        // End-to-end Retrofit calls against MockWebServer
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"9".repeat(64)}")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
+                .setBody("""{"enabled":true,"domain":null,"expected":{"cnameTarget":"app.example.net","aTargets":["203.0.113.10"],"txtName":null,"txtValue":null,"requireTxt":true}}"""),
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
+                .setBody("""{"enabled":true,"domain":{"domain":"gate.oakridge.example","status":"pending"},"expected":{"cnameTarget":"app.example.net","aTargets":["203.0.113.10"],"txtName":"_doorking-verify.gate.oakridge.example","txtValue":"doorking-verify=tok","requireTxt":true}}"""),
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
+                .setBody("""{"ok":true,"enabled":true,"domain":{"domain":"gate.oakridge.example","status":"verified","recordType":"cname","verifiedAt":"2026-12-03T12:00:00Z"},"expected":{"cnameTarget":"app.example.net","aTargets":["203.0.113.10"],"txtName":"_doorking-verify.gate.oakridge.example","txtValue":"doorking-verify=tok","requireTxt":true}}"""),
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
+                .setBody("""{"ok":true}"""),
+        )
+
+        val fetched = api.getGateDomain("2145550100")
+        assertTrue(fetched.isSuccessful)
+        assertEquals(true, fetched.body()?.enabled)
+        assertEquals("app.example.net", fetched.body()?.expected?.cnameTarget)
+        val getReq = server.takeRequest()
+        assertEquals("GET", getReq.method)
+        assertEquals("/api/gates/2145550100/domain", getReq.path)
+
+        val saved = api.setGateDomain("2145550100", GateDomainWriteRequest(domain = "gate.oakridge.example"))
+        assertTrue(saved.isSuccessful)
+        assertEquals("pending", saved.body()?.domain?.status)
+        assertEquals("_doorking-verify.gate.oakridge.example", saved.body()?.expected?.txtName)
+        val putReq = server.takeRequest()
+        assertEquals("PUT", putReq.method)
+        assertEquals("/api/gates/2145550100/domain", putReq.path)
+        assertTrue(putReq.body.readUtf8().contains(""""domain":"gate.oakridge.example""""))
+
+        val verified = api.verifyGateDomain("2145550100")
+        assertTrue(verified.isSuccessful)
+        assertEquals(true, verified.body()?.ok)
+        assertEquals("verified", verified.body()?.domain?.status)
+        assertEquals("cname", verified.body()?.domain?.recordType)
+        val verifyReq = server.takeRequest()
+        assertEquals("POST", verifyReq.method)
+        assertEquals("/api/gates/2145550100/domain/verify", verifyReq.path)
+        assertEquals("{}", verifyReq.body.readUtf8())
+
+        val deleted = api.deleteGateDomain("2145550100")
+        assertTrue(deleted.isSuccessful)
+        assertEquals(true, deleted.body()?.ok)
+        val deleteReq = server.takeRequest()
+        assertEquals("DELETE", deleteReq.method)
+        assertEquals("/api/gates/2145550100/domain", deleteReq.path)
+    }
+
+    @Test
+    fun managesGateOutboundEmailEndpointsAndHelpers() = runBlocking {
+        // Port -> security auto-selection
+        assertEquals("smtps", defaultEmailSecurityForPort(465, "starttls"))
+        assertEquals("starttls", defaultEmailSecurityForPort(587, "smtps"))
+        assertEquals("starttls", defaultEmailSecurityForPort(2525, "smtps"))
+        assertEquals("auto", defaultEmailSecurityForPort(25, "auto"))
+        assertEquals("starttls", defaultEmailSecurityForPort(25, "starttls"))
+
+        // SMTP host validation
+        assertTrue(isValidSmtpHost("smtp.gmail.com"))
+        assertTrue(isValidSmtpHost("  email-smtp.us-east-1.amazonaws.com  "))
+        assertTrue(isValidSmtpHost("2001:db8::1"))
+        assertTrue(isValidSmtpHost("[2001:db8::1]"))
+        assertTrue(isValidSmtpHost("  [2001:db8::1]  "))
+        assertTrue(isValidSmtpHost("2001:0db8:85a3:0000:0000:8a2e:0370:7334"))
+        assertTrue(isValidSmtpHost("::ffff:203.0.113.10"))
+        assertFalse(isValidSmtpHost(""))
+        assertFalse(isValidSmtpHost("smtp://host"))
+        assertFalse(isValidSmtpHost("https://smtp.gmail.com"))
+        assertFalse(isValidSmtpHost("smtp.gmail.com:587"))
+        assertFalse(isValidSmtpHost("smtp.gmail.com/path"))
+        assertFalse(isValidSmtpHost("[2001:db8::1]:587"))
+        assertFalse(isValidSmtpHost("[smtp.gmail.com]"))
+        assertFalse(isValidSmtpHost("[2001:db8::1"))
+        assertFalse(isValidSmtpHost("2001:db8:::1"))
+        assertFalse(isValidSmtpHost("a:b:c"))
+        assertFalse(isValidSmtpHost("smtp gmail.com"))
+        assertFalse(isValidSmtpHost("smtp..gmail.com"))
+
+        // Platform default state: disabled test when platformEmailEnabled = false
+        val disabledPlatform = GateEmailSettingsReply(
+            mode = "default",
+            fromName = "",
+            replyTo = "",
+            smtp = null,
+            testedAt = null,
+            updatedBy = null,
+            updatedAt = null,
+            platformEmailEnabled = false,
+            platformFromAddress = null,
+        )
+        val defaultForm = gateEmailFormStateFrom(disabledPlatform)
+        assertFalse(hasCustomGateEmailSettings(disabledPlatform))
+        assertFalse(isGateEmailDirty(disabledPlatform, defaultForm))
+        assertTrue(isGateEmailFormValid(disabledPlatform, defaultForm))
+        assertFalse(canSendTestGateEmail(disabledPlatform, defaultForm))
+
+        // Running "Send Test Email" in platform-default mode stamps testedAt/updatedAt without making settings custom
+        val testedDefaultPlatform = disabledPlatform.copy(
+            testedAt = "2026-12-03T12:00:00.000Z",
+            updatedBy = "admin",
+            updatedAt = "2026-12-03T12:00:00.000Z",
+            platformEmailEnabled = true,
+        )
+        assertFalse(hasCustomGateEmailSettings(testedDefaultPlatform))
+        assertTrue(hasCustomGateEmailSettings(testedDefaultPlatform.copy(fromName = "Oakridge Estates")))
+        assertTrue(hasCustomGateEmailSettings(testedDefaultPlatform.copy(replyTo = "board@example.org")))
+
+        // Enabled platform default: test allowed when clean, blocked when dirty
+        val enabledPlatform = disabledPlatform.copy(
+            platformEmailEnabled = true,
+            platformFromAddress = "gate@doorking.example.net",
+        )
+        assertTrue(canSendTestGateEmail(enabledPlatform, defaultForm))
+        val editedDefaultForm = defaultForm.copy(fromName = "Oakridge Estates", replyTo = "board@example.org")
+        assertTrue(isGateEmailDirty(enabledPlatform, editedDefaultForm))
+        assertTrue(isGateEmailFormValid(enabledPlatform, editedDefaultForm))
+        assertFalse(canSendTestGateEmail(enabledPlatform, editedDefaultForm))
+        assertFalse(isGateEmailFormValid(enabledPlatform, editedDefaultForm.copy(replyTo = "not-an-email")))
+
+        val defaultReqPayload = buildUpdateGateEmailRequest(editedDefaultForm)
+        assertEquals("default", defaultReqPayload.mode)
+        assertEquals("Oakridge Estates", defaultReqPayload.fromName)
+        assertEquals("board@example.org", defaultReqPayload.replyTo)
+        assertEquals(null, defaultReqPayload.smtp)
+
+        // Custom SMTP state: identity-change password guard + helper text + test availability
+        val savedSmtp = GateEmailSettingsReply(
+            mode = "smtp",
+            fromName = "Oakridge Estates",
+            replyTo = "board@example.org",
+            smtp = GateSmtpPublicInfo(
+                host = "smtp.gmail.com",
+                port = 587,
+                security = "starttls",
+                username = "gate@example.org",
+                hasPassword = true,
+                fromAddress = "gate@example.org",
+            ),
+            testedAt = "2026-12-03T12:00:00.000Z",
+            updatedBy = "admin",
+            updatedAt = "2026-12-03T11:55:00.000Z",
+            platformEmailEnabled = false,
+            platformFromAddress = null,
+        )
+        val smtpForm = gateEmailFormStateFrom(savedSmtp)
+        assertTrue(hasCustomGateEmailSettings(savedSmtp))
+        assertFalse(isGateEmailDirty(savedSmtp, smtpForm))
+        assertFalse(isGateEmailSmtpIdentityChanged(savedSmtp, smtpForm))
+        assertTrue(isGateEmailFormValid(savedSmtp, smtpForm))
+        // Custom SMTP can still send test emails even when platformEmailEnabled == false
+        assertTrue(canSendTestGateEmail(savedSmtp, smtpForm))
+        assertTrue(gateEmailPasswordHelperText(savedHasPassword = true, identityChanged = false).contains("Leave blank"))
+        val changedHelperText = gateEmailPasswordHelperText(savedHasPassword = true, identityChanged = true)
+        assertTrue(changedHelperText.contains("Host, port, security mode, or username changed"))
+
+        // Changing host with saved password requires re-entering password when username is present
+        val changedHostForm = smtpForm.copy(host = "smtp.fastmail.com")
+        assertTrue(isGateEmailSmtpIdentityChanged(savedSmtp, changedHostForm))
+        assertFalse(isGateEmailFormValid(savedSmtp, changedHostForm))
+        assertTrue(isGateEmailFormValid(savedSmtp, changedHostForm.copy(password = "new-app-pass")))
+        assertFalse(canSendTestGateEmail(savedSmtp, changedHostForm))
+
+        // Changing port with saved password requires re-entering password when username is present
+        val changedPortForm = smtpForm.copy(port = 465)
+        assertTrue(isGateEmailSmtpIdentityChanged(savedSmtp, changedPortForm))
+        assertFalse(isGateEmailFormValid(savedSmtp, changedPortForm))
+        assertTrue(isGateEmailFormValid(savedSmtp, changedPortForm.copy(password = "new-app-pass")))
+        assertTrue(isGateEmailFormValid(savedSmtp, changedPortForm.copy(username = "")))
+
+        // Changing security mode with saved password requires re-entering password when username is present
+        val changedSecurityForm = smtpForm.copy(security = "auto")
+        assertTrue(isGateEmailSmtpIdentityChanged(savedSmtp, changedSecurityForm))
+        assertFalse(isGateEmailFormValid(savedSmtp, changedSecurityForm))
+        assertTrue(isGateEmailFormValid(savedSmtp, changedSecurityForm.copy(password = "new-app-pass")))
+
+        // Changing username with saved password requires re-entering password
+        val changedUserForm = smtpForm.copy(username = "other@example.org")
+        assertTrue(isGateEmailSmtpIdentityChanged(savedSmtp, changedUserForm))
+        assertFalse(isGateEmailFormValid(savedSmtp, changedUserForm))
+        assertTrue(isGateEmailFormValid(savedSmtp, changedUserForm.copy(password = "new-app-pass")))
+
+        // Changing only From Name keeps saved password (omits password from request)
+        val keepPassReq = buildUpdateGateEmailRequest(smtpForm.copy(fromName = "Oakridge HOA"))
+        assertEquals("smtp", keepPassReq.mode)
+        assertEquals(null, keepPassReq.smtp?.password)
+        val newPassReq = buildUpdateGateEmailRequest(changedHostForm.copy(port = 465, security = "smtps", password = "new-app-pass"))
+        assertEquals("smtp.fastmail.com", newPassReq.smtp?.host)
+        assertEquals(465, newPassReq.smtp?.port)
+        assertEquals("smtps", newPassReq.smtp?.security)
+        assertEquals("new-app-pass", newPassReq.smtp?.password)
+
+        // End-to-end Retrofit calls against MockWebServer
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"a".repeat(64)}")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+
+        // 1. GET /api/gates/{phone}/email
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"mode":"default","fromName":null,"replyTo":null,"smtp":null,"testedAt":null,"updatedBy":null,"updatedAt":null,"platformEmailEnabled":true,"platformFromAddress":"gate@doorking.example.net"}""",
+                ),
+        )
+        // 2. PUT /api/gates/{phone}/email (default mode with From Name + Reply-To)
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"mode":"default","fromName":"Oakridge Estates","replyTo":"board@example.org","smtp":null,"testedAt":null,"updatedBy":"admin","updatedAt":"2026-12-03T12:00:00.000Z","platformEmailEnabled":true,"platformFromAddress":"gate@doorking.example.net"}""",
+                ),
+        )
+        // 3. PUT /api/gates/{phone}/email (custom SMTP)
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"mode":"smtp","fromName":"Oakridge Estates","replyTo":"board@example.org","smtp":{"host":"smtp.fastmail.com","port":465,"security":"smtps","username":"gate@example.org","hasPassword":true,"fromAddress":"gate@example.org"},"testedAt":null,"updatedBy":"admin","updatedAt":"2026-12-03T12:01:00.000Z","platformEmailEnabled":true,"platformFromAddress":"gate@doorking.example.net"}""",
+                ),
+        )
+        // 4. POST /api/gates/{phone}/email/test (success)
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"ok":true,"mode":"smtp","sentTo":"admin@example.org","testedAt":"2026-12-03T12:02:00.000Z","error":null}""",
+                ),
+        )
+        // 5. POST /api/gates/{phone}/email/test (failure)
+        server.enqueue(
+            MockResponse().setResponseCode(502).addHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"ok":false,"mode":"smtp","sentTo":null,"testedAt":null,"error":"SMTP authentication failed (535)"}""",
+                ),
+        )
+        // 6. DELETE /api/gates/{phone}/email (reset to default)
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"ok":true,"email":{"mode":"default","fromName":"","replyTo":"","smtp":null,"testedAt":null,"updatedBy":null,"updatedAt":null,"platformEmailEnabled":true,"platformFromAddress":"gate@doorking.example.net"}}""",
+                ),
+        )
+
+        val fetched = api.getGateEmail("2145550100")
+        assertTrue(fetched.isSuccessful)
+        assertEquals("default", fetched.body()?.mode)
+        assertEquals(true, fetched.body()?.platformEmailEnabled)
+        assertEquals("gate@doorking.example.net", fetched.body()?.platformFromAddress)
+        assertEquals(null, fetched.body()?.smtp)
+        val getReq = server.takeRequest()
+        assertEquals("GET", getReq.method)
+        assertEquals("/api/gates/2145550100/email", getReq.path)
+
+        val savedDefault = api.updateGateEmail("2145550100", defaultReqPayload)
+        assertTrue(savedDefault.isSuccessful)
+        assertEquals("Oakridge Estates", savedDefault.body()?.fromName)
+        assertEquals("board@example.org", savedDefault.body()?.replyTo)
+        val putDefaultReq = server.takeRequest()
+        assertEquals("PUT", putDefaultReq.method)
+        assertEquals("/api/gates/2145550100/email", putDefaultReq.path)
+        val putDefaultBody = putDefaultReq.body.readUtf8()
+        assertTrue(putDefaultBody.contains(""""mode":"default""""))
+        assertTrue(putDefaultBody.contains(""""fromName":"Oakridge Estates""""))
+        assertFalse(putDefaultBody.contains(""""smtp""""))
+
+        val savedCustom = api.updateGateEmail("2145550100", newPassReq)
+        assertTrue(savedCustom.isSuccessful)
+        assertEquals("smtp", savedCustom.body()?.mode)
+        assertEquals(true, savedCustom.body()?.smtp?.hasPassword)
+        assertEquals(465, savedCustom.body()?.smtp?.port)
+        val putSmtpReq = server.takeRequest()
+        assertEquals("PUT", putSmtpReq.method)
+        assertEquals("/api/gates/2145550100/email", putSmtpReq.path)
+        val putSmtpBody = putSmtpReq.body.readUtf8()
+        assertTrue(putSmtpBody.contains(""""mode":"smtp""""))
+        assertTrue(putSmtpBody.contains(""""host":"smtp.fastmail.com""""))
+        assertTrue(putSmtpBody.contains(""""password":"new-app-pass""""))
+
+        val testOk = api.testGateEmail("2145550100")
+        assertTrue(testOk.isSuccessful)
+        assertEquals(true, testOk.body()?.ok)
+        assertEquals("admin@example.org", testOk.body()?.sentTo)
+        assertEquals("2026-12-03T12:02:00.000Z", testOk.body()?.testedAt)
+        val testOkReq = server.takeRequest()
+        assertEquals("POST", testOkReq.method)
+        assertEquals("/api/gates/2145550100/email/test", testOkReq.path)
+        assertEquals("{}", testOkReq.body.readUtf8())
+
+        val testFail = api.testGateEmail("2145550100")
+        assertFalse(testFail.isSuccessful)
+        assertEquals(502, testFail.code())
+        val parsedFail = ApiClientFactory.json.decodeFromString<GateEmailTestReply>(testFail.errorBody()!!.string())
+        assertFalse(parsedFail.ok)
+        assertEquals("SMTP authentication failed (535)", parsedFail.error)
+        val testFailReq = server.takeRequest()
+        assertEquals("POST", testFailReq.method)
+        assertEquals("/api/gates/2145550100/email/test", testFailReq.path)
+
+        val resetRes = api.deleteGateEmail("2145550100")
+        assertTrue(resetRes.isSuccessful)
+        assertEquals(true, resetRes.body()?.ok)
+        assertEquals("default", resetRes.body()?.email?.mode)
+        assertEquals(null, resetRes.body()?.email?.smtp)
+        val resetReq = server.takeRequest()
+        assertEquals("DELETE", resetReq.method)
+        assertEquals("/api/gates/2145550100/email", resetReq.path)
     }
 }

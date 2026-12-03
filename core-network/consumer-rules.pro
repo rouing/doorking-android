@@ -32,8 +32,27 @@
 -if interface com.doorking.gate.core.network.DoorkingApi { *** deleteAllSnapshots(...); }
 -keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.DeleteSnapshotsReply
 
+-if interface com.doorking.gate.core.network.DoorkingApi { *** deleteGateEmail(...); }
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.DeleteGateEmailReply
+
 -if interface com.doorking.gate.core.network.DoorkingApi { *** *FcmToken(...); }
 -keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.FcmTokensReply
+
+-if interface com.doorking.gate.core.network.DoorkingApi { *** getGateDomain(...); }
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.GateDomainReply
+-if interface com.doorking.gate.core.network.DoorkingApi { *** setGateDomain(...); }
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.GateDomainReply
+
+-if interface com.doorking.gate.core.network.DoorkingApi { *** verifyGateDomain(...); }
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.GateDomainVerifyReply
+
+-if interface com.doorking.gate.core.network.DoorkingApi { *** getGateEmail(...); }
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.GateEmailSettingsReply
+-if interface com.doorking.gate.core.network.DoorkingApi { *** updateGateEmail(...); }
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.GateEmailSettingsReply
+
+-if interface com.doorking.gate.core.network.DoorkingApi { *** testGateEmail(...); }
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.GateEmailTestReply
 
 -if interface com.doorking.gate.core.network.DoorkingApi { *** updatePrefs(...); }
 -keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.GatePrefsDto
@@ -115,6 +134,8 @@
 -if interface com.doorking.gate.core.network.DoorkingApi { *** reportSuspiciousActivity(...); }
 -keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.OkResponse
 -if interface com.doorking.gate.core.network.DoorkingApi { *** deleteGateLogo(...); }
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.OkResponse
+-if interface com.doorking.gate.core.network.DoorkingApi { *** deleteGateDomain(...); }
 -keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.OkResponse
 -if interface com.doorking.gate.core.network.DoorkingApi { *** deleteGateSsoProvider(...); }
 -keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.OkResponse

@@ -580,6 +580,42 @@ interface DoorkingApi {
     @DELETE("api/gates/{phone}/logo")
     suspend fun deleteGateLogo(@Path("phone") phone: String): Response<OkResponse>
 
+    @GET("api/gates/{phone}/domain")
+    suspend fun getGateDomain(@Path("phone") phone: String): Response<GateDomainReply>
+
+    @PUT("api/gates/{phone}/domain")
+    suspend fun setGateDomain(
+        @Path("phone") phone: String,
+        @Body body: GateDomainWriteRequest,
+    ): Response<GateDomainReply>
+
+    @POST("api/gates/{phone}/domain/verify")
+    suspend fun verifyGateDomain(
+        @Path("phone") phone: String,
+        @Body body: JsonObject = JsonObject(emptyMap()),
+    ): Response<GateDomainVerifyReply>
+
+    @DELETE("api/gates/{phone}/domain")
+    suspend fun deleteGateDomain(@Path("phone") phone: String): Response<OkResponse>
+
+    @GET("api/gates/{phone}/email")
+    suspend fun getGateEmail(@Path("phone") phone: String): Response<GateEmailSettingsReply>
+
+    @PUT("api/gates/{phone}/email")
+    suspend fun updateGateEmail(
+        @Path("phone") phone: String,
+        @Body body: UpdateGateEmailRequest,
+    ): Response<GateEmailSettingsReply>
+
+    @DELETE("api/gates/{phone}/email")
+    suspend fun deleteGateEmail(@Path("phone") phone: String): Response<DeleteGateEmailReply>
+
+    @POST("api/gates/{phone}/email/test")
+    suspend fun testGateEmail(
+        @Path("phone") phone: String,
+        @Body body: JsonObject = JsonObject(emptyMap()),
+    ): Response<GateEmailTestReply>
+
     @POST("api/gates/{phone}/delete-data")
     suspend fun deleteGateData(
         @Path("phone") phone: String,

@@ -450,6 +450,10 @@ class ApiModelsTest {
                   "clientId": "0oa12345",
                   "hasClientSecret": true,
                   "redirectUri": "https://gate.example.com/api/sso/p_okta_1/callback",
+                  "redirectUris": [
+                    "https://gate.example.com/api/sso/p_okta_1/callback",
+                    "https://portal.oakridge.example/api/sso/p_okta_1/callback"
+                  ],
                   "allowedDomains": ["corp.example"],
                   "autoCreate": true,
                   "roleMap": { "claim": "groups", "map": { "GateAdmins": "admin", "GateStaff": "editor" } },
@@ -466,24 +470,22 @@ class ApiModelsTest {
                   "unknownFutureField": "ignored"
                 }
               ],
-              "globalProviders": [
-                {
-                  "id": "google",
-                  "name": "Google",
-                  "issuer": "https://accounts.google.com",
-                  "allowedDomains": ["global.example"]
-                }
-              ],
               "callbackBaseUrl": "https://gate.example.com"
             }
         """.trimIndent()
         val listReply = json.decodeFromString<GateSsoListReply>(listRaw)
         assertEquals(1, listReply.providers.size)
-        assertEquals(1, listReply.globalProviders.size)
         assertEquals("https://gate.example.com", listReply.callbackBaseUrl)
         val provider = listReply.providers[0]
         assertEquals("p_okta_1", provider.id)
         assertTrue(provider.hasClientSecret)
+        assertEquals(
+            listOf(
+                "https://gate.example.com/api/sso/p_okta_1/callback",
+                "https://portal.oakridge.example/api/sso/p_okta_1/callback",
+            ),
+            provider.redirectUris,
+        )
         assertEquals(listOf("corp.example"), provider.allowedDomains)
         assertEquals("groups", provider.roleMap?.claim)
         assertEquals("admin", provider.roleMap?.map?.get("GateAdmins"))
@@ -577,5 +579,84 @@ class ApiModelsTest {
         val encodedUpdateOff = json.encodeToString(UpdateGateUserRequest.serializer(), updateOff)
         assertTrue(encodedUpdateOff.contains("\"ssoMode\":\"off\""))
         assertFalse(encodedUpdateOff.contains("\"ssoProviderId\""))
+    }
+
+    @Test
+    fun roundTripsGateDomainModels() {
+        val rawReply = """
+            {
+              "enabled": true,
+              "domain": {
+                "domain": "gate.oakridge.example",
+                "status": "verified",
+                "recordType": "cname",
+                "verifiedAt": "2026-12-03T12:00:00Z",
+                "lastCheckedAt": "2026-12-03T12:00:00Z",
+                "lastError": null
+              },
+              "expected": {
+                "cnameTarget": "app.example.net",
+                "aTargets": ["203.0.113.10", "2001:db8::10"],
+                "txtName": "_doorking-verify.gate.oakridge.example",
+                "txtValue": "doorking-verify=abc123",
+                "requireTxt": true
+              },
+              "futureField": "ignored"
+            }
+        """.trimIndent()
+        val decoded = json.decodeFromString<GateDomainReply>(rawReply)
+        assertTrue(decoded.enabled)
+        assertEquals("gate.oakridge.example", decoded.domain?.domain)
+        assertEquals("verified", decoded.domain?.status)
+        assertEquals("cname", decoded.domain?.recordType)
+        assertEquals("2026-12-03T12:00:00Z", decoded.domain?.verifiedAt)
+        assertNull(decoded.domain?.lastError)
+        assertEquals("app.example.net", decoded.expected.cnameTarget)
+        assertEquals(listOf("203.0.113.10", "2001:db8::10"), decoded.expected.aTargets)
+        assertEquals("_doorking-verify.gate.oakridge.example", decoded.expected.txtName)
+        assertEquals("doorking-verify=abc123", decoded.expected.txtValue)
+        assertTrue(decoded.expected.requireTxt)
+
+        val encodedReply = json.encodeToString(GateDomainReply.serializer(), decoded)
+        assertFalse(encodedReply.contains("\"lastError\""))
+        assertEquals(decoded, json.decodeFromString(GateDomainReply.serializer(), encodedReply))
+
+        val disabledDefaults = json.decodeFromString<GateDomainReply>("""{"enabled":false}""")
+        assertFalse(disabledDefaults.enabled)
+        assertNull(disabledDefaults.domain)
+        assertTrue(disabledDefaults.expected.requireTxt)
+        assertTrue(disabledDefaults.expected.aTargets.isEmpty())
+
+        val writeReq = GateDomainWriteRequest(domain = "gate.oakridge.example")
+        val encodedWrite = json.encodeToString(GateDomainWriteRequest.serializer(), writeReq)
+        assertEquals("""{"domain":"gate.oakridge.example"}""", encodedWrite)
+
+        val verifyFailRaw = """
+            {
+              "ok": false,
+              "error": "No matching CNAME or A/AAAA record found",
+              "enabled": true,
+              "domain": {
+                "domain": "gate.oakridge.example",
+                "status": "pending",
+                "lastCheckedAt": "2026-12-03T12:05:00Z",
+                "lastError": "No matching CNAME or A/AAAA record found"
+              },
+              "expected": {
+                "cnameTarget": "app.example.net",
+                "aTargets": [],
+                "txtName": "_doorking-verify.gate.oakridge.example",
+                "txtValue": "doorking-verify=abc123",
+                "requireTxt": false
+              }
+            }
+        """.trimIndent()
+        val verifyFail = json.decodeFromString<GateDomainVerifyReply>(verifyFailRaw)
+        assertFalse(verifyFail.ok)
+        assertEquals("No matching CNAME or A/AAAA record found", verifyFail.error)
+        assertEquals("pending", verifyFail.domain?.status)
+        assertFalse(verifyFail.expected.requireTxt)
+        val encodedVerify = json.encodeToString(GateDomainVerifyReply.serializer(), verifyFail)
+        assertEquals(verifyFail, json.decodeFromString(GateDomainVerifyReply.serializer(), encodedVerify))
     }
 }
