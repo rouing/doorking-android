@@ -6,7 +6,7 @@
   <p>
     <a href="https://github.com/rouing/doorking-android/tags"><img src="https://img.shields.io/github/v/tag/rouing/doorking-android?style=flat-square&label=version&color=0078D4" alt="Version" /></a>
     <a href="https://github.com/rouing/doorking-android"><img src="https://img.shields.io/github/languages/top/rouing/doorking-android?style=flat-square&logo=kotlin&logoColor=white&color=7F52FF" alt="Top Language" /></a>
-    <a href="https://github.com/rouing/doorking-android/commits/main"><img src="https://img.shields.io/github/last-commit/rouing/doorking-android?style=flat-square" alt="Last Commit" /></a>
+    <a href="https://github.com/rouing/doorking-android/commits/main"><img src="https://img.shields.io/github/last-commit/rouing/doorking-android?style=flat-square&color=555555" alt="Last Commit" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/github/license/rouing/doorking-android?style=flat-square&color=blue" alt="License: MIT" /></a>
   </p>
   <p>
