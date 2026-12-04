@@ -4789,7 +4789,7 @@ private fun GateBrandingSectionContent(
         // Compact Icon slot (light/default + opt-in dark variant)
         BrandingAssetSlotCard(
             title = "Compact Icon",
-            description = "Shown in top bars and the gate picker. Resized on-device to fit 256×256 PNG (max 512 KB).",
+            description = "Shown alongside the gate name in top bars and the gate picker. Resized on-device to fit 256×256 PNG (max 512 KB).",
             primarySlot = GateBrandingSlot.ICON,
             darkSlot = GateBrandingSlot.ICON_DARK,
             hasPrimary = !branding.logoUrl.isNullOrBlank(),
@@ -4818,7 +4818,7 @@ private fun GateBrandingSectionContent(
         // Wide Banner slot (light/default + opt-in dark variant)
         BrandingAssetSlotCard(
             title = "Wide Banner",
-            description = "Shown on the sign-in screen and scaled to fit compact headers if no icon is uploaded. Resized on-device to fit 1024×256 PNG (max 1 MB).",
+            description = "Shown on the sign-in screen, in headers when replacing the gate name, or when no icon is uploaded. Resized on-device to fit 1024×256 PNG (max 1 MB).",
             primarySlot = GateBrandingSlot.BANNER,
             darkSlot = GateBrandingSlot.BANNER_DARK,
             hasPrimary = !branding.bannerUrl.isNullOrBlank(),
@@ -4852,7 +4852,7 @@ private fun GateBrandingSectionContent(
             Column(modifier = Modifier.weight(1f)) {
                 Text("Replace gate name in header", style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    text = "Show only the logo or banner instead of image + gate name.",
+                    text = "Use the scaled wide banner (or icon if no banner is uploaded) in headers without the gate name text.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

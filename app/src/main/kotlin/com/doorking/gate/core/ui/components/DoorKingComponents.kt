@@ -932,11 +932,13 @@ data class DirectSignInContext(
 )
 
 /**
- * Selects the best branding asset for [surface] and [isDark] mode with graceful light/dark
- * and icon/banner cross-fallbacks:
- * - [BrandSurface.HERO]: dark -> bannerDark -> banner -> iconDark -> icon;
+ * Selects the best branding asset for [surface], [isDark] mode, and [logoMode] with graceful
+ * light/dark and icon/banner cross-fallbacks (Branding v2 Option A):
+ * - Banner-first ([BrandSurface.HERO] or `logoMode == "replace_name"`):
+ *   dark -> bannerDark -> banner -> iconDark -> icon;
  *   light -> banner -> icon -> bannerDark -> iconDark.
- * - [BrandSurface.COMPACT]: dark -> iconDark -> icon -> bannerDark -> banner;
+ * - Icon-first ([BrandSurface.COMPACT] with `logoMode != "replace_name"`):
+ *   dark -> iconDark -> icon -> bannerDark -> banner;
  *   light -> icon -> banner -> iconDark -> bannerDark.
  */
 fun resolveBrandAsset(
@@ -946,14 +948,16 @@ fun resolveBrandAsset(
     logoDarkUrl: String? = null,
     bannerUrl: String? = null,
     bannerDarkUrl: String? = null,
+    logoMode: String = "with_name",
 ): ResolvedBrandAsset {
     val icon = logoUrl?.trim()?.takeIf { it.isNotEmpty() }
     val iconDark = logoDarkUrl?.trim()?.takeIf { it.isNotEmpty() }
     val banner = bannerUrl?.trim()?.takeIf { it.isNotEmpty() }
     val bannerDark = bannerDarkUrl?.trim()?.takeIf { it.isNotEmpty() }
 
-    val candidates: List<Pair<String?, Boolean>> = when (surface) {
-        BrandSurface.HERO -> if (isDark) {
+    val preferBanner = surface == BrandSurface.HERO || logoMode == "replace_name"
+    val candidates: List<Pair<String?, Boolean>> = if (preferBanner) {
+        if (isDark) {
             listOf(
                 bannerDark to true,
                 banner to true,
@@ -968,7 +972,8 @@ fun resolveBrandAsset(
                 iconDark to false,
             )
         }
-        BrandSurface.COMPACT -> if (isDark) {
+    } else {
+        if (isDark) {
             listOf(
                 iconDark to false,
                 icon to false,
@@ -991,6 +996,17 @@ fun resolveBrandAsset(
         ResolvedBrandAsset(url = null, isBanner = false)
     }
 }
+
+/**
+ * Returns whether the gate's text name should be rendered.
+ * Always hides the text name whenever a banner is shown ([isBanner] == true) or when
+ * [logoMode] is `"replace_name"`, and always shows it when no logo is shown ([showLogo] == false).
+ */
+fun shouldShowGateName(
+    showLogo: Boolean,
+    isBanner: Boolean,
+    logoMode: String,
+): Boolean = !showLogo || (!isBanner && logoMode != "replace_name")
 
 /**
  * Computes direct sign-in link visibility and URLs for a gate:
@@ -1048,7 +1064,16 @@ fun GateBrandTitle(
     modifier: Modifier = Modifier,
 ) {
     val isDark = forceDark ?: (MaterialTheme.colorScheme.surface.luminance() < 0.5f)
-    val resolved = remember(serverUrl, isDark, surface, logoUrl, logoDarkUrl, bannerUrl, bannerDarkUrl) {
+    val resolved = remember(
+        serverUrl,
+        isDark,
+        surface,
+        logoMode,
+        logoUrl,
+        logoDarkUrl,
+        bannerUrl,
+        bannerDarkUrl,
+    ) {
         resolveBrandAsset(
             surface = surface,
             isDark = isDark,
@@ -1056,13 +1081,21 @@ fun GateBrandTitle(
             logoDarkUrl = resolveBrandingImageUrl(serverUrl, logoDarkUrl),
             bannerUrl = resolveBrandingImageUrl(serverUrl, bannerUrl),
             bannerDarkUrl = resolveBrandingImageUrl(serverUrl, bannerDarkUrl),
+            logoMode = logoMode,
         )
     }
     val resolvedUrl = resolved.url
     var loadFailed by remember(resolvedUrl) { mutableStateOf(false) }
     var loaded by remember(resolvedUrl) { mutableStateOf(false) }
 
-    if (resolvedUrl == null || loadFailed) {
+    val showLogo = resolvedUrl != null && !loadFailed
+    val showName = shouldShowGateName(
+        showLogo = showLogo,
+        isBanner = resolved.isBanner,
+        logoMode = logoMode,
+    )
+
+    if (!showLogo) {
         Text(
             text = siteName,
             style = textStyle,
@@ -1081,7 +1114,6 @@ fun GateBrandTitle(
             .crossfade(true)
             .build()
     }
-    val replaceName = logoMode == "replace_name"
     val effectiveMaxHeight = if (resolved.isBanner && surface == BrandSurface.HERO) {
         maxOf(maxHeight, 52.dp)
     } else {
@@ -1093,10 +1125,10 @@ fun GateBrandTitle(
         else -> maxWidth
     }
 
-    if (replaceName) {
+    if (!showName) {
         Box(
             modifier = modifier,
-            contentAlignment = Alignment.Center,
+            contentAlignment = if (surface == BrandSurface.HERO) Alignment.Center else Alignment.CenterStart,
         ) {
             if (!loaded) {
                 Text(
@@ -1115,29 +1147,6 @@ fun GateBrandTitle(
                 modifier = Modifier
                     .heightIn(max = effectiveMaxHeight)
                     .widthIn(max = effectiveMaxWidth),
-            )
-        }
-    } else if (resolved.isBanner && surface == BrandSurface.HERO) {
-        Column(
-            modifier = modifier,
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(if (loaded) 6.dp else 0.dp),
-        ) {
-            AsyncImage(
-                model = request,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                onSuccess = { loaded = true },
-                onError = { loadFailed = true },
-                modifier = Modifier
-                    .heightIn(max = effectiveMaxHeight)
-                    .widthIn(max = effectiveMaxWidth),
-            )
-            Text(
-                text = siteName,
-                style = textStyle,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     } else {

@@ -405,6 +405,7 @@ private fun GateRowCard(
         gate.logoDarkUrl,
         gate.bannerUrl,
         gate.bannerDarkUrl,
+        gate.logoMode,
     ) {
         resolveBrandAsset(
             surface = BrandSurface.COMPACT,
@@ -413,6 +414,7 @@ private fun GateRowCard(
             logoDarkUrl = resolveBrandingImageUrl(serverUrl, gate.logoDarkUrl),
             bannerUrl = resolveBrandingImageUrl(serverUrl, gate.bannerUrl),
             bannerDarkUrl = resolveBrandingImageUrl(serverUrl, gate.bannerDarkUrl),
+            logoMode = gate.logoMode,
         ).url != null
     }
     Row(

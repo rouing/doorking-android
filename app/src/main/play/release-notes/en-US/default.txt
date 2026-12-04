@@ -1,4 +1,4 @@
-• Gate Branding v2: upload separate Icon (≤256×256) and wide Banner (≤1024×256) logos with optional Light & Dark mode variants, rendered cleanly without dark-mode pill backgrounds
-• Dual Light/Dark live branding preview in System Settings
-• Smart sign-in links that prioritize your verified custom domain and anchor multi-gate slugs to the platform hub
-• Connect directly to any gate's verified custom server domain on sign-in, Gate Picker, and Resident Portal
+• Gate Branding v2: upload separate Icon and wide Banner logos with optional Light and Dark variants. Wide banners automatically hide duplicate gate name text.
+• "Logo replaces gate name" mode now displays your scaled wide banner in app headers and the Gate Picker.
+• Dual Light/Dark live branding preview in System Settings.
+• Smart sign-in links that use your gate's verified custom domain for direct sign-in, Gate Picker, and Resident Portal.

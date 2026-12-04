@@ -16,6 +16,7 @@ import com.doorking.gate.core.ui.components.ResolvedBrandAsset
 import com.doorking.gate.core.ui.components.resolveBrandAsset
 import com.doorking.gate.core.ui.components.resolveBrandingImageUrl
 import com.doorking.gate.core.ui.components.resolveDirectSignInContext
+import com.doorking.gate.core.ui.components.shouldShowGateName
 import com.doorking.gate.fakes.FakeSessionStorage
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
@@ -335,89 +336,175 @@ class SignInAndStepUpTest {
     }
 
     @Test
-    fun resolveBrandAssetSelectsOptimalSlotAcrossHeroCompactLightAndDark() {
+    fun resolveBrandAssetSelectsOptimalSlotAcrossHeroCompactLogoModesLightAndDark() {
         val icon = "https://hub.example.com/api/branding/11111111111111111111111111111111"
         val iconDark = "https://hub.example.com/api/branding/22222222222222222222222222222222"
         val banner = "https://hub.example.com/api/branding/33333333333333333333333333333333"
         val bannerDark = "https://hub.example.com/api/branding/44444444444444444444444444444444"
 
-        // HERO + Light: banner -> icon -> bannerDark -> iconDark
-        assertEquals(
-            ResolvedBrandAsset(banner, isBanner = true),
-            resolveBrandAsset(BrandSurface.HERO, isDark = false, icon, iconDark, banner, bannerDark),
-        )
-        assertEquals(
-            ResolvedBrandAsset(icon, isBanner = false),
-            resolveBrandAsset(BrandSurface.HERO, isDark = false, icon, iconDark, null, bannerDark),
-        )
-        assertEquals(
-            ResolvedBrandAsset(bannerDark, isBanner = true),
-            resolveBrandAsset(BrandSurface.HERO, isDark = false, null, iconDark, null, bannerDark),
-        )
-        assertEquals(
-            ResolvedBrandAsset(iconDark, isBanner = false),
-            resolveBrandAsset(BrandSurface.HERO, isDark = false, null, iconDark, null, null),
-        )
+        // HERO (both with_name and replace_name) -> banner-first
+        for (mode in listOf("with_name", "replace_name")) {
+            // Light: banner -> icon -> bannerDark -> iconDark
+            assertEquals(
+                ResolvedBrandAsset(banner, isBanner = true),
+                resolveBrandAsset(BrandSurface.HERO, isDark = false, icon, iconDark, banner, bannerDark, logoMode = mode),
+            )
+            assertEquals(
+                ResolvedBrandAsset(icon, isBanner = false),
+                resolveBrandAsset(BrandSurface.HERO, isDark = false, icon, iconDark, null, bannerDark, logoMode = mode),
+            )
+            assertEquals(
+                ResolvedBrandAsset(bannerDark, isBanner = true),
+                resolveBrandAsset(BrandSurface.HERO, isDark = false, null, iconDark, null, bannerDark, logoMode = mode),
+            )
+            assertEquals(
+                ResolvedBrandAsset(iconDark, isBanner = false),
+                resolveBrandAsset(BrandSurface.HERO, isDark = false, null, iconDark, null, null, logoMode = mode),
+            )
 
-        // HERO + Dark: bannerDark -> banner -> iconDark -> icon
-        assertEquals(
-            ResolvedBrandAsset(bannerDark, isBanner = true),
-            resolveBrandAsset(BrandSurface.HERO, isDark = true, icon, iconDark, banner, bannerDark),
-        )
-        assertEquals(
-            ResolvedBrandAsset(banner, isBanner = true),
-            resolveBrandAsset(BrandSurface.HERO, isDark = true, icon, iconDark, banner, null),
-        )
-        assertEquals(
-            ResolvedBrandAsset(iconDark, isBanner = false),
-            resolveBrandAsset(BrandSurface.HERO, isDark = true, icon, iconDark, null, null),
-        )
-        assertEquals(
-            ResolvedBrandAsset(icon, isBanner = false),
-            resolveBrandAsset(BrandSurface.HERO, isDark = true, icon, null, null, null),
-        )
+            // Dark: bannerDark -> banner -> iconDark -> icon
+            assertEquals(
+                ResolvedBrandAsset(bannerDark, isBanner = true),
+                resolveBrandAsset(BrandSurface.HERO, isDark = true, icon, iconDark, banner, bannerDark, logoMode = mode),
+            )
+            assertEquals(
+                ResolvedBrandAsset(banner, isBanner = true),
+                resolveBrandAsset(BrandSurface.HERO, isDark = true, icon, iconDark, banner, null, logoMode = mode),
+            )
+            assertEquals(
+                ResolvedBrandAsset(iconDark, isBanner = false),
+                resolveBrandAsset(BrandSurface.HERO, isDark = true, icon, iconDark, null, null, logoMode = mode),
+            )
+            assertEquals(
+                ResolvedBrandAsset(icon, isBanner = false),
+                resolveBrandAsset(BrandSurface.HERO, isDark = true, icon, null, null, null, logoMode = mode),
+            )
+        }
 
-        // COMPACT + Light: icon -> banner (scaled fallback) -> iconDark -> bannerDark
+        // COMPACT + with_name (default) -> icon-first
+        // Light: icon -> banner (scaled fallback) -> iconDark -> bannerDark
         assertEquals(
             ResolvedBrandAsset(icon, isBanner = false),
             resolveBrandAsset(BrandSurface.COMPACT, isDark = false, icon, iconDark, banner, bannerDark),
         )
         assertEquals(
             ResolvedBrandAsset(banner, isBanner = true),
-            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, null, iconDark, banner, bannerDark),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, null, iconDark, banner, bannerDark, logoMode = "with_name"),
         )
         assertEquals(
             ResolvedBrandAsset(iconDark, isBanner = false),
-            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, null, iconDark, null, bannerDark),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, null, iconDark, null, bannerDark, logoMode = "with_name"),
         )
         assertEquals(
             ResolvedBrandAsset(bannerDark, isBanner = true),
-            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, null, null, null, bannerDark),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, null, null, null, bannerDark, logoMode = "with_name"),
         )
 
-        // COMPACT + Dark: iconDark -> icon -> bannerDark -> banner (scaled fallback)
+        // Dark: iconDark -> icon -> bannerDark -> banner (scaled fallback)
         assertEquals(
             ResolvedBrandAsset(iconDark, isBanner = false),
             resolveBrandAsset(BrandSurface.COMPACT, isDark = true, icon, iconDark, banner, bannerDark),
         )
         assertEquals(
             ResolvedBrandAsset(icon, isBanner = false),
-            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, icon, null, banner, bannerDark),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, icon, null, banner, bannerDark, logoMode = "with_name"),
         )
         assertEquals(
             ResolvedBrandAsset(bannerDark, isBanner = true),
-            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, null, null, banner, bannerDark),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, null, null, banner, bannerDark, logoMode = "with_name"),
         )
         assertEquals(
             ResolvedBrandAsset(banner, isBanner = true),
-            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, null, null, banner, null),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, null, null, banner, null, logoMode = "with_name"),
         )
 
-        // Empty/blank inputs return null
+        // COMPACT + replace_name -> banner-first (Option A)
+        // Light: banner -> icon -> bannerDark -> iconDark
+        assertEquals(
+            ResolvedBrandAsset(banner, isBanner = true),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, icon, iconDark, banner, bannerDark, logoMode = "replace_name"),
+        )
+        assertEquals(
+            ResolvedBrandAsset(icon, isBanner = false),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, icon, iconDark, null, bannerDark, logoMode = "replace_name"),
+        )
+        assertEquals(
+            ResolvedBrandAsset(bannerDark, isBanner = true),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, null, iconDark, null, bannerDark, logoMode = "replace_name"),
+        )
+        assertEquals(
+            ResolvedBrandAsset(iconDark, isBanner = false),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, null, iconDark, null, null, logoMode = "replace_name"),
+        )
+
+        // Dark: bannerDark -> banner -> iconDark -> icon
+        assertEquals(
+            ResolvedBrandAsset(bannerDark, isBanner = true),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, icon, iconDark, banner, bannerDark, logoMode = "replace_name"),
+        )
+        assertEquals(
+            ResolvedBrandAsset(banner, isBanner = true),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, icon, iconDark, banner, null, logoMode = "replace_name"),
+        )
+        assertEquals(
+            ResolvedBrandAsset(iconDark, isBanner = false),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, icon, iconDark, null, null, logoMode = "replace_name"),
+        )
+        assertEquals(
+            ResolvedBrandAsset(icon, isBanner = false),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, icon, null, null, null, logoMode = "replace_name"),
+        )
+
+        // Empty/blank inputs return null regardless of mode
         assertEquals(
             ResolvedBrandAsset(null, isBanner = false),
-            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, " ", "", null, "   "),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, " ", "", null, "   ", logoMode = "with_name"),
         )
+        assertEquals(
+            ResolvedBrandAsset(null, isBanner = false),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, " ", "", null, "   ", logoMode = "replace_name"),
+        )
+    }
+
+    @Test
+    fun shouldShowGateNameAlwaysHidesNameForBannersAndReplaceNameMode() {
+        // When no logo is shown, always render gate name text
+        assertTrue(shouldShowGateName(showLogo = false, isBanner = false, logoMode = "with_name"))
+        assertTrue(shouldShowGateName(showLogo = false, isBanner = false, logoMode = "replace_name"))
+        assertTrue(shouldShowGateName(showLogo = false, isBanner = true, logoMode = "with_name"))
+        assertTrue(shouldShowGateName(showLogo = false, isBanner = true, logoMode = "replace_name"))
+
+        // Banner always hides gate name text, even in with_name mode
+        assertFalse(shouldShowGateName(showLogo = true, isBanner = true, logoMode = "with_name"))
+        assertFalse(shouldShowGateName(showLogo = true, isBanner = true, logoMode = "replace_name"))
+
+        // Icon hides gate name only in replace_name mode
+        assertFalse(shouldShowGateName(showLogo = true, isBanner = false, logoMode = "replace_name"))
+        assertTrue(shouldShowGateName(showLogo = true, isBanner = false, logoMode = "with_name"))
+
+        // Combined Option A behavior with resolveBrandAsset
+        val icon = "https://hub.example.com/api/branding/11111111111111111111111111111111"
+        val banner = "https://hub.example.com/api/branding/33333333333333333333333333333333"
+
+        val compactWithNameBoth = resolveBrandAsset(BrandSurface.COMPACT, isDark = false, icon, null, banner, null, "with_name")
+        assertFalse(compactWithNameBoth.isBanner)
+        assertTrue(shouldShowGateName(compactWithNameBoth.url != null, compactWithNameBoth.isBanner, "with_name"))
+
+        val compactWithNameBannerOnly = resolveBrandAsset(BrandSurface.COMPACT, isDark = false, null, null, banner, null, "with_name")
+        assertTrue(compactWithNameBannerOnly.isBanner)
+        assertFalse(shouldShowGateName(compactWithNameBannerOnly.url != null, compactWithNameBannerOnly.isBanner, "with_name"))
+
+        val compactReplaceNameBoth = resolveBrandAsset(BrandSurface.COMPACT, isDark = false, icon, null, banner, null, "replace_name")
+        assertTrue(compactReplaceNameBoth.isBanner)
+        assertFalse(shouldShowGateName(compactReplaceNameBoth.url != null, compactReplaceNameBoth.isBanner, "replace_name"))
+
+        val heroWithNameBoth = resolveBrandAsset(BrandSurface.HERO, isDark = false, icon, null, banner, null, "with_name")
+        assertTrue(heroWithNameBoth.isBanner)
+        assertFalse(shouldShowGateName(heroWithNameBoth.url != null, heroWithNameBoth.isBanner, "with_name"))
+
+        val heroWithNameIconOnly = resolveBrandAsset(BrandSurface.HERO, isDark = false, icon, null, null, null, "with_name")
+        assertFalse(heroWithNameIconOnly.isBanner)
+        assertTrue(shouldShowGateName(heroWithNameIconOnly.url != null, heroWithNameIconOnly.isBanner, "with_name"))
     }
 
     @Test
