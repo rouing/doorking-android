@@ -21,11 +21,13 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Fence
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,12 +52,14 @@ import androidx.compose.ui.unit.dp
 import com.doorking.gate.BuildConfig
 import com.doorking.gate.core.auth.BiometricUnlockManager
 import com.doorking.gate.core.network.InviteCheckResponse
+import com.doorking.gate.core.network.PublicSocialProviderInfo
 import com.doorking.gate.core.network.SessionResponse
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.SectionCard
 import com.doorking.gate.core.ui.components.StatusPill
+import com.doorking.gate.navigation.GoogleSsoOutcome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -71,8 +75,16 @@ data class ParsedConfigureLink(
     val gateSlug: String?,
 )
 
+data class ParsedSocialCallback(
+    val code: String? = null,
+    val error: String? = null,
+    val linked: String? = null,
+)
+
 private val INVITE_TOKEN_RE = Regex("^[A-Za-z0-9_-]{16,128}$")
 private val GATE_SLUG_RE = Regex("^[a-z0-9][a-z0-9-]{0,63}$")
+private val SOCIAL_CALLBACK_CODE_RE = Regex("^[A-Za-z0-9_-]{8,128}$")
+private val SOCIAL_LINKED_PROVIDER_RE = Regex("^[a-z0-9][a-z0-9_-]{0,63}$")
 
 private fun validateDeepLinkServerOrigin(
     rawServer: String?,
@@ -183,6 +195,56 @@ fun parseConfigureDeepLink(
     )
 }
 
+/**
+ * Strictly validates and parses a `doorking://social/callback?code=...`, `?linked=...`, or `?error=...` deep link.
+ * Ignores unknown query parameters and rejects non-matching schemes, hosts, paths, or malformed values.
+ */
+fun parseSocialCallbackDeepLink(
+    rawScheme: String?,
+    rawHost: String?,
+    rawPath: String?,
+    rawCode: String?,
+    rawError: String?,
+    rawLinked: String? = null,
+): ParsedSocialCallback? {
+    if (rawScheme != "doorking" || rawHost != "social" || rawPath != "/callback") return null
+    val err = rawError?.trim()?.takeIf { it.isNotEmpty() }?.take(320)
+    val rawTrimmedLinked = rawLinked?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+    val validLinked = if (rawTrimmedLinked != null) {
+        if (!SOCIAL_LINKED_PROVIDER_RE.matches(rawTrimmedLinked)) {
+            if (err == null && rawCode.isNullOrBlank()) return null else null
+        } else {
+            rawTrimmedLinked
+        }
+    } else {
+        null
+    }
+    val rawTrimmedCode = rawCode?.trim()?.takeIf { it.isNotEmpty() }
+    val validCode = if (rawTrimmedCode != null) {
+        if (!SOCIAL_CALLBACK_CODE_RE.matches(rawTrimmedCode)) {
+            if (err == null && validLinked == null) return null else null
+        } else {
+            rawTrimmedCode
+        }
+    } else {
+        null
+    }
+    if (validCode == null && err == null && validLinked == null) return null
+    return ParsedSocialCallback(code = validCode, error = err, linked = validLinked)
+}
+
+fun parseSocialCallbackDeepLink(uri: Uri?): ParsedSocialCallback? {
+    if (uri == null) return null
+    return parseSocialCallbackDeepLink(
+        rawScheme = uri.scheme,
+        rawHost = uri.host,
+        rawPath = uri.path,
+        rawCode = uri.getQueryParameter("code"),
+        rawError = uri.getQueryParameter("error"),
+        rawLinked = uri.getQueryParameter("linked"),
+    )
+}
+
 private enum class InviteOnboardingStep {
     CreatePassword,
     PasskeySetup,
@@ -195,8 +257,22 @@ fun AcceptInviteScreen(
     serverUrl: String,
     token: String,
     signedInUser: String? = null,
+    externalError: String? = null,
+    onClearExternalError: () -> Unit = {},
     onCheckInvite: suspend (serverUrl: String, token: String) -> Result<InviteCheckResponse>,
     onAcceptInvite: suspend (serverUrl: String, token: String, password: String) -> Result<SessionResponse>,
+    onLoadSocialProviders: suspend (serverUrl: String) -> List<PublicSocialProviderInfo> = { emptyList() },
+    onStartSocial: suspend (serverUrl: String, providerId: String, invite: String) -> Result<String> = { _, _, _ ->
+        Result.failure(UnsupportedOperationException("Social sign-in is unavailable"))
+    },
+    onSignInSocialGoogleNative: suspend (
+        serverUrl: String,
+        providerId: String,
+        invite: String,
+        activityContext: Context,
+    ) -> Result<GoogleSsoOutcome> = { _, _, _, _ ->
+        Result.success(GoogleSsoOutcome.FallbackToBrowser)
+    },
     onRegisterPasskey: suspend (activityContext: Context) -> Result<Boolean>,
     onEnableBiometricLock: suspend () -> Unit,
     onComplete: () -> Unit,
@@ -210,6 +286,7 @@ fun AcceptInviteScreen(
     var confirmedSignOut by remember(serverUrl, token, signedInUser) { mutableStateOf(!requiresSignOutConfirm) }
     var checking by remember(serverUrl, token) { mutableStateOf(true) }
     var inviteInfo by remember(serverUrl, token) { mutableStateOf<InviteCheckResponse?>(null) }
+    var socialProviders by remember(serverUrl, token) { mutableStateOf<List<PublicSocialProviderInfo>>(emptyList()) }
     var step by remember(serverUrl, token) { mutableStateOf(InviteOnboardingStep.CreatePassword) }
     var passkeySaved by remember(serverUrl, token) { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
@@ -256,15 +333,67 @@ fun AcceptInviteScreen(
         LaunchedEffect(serverUrl, token) {
             checking = true
             error = null
+            socialProviders = emptyList()
             onCheckInvite(serverUrl, token)
                 .onSuccess { info ->
                     inviteInfo = info
+                    if (info.isResident && info.allowSocialLogin) {
+                        socialProviders = runCatching { onLoadSocialProviders(serverUrl) }
+                            .getOrDefault(emptyList())
+                    }
                     checking = false
                 }
                 .onFailure { err ->
                     error = err.message ?: "This invitation link is invalid or expired."
                     checking = false
                 }
+        }
+    }
+
+    suspend fun launchBrowserSocialInvite(provider: PublicSocialProviderInfo) {
+        onStartSocial(serverUrl, provider.id, token)
+            .onSuccess { authUrl ->
+                if (!isValidExternalBrowserUrl(authUrl)) {
+                    error = "Server returned an invalid sign-in URL."
+                } else {
+                    runCatching {
+                        launchPinnedCustomTab(context, authUrl)
+                    }.onFailure { err ->
+                        error = err.message ?: "Could not open browser for ${provider.name}"
+                    }
+                }
+            }
+            .onFailure { err ->
+                error = err.message ?: "Social sign-in failed"
+            }
+    }
+
+    val triggerSocialInvite: (PublicSocialProviderInfo) -> Unit = { provider ->
+        if (!busy) {
+            busy = true
+            error = null
+            onClearExternalError()
+            scope.launch {
+                try {
+                    if (provider.kind.equals("google", ignoreCase = true) && !provider.googleClientId.isNullOrBlank()) {
+                        onSignInSocialGoogleNative(serverUrl, provider.id, token, context)
+                            .onSuccess { outcome ->
+                                when (outcome) {
+                                    is GoogleSsoOutcome.SignedIn -> Unit
+                                    GoogleSsoOutcome.Cancelled -> Unit
+                                    GoogleSsoOutcome.FallbackToBrowser -> launchBrowserSocialInvite(provider)
+                                }
+                            }
+                            .onFailure { err ->
+                                error = err.message ?: "Google sign-in failed"
+                            }
+                    } else {
+                        launchBrowserSocialInvite(provider)
+                    }
+                } finally {
+                    busy = false
+                }
+            }
         }
     }
 
@@ -388,8 +517,9 @@ fun AcceptInviteScreen(
                                     )
                                 }
 
-                                if (error != null) {
-                                    ErrorBanner(error!!)
+                                val shownError = error ?: externalError
+                                if (shownError != null) {
+                                    ErrorBanner(shownError)
                                 }
 
                                 if (info != null) {
@@ -403,6 +533,26 @@ fun AcceptInviteScreen(
                                             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                                         }
                                         Text("Save and sign in")
+                                    }
+
+                                    if (info.isResident && info.allowSocialLogin && socialProviders.isNotEmpty()) {
+                                        HorizontalDivider()
+                                        Text(
+                                            text = "Or activate with a social account",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        socialProviders.forEach { provider ->
+                                            OutlinedButton(
+                                                onClick = { triggerSocialInvite(provider) },
+                                                enabled = !busy,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Icon(Icons.Rounded.OpenInBrowser, contentDescription = null)
+                                                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                                                Text("Continue with ${provider.name}")
+                                            }
+                                        }
                                     }
                                 } else {
                                     TextButton(onClick = onCancel, modifier = Modifier.align(Alignment.End)) {

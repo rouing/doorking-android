@@ -56,6 +56,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
 import com.doorking.gate.AppContainer
+import com.doorking.gate.SocialLinkEvent
 import com.doorking.gate.core.ui.components.GateBrandingState
 import com.doorking.gate.core.auth.BiometricKeyManager
 import com.doorking.gate.core.auth.BiometricUnlockManager
@@ -90,9 +91,14 @@ import com.doorking.gate.core.network.NativeSsoExchangeRequest
 import com.doorking.gate.core.network.PasskeyAssertionRequest
 import com.doorking.gate.core.network.PasskeyRegistrationRequest
 import com.doorking.gate.core.network.PasswordResetRequest
+import com.doorking.gate.core.network.PublicSocialProviderInfo
 import com.doorking.gate.core.network.RegisterBiometricKeyRequest
 import com.doorking.gate.core.network.ServerNotConfiguredException
 import com.doorking.gate.core.network.SessionResponse
+import com.doorking.gate.core.network.SocialGoogleIdTokenRequest
+import com.doorking.gate.core.network.SocialGoogleNonceRequest
+import com.doorking.gate.core.network.SocialNativeExchangeRequest
+import com.doorking.gate.core.network.SocialStartRequest
 import com.doorking.gate.core.network.SsoStartRequest
 import com.doorking.gate.core.network.StepUpBiometricSignedRequest
 import com.doorking.gate.core.network.StepUpPasswordRequest
@@ -108,6 +114,7 @@ import com.doorking.gate.feature.auth.ParsedInviteLink
 import com.doorking.gate.feature.auth.SignInScreen
 import com.doorking.gate.feature.auth.parseConfigureDeepLink
 import com.doorking.gate.feature.auth.parseInviteDeepLink
+import com.doorking.gate.feature.auth.parseSocialCallbackDeepLink
 import com.doorking.gate.feature.gates.GatePickerScreen
 import com.doorking.gate.feature.portal.ResidentPortalScreen
 import com.doorking.gate.feature.staff.StaffGateShell
@@ -175,6 +182,8 @@ class SessionBootstrapViewModel(
     private val authEvents: AuthEventBus,
     private val passkeyAuthenticator: PasskeyAuthenticator,
     private val ssoCallbacks: SharedFlow<Uri>? = null,
+    private val socialCallbacks: SharedFlow<Uri>? = null,
+    private val socialLinkEvents: MutableSharedFlow<SocialLinkEvent>? = null,
     private val inviteLinks: SharedFlow<Uri>? = null,
     private val configureLinks: SharedFlow<Uri>? = null,
     private val onWidgetSync: () -> Unit = {},
@@ -203,6 +212,9 @@ class SessionBootstrapViewModel(
     @Volatile
     private var pendingSsoState: PendingSsoState? = null
 
+    @Volatile
+    private var pendingSocialState: PendingSsoState? = null
+
     init {
         refreshSession()
         viewModelScope.launch {
@@ -210,6 +222,8 @@ class SessionBootstrapViewModel(
                 when (event) {
                     AuthEvent.SessionExpired -> {
                         pendingSsoState = null
+                        pendingSocialState = null
+                        socialLinkEvents?.resetReplayCache()
                         _pendingGateSlug.value = null
                         _pendingServerSwitch.value = null
                         _bootstrap.value = BootstrapState.Ready(AppRoute.SignIn, null)
@@ -227,6 +241,14 @@ class SessionBootstrapViewModel(
                 ssoCallbacks.collect { uri ->
                     (ssoCallbacks as? MutableSharedFlow<Uri>)?.resetReplayCache()
                     handleSsoCallback(uri)
+                }
+            }
+        }
+        if (socialCallbacks != null) {
+            viewModelScope.launch {
+                socialCallbacks.collect { uri ->
+                    (socialCallbacks as? MutableSharedFlow<Uri>)?.resetReplayCache()
+                    handleSocialCallback(uri)
                 }
             }
         }
@@ -254,6 +276,7 @@ class SessionBootstrapViewModel(
 
     internal suspend fun handleParsedInvite(parsed: ParsedInviteLink) {
         pendingSsoState = null
+        pendingSocialState = null
         _pendingServerSwitch.value = null
         val readyState = bootstrap.first { it !is BootstrapState.Loading }
         val currentSession = (readyState as? BootstrapState.Ready)?.session
@@ -271,6 +294,14 @@ class SessionBootstrapViewModel(
                 return
             }
             pendingSsoState = null
+        }
+        val activeSocial = pendingSocialState
+        if (activeSocial != null) {
+            val ageMs = clockMs() - activeSocial.createdAtMs
+            if (ageMs in 0L..SSO_VERIFIER_TTL_MS) {
+                return
+            }
+            pendingSocialState = null
         }
         val readyState = bootstrap.first { it !is BootstrapState.Loading }
         val stored = sessionStorage.awaitLoaded()
@@ -322,6 +353,8 @@ class SessionBootstrapViewModel(
 
     internal suspend fun executeConfirmedServerSwitch(targetLink: ParsedConfigureLink) {
         pendingSsoState = null
+        pendingSocialState = null
+        socialLinkEvents?.resetReplayCache()
         _pendingServerSwitch.value = null
         _ssoError.value = null
         val bioKeyId = sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
@@ -400,16 +433,109 @@ class SessionBootstrapViewModel(
         )
     }
 
+    internal suspend fun handleSocialCallbackParams(
+        code: String?,
+        errParam: String?,
+        linked: String? = null,
+    ) {
+        val loaded = sessionStorage.awaitLoaded()
+        if (!loaded.sessionToken.isNullOrBlank()) {
+            val hadPendingSignIn = pendingSocialState != null
+            pendingSocialState = null
+            val cleanLinked = linked?.trim()?.lowercase()?.takeIf { SOCIAL_LINKED_PROVIDER_RE.matches(it) }
+            if (cleanLinked != null) {
+                socialLinkEvents?.tryEmit(
+                    SocialLinkEvent.Linked(
+                        providerId = cleanLinked,
+                        message = formatSocialLinkedMessage(cleanLinked),
+                    ),
+                )
+            } else if (!errParam.isNullOrBlank() && !hadPendingSignIn) {
+                socialLinkEvents?.tryEmit(
+                    SocialLinkEvent.Error(message = mapSocialErrorMessage(errParam)),
+                )
+            }
+            return
+        }
+        val pending = pendingSocialState
+        if (pending == null || pending.verifier.isBlank()) {
+            // Ignore unsolicited external social/callback intents when no social sign-in is in flight.
+            return
+        }
+        val ageMs = clockMs() - pending.createdAtMs
+        if (ageMs < 0L || ageMs > SSO_VERIFIER_TTL_MS) {
+            pendingSocialState = null
+            if (!code.isNullOrBlank()) {
+                _ssoError.value = "Social sign-in session expired. Try again."
+            }
+            return
+        }
+        val currentOrigin = serverOriginOf(loaded.serverUrl)
+        if (currentOrigin == null || currentOrigin != pending.serverOrigin) {
+            pendingSocialState = null
+            return
+        }
+        if (!errParam.isNullOrBlank()) {
+            // Do not clear pendingSocialState on an unverified error callback so a rogue app
+            // cannot abort an in-flight social login before the real code callback arrives.
+            _ssoError.value = mapSocialErrorMessage(errParam)
+            return
+        }
+        val cleanCode = code?.trim().orEmpty()
+        if (!SSO_CODE_RE.matches(cleanCode)) {
+            _ssoError.value = "Social sign-in session could not be verified. Try again."
+            return
+        }
+        _ssoError.value = null
+        _bootstrap.value = BootstrapState.Loading
+        runCatching {
+            val res = api.exchangeSocialNative(
+                SocialNativeExchangeRequest(code = cleanCode, verifier = pending.verifier),
+            )
+            if (!res.isSuccessful) {
+                error(parseErrorBody(res.errorBody()?.string(), res.code(), "Social sign-in failed"))
+            }
+            val body = res.body()
+            if (body != null && !body.ok) {
+                error(body.error?.takeIf { it.isNotBlank() } ?: "Social sign-in failed")
+            }
+            val token = body?.sessionToken
+                ?: error("Server did not return a native session token.")
+            pendingSocialState = null
+            _pendingGateSlug.value = null
+            sessionStorage.saveSessionToken(token)
+            val session = api.getSession()
+            _bootstrap.value = BootstrapState.Ready(resolveStartRoute(session, session.gate?.phoneNumber), session)
+            onWidgetSync()
+            syncWatches(session.gate?.siteName.orEmpty())
+        }.onFailure { err ->
+            val info = runCatching { api.getSession(gate = _pendingGateSlug.value) }.getOrNull()
+            _ssoError.value = err.message ?: "Social sign-in failed"
+            _bootstrap.value = BootstrapState.Ready(AppRoute.SignIn, info)
+        }
+    }
+
+    private suspend fun handleSocialCallback(uri: Uri) {
+        val parsed = parseSocialCallbackDeepLink(uri) ?: return
+        handleSocialCallbackParams(
+            code = parsed.code,
+            errParam = parsed.error,
+            linked = parsed.linked,
+        )
+    }
+
     fun clearSsoError() {
         _ssoError.value = null
     }
 
     fun clearPendingSso() {
         pendingSsoState = null
+        pendingSocialState = null
     }
 
     fun onServerUrlEdited() {
         pendingSsoState = null
+        pendingSocialState = null
         _pendingGateSlug.value = null
     }
 
@@ -467,6 +593,7 @@ class SessionBootstrapViewModel(
         sessionStorage.setServerUrl(serverUrl)
         if (serverOriginOf(sessionStorage.currentServerUrl()) != prevOrigin) {
             pendingSsoState = null
+            pendingSocialState = null
             _pendingGateSlug.value = null
         }
         if (sessionStorage.currentServerUrl().isBlank()) {
@@ -486,6 +613,7 @@ class SessionBootstrapViewModel(
         }
         if (serverOriginOf(sessionStorage.currentServerUrl()) != prevOrigin) {
             pendingSsoState = null
+            pendingSocialState = null
             _pendingGateSlug.value = null
         }
         return try {
@@ -504,6 +632,7 @@ class SessionBootstrapViewModel(
     suspend fun signInPassword(serverUrl: String, identifier: String, password: String): Result<SessionResponse> {
         sessionStorage.setServerUrl(serverUrl)
         pendingSsoState = null
+        pendingSocialState = null
         return runCatching {
             val response = api.signIn(LoginRequest(user = identifier.trim(), password = password))
             if (!response.isSuccessful) error(parseErrorBody(response.errorBody()?.string(), response.code(), "Sign-in failed"))
@@ -528,6 +657,7 @@ class SessionBootstrapViewModel(
     ): Result<SessionResponse> {
         sessionStorage.setServerUrl(serverUrl)
         pendingSsoState = null
+        pendingSocialState = null
         return try {
             val response = api.firstSetup(
                 FirstSetupRequest(
@@ -556,6 +686,7 @@ class SessionBootstrapViewModel(
     suspend fun signInPasskey(serverUrl: String, activityContext: Context): Result<SessionResponse?> {
         sessionStorage.setServerUrl(serverUrl)
         pendingSsoState = null
+        pendingSocialState = null
         return runCatching {
             val optRes = api.getPasskeySignInOptions()
             if (!optRes.isSuccessful) error(parseErrorBody(optRes.errorBody()?.string(), optRes.code(), "Passkey sign-in unavailable"))
@@ -601,6 +732,7 @@ class SessionBootstrapViewModel(
             ?: return Result.failure(IllegalArgumentException("Invalid server URL"))
         _ssoError.value = null
         pendingSsoState = null
+        pendingSocialState = null
         return runCatching {
             val res = api.startSso(SsoStartRequest(provider = providerId, native = true))
             if (!res.isSuccessful) error(parseErrorBody(res.errorBody()?.string(), res.code(), "Could not start SSO"))
@@ -614,6 +746,122 @@ class SessionBootstrapViewModel(
             )
             body.url
         }
+    }
+
+    suspend fun startSocial(
+        serverUrl: String,
+        providerId: String,
+        invite: String? = null,
+    ): Result<String> {
+        if (!invite.isNullOrBlank() && !sessionStorage.currentSessionToken().isNullOrBlank()) {
+            val bioKeyId = sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
+            runCatching { onBeforeSignOut() }
+            runCatching { api.signOut(bioKeyId) }
+            sessionStorage.clearSessionToken()
+        }
+        sessionStorage.setServerUrl(serverUrl)
+        val origin = serverOriginOf(sessionStorage.currentServerUrl())
+            ?: return Result.failure(IllegalArgumentException("Invalid server URL"))
+        _ssoError.value = null
+        pendingSsoState = null
+        pendingSocialState = null
+        return runCatching {
+            val res = api.startSocial(
+                SocialStartRequest(
+                    provider = providerId,
+                    invite = invite,
+                    native = true,
+                    gateSlug = _pendingGateSlug.value,
+                ),
+            )
+            if (!res.isSuccessful) {
+                error(parseErrorBody(res.errorBody()?.string(), res.code(), "Could not start social sign-in"))
+            }
+            val body = res.body() ?: error("Server did not return a social sign-in redirect URL")
+            val verifier = body.nativeVerifier
+                ?: error("Server did not return native social verifier. Update the server to the latest build.")
+            pendingSocialState = PendingSsoState(
+                verifier = verifier,
+                serverOrigin = origin,
+                createdAtMs = clockMs(),
+            )
+            body.url
+        }
+    }
+
+    suspend fun signInWithSocialGoogleNative(
+        serverUrl: String,
+        providerId: String,
+        activityContext: Context,
+        invite: String? = null,
+    ): Result<GoogleSsoOutcome> {
+        if (!invite.isNullOrBlank() && !sessionStorage.currentSessionToken().isNullOrBlank()) {
+            val bioKeyId = sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
+            runCatching { onBeforeSignOut() }
+            runCatching { api.signOut(bioKeyId) }
+            sessionStorage.clearSessionToken()
+        }
+        sessionStorage.setServerUrl(serverUrl)
+        _ssoError.value = null
+        pendingSsoState = null
+        pendingSocialState = null
+        return runCatching {
+            val nonceHttp = api.getSocialGoogleNonce(SocialGoogleNonceRequest(provider = providerId))
+            if (!nonceHttp.isSuccessful) {
+                if (nonceHttp.code() == 404 || nonceHttp.code() == 400) {
+                    return@runCatching GoogleSsoOutcome.FallbackToBrowser
+                }
+                error(parseErrorBody(nonceHttp.errorBody()?.string(), nonceHttp.code(), "Could not start Google Sign-In"))
+            }
+            val nonceRes = nonceHttp.body() ?: return@runCatching GoogleSsoOutcome.FallbackToBrowser
+            if (nonceRes.clientId.isBlank() || nonceRes.nonce.isBlank()) {
+                return@runCatching GoogleSsoOutcome.FallbackToBrowser
+            }
+            when (
+                val signIn = passkeyAuthenticator.signInWithGoogle(
+                    activityContext = activityContext,
+                    serverClientId = nonceRes.clientId,
+                    nonce = nonceRes.nonce,
+                    hostedDomain = null,
+                )
+            ) {
+                GoogleSignInResult.Cancelled -> GoogleSsoOutcome.Cancelled
+                is GoogleSignInResult.FallbackToBrowser,
+                is GoogleSignInResult.Error,
+                -> GoogleSsoOutcome.FallbackToBrowser
+                is GoogleSignInResult.Success -> {
+                    val loginRes = api.verifySocialGoogleIdToken(
+                        SocialGoogleIdTokenRequest(
+                            provider = providerId,
+                            idToken = signIn.idToken,
+                            nonce = nonceRes.nonce,
+                            invite = invite,
+                        ),
+                    )
+                    if (!loginRes.isSuccessful) {
+                        error(parseErrorBody(loginRes.errorBody()?.string(), loginRes.code(), "Google sign-in failed"))
+                    }
+                    val body = loginRes.body()
+                    if (body != null && !body.ok) {
+                        error(body.error?.takeIf { it.isNotBlank() } ?: "Google sign-in failed")
+                    }
+                    val token = body?.sessionToken
+                        ?: error("Server did not return a native session token.")
+                    _pendingGateSlug.value = null
+                    sessionStorage.saveSessionToken(token)
+                    val session = api.getSession()
+                    _bootstrap.value = BootstrapState.Ready(resolveStartRoute(session, session.gate?.phoneNumber), session)
+                    onWidgetSync()
+                    syncWatches(session.gate?.siteName.orEmpty())
+                    GoogleSsoOutcome.SignedIn(session)
+                }
+            }
+        }
+    }
+
+    suspend fun fetchSocialProvidersForInvite(serverUrl: String): List<PublicSocialProviderInfo> {
+        val targetUrl = "${serverUrl.trimEnd('/')}/api/session"
+        return runCatching { api.getSessionAtUrl(targetUrl).social }.getOrDefault(emptyList())
     }
 
     suspend fun signInWithGoogleNative(
@@ -697,6 +945,7 @@ class SessionBootstrapViewModel(
      */
     suspend fun acceptInvite(serverUrl: String, token: String, password: String): Result<SessionResponse> = runCatching {
         pendingSsoState = null
+        pendingSocialState = null
         if (!sessionStorage.currentSessionToken().isNullOrBlank()) {
             val bioKeyId = sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
             runCatching { onBeforeSignOut() }
@@ -946,6 +1195,8 @@ class SessionBootstrapViewModel(
 
     fun signOut() {
         pendingSsoState = null
+        pendingSocialState = null
+        socialLinkEvents?.resetReplayCache()
         _pendingGateSlug.value = null
         _pendingServerSwitch.value = null
         viewModelScope.launch {
@@ -968,6 +1219,50 @@ class SessionBootstrapViewModel(
         internal const val SSO_VERIFIER_TTL_MS = 600_000L
         private val refreshTraceCookie = AtomicInteger(1)
         private val SSO_CODE_RE = Regex("^[A-Za-z0-9_-]{8,128}$")
+        private val SOCIAL_LINKED_PROVIDER_RE = Regex("^[a-z0-9][a-z0-9_-]{0,63}$")
+        private val CONTROL_AND_WHITESPACE_RE = Regex("[\\r\\n\\u0000-\\u001F\\u007F]+")
+        private val SOCIAL_ERROR_ALLOWLIST: List<Pair<Regex, String>> = listOf(
+            Regex("already been accepted", RegexOption.IGNORE_CASE) to
+                "This invitation has already been accepted. Please sign in instead.",
+            Regex("different (?:community )?gate", RegexOption.IGNORE_CASE) to
+                "This invitation belongs to a different community gate.",
+            Regex("resident portal invitations", RegexOption.IGNORE_CASE) to
+                "Social sign-in is only available for Resident Portal invitations.",
+            Regex("invitation", RegexOption.IGNORE_CASE) to
+                "This invitation link is invalid, used, or expired. Ask your property manager to send a new one.",
+            Regex("already linked to another (?:user|account)", RegexOption.IGNORE_CASE) to
+                "This social account is already linked to another DoorKing user.",
+            Regex("also manages gates as staff|belongs to a staff|staff/admin|staff account|cannot auto-?link", RegexOption.IGNORE_CASE) to
+                "This email belongs to an account that manages gates as staff. Sign in with your password, passkey, or staff SSO and link this social login in Account Settings.",
+            Regex("not enabled for this gate", RegexOption.IGNORE_CASE) to
+                "Social sign-in is not enabled for this gate.",
+            Regex("limited to resident portal|only available for resident portal|resident portal only|resident portal access", RegexOption.IGNORE_CASE) to
+                "Social sign-in is limited to Resident Portal access. Sign in with your password, passkey, or staff SSO.",
+            Regex("no resident portal account linked", RegexOption.IGNORE_CASE) to
+                "No Resident Portal account is linked to this social login. Accept your community invitation link or sign in with your password and link it in Account Settings.",
+            Regex("sign in first to link", RegexOption.IGNORE_CASE) to
+                "Sign in first to link a social account in Account Settings.",
+            Regex("provider is not available|not available right now", RegexOption.IGNORE_CASE) to
+                "That social sign-in provider is not available right now.",
+            Regex("another browser or tab", RegexOption.IGNORE_CASE) to
+                "This sign-in was started in another browser or tab. Please try again in the same window.",
+            Regex("expired|already used", RegexOption.IGNORE_CASE) to
+                "This sign-in link has expired or was already used. Please try signing in again.",
+            Regex("didn't sign you in|authorization code|didn't say who you are|could not be verified|could not start|sign-in failed", RegexOption.IGNORE_CASE) to
+                "Social sign-in failed. Please try again.",
+        )
+
+        internal fun formatSocialProviderName(providerId: String): String = when (providerId.trim().lowercase()) {
+            "google" -> "Google"
+            "microsoft" -> "Microsoft"
+            "apple" -> "Apple"
+            "facebook" -> "Facebook"
+            "linkedin" -> "LinkedIn"
+            else -> providerId.trim().replaceFirstChar { it.uppercase() }.ifBlank { "social" }
+        }
+
+        internal fun formatSocialLinkedMessage(providerId: String): String =
+            "Linked ${formatSocialProviderName(providerId)} sign-in."
 
         internal fun defaultPasskeyLabel(): String =
             listOfNotNull(Build.MANUFACTURER?.trim(), Build.MODEL?.trim())
@@ -984,6 +1279,32 @@ class SessionBootstrapViewModel(
                 "The identity provider is temporarily unavailable. Try again."
             "provider_disabled", "sso_disabled" -> "Single sign-on is disabled on this server."
             else -> "Single sign-in failed. Please try again."
+        }
+
+        internal fun mapSocialErrorMessage(rawError: String?): String {
+            val sanitized = rawError
+                ?.replace(CONTROL_AND_WHITESPACE_RE, " ")
+                ?.trim()
+                ?.take(240)
+                .orEmpty()
+            if (sanitized.isEmpty()) return "Social sign-in failed. Please try again."
+            when (sanitized.lowercase()) {
+                "access_denied", "cancelled", "canceled" -> return "Social sign-in was cancelled."
+                "invalid_request", "invalid_state", "state_mismatch" -> return "Social sign-in session expired. Try again."
+                "unauthorized", "forbidden", "no_account", "user_not_found" ->
+                    return "No Resident Portal account matches this social sign-in."
+                "invite_invalid", "invite_expired" -> return "This invitation link is invalid or expired."
+                "server_error", "temporarily_unavailable" ->
+                    return "The sign-in provider is temporarily unavailable. Try again."
+                "provider_disabled", "social_disabled" -> return "Resident social sign-in is disabled on this server."
+            }
+            if (sanitized.contains('<') || sanitized.contains('>') || sanitized.contains("javascript:", ignoreCase = true)) {
+                return "Social sign-in failed. Please try again."
+            }
+            for ((pattern, safeMessage) in SOCIAL_ERROR_ALLOWLIST) {
+                if (pattern.containsMatchIn(sanitized)) return safeMessage.take(240)
+            }
+            return "Social sign-in failed. Please try again."
         }
 
         private fun parseErrorBody(raw: String?, code: Int, fallback: String): String {
@@ -1016,6 +1337,8 @@ class SessionBootstrapViewModel(
                     authEvents = container.authEvents,
                     passkeyAuthenticator = container.passkeyAuthenticator,
                     ssoCallbacks = container.ssoCallbacks,
+                    socialCallbacks = container.socialCallbacks,
+                    socialLinkEvents = container.socialLinkEvents,
                     inviteLinks = container.inviteLinks,
                     configureLinks = container.configureLinks,
                     onWidgetSync = { GateWidgetUpdater.enqueueSync(container.appContext) },
@@ -1192,6 +1515,10 @@ fun DoorkingNavRoot(container: AppContainer) {
                                 onRequestPasswordReset = vm::requestPasswordReset,
                                 onStartSso = vm::startSso,
                                 onSignInGoogleNative = vm::signInWithGoogleNative,
+                                onStartSocial = { url, providerId -> vm.startSocial(url, providerId) },
+                                onSignInSocialGoogleNative = { url, providerId, ctx ->
+                                    vm.signInWithSocialGoogleNative(url, providerId, ctx)
+                                },
                                 onFirstSetup = vm::completeFirstSetup,
                                 onLookupAuth = vm::lookupAuth,
                             )
@@ -1202,8 +1529,17 @@ fun DoorkingNavRoot(container: AppContainer) {
                                 serverUrl = key.serverUrl,
                                 token = key.token,
                                 signedInUser = currentSession?.takeIf { it.loggedIn }?.user,
+                                externalError = ssoError,
+                                onClearExternalError = vm::clearSsoError,
                                 onCheckInvite = vm::checkInvite,
                                 onAcceptInvite = vm::acceptInvite,
+                                onLoadSocialProviders = vm::fetchSocialProvidersForInvite,
+                                onStartSocial = { url, providerId, invite ->
+                                    vm.startSocial(url, providerId, invite = invite)
+                                },
+                                onSignInSocialGoogleNative = { url, providerId, invite, ctx ->
+                                    vm.signInWithSocialGoogleNative(url, providerId, ctx, invite = invite)
+                                },
                                 onRegisterPasskey = { ctx -> vm.registerPasskeyAfterInvite(ctx) },
                                 onEnableBiometricLock = vm::enableBiometricLock,
                                 onComplete = vm::completeInviteOnboarding,
@@ -1335,8 +1671,10 @@ private fun StandaloneUserSettingsScreen(
                 themeMode = themeMode,
                 onSelectTheme = onSelectTheme,
                 residentMode = session?.isResidentOnly == true,
+                session = session,
                 passkeyAuthenticator = container.passkeyAuthenticator,
                 sessionStorage = container.sessionStorage,
+                socialLinkEvents = container.socialLinkEvents,
                 onSwitchToStaff = null,
                 onMessage = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
                 onSignOut = onSignOut,

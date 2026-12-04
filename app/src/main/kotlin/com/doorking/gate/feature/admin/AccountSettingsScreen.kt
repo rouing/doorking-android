@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.MarkEmailRead
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material3.AlertDialog
@@ -81,6 +82,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.doorking.gate.BuildConfig
+import com.doorking.gate.SocialLinkEvent
 import com.doorking.gate.core.auth.BiometricKeyManager
 import com.doorking.gate.core.auth.BiometricUnlockManager
 import com.doorking.gate.core.auth.PasskeyAuthenticator
@@ -101,7 +103,12 @@ import com.doorking.gate.core.network.MeProfileDto
 import com.doorking.gate.core.network.PasskeyApprovalCodeReply
 import com.doorking.gate.core.network.PasskeyInfoDto
 import com.doorking.gate.core.network.PasskeyRegistrationRequest
+import com.doorking.gate.core.network.PublicSocialProviderInfo
 import com.doorking.gate.core.network.RegisterFcmRequest
+import com.doorking.gate.core.network.SessionResponse
+import com.doorking.gate.core.network.SocialAccountsResponse
+import com.doorking.gate.core.network.SocialIdentityInfo
+import com.doorking.gate.core.network.SocialLinkStartRequest
 import com.doorking.gate.core.network.SsoIdentityDto
 import com.doorking.gate.core.network.UpdateMeRequest
 import com.doorking.gate.core.network.WebPushSubDto
@@ -110,6 +117,7 @@ import com.doorking.gate.core.push.FirebaseHelper
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
+import com.doorking.gate.core.ui.components.HiddenStaffGatesBanner
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.SectionCard
@@ -126,12 +134,16 @@ import com.doorking.gate.tile.GateRelayTileManager
 import com.doorking.gate.wear.WearPhoneSyncHelper
 import com.doorking.gate.widget.GateWidgetUpdater
 import com.doorking.gate.widget.RelayWidgetPinHelper
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
@@ -152,6 +164,7 @@ private data class AccountLoadBundle(
     val webPush: List<WebPushSubDto>,
     val aiClients: List<AiClientSessionDto>,
     val ssoIdentities: List<SsoIdentityDto>,
+    val socialAccounts: SocialAccountsResponse?,
 )
 
 private suspend inline fun <T> safeAccountCall(block: () -> T): T? =
@@ -171,20 +184,33 @@ private fun parseAccountApiError(raw: String?, code: Int, fallback: String): Str
     return "$fallback (HTTP $code)"
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+internal fun requiresPasswordForSocialLink(session: SessionResponse?): Boolean {
+    if (session == null) return false
+    return session.isResidentOnly &&
+        !session.hasHiddenStaffGates &&
+        session.authClass != "social_resident" &&
+        session.hasPassword &&
+        !session.hasPasskey
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalCoroutinesApi::class)
 @Composable
 fun AccountSettingsScreen(
     api: DoorkingApi,
     themeMode: ThemeMode,
     onSelectTheme: (ThemeMode) -> Unit,
     residentMode: Boolean = false,
+    session: SessionResponse? = null,
     passkeyAuthenticator: PasskeyAuthenticator? = null,
     sessionStorage: SessionStorage? = null,
+    socialLinkEvents: SharedFlow<SocialLinkEvent>? = null,
     onSwitchToStaff: (() -> Unit)? = null,
     onProfileUpdated: (() -> Unit)? = null,
     onMessage: (String) -> Unit = {},
     onSignOut: () -> Unit,
 ) {
+    val accountSecurityLocked = session?.accountSecurityLocked == true
+    val hasHiddenStaffGates = session?.hasHiddenStaffGates == true
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
     var profile by remember { mutableStateOf<MeProfileDto?>(null) }
@@ -199,6 +225,13 @@ fun AccountSettingsScreen(
     var ssoIdentities by remember { mutableStateOf<List<SsoIdentityDto>>(emptyList()) }
     var unlinkSsoTarget by remember { mutableStateOf<SsoIdentityDto?>(null) }
     var ssoBusy by remember { mutableStateOf(false) }
+    var socialAccounts by remember { mutableStateOf<SocialAccountsResponse?>(null) }
+    var unlinkSocialTarget by remember { mutableStateOf<SocialIdentityInfo?>(null) }
+    var linkSocialPasswordTarget by remember { mutableStateOf<PublicSocialProviderInfo?>(null) }
+    var linkSocialPassword by remember { mutableStateOf("") }
+    var linkSocialPasswordError by remember { mutableStateOf<String?>(null) }
+    var socialBusy by remember { mutableStateOf(false) }
+    var socialLinkLaunched by remember { mutableStateOf(false) }
     var passkeyApproval by remember { mutableStateOf<PasskeyApprovalCodeReply?>(null) }
     var approvalBusy by remember { mutableStateOf(false) }
     var fcmBusy by remember { mutableStateOf(false) }
@@ -256,23 +289,111 @@ fun AccountSettingsScreen(
         GateRelayTileManager.syncVisibleRelays(context, visibleTiles)
     }
 
+    suspend fun refreshSocialAccounts(): SocialAccountsResponse? {
+        val fetched = safeAccountCall { api.getSocialAccounts() }
+        if (fetched != null) {
+            socialAccounts = fetched
+        }
+        return fetched
+    }
+
+    fun launchSocialLink(provider: PublicSocialProviderInfo, password: String? = null) {
+        socialBusy = true
+        error = null
+        linkSocialPasswordError = null
+        scope.launch {
+            runCatching {
+                val res = api.startSocialLink(
+                    SocialLinkStartRequest(
+                        provider = provider.id,
+                        password = password?.takeIf { it.isNotBlank() },
+                        native = true,
+                    ),
+                )
+                if (!res.isSuccessful) {
+                    val rawErr = res.errorBody()?.string()
+                    val parsedErr = rawErr?.takeIf { it.isNotBlank() }?.let {
+                        runCatching { ApiClientFactory.json.decodeFromString<ApiErrorResponse>(it) }.getOrNull()
+                    }
+                    val msg = parsedErr?.error?.takeIf { it.isNotBlank() }
+                        ?: parseAccountApiError(rawErr, res.code(), "Could not start linking ${provider.name}")
+                    if (password == null && res.code() == 403 && parsedErr?.stepUp != true &&
+                        msg.contains("password", ignoreCase = true)
+                    ) {
+                        socialBusy = false
+                        linkSocialPassword = ""
+                        linkSocialPasswordError = null
+                        linkSocialPasswordTarget = provider
+                        return@launch
+                    }
+                    error(msg)
+                }
+                res.body()?.url?.takeIf { it.isNotBlank() }
+                    ?: error("Server did not return a link URL.")
+            }
+                .onSuccess { authUrl ->
+                    socialBusy = false
+                    if (!isValidExternalBrowserUrl(authUrl)) {
+                        if (linkSocialPasswordTarget != null) {
+                            linkSocialPasswordError = "Server returned an invalid link URL."
+                        } else {
+                            error = "Server returned an invalid link URL."
+                        }
+                    } else {
+                        linkSocialPassword = ""
+                        linkSocialPasswordError = null
+                        linkSocialPasswordTarget = null
+                        socialLinkLaunched = true
+                        runCatching { launchPinnedCustomTab(context, authUrl) }
+                            .onFailure { err ->
+                                socialLinkLaunched = false
+                                error = err.message ?: "Could not open browser for ${provider.name}"
+                            }
+                    }
+                }
+                .onFailure { err ->
+                    if (err is CancellationException) throw err
+                    socialBusy = false
+                    val msg = err.message ?: "Could not link ${provider.name}"
+                    if (linkSocialPasswordTarget != null) {
+                        linkSocialPasswordError = msg
+                    } else {
+                        error = msg
+                    }
+                }
+        }
+    }
+
     suspend fun load(initial: Boolean = false) {
         if (initial) loading = true else refreshing = true
         notificationPermGranted = FirebaseHelper.hasNotificationPermission(context)
         runCatching {
             coroutineScope {
                 val meDef = async { api.getMe() }
-                val pksDef = async { safeAccountCall { api.listPasskeys().passkeys } ?: emptyList() }
-                val bioKeysDef = async { safeAccountCall { api.listBiometricKeys().keys } ?: emptyList() }
-                val fcmDef = async { safeAccountCall { api.getFcmTokens() } }
-                val webPushDef = async { safeAccountCall { api.getWebPushSubscriptions().subscriptions } ?: emptyList() }
-                val aiDef = async { safeAccountCall { api.listAiClients().clients } ?: emptyList() }
+                val pksDef = async {
+                    if (accountSecurityLocked) emptyList() else safeAccountCall { api.listPasskeys().passkeys } ?: emptyList()
+                }
+                val bioKeysDef = async {
+                    if (accountSecurityLocked) emptyList() else safeAccountCall { api.listBiometricKeys().keys } ?: emptyList()
+                }
+                val fcmDef = async {
+                    if (hasHiddenStaffGates) null else safeAccountCall { api.getFcmTokens() }
+                }
+                val webPushDef = async {
+                    if (hasHiddenStaffGates) emptyList() else safeAccountCall { api.getWebPushSubscriptions().subscriptions } ?: emptyList()
+                }
+                val aiDef = async {
+                    if (hasHiddenStaffGates) emptyList() else safeAccountCall { api.listAiClients().clients } ?: emptyList()
+                }
                 val ssoDef = async {
-                    if (residentMode) {
+                    if (residentMode || accountSecurityLocked) {
                         emptyList()
                     } else {
                         safeAccountCall { api.getSsoIdentities().identities } ?: emptyList()
                     }
+                }
+                val socialDef = async {
+                    safeAccountCall { api.getSocialAccounts() }
                 }
                 AccountLoadBundle(
                     me = meDef.await(),
@@ -282,6 +403,7 @@ fun AccountSettingsScreen(
                     webPush = webPushDef.await(),
                     aiClients = aiDef.await(),
                     ssoIdentities = ssoDef.await(),
+                    socialAccounts = socialDef.await(),
                 )
             }
         }
@@ -297,6 +419,7 @@ fun AccountSettingsScreen(
                 webPushSubs = bundle.webPush
                 aiClients = bundle.aiClients
                 ssoIdentities = bundle.ssoIdentities
+                socialAccounts = bundle.socialAccounts
                 notifyAccess = bundle.me.notifyAccess
                 alertPrefs = resolveAlertPrefs(bundle.me.alertPrefs, bundle.me.notifyAlerts)
                 profileSyncVersion++
@@ -415,6 +538,99 @@ fun AccountSettingsScreen(
     }
 
     LaunchedEffect(Unit) { load(initial = true) }
+
+    LaunchedEffect(socialLinkEvents) {
+        socialLinkEvents?.collect { event ->
+            (socialLinkEvents as? MutableSharedFlow<SocialLinkEvent>)?.resetReplayCache()
+            socialLinkLaunched = false
+            when (event) {
+                is SocialLinkEvent.Linked -> {
+                    error = null
+                    val updated = refreshSocialAccounts() ?: socialAccounts
+                    val providerName = updated?.providers
+                        ?.firstOrNull { it.id.equals(event.providerId, ignoreCase = true) }
+                        ?.name
+                        ?.takeIf { it.isNotBlank() }
+                    val msg = if (providerName != null) {
+                        "Linked $providerName sign-in."
+                    } else {
+                        event.message
+                    }
+                    onMessage(msg)
+                }
+                is SocialLinkEvent.Error -> {
+                    error = event.message
+                    refreshSocialAccounts()
+                }
+            }
+        }
+    }
+
+    LifecycleResumeEffect(socialLinkLaunched) {
+        if (socialLinkLaunched) {
+            socialLinkLaunched = false
+            scope.launch { refreshSocialAccounts() }
+        }
+        onPauseOrDispose { }
+    }
+
+    linkSocialPasswordTarget?.let { provider ->
+        AlertDialog(
+            onDismissRequest = {
+                if (!socialBusy) {
+                    linkSocialPasswordTarget = null
+                    linkSocialPassword = ""
+                    linkSocialPasswordError = null
+                }
+            },
+            title = { Text("Link ${provider.name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Enter your current password to confirm linking ${provider.name} sign-in to your account.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    PasswordOutlinedField(
+                        value = linkSocialPassword,
+                        onValueChange = {
+                            linkSocialPassword = it
+                            linkSocialPasswordError = null
+                        },
+                        label = "Current password",
+                        enabled = !socialBusy,
+                        onDone = {
+                            if (linkSocialPassword.isNotBlank() && !socialBusy) {
+                                launchSocialLink(provider, linkSocialPassword)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (linkSocialPasswordError != null) {
+                        ErrorBanner(linkSocialPasswordError!!)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !socialBusy && linkSocialPassword.isNotBlank(),
+                    onClick = { launchSocialLink(provider, linkSocialPassword) },
+                ) {
+                    Text(if (socialBusy) "Continuing…" else "Continue")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !socialBusy,
+                    onClick = {
+                        linkSocialPasswordTarget = null
+                        linkSocialPassword = ""
+                        linkSocialPasswordError = null
+                    },
+                ) { Text("Cancel") }
+            },
+        )
+    }
 
     if (showAddPasskeyDialog && passkeyAuthenticator != null) {
         AlertDialog(
@@ -581,6 +797,62 @@ fun AccountSettingsScreen(
         )
     }
 
+    if (unlinkSocialTarget != null) {
+        val target = unlinkSocialTarget!!
+        val providerLabel = target.providerName.ifBlank { target.provider }
+        AlertDialog(
+            onDismissRequest = { if (!socialBusy) unlinkSocialTarget = null },
+            title = { Text("Unlink $providerLabel?") },
+            text = {
+                Text(
+                    if (target.email.isNotBlank()) {
+                        "${target.email} will no longer sign you in to the Resident Portal."
+                    } else {
+                        "This social provider will no longer sign you in to the Resident Portal."
+                    },
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = !socialBusy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    onClick = {
+                        unlinkSocialTarget = null
+                        socialBusy = true
+                        error = null
+                        scope.launch {
+                            try {
+                                val res = api.unlinkSocialIdentity(target.provider, target.subject)
+                                if (!res.isSuccessful) {
+                                    error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Could not unlink $providerLabel"))
+                                }
+                                val updatedIds = res.body()?.identities
+                                if (updatedIds != null) {
+                                    socialAccounts = socialAccounts?.copy(identities = updatedIds)
+                                } else {
+                                    refreshSocialAccounts()
+                                }
+                                onMessage("Unlinked $providerLabel.")
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (err: Throwable) {
+                                error = err.message ?: ApiClientFactory.parseErrorMessage(err)
+                            } finally {
+                                socialBusy = false
+                            }
+                        }
+                    },
+                ) { Text("Unlink") }
+            },
+            dismissButton = {
+                TextButton(enabled = !socialBusy, onClick = { unlinkSocialTarget = null }) { Text("Cancel") }
+            },
+        )
+    }
+
     if (loading && profile == null) {
         FullScreenLoading("Loading User Settings…")
         return
@@ -600,6 +872,32 @@ fun AccountSettingsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (hasHiddenStaffGates) {
+                item(key = "hidden_staff_gates", contentType = "banner") {
+                    HiddenStaffGatesBanner(onSignOut = onSignOut)
+                }
+            }
+            if (accountSecurityLocked) {
+                item(key = "security_locked", contentType = "notice") {
+                    SectionCard(title = "Account security locked", tonal = true) {
+                        Text(
+                            text = if (hasHiddenStaffGates) {
+                                "You signed in with a Resident Portal social account. Email, password, passkeys, fingerprint step-up keys, staff SSO, push devices, alert preferences, and connected AI clients require a full sign-in with your password, passkey, or staff SSO."
+                            } else {
+                                "You signed in with a Resident Portal social account. Changing your email, password, passkeys, or fingerprint step-up keys requires signing in with your password or passkey."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedButton(
+                            onClick = onSignOut,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Sign out to use full sign-in")
+                        }
+                    }
+                }
+            }
             if (error != null) {
                 item(key = "err", contentType = "error") {
                     ErrorBanner(error!!, onRetry = { scope.launch { load(initial = false) } })
@@ -860,19 +1158,21 @@ fun AccountSettingsScreen(
                 }
             }
 
-            item(key = "email", contentType = "email") {
-                AccountEmailSection(
-                    confirmedEmail = profile?.email.orEmpty(),
-                    pendingEmail = profile?.pendingEmail.orEmpty(),
-                    syncVersion = profileSyncVersion,
-                    api = api,
-                    onError = { error = it },
-                    onMessage = onMessage,
-                    onSaved = {
-                        load()
-                        onProfileUpdated?.invoke()
-                    },
-                )
+            if (!accountSecurityLocked) {
+                item(key = "email", contentType = "email") {
+                    AccountEmailSection(
+                        confirmedEmail = profile?.email.orEmpty(),
+                        pendingEmail = profile?.pendingEmail.orEmpty(),
+                        syncVersion = profileSyncVersion,
+                        api = api,
+                        onError = { error = it },
+                        onMessage = onMessage,
+                        onSaved = {
+                            load()
+                            onProfileUpdated?.invoke()
+                        },
+                    )
+                }
             }
 
             item(key = "phone", contentType = "phone") {
@@ -923,7 +1223,7 @@ fun AccountSettingsScreen(
                         )
                         Switch(checked = notifyAccess, onCheckedChange = null)
                     }
-                    if (!residentMode) {
+                    if (!residentMode && !hasHiddenStaffGates) {
                         GateAlertPrefsSection(
                             alertPrefs = alertPrefs,
                             onChange = { categoryKey, nextPref ->
@@ -937,7 +1237,8 @@ fun AccountSettingsScreen(
                 }
             }
 
-            item(key = "push_fcm", contentType = "push_fcm") {
+            if (!hasHiddenStaffGates) {
+                item(key = "push_fcm", contentType = "push_fcm") {
                 val totalDevices = fcmTokens.size + webPushSubs.size
                 SectionCard(
                     title = "Push notifications",
@@ -1117,11 +1418,12 @@ fun AccountSettingsScreen(
                                         }
                                     },
                                 ) {
-                                    Icon(
-                                        Icons.Rounded.Delete,
-                                        contentDescription = "Remove ${sub.label}",
-                                        tint = MaterialTheme.colorScheme.error,
-                                    )
+                                        Icon(
+                                            Icons.Rounded.Delete,
+                                            contentDescription = "Remove ${sub.label}",
+                                            tint = MaterialTheme.colorScheme.error,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1203,103 +1505,105 @@ fun AccountSettingsScreen(
                 }
             }
 
-            item(key = "biometric_keys", contentType = "biometric_keys") {
-                SectionCard(
-                    title = "Fingerprint step-up keys",
-                    tonal = true,
-                    trailing = if (biometricKeys.isNotEmpty()) {
-                        { StatusPill("${biometricKeys.size}", tone = PillTone.Primary) }
-                    } else {
-                        null
-                    },
-                ) {
-                    Text(
-                        text = "Hardware-backed Android signing keys used for fingerprint step-up confirmations and passkey approvals. Revoking a key removes it from your account.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (biometricKeys.isEmpty()) {
+            if (!accountSecurityLocked) {
+                item(key = "biometric_keys", contentType = "biometric_keys") {
+                    SectionCard(
+                        title = "Fingerprint step-up keys",
+                        tonal = true,
+                        trailing = if (biometricKeys.isNotEmpty()) {
+                            { StatusPill("${biometricKeys.size}", tone = PillTone.Primary) }
+                        } else {
+                            null
+                        },
+                    ) {
                         Text(
-                            text = "No fingerprint step-up keys registered.",
+                            text = "Hardware-backed Android signing keys used for fingerprint step-up confirmations and passkey approvals. Revoking a key removes it from your account.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    } else {
-                        biometricKeys.forEach { key ->
-                            val isThisDevice = !sessionState?.biometricKeyId.isNullOrBlank() &&
-                                key.id == sessionState?.biometricKeyId
-                            val created = formatLocalDate(key.createdAt).takeIf { it.isNotBlank() }
-                            val lastUsed = formatLocalDateTime(key.lastUsedAt).takeIf { it.isNotBlank() }
-                            val keyMeta = buildList {
-                                if (created != null) add("Added $created")
-                                if (lastUsed != null) add("Last used $lastUsed")
-                            }.joinToString(" · ").ifBlank { "Registered" }
-                            BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        if (biometricKeys.isEmpty()) {
+                            Text(
+                                text = "No fingerprint step-up keys registered.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            biometricKeys.forEach { key ->
+                                val isThisDevice = !sessionState?.biometricKeyId.isNullOrBlank() &&
+                                    key.id == sessionState?.biometricKeyId
+                                val created = formatLocalDate(key.createdAt).takeIf { it.isNotBlank() }
+                                val lastUsed = formatLocalDateTime(key.lastUsedAt).takeIf { it.isNotBlank() }
+                                val keyMeta = buildList {
+                                    if (created != null) add("Added $created")
+                                    if (lastUsed != null) add("Last used $lastUsed")
+                                }.joinToString(" · ").ifBlank { "Registered" }
+                                BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
                                         ) {
-                                            Text(
-                                                text = key.label.ifBlank { "Android device" },
-                                                style = MaterialTheme.typography.titleSmall,
-                                            )
-                                            if (isThisDevice) {
-                                                StatusPill("This device", tone = PillTone.Primary)
-                                            }
-                                        }
-                                        Text(
-                                            text = keyMeta,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    OutlinedButton(
-                                        enabled = biometricKeyBusyId == null,
-                                        colors = ButtonDefaults.outlinedButtonColors(
-                                            contentColor = MaterialTheme.colorScheme.error,
-                                        ),
-                                        onClick = {
-                                            biometricKeyBusyId = key.id
-                                            error = null
-                                            scope.launch {
-                                                runCatching {
-                                                    val res = api.deleteBiometricKey(key.id)
-                                                    if (!res.isSuccessful) {
-                                                        error(
-                                                            parseAccountApiError(
-                                                                res.errorBody()?.string(),
-                                                                res.code(),
-                                                                "Could not revoke biometric key",
-                                                            ),
-                                                        )
-                                                    }
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = key.label.ifBlank { "Android device" },
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                )
+                                                if (isThisDevice) {
+                                                    StatusPill("This device", tone = PillTone.Primary)
                                                 }
-                                                    .onSuccess {
-                                                        biometricKeys = biometricKeys.filterNot { it.id == key.id }
-                                                        if (sessionStorage != null && key.id == sessionStorage.state.value.biometricKeyId) {
-                                                            BiometricKeyManager.deleteLocalKey()
-                                                            sessionStorage.setBiometricKeyId(null)
-                                                        }
-                                                        biometricKeyBusyId = null
-                                                        onMessage("Revoked ${key.label.ifBlank { "fingerprint key" }}.")
-                                                    }
-                                                    .onFailure { err ->
-                                                        if (err is CancellationException) throw err
-                                                        biometricKeyBusyId = null
-                                                        error = err.message ?: "Could not revoke biometric key"
-                                                    }
                                             }
-                                        },
-                                    ) { Text("Revoke") }
+                                            Text(
+                                                text = keyMeta,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            enabled = biometricKeyBusyId == null,
+                                            colors = ButtonDefaults.outlinedButtonColors(
+                                                contentColor = MaterialTheme.colorScheme.error,
+                                            ),
+                                            onClick = {
+                                                biometricKeyBusyId = key.id
+                                                error = null
+                                                scope.launch {
+                                                    runCatching {
+                                                        val res = api.deleteBiometricKey(key.id)
+                                                        if (!res.isSuccessful) {
+                                                            error(
+                                                                parseAccountApiError(
+                                                                    res.errorBody()?.string(),
+                                                                    res.code(),
+                                                                    "Could not revoke biometric key",
+                                                                ),
+                                                            )
+                                                        }
+                                                    }
+                                                        .onSuccess {
+                                                            biometricKeys = biometricKeys.filterNot { it.id == key.id }
+                                                            if (sessionStorage != null && key.id == sessionStorage.state.value.biometricKeyId) {
+                                                                BiometricKeyManager.deleteLocalKey()
+                                                                sessionStorage.setBiometricKeyId(null)
+                                                            }
+                                                            biometricKeyBusyId = null
+                                                            onMessage("Revoked ${key.label.ifBlank { "fingerprint key" }}.")
+                                                        }
+                                                        .onFailure { err ->
+                                                            if (err is CancellationException) throw err
+                                                            biometricKeyBusyId = null
+                                                            error = err.message ?: "Could not revoke biometric key"
+                                                        }
+                                                }
+                                            },
+                                        ) { Text("Revoke") }
+                                    }
                                 }
                             }
                         }
@@ -1307,7 +1611,8 @@ fun AccountSettingsScreen(
                 }
             }
 
-            item(key = "ai_clients", contentType = "ai_clients") {
+            if (!hasHiddenStaffGates) {
+                item(key = "ai_clients", contentType = "ai_clients") {
                 SectionCard(
                     title = "Connected AI Clients",
                     tonal = true,
@@ -1395,8 +1700,130 @@ fun AccountSettingsScreen(
                     }
                 }
             }
+            }
 
-            if (!residentMode) {
+            val socialState = socialAccounts
+            if (
+                socialState != null &&
+                (socialState.enabled || socialState.identities.isNotEmpty() || !socialState.lockReason.isNullOrBlank())
+            ) {
+                item(key = "social_accounts", contentType = "social_accounts") {
+                    SectionCard(
+                        title = "Social Sign-In (Resident Portal)",
+                        tonal = true,
+                        trailing = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                if (socialState.identities.isNotEmpty()) {
+                                    StatusPill("${socialState.identities.size}", tone = PillTone.Primary)
+                                }
+                                IconButton(
+                                    enabled = !socialBusy,
+                                    onClick = { scope.launch { refreshSocialAccounts() } },
+                                ) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = "Refresh social accounts")
+                                }
+                            }
+                        },
+                    ) {
+                        Text(
+                            text = "Linked social providers for signing in to the Resident Portal.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (socialState.identities.isEmpty()) {
+                            Text(
+                                text = "No social sign-in providers are linked to this account.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            socialState.identities.forEach { identity ->
+                                val providerLabel = identity.providerName.ifBlank { identity.provider }
+                                val linkedText = formatLocalDate(identity.linkedAt).takeIf { it.isNotBlank() }
+                                val lastUsedText = formatLocalDateTime(identity.lastUsedAt).takeIf { it.isNotBlank() }
+                                val meta = buildList {
+                                    if (linkedText != null) add("Linked $linkedText")
+                                    if (lastUsedText != null) add("Last used $lastUsedText")
+                                }.joinToString(" · ")
+                                BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(
+                                                text = providerLabel,
+                                                style = MaterialTheme.typography.titleSmall,
+                                            )
+                                            if (identity.email.isNotBlank()) {
+                                                Text(
+                                                    text = identity.email,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                )
+                                            }
+                                            if (meta.isNotBlank()) {
+                                                Text(
+                                                    text = meta,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                        OutlinedButton(
+                                            enabled = !socialBusy,
+                                            colors = ButtonDefaults.outlinedButtonColors(
+                                                contentColor = MaterialTheme.colorScheme.error,
+                                            ),
+                                            onClick = { unlinkSocialTarget = identity },
+                                        ) {
+                                            Text("Unlink")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        val lockReason = socialState.lockReason
+                        if (socialState.canLink && socialState.providers.isNotEmpty()) {
+                            HorizontalDivider()
+                            socialState.providers.forEach { provider ->
+                                FilledTonalButton(
+                                    enabled = !socialBusy,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = {
+                                        if (requiresPasswordForSocialLink(session)) {
+                                            linkSocialPassword = ""
+                                            linkSocialPasswordError = null
+                                            linkSocialPasswordTarget = provider
+                                        } else {
+                                            launchSocialLink(provider)
+                                        }
+                                    },
+                                ) {
+                                    Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                                    Text("Link ${provider.name}")
+                                }
+                            }
+                        } else if (!socialState.canLink && !lockReason.isNullOrBlank()) {
+                            Text(
+                                text = lockReason,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (!residentMode && !accountSecurityLocked) {
                 item(key = "sso_identities", contentType = "sso_identities") {
                     SectionCard(
                         title = "Single Sign-On (SSO)",
@@ -1472,7 +1899,8 @@ fun AccountSettingsScreen(
                 }
             }
 
-            item(key = "passkeys", contentType = "passkeys") {
+            if (!accountSecurityLocked) {
+                item(key = "passkeys", contentType = "passkeys") {
                 SectionCard(
                     title = "Passkeys",
                     tonal = true,
@@ -1576,13 +2004,16 @@ fun AccountSettingsScreen(
                     }
                 }
             }
+            }
 
-            item(key = "password", contentType = "password") {
-                AccountPasswordSection(
-                    api = api,
-                    onError = { error = it },
-                    onMessage = onMessage,
-                )
+            if (!accountSecurityLocked) {
+                item(key = "password", contentType = "password") {
+                    AccountPasswordSection(
+                        api = api,
+                        onError = { error = it },
+                        onMessage = onMessage,
+                    )
+                }
             }
 
             item(key = "privacy", contentType = "privacy") {

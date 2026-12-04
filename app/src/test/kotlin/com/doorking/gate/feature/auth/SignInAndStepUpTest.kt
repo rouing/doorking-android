@@ -9,6 +9,7 @@ import com.doorking.gate.core.auth.isGenuineUserCancellation
 import com.doorking.gate.core.media.PdfShareHelper
 import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.AuthLookupResponse
+import com.doorking.gate.core.network.SessionResponse
 import com.doorking.gate.core.network.SsoProviderInfo
 import com.doorking.gate.core.push.FirebaseHelper
 import com.doorking.gate.core.ui.components.BrandSurface
@@ -18,6 +19,8 @@ import com.doorking.gate.core.ui.components.resolveBrandingImageUrl
 import com.doorking.gate.core.ui.components.resolveDirectSignInContext
 import com.doorking.gate.core.ui.components.shouldShowGateName
 import com.doorking.gate.fakes.FakeSessionStorage
+import com.doorking.gate.feature.admin.requiresPasswordForSocialLink
+import com.doorking.gate.navigation.SessionBootstrapViewModel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -660,5 +663,175 @@ class SignInAndStepUpTest {
                 mergedProviders = listOf(okta),
             ),
         )
+    }
+
+    @Test
+    fun parseSocialCallbackDeepLinkHandlesCodeLinkedErrorAndMalformedUrls() {
+        val validCode = parseSocialCallbackDeepLink(
+            rawScheme = "doorking",
+            rawHost = "social",
+            rawPath = "/callback",
+            rawCode = "abcDEF_1234-5678",
+            rawError = null,
+        )
+        assertEquals(ParsedSocialCallback(code = "abcDEF_1234-5678", error = null, linked = null), validCode)
+
+        val validLinked = parseSocialCallbackDeepLink(
+            rawScheme = "doorking",
+            rawHost = "social",
+            rawPath = "/callback",
+            rawCode = null,
+            rawError = null,
+            rawLinked = "google",
+        )
+        assertEquals(ParsedSocialCallback(code = null, error = null, linked = "google"), validLinked)
+
+        val validLinkedUpper = parseSocialCallbackDeepLink(
+            rawScheme = "doorking",
+            rawHost = "social",
+            rawPath = "/callback",
+            rawCode = null,
+            rawError = null,
+            rawLinked = "  Microsoft  ",
+        )
+        assertEquals(ParsedSocialCallback(code = null, error = null, linked = "microsoft"), validLinkedUpper)
+
+        val validError = parseSocialCallbackDeepLink(
+            rawScheme = "doorking",
+            rawHost = "social",
+            rawPath = "/callback",
+            rawCode = null,
+            rawError = "access_denied",
+        )
+        assertEquals(ParsedSocialCallback(code = null, error = "access_denied", linked = null), validError)
+
+        // Wrong scheme, host, or path must be rejected.
+        assertNull(parseSocialCallbackDeepLink("https", "social", "/callback", "abcDEF_1234-5678", null))
+        assertNull(parseSocialCallbackDeepLink("doorking", "sso", "/callback", "abcDEF_1234-5678", null))
+        assertNull(parseSocialCallbackDeepLink("doorking", "social", "/other", "abcDEF_1234-5678", null))
+        // Empty params or malformed code/linked must be rejected.
+        assertNull(parseSocialCallbackDeepLink("doorking", "social", "/callback", null, null))
+        assertNull(parseSocialCallbackDeepLink("doorking", "social", "/callback", "   ", "  "))
+        assertNull(parseSocialCallbackDeepLink("doorking", "social", "/callback", "short", null))
+        assertNull(parseSocialCallbackDeepLink("doorking", "social", "/callback", "bad code with spaces!", null))
+        assertNull(parseSocialCallbackDeepLink("doorking", "social", "/callback", null, null, "bad<script>"))
+        assertNull(parseSocialCallbackDeepLink("doorking", "social", "/callback", null, null, "has spaces"))
+    }
+
+    @Test
+    fun mapSocialErrorMessagePreservesActionableRefusalsAndSanitizesJunk() {
+        assertEquals("Social sign-in was cancelled.", SessionBootstrapViewModel.mapSocialErrorMessage("access_denied"))
+        assertEquals(
+            "This email belongs to an account that manages gates as staff. Sign in with your password, passkey, or staff SSO and link this social login in Account Settings.",
+            SessionBootstrapViewModel.mapSocialErrorMessage("This email belongs to an account that also manages gates as staff."),
+        )
+        assertEquals(
+            "Social sign-in is limited to Resident Portal access. Sign in with your password, passkey, or staff SSO.",
+            SessionBootstrapViewModel.mapSocialErrorMessage("Social sign-in is only available for Resident Portal accounts."),
+        )
+        assertEquals(
+            "Social sign-in is not enabled for this gate.",
+            SessionBootstrapViewModel.mapSocialErrorMessage("Social sign-in is not enabled for this gate."),
+        )
+        assertEquals(
+            "This invitation link is invalid, used, or expired. Ask your property manager to send a new one.",
+            SessionBootstrapViewModel.mapSocialErrorMessage("This invitation link is invalid, used, or expired. Ask the gate admin to send a new one."),
+        )
+        assertEquals(
+            "This invitation belongs to a different community gate.",
+            SessionBootstrapViewModel.mapSocialErrorMessage("This invitation belongs to a different community gate."),
+        )
+        assertEquals(
+            "This social account is already linked to another DoorKing user.",
+            SessionBootstrapViewModel.mapSocialErrorMessage("This Google account is already linked to another user."),
+        )
+        assertEquals(
+            "This sign-in link has expired or was already used. Please try signing in again.",
+            SessionBootstrapViewModel.mapSocialErrorMessage("This sign-in has expired or was already used. Try again."),
+        )
+        assertEquals(
+            "No Resident Portal account is linked to this social login. Accept your community invitation link or sign in with your password and link it in Account Settings.",
+            SessionBootstrapViewModel.mapSocialErrorMessage("No Resident Portal account linked to this social sign-in."),
+        )
+
+        // Unknown junk, multiline control chars, and XSS attempts must fall back cleanly and remain single-line <= 240 chars.
+        val xssFallback = SessionBootstrapViewModel.mapSocialErrorMessage("<script>alert('expired')</script>")
+        assertEquals("Social sign-in failed. Please try again.", xssFallback)
+        assertFalse(xssFallback.contains('\n'))
+        assertTrue(xssFallback.length <= 240)
+
+        assertEquals(
+            "Social sign-in failed. Please try again.",
+            SessionBootstrapViewModel.mapSocialErrorMessage("javascript:alert(1) already linked to another user"),
+        )
+        assertEquals(
+            "Social sign-in failed. Please try again.",
+            SessionBootstrapViewModel.mapSocialErrorMessage("totally unknown backend gibberish " + "x".repeat(400)),
+        )
+    }
+
+    @Test
+    fun requiresPasswordForSocialLinkTargetsPurePasswordOnlyResidents() {
+        assertTrue(
+            requiresPasswordForSocialLink(
+                SessionResponse(
+                    loggedIn = true,
+                    isResidentOnly = true,
+                    hasHiddenStaffGates = false,
+                    authClass = "full",
+                    hasPassword = true,
+                    hasPasskey = false,
+                ),
+            ),
+        )
+        assertFalse(
+            requiresPasswordForSocialLink(
+                SessionResponse(
+                    loggedIn = true,
+                    isResidentOnly = true,
+                    hasHiddenStaffGates = false,
+                    authClass = "social_resident",
+                    hasPassword = true,
+                    hasPasskey = false,
+                ),
+            ),
+        )
+        assertFalse(
+            requiresPasswordForSocialLink(
+                SessionResponse(
+                    loggedIn = true,
+                    isResidentOnly = true,
+                    hasHiddenStaffGates = false,
+                    authClass = "full",
+                    hasPassword = true,
+                    hasPasskey = true,
+                ),
+            ),
+        )
+        assertFalse(
+            requiresPasswordForSocialLink(
+                SessionResponse(
+                    loggedIn = true,
+                    isResidentOnly = true,
+                    hasHiddenStaffGates = false,
+                    authClass = "full",
+                    hasPassword = false,
+                    hasPasskey = false,
+                ),
+            ),
+        )
+        assertFalse(
+            requiresPasswordForSocialLink(
+                SessionResponse(
+                    loggedIn = true,
+                    isResidentOnly = false,
+                    hasHiddenStaffGates = false,
+                    authClass = "full",
+                    hasPassword = true,
+                    hasPasskey = false,
+                ),
+            ),
+        )
+        assertFalse(requiresPasswordForSocialLink(null))
     }
 }

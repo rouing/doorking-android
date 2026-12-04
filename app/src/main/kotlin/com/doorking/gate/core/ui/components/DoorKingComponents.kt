@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
@@ -403,6 +404,50 @@ fun ErrorBanner(
                 TextButton(onClick = onRetry) {
                     Text("Retry", color = MaterialTheme.colorScheme.onErrorContainer)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun HiddenStaffGatesBanner(
+    onSignOut: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = MaterialTheme.shapes.medium,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Info,
+                    contentDescription = "Notice",
+                )
+                Text(
+                    text = "Resident-only session",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+            }
+            Text(
+                text = "You signed in with a social account, so your staff and admin gates are hidden in this session. Sign out and sign in with your password, passkey, or staff SSO to manage them.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            TextButton(
+                onClick = onSignOut,
+                modifier = Modifier.align(Alignment.End),
+            ) {
+                Text("Sign out", color = MaterialTheme.colorScheme.onSecondaryContainer)
             }
         }
     }

@@ -50,6 +50,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import com.doorking.gate.core.media.MediaItemEntry
 import com.doorking.gate.core.media.MediaViewerDialog
 import com.doorking.gate.core.ui.components.AccessCredentialsSection
+import com.doorking.gate.core.ui.components.HiddenStaffGatesBanner
 import com.doorking.gate.feature.admin.AccountSettingsScreen
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -294,6 +295,8 @@ fun ResidentPortalScreen(
             when (tab) {
                 PortalTab.Gate -> PortalGateTab(
                     state = state,
+                    hasHiddenStaffGates = session?.hasHiddenStaffGates == true,
+                    onSignOut = onSignOut,
                     onSelectUnit = vm::selectUnit,
                     onBuzz = vm::buzz,
                     onReroll = vm::rerollCode,
@@ -335,8 +338,10 @@ fun ResidentPortalScreen(
                     themeMode = themeMode,
                     onSelectTheme = onSelectTheme,
                     residentMode = true,
+                    session = session,
                     passkeyAuthenticator = container.passkeyAuthenticator,
                     sessionStorage = container.sessionStorage,
+                    socialLinkEvents = container.socialLinkEvents,
                     onSwitchToStaff = onSwitchToStaff,
                     onProfileUpdated = { vm.loadAll(initial = false) },
                     onMessage = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
@@ -351,6 +356,8 @@ fun ResidentPortalScreen(
 @Composable
 internal fun PortalGateTab(
     state: ResidentPortalUiState,
+    hasHiddenStaffGates: Boolean = false,
+    onSignOut: () -> Unit = {},
     onSelectUnit: (String) -> Unit,
     onBuzz: (Int, String) -> Unit,
     onReroll: () -> Unit,
@@ -383,6 +390,11 @@ internal fun PortalGateTab(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (hasHiddenStaffGates) {
+            item(key = "hidden_staff_gates", contentType = "banner") {
+                HiddenStaffGatesBanner(onSignOut = onSignOut)
+            }
+        }
         if (state.error != null) {
             item(key = "error", contentType = "error") { ErrorBanner(state.error) }
         }

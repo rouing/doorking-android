@@ -165,6 +165,22 @@
 -if interface com.doorking.gate.core.network.DoorkingApi { *** startSso(...); }
 -keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.SsoStartResponse
 
+-if interface com.doorking.gate.core.network.DoorkingApi { *** startSocial(...); }
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.SocialStartResponse
+-if interface com.doorking.gate.core.network.DoorkingApi { *** startSocialLink(...); }
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.SocialStartResponse
+
+-if interface com.doorking.gate.core.network.DoorkingApi { *** exchangeSocialNative(...); }
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.SocialNativeExchangeResponse
+-if interface com.doorking.gate.core.network.DoorkingApi { *** verifySocialGoogleIdToken(...); }
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.SocialNativeExchangeResponse
+
+-if interface com.doorking.gate.core.network.DoorkingApi { *** getSocialGoogleNonce(...); }
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.SocialGoogleNonceResponse
+
+-if interface com.doorking.gate.core.network.DoorkingApi { *** unlinkSocialIdentity(...); }
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.SocialUnlinkResponse
+
 -if interface com.doorking.gate.core.network.DoorkingApi { *** confirmStepUp*(...); }
 -keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.StepUpResponse
 

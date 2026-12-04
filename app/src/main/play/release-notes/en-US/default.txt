@@ -1,4 +1,4 @@
-• Larger, crisper wide banners on Gate Picker cards (44 × 240 dp) with clean pill wrapping for phone number and role badges.
-• Gate Branding v2: upload separate Icon and wide Banner logos with Light and Dark variants, plus a dual-theme live preview in System Settings.
-• "Logo replaces gate name" mode displays your scaled wide banner in app headers and the Gate Picker while hiding duplicate gate name text.
-• Smart sign-in links for verified custom domains.
+• Resident Social Login: sign in or accept resident invites with Google, Microsoft, Apple, Facebook, or LinkedIn.
+• Link or unlink social accounts in Account Settings, with security settings protected during social sessions.
+• Per-gate "Allow resident social sign-in" toggle in System Settings.
+• Larger wide banners on Gate Picker cards (44 × 240 dp) with clean pill wrapping for phone number and role badges.

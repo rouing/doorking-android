@@ -763,4 +763,108 @@ class ApiModelsTest {
         assertEquals(bannerDark, portal.effectiveBannerDarkUrl)
         assertEquals("replace_name", portal.effectiveLogoMode)
     }
+
+    @Test
+    fun decodesSocialSessionInvitePrefsAndAccountsPayloads() {
+        val sessionRaw = """
+            {
+              "loggedIn": true,
+              "user": "res_204",
+              "isResidentOnly": true,
+              "authClass": "social_resident",
+              "accountSecurityLocked": true,
+              "hasHiddenStaffGates": true,
+              "social": [
+                { "id": "google", "kind": "google", "name": "Google", "googleClientId": "123.apps.googleusercontent.com" },
+                { "id": "microsoft", "kind": "microsoft", "name": "Microsoft" },
+                { "id": "apple", "kind": "apple", "name": "Apple" },
+                { "id": "facebook", "kind": "facebook", "name": "Facebook" },
+                { "id": "linkedin", "kind": "linkedin", "name": "LinkedIn" }
+              ]
+            }
+        """.trimIndent()
+        val session = json.decodeFromString<SessionResponse>(sessionRaw)
+        assertEquals("social_resident", session.authClass)
+        assertTrue(session.accountSecurityLocked)
+        assertTrue(session.hasHiddenStaffGates)
+        assertEquals(5, session.social.size)
+        assertEquals("google", session.social[0].kind)
+        assertEquals("123.apps.googleusercontent.com", session.social[0].googleClientId)
+        assertNull(session.social[1].googleClientId)
+
+        val defaultSession = json.decodeFromString<SessionResponse>("""{"loggedIn":false}""")
+        assertEquals("full", defaultSession.authClass)
+        assertFalse(defaultSession.accountSecurityLocked)
+        assertFalse(defaultSession.hasHiddenStaffGates)
+        assertTrue(defaultSession.social.isEmpty())
+
+        val inviteWithSocial = json.decodeFromString<InviteCheckResponse>(
+            """{"username":"res_204","isResident":true,"allowSocialLogin":true}""",
+        )
+        assertTrue(inviteWithSocial.allowSocialLogin)
+        val inviteDefault = json.decodeFromString<InviteCheckResponse>(
+            """{"username":"staff_1","isResident":false}""",
+        )
+        assertFalse(inviteDefault.allowSocialLogin)
+
+        val prefsDisabled = json.decodeFromString<ResidentPortalPrefs>(
+            """{"enabled":true,"allowSocialLogin":false}""",
+        )
+        assertFalse(prefsDisabled.allowSocialLogin)
+        val prefsDefault = json.decodeFromString<ResidentPortalPrefs>("""{"enabled":true}""")
+        assertTrue(prefsDefault.allowSocialLogin)
+
+        val accountsRaw = """
+            {
+              "enabled": true,
+              "providers": [{ "id": "google", "kind": "google", "name": "Google" }],
+              "identities": [
+                {
+                  "provider": "google",
+                  "providerKind": "google",
+                  "providerName": "Google",
+                  "subject": "sub-123",
+                  "email": "resident@gmail.com",
+                  "linkedAt": "2026-12-01T10:00:00Z",
+                  "lastUsedAt": "2026-12-04T09:00:00Z"
+                }
+              ],
+              "canLink": false,
+              "lockReason": "Sign in with your password or passkey to link social accounts."
+            }
+        """.trimIndent()
+        val accounts = json.decodeFromString<SocialAccountsResponse>(accountsRaw)
+        assertTrue(accounts.enabled)
+        assertEquals(1, accounts.providers.size)
+        assertEquals(1, accounts.identities.size)
+        assertEquals("sub-123", accounts.identities[0].subject)
+        assertEquals("resident@gmail.com", accounts.identities[0].email)
+        assertFalse(accounts.canLink)
+        assertNotNull(accounts.lockReason)
+
+        val startJson = json.encodeToString(
+            SocialStartRequest.serializer(),
+            SocialStartRequest(provider = "apple", invite = "inv_123", native = true, gateSlug = "oakridge"),
+        )
+        assertTrue(startJson.contains("\"provider\":\"apple\""))
+        assertTrue(startJson.contains("\"invite\":\"inv_123\""))
+        assertTrue(startJson.contains("\"gateSlug\":\"oakridge\""))
+
+        val linkStartDefault = SocialLinkStartRequest(provider = "google")
+        assertTrue(linkStartDefault.native)
+        val linkStartJson = json.encodeToString(
+            SocialLinkStartRequest.serializer(),
+            SocialLinkStartRequest(provider = "google", password = "my-password", native = true),
+        )
+        assertTrue(linkStartJson.contains("\"provider\":\"google\""))
+        assertTrue(linkStartJson.contains("\"password\":\"my-password\""))
+        assertTrue(linkStartJson.contains("\"native\":true"))
+
+        val exchangeReply = json.decodeFromString<SocialNativeExchangeResponse>(
+            """{"ok":true,"sessionToken":"dks_tok","authClass":"social_resident"}""",
+        )
+        assertTrue(exchangeReply.ok)
+        assertEquals("dks_tok", exchangeReply.sessionToken)
+        assertEquals("social_resident", exchangeReply.authClass)
+    }
 }

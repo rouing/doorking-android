@@ -662,8 +662,10 @@ fun StaffGateShell(
                         api = container.api,
                         themeMode = themeMode,
                         onSelectTheme = onSelectTheme,
+                        session = session,
                         passkeyAuthenticator = container.passkeyAuthenticator,
                         sessionStorage = container.sessionStorage,
+                        socialLinkEvents = container.socialLinkEvents,
                         onMessage = ::showMessage,
                         onSignOut = onSignOut,
                     )

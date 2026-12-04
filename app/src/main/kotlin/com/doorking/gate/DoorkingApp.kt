@@ -42,6 +42,12 @@ import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import java.util.concurrent.atomic.AtomicBoolean
 
+/** Events emitted when an authenticated `doorking://social/callback` deep link finishes or fails. */
+sealed interface SocialLinkEvent {
+    data class Linked(val providerId: String, val message: String) : SocialLinkEvent
+    data class Error(val message: String) : SocialLinkEvent
+}
+
 /**
  * Lightweight, test-friendly application container holding singletons shared across UI, Coil, and background workers.
  */
@@ -73,6 +79,8 @@ class AppContainer(
     )
     val authEvents = AuthEventBus()
     val ssoCallbacks = MutableSharedFlow<Uri>(replay = 1, extraBufferCapacity = 2)
+    val socialCallbacks = MutableSharedFlow<Uri>(replay = 1, extraBufferCapacity = 2)
+    val socialLinkEvents = MutableSharedFlow<SocialLinkEvent>(replay = 1, extraBufferCapacity = 4)
     val inviteLinks = MutableSharedFlow<Uri>(replay = 1, extraBufferCapacity = 2)
     val configureLinks = MutableSharedFlow<Uri>(replay = 1, extraBufferCapacity = 2)
     val passkeyApprovalRequests = MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 4)

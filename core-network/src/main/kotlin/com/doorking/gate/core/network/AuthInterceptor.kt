@@ -264,6 +264,10 @@ class DoorkingAuthInterceptor(
             "/api/sso/native-exchange",
             "/api/sso/google-nonce",
             "/api/sso/google-id-token",
+            "/api/social/start",
+            "/api/social/native-exchange",
+            "/api/social/google-nonce",
+            "/api/social/google-id-token",
             "/api/passkey/options",
             "/api/passkey/session",
         )
@@ -279,6 +283,8 @@ class DoorkingAuthInterceptor(
             "/api/passkey/session",
             "/api/sso/native-exchange",
             "/api/sso/google-id-token",
+            "/api/social/native-exchange",
+            "/api/social/google-id-token",
             "/api/setup",
             "/api/invite",
         )
@@ -304,6 +310,7 @@ class DoorkingAuthInterceptor(
                     p.startsWith("/api/me") ||
                     p.startsWith("/api/passkey") ||
                     p.startsWith("/api/sso") ||
+                    p.startsWith("/api/social") ||
                     p.startsWith("/api/invite") ||
                     p.startsWith("/api/password-reset") ||
                     p.startsWith("/api/setup") ||

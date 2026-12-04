@@ -481,6 +481,9 @@ class MainActivity : FragmentActivity() {
             if (!current.loaded || current.sessionToken.isNullOrBlank()) {
                 app.container.ssoCallbacks.tryEmit(uri)
             }
+        } else if (uri.scheme == "doorking" && uri.host == "social" && uri.path == "/callback") {
+            runCatching { intent.data = null }
+            app.container.socialCallbacks.tryEmit(uri)
         } else if (uri.scheme == "doorking" && uri.host == "invite") {
             runCatching { intent.data = null }
             val path = uri.path.orEmpty()

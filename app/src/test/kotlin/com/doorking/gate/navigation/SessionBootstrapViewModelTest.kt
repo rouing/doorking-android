@@ -2,6 +2,7 @@ package com.doorking.gate.navigation
 
 import android.content.Context
 import android.content.ContextWrapper
+import com.doorking.gate.SocialLinkEvent
 import com.doorking.gate.core.auth.GoogleSignInResult
 import com.doorking.gate.core.auth.PasskeyAuthenticator
 import com.doorking.gate.core.auth.PasskeyResult
@@ -16,6 +17,7 @@ import com.doorking.gate.feature.auth.ParsedConfigureLink
 import com.doorking.gate.feature.auth.ParsedInviteLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -1506,6 +1508,309 @@ class SessionBootstrapViewModelTest {
             server.enqueue(MockResponse().setResponseCode(500).setBody("""{"error":"boom"}"""))
             assertNull(vm.lookupAuth(baseUrl, "error@corp.example"))
             server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun socialStartAndNativeExchangeSignsInAndStoresToken() = runTest(testDispatcher) {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val baseUrl = server.url("/").toString().trimEnd('/')
+            val storage = FakeSessionStorage(initialServerUrl = baseUrl)
+            val events = AuthEventBus()
+            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$baseUrl/")
+            val socialToken = "dks_${"c".repeat(64)}"
+
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":false,"social":[{"id":"microsoft","kind":"microsoft","name":"Microsoft"}]}"""),
+            )
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"url":"https://login.microsoftonline.com/authorize?state=1","nativeVerifier":"social-verifier-123"}"""),
+            )
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"ok":true,"sessionToken":"$socialToken","authClass":"social_resident"}"""),
+            )
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody(
+                        """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"authClass":"social_resident","accountSecurityLocked":true,"hasHiddenStaffGates":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident"}}""",
+                    ),
+            )
+
+            var widgetSynced = 0
+            val vm = SessionBootstrapViewModel(
+                sessionStorage = storage,
+                api = api,
+                authEvents = events,
+                passkeyAuthenticator = noopPasskey,
+                onWidgetSync = { widgetSynced++ },
+            )
+            awaitBootstrap(vm) { it is BootstrapState.Ready }
+            server.takeRequest()
+
+            val startRes = vm.startSocial(baseUrl, "microsoft")
+            assertTrue(startRes.isSuccess)
+            assertEquals("https://login.microsoftonline.com/authorize?state=1", startRes.getOrNull())
+            val startReq = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals("POST", startReq?.method)
+            assertEquals("/api/social/start", startReq?.path)
+            val startBody = startReq?.body?.readUtf8().orEmpty()
+            assertTrue(startBody.contains("\"provider\":\"microsoft\""))
+            assertTrue(startBody.contains("\"native\":true"))
+
+            // Error callback surfaces mapped error without clearing pending social verifier.
+            vm.handleSocialCallbackParams(code = null, errParam = "access_denied")
+            assertEquals("Social sign-in was cancelled.", vm.ssoError.value)
+
+            // Valid code callback completes native exchange with X-Client-Auth: bearer header.
+            vm.handleSocialCallbackParams(code = "socialCode_12345678", errParam = null)
+            val exchangeReq = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals("POST", exchangeReq?.method)
+            assertEquals("/api/social/native-exchange", exchangeReq?.path)
+            assertEquals("bearer", exchangeReq?.getHeader("X-Client-Auth"))
+            val exchangeBody = exchangeReq?.body?.readUtf8().orEmpty()
+            assertTrue(exchangeBody.contains("\"code\":\"socialCode_12345678\""))
+            assertTrue(exchangeBody.contains("\"verifier\":\"social-verifier-123\""))
+
+            val sessionReq = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals("/api/session", sessionReq?.path)
+
+            assertEquals(socialToken, storage.currentSessionToken())
+            assertNull(vm.ssoError.value)
+            val ready = vm.bootstrap.value as BootstrapState.Ready
+            assertEquals(AppRoute.ResidentPortal("2145550100"), ready.startRoute)
+            assertEquals("social_resident", ready.session?.authClass)
+            assertTrue(ready.session?.hasHiddenStaffGates == true)
+            assertTrue(ready.session?.accountSecurityLocked == true)
+            assertEquals(1, widgetSynced)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun socialGoogleNativeSignInCallsNonceAndIdTokenWithoutHostedDomain() = runTest(testDispatcher) {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val baseUrl = server.url("/").toString().trimEnd('/')
+            val storage = FakeSessionStorage(initialServerUrl = baseUrl)
+            val events = AuthEventBus()
+            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$baseUrl/")
+            val socialToken = "dks_${"d".repeat(64)}"
+
+            var capturedClientId: String? = null
+            var capturedNonce: String? = null
+            var capturedHostedDomain: String? = "SENTINEL"
+            val fakeGoogleAuth = object : PasskeyAuthenticator {
+                override suspend fun authenticate(activityContext: Context, requestJson: String): PasskeyResult =
+                    PasskeyResult.Cancelled
+
+                override suspend fun signInWithGoogle(
+                    activityContext: Context,
+                    serverClientId: String,
+                    nonce: String,
+                    hostedDomain: String?,
+                ): GoogleSignInResult {
+                    capturedClientId = serverClientId
+                    capturedNonce = nonce
+                    capturedHostedDomain = hostedDomain
+                    return GoogleSignInResult.Success("fake-google-id-token")
+                }
+            }
+
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":false}"""),
+            )
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"nonce":"nonce-xyz-999","provider":"google","clientId":"google-web-client-id"}"""),
+            )
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"ok":true,"sessionToken":"$socialToken","authClass":"social_resident"}"""),
+            )
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody(
+                        """{"loggedIn":true,"user":"res_301","isResidentOnly":true,"authClass":"social_resident","gate":{"phoneNumber":"2145550100","role":"resident"}}""",
+                    ),
+            )
+
+            val vm = SessionBootstrapViewModel(storage, api, events, fakeGoogleAuth)
+            awaitBootstrap(vm) { it is BootstrapState.Ready }
+            server.takeRequest()
+
+            val res = vm.signInWithSocialGoogleNative(
+                serverUrl = baseUrl,
+                providerId = "google",
+                activityContext = ContextWrapper(null),
+                invite = "invite_tok_12345678",
+            )
+            assertTrue(res.isSuccess)
+            val outcome = res.getOrNull()
+            assertTrue(outcome is GoogleSsoOutcome.SignedIn)
+            assertEquals("google-web-client-id", capturedClientId)
+            assertEquals("nonce-xyz-999", capturedNonce)
+            assertNull(capturedHostedDomain)
+
+            val nonceReq = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals("/api/social/google-nonce", nonceReq?.path)
+            assertTrue(nonceReq?.body?.readUtf8().orEmpty().contains("\"provider\":\"google\""))
+
+            val verifyReq = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertEquals("/api/social/google-id-token", verifyReq?.path)
+            assertEquals("bearer", verifyReq?.getHeader("X-Client-Auth"))
+            val verifyBody = verifyReq?.body?.readUtf8().orEmpty()
+            assertTrue(verifyBody.contains("\"provider\":\"google\""))
+            assertTrue(verifyBody.contains("\"idToken\":\"fake-google-id-token\""))
+            assertTrue(verifyBody.contains("\"nonce\":\"nonce-xyz-999\""))
+            assertTrue(verifyBody.contains("\"invite\":\"invite_tok_12345678\""))
+
+            assertEquals(socialToken, storage.currentSessionToken())
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun socialGoogleNativeFallsBackToBrowserOnCredentialManagerFailureOr404() = runTest(testDispatcher) {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val baseUrl = server.url("/").toString().trimEnd('/')
+            val storage = FakeSessionStorage(initialServerUrl = baseUrl)
+            val events = AuthEventBus()
+            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$baseUrl/")
+
+            val failingGoogleAuth = object : PasskeyAuthenticator {
+                override suspend fun authenticate(activityContext: Context, requestJson: String): PasskeyResult =
+                    PasskeyResult.Cancelled
+
+                override suspend fun signInWithGoogle(
+                    activityContext: Context,
+                    serverClientId: String,
+                    nonce: String,
+                    hostedDomain: String?,
+                ): GoogleSignInResult = GoogleSignInResult.FallbackToBrowser("No credential available")
+            }
+
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":false}"""),
+            )
+            server.enqueue(MockResponse().setResponseCode(404).setBody("""{"error":"not found"}"""))
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"nonce":"n1","provider":"google","clientId":"cid-1"}"""),
+            )
+
+            val vm = SessionBootstrapViewModel(storage, api, events, failingGoogleAuth)
+            awaitBootstrap(vm) { it is BootstrapState.Ready }
+            server.takeRequest()
+
+            val res404 = vm.signInWithSocialGoogleNative(baseUrl, "google", ContextWrapper(null))
+            assertEquals(GoogleSsoOutcome.FallbackToBrowser, res404.getOrNull())
+
+            val resCmFail = vm.signInWithSocialGoogleNative(baseUrl, "google", ContextWrapper(null))
+            assertEquals(GoogleSsoOutcome.FallbackToBrowser, resCmFail.getOrNull())
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun authenticatedSocialCallbackEmitsSocialLinkEventsForLinkedAndError() = runTest(testDispatcher) {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val baseUrl = server.url("/").toString().trimEnd('/')
+            val sessionToken = "dks_${"e".repeat(64)}"
+            val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = sessionToken)
+            val events = AuthEventBus()
+            val socialLinkEvents = MutableSharedFlow<SocialLinkEvent>(replay = 1, extraBufferCapacity = 4)
+            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$baseUrl/")
+
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody(
+                        """{"loggedIn":true,"user":"res_204","isResidentOnly":true,"authClass":"full","gate":{"phoneNumber":"2145550100","role":"resident"}}""",
+                    ),
+            )
+
+            val vm = SessionBootstrapViewModel(
+                sessionStorage = storage,
+                api = api,
+                authEvents = events,
+                passkeyAuthenticator = noopPasskey,
+                socialLinkEvents = socialLinkEvents,
+            )
+            awaitBootstrap(vm) { it is BootstrapState.Ready }
+            server.takeRequest()
+
+            val received = mutableListOf<SocialLinkEvent>()
+            val collector = launch { socialLinkEvents.collect { received.add(it) } }
+            advanceUntilIdle()
+
+            // Linked callback emits Linked event with formatted provider name.
+            vm.handleSocialCallbackParams(code = null, errParam = null, linked = "google")
+            advanceUntilIdle()
+            assertEquals(
+                listOf(SocialLinkEvent.Linked(providerId = "google", message = "Linked Google sign-in.")),
+                received,
+            )
+
+            // Actionable error callback while signed in emits mapped Error event.
+            vm.handleSocialCallbackParams(
+                code = null,
+                errParam = "This Google account is already linked to another user.",
+                linked = null,
+            )
+            advanceUntilIdle()
+            assertEquals(
+                SocialLinkEvent.Error("This social account is already linked to another DoorKing user."),
+                received.last(),
+            )
+
+            // XSS/unknown junk error falls back cleanly.
+            vm.handleSocialCallbackParams(
+                code = null,
+                errParam = "<script>alert(1)</script>",
+                linked = null,
+            )
+            advanceUntilIdle()
+            assertEquals(
+                SocialLinkEvent.Error("Social sign-in failed. Please try again."),
+                received.last(),
+            )
+
+            // Unsolicited sign-in code callback while signed in is ignored without emitting or calling native-exchange.
+            val countBeforeCode = received.size
+            val reqCountBeforeCode = server.requestCount
+            vm.handleSocialCallbackParams(code = "socialCode_12345678", errParam = null, linked = null)
+            advanceUntilIdle()
+            assertEquals(countBeforeCode, received.size)
+            assertEquals(reqCountBeforeCode, server.requestCount)
+
+            collector.cancel()
         } finally {
             server.shutdown()
         }

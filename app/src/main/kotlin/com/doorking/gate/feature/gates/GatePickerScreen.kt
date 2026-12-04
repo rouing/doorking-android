@@ -89,6 +89,7 @@ import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
 import com.doorking.gate.core.ui.components.GateBrandTitle
+import com.doorking.gate.core.ui.components.HiddenStaffGatesBanner
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.SectionCard
@@ -137,7 +138,7 @@ fun GatePickerScreen(
         }
     }
 
-    val canAddGate = session?.isResidentOnly != true
+    val canAddGate = session?.isResidentOnly != true && session?.authClass != "social_resident"
 
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
@@ -286,6 +287,11 @@ fun GatePickerScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 88.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                if (session?.hasHiddenStaffGates == true) {
+                    item(key = "hidden_staff_gates", contentType = "banner") {
+                        HiddenStaffGatesBanner(onSignOut = onSignOut)
+                    }
+                }
                 if (state.error != null) {
                     item(key = "error", contentType = "error") { ErrorBanner(state.error!!, onRetry = { vm.loadGates(initial = false) }) }
                 }

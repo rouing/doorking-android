@@ -24,6 +24,9 @@ interface DoorkingApi {
     @GET("api/session")
     suspend fun getSession(@Query("gate") gate: String? = null): SessionResponse
 
+    @GET
+    suspend fun getSessionAtUrl(@Url url: String): SessionResponse
+
     @POST("api/auth/lookup")
     suspend fun lookupAuth(@Body body: AuthLookupRequest): Response<AuthLookupResponse>
 
@@ -80,6 +83,20 @@ interface DoorkingApi {
         @Path("provider") provider: String,
         @Path("subject") subject: String,
     ): SsoIdentitiesReply
+
+    // --- Social Login (Resident Portal) Linked Identities ---
+
+    @GET("api/me/social")
+    suspend fun getSocialAccounts(): SocialAccountsResponse
+
+    @POST("api/me/social/start")
+    suspend fun startSocialLink(@Body body: SocialLinkStartRequest): Response<SocialStartResponse>
+
+    @DELETE("api/me/social/{provider}/{subject}")
+    suspend fun unlinkSocialIdentity(
+        @Path("provider") provider: String,
+        @Path("subject") subject: String,
+    ): Response<SocialUnlinkResponse>
 
     // --- Push-Notification Passkey Approval ---
 
@@ -180,6 +197,20 @@ interface DoorkingApi {
 
     @POST("api/sso/google-id-token")
     suspend fun signInWithGoogleIdToken(@Body body: GoogleIdTokenRequest): Response<LoginResponse>
+
+    // --- Social Login (Resident Portal) ---
+
+    @POST("api/social/start")
+    suspend fun startSocial(@Body body: SocialStartRequest): Response<SocialStartResponse>
+
+    @POST("api/social/native-exchange")
+    suspend fun exchangeSocialNative(@Body body: SocialNativeExchangeRequest): Response<SocialNativeExchangeResponse>
+
+    @POST("api/social/google-nonce")
+    suspend fun getSocialGoogleNonce(@Body body: SocialGoogleNonceRequest): Response<SocialGoogleNonceResponse>
+
+    @POST("api/social/google-id-token")
+    suspend fun verifySocialGoogleIdToken(@Body body: SocialGoogleIdTokenRequest): Response<SocialNativeExchangeResponse>
 
     // --- Gates ---
 

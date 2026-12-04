@@ -52,6 +52,25 @@ data class SsoProviderInfo(
 typealias SsoProviderDto = SsoProviderInfo
 
 @Serializable
+data class PublicSocialProviderInfo(
+    val id: String,
+    val kind: String,
+    val name: String,
+    val googleClientId: String? = null,
+)
+
+@Serializable
+data class SocialIdentityInfo(
+    val provider: String,
+    val providerKind: String? = null,
+    val providerName: String = "",
+    val subject: String,
+    val email: String = "",
+    val linkedAt: String = "",
+    val lastUsedAt: String? = null,
+)
+
+@Serializable
 data class GateBrandingDto(
     val siteName: String = "",
     val logoUrl: String? = null,
@@ -147,6 +166,10 @@ data class SessionResponse(
     val emailEnabled: Boolean = false,
     val mustChangePassword: Boolean = false,
     val sso: List<SsoProviderInfo> = emptyList(),
+    val social: List<PublicSocialProviderInfo> = emptyList(),
+    val authClass: String = "full",
+    val accountSecurityLocked: Boolean = false,
+    val hasHiddenStaffGates: Boolean = false,
     val hasPassword: Boolean = true,
     val passwordAllowed: Boolean = true,
     val hasPasskey: Boolean = false,
@@ -199,6 +222,7 @@ data class InviteCheckResponse(
     val username: String,
     val email: String = "",
     val isResident: Boolean = false,
+    val allowSocialLogin: Boolean = false,
 )
 
 @Serializable
@@ -239,6 +263,75 @@ data class SsoStartResponse(
 data class NativeSsoExchangeRequest(
     val code: String,
     val verifier: String,
+)
+
+@Serializable
+data class SocialStartRequest(
+    val provider: String,
+    val invite: String? = null,
+    val native: Boolean = true,
+    val gateSlug: String? = null,
+)
+
+@Serializable
+data class SocialStartResponse(
+    val url: String,
+    val nativeVerifier: String? = null,
+)
+
+@Serializable
+data class SocialNativeExchangeRequest(
+    val code: String,
+    val verifier: String,
+)
+
+@Serializable
+data class SocialNativeExchangeResponse(
+    val ok: Boolean = false,
+    val sessionToken: String? = null,
+    val authClass: String? = null,
+    val error: String? = null,
+)
+
+@Serializable
+data class SocialGoogleNonceRequest(
+    val provider: String,
+)
+
+@Serializable
+data class SocialGoogleNonceResponse(
+    val nonce: String,
+    val provider: String = "",
+    val clientId: String = "",
+)
+
+@Serializable
+data class SocialGoogleIdTokenRequest(
+    val provider: String,
+    val idToken: String,
+    val nonce: String,
+    val invite: String? = null,
+)
+
+@Serializable
+data class SocialAccountsResponse(
+    val enabled: Boolean = false,
+    val providers: List<PublicSocialProviderInfo> = emptyList(),
+    val identities: List<SocialIdentityInfo> = emptyList(),
+    val canLink: Boolean = false,
+    val lockReason: String? = null,
+)
+
+@Serializable
+data class SocialLinkStartRequest(
+    val provider: String,
+    val password: String? = null,
+    val native: Boolean = true,
+)
+
+@Serializable
+data class SocialUnlinkResponse(
+    val identities: List<SocialIdentityInfo> = emptyList(),
 )
 
 @Serializable
@@ -653,7 +746,10 @@ data class ResidentPortalPrefsDto(
     val showSnapshots: Boolean = true,
     val allowRequests: Boolean = true,
     val requirePasskeyForBuzz: Boolean = false,
+    val allowSocialLogin: Boolean = true,
 )
+
+typealias ResidentPortalPrefs = ResidentPortalPrefsDto
 
 @Serializable
 data class GateTrackerDto(

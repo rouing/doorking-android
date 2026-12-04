@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import com.doorking.gate.BuildConfig
 import com.doorking.gate.core.auth.normalizeServerUrl
 import com.doorking.gate.core.network.AuthLookupResponse
+import com.doorking.gate.core.network.PublicSocialProviderInfo
 import com.doorking.gate.core.network.SessionResponse
 import com.doorking.gate.core.network.SsoProviderInfo
 import com.doorking.gate.core.ui.components.BrandSurface
@@ -195,6 +196,12 @@ fun SignInScreen(
     onSignInGoogleNative: suspend (serverUrl: String, providerId: String, activityContext: Context) -> Result<GoogleSsoOutcome> = { _, _, _ ->
         Result.success(GoogleSsoOutcome.FallbackToBrowser)
     },
+    onStartSocial: suspend (serverUrl: String, providerId: String) -> Result<String> = { _, _ ->
+        Result.failure(UnsupportedOperationException("Social sign-in is unavailable"))
+    },
+    onSignInSocialGoogleNative: suspend (serverUrl: String, providerId: String, activityContext: Context) -> Result<GoogleSsoOutcome> = { _, _, _ ->
+        Result.success(GoogleSsoOutcome.FallbackToBrowser)
+    },
     onFirstSetup: suspend (
         serverUrl: String,
         setupCode: String,
@@ -256,6 +263,7 @@ fun SignInScreen(
             discoveredProviders = lookedUpAuth?.providers.orEmpty(),
         )
     }
+    val socialProviders = serverInfo?.social.orEmpty()
     val ssoRequiredMode = isSsoRequiredSignIn(lookedUpAuth, mergedSsoProviders)
 
     val submitFirstSetup: () -> Unit = {
@@ -347,6 +355,53 @@ fun SignInScreen(
                             }
                     } else {
                         launchBrowserSso(provider)
+                    }
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    }
+
+    suspend fun launchBrowserSocial(provider: PublicSocialProviderInfo) {
+        onStartSocial(serverUrl, provider.id)
+            .onSuccess { authUrl ->
+                if (!isValidExternalBrowserUrl(authUrl)) {
+                    error = "Server returned an invalid sign-in URL."
+                } else {
+                    runCatching {
+                        launchPinnedCustomTab(context, authUrl)
+                    }.onFailure { err ->
+                        error = err.message ?: "Could not open browser for ${provider.name}"
+                    }
+                }
+            }
+            .onFailure { err ->
+                error = err.message ?: "Social sign-in failed"
+            }
+    }
+
+    val triggerSocial: (PublicSocialProviderInfo) -> Unit = { provider ->
+        if (!busy && serverUrl.isNotBlank()) {
+            busy = true
+            error = null
+            onClearExternalError()
+            scope.launch {
+                try {
+                    if (provider.kind.equals("google", ignoreCase = true) && !provider.googleClientId.isNullOrBlank()) {
+                        onSignInSocialGoogleNative(serverUrl, provider.id, context)
+                            .onSuccess { outcome ->
+                                when (outcome) {
+                                    is GoogleSsoOutcome.SignedIn -> Unit
+                                    GoogleSsoOutcome.Cancelled -> Unit
+                                    GoogleSsoOutcome.FallbackToBrowser -> launchBrowserSocial(provider)
+                                }
+                            }
+                            .onFailure { err ->
+                                error = err.message ?: "Google sign-in failed"
+                            }
+                    } else {
+                        launchBrowserSocial(provider)
                     }
                 } finally {
                     busy = false
@@ -695,6 +750,30 @@ fun SignInScreen(
                                         Text("Sign in with ${provider.name}")
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+
+                AnimatedVisibility(visible = !ssoRequiredMode && socialProviders.isNotEmpty()) {
+                    SectionCard(
+                        title = "Resident Portal Sign-In",
+                        tonal = true,
+                    ) {
+                        Text(
+                            text = "For residents only — staff & admins should sign in above",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        socialProviders.forEach { provider ->
+                            OutlinedButton(
+                                enabled = !busy && serverUrl.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { triggerSocial(provider) },
+                            ) {
+                                Icon(Icons.Rounded.OpenInBrowser, contentDescription = null)
+                                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                                Text("Continue with ${provider.name}")
                             }
                         }
                     }

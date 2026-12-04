@@ -1499,6 +1499,7 @@ fun SystemSettingsScreen(
                         val activeBuzzRelays = (portalCfg?.buzzRelays ?: DEFAULT_BUZZ_RELAYS).ifEmpty { DEFAULT_BUZZ_RELAYS }
                         val autoSendReroll = portalCfg?.autoSendReroll == true
                         val autoSendVisibility = portalCfg?.autoSendVisibility == true
+                        val allowSocialLogin = portalCfg?.allowSocialLogin != false
 
                         fun savePortalPatch(
                             nextEnabled: Boolean = portalEnabled,
@@ -1506,6 +1507,7 @@ fun SystemSettingsScreen(
                             nextBuzzRelays: List<Int> = activeBuzzRelays,
                             nextAutoSendReroll: Boolean = autoSendReroll,
                             nextAutoSendVisibility: Boolean = autoSendVisibility,
+                            nextAllowSocialLogin: Boolean = allowSocialLogin,
                         ) {
                             scope.launch {
                                 val body = buildJsonObject {
@@ -1525,6 +1527,7 @@ fun SystemSettingsScreen(
                                             put("showSnapshots", JsonPrimitive(portalCfg?.showSnapshots == true))
                                             put("allowRequests", JsonPrimitive(portalCfg?.allowRequests != false))
                                             put("requirePasskeyForBuzz", JsonPrimitive(portalCfg?.requirePasskeyForBuzz == true))
+                                            put("allowSocialLogin", JsonPrimitive(nextAllowSocialLogin))
                                         },
                                     )
                                 }
@@ -1608,6 +1611,21 @@ fun SystemSettingsScreen(
                                 Switch(
                                     checked = autoSendVisibility,
                                     onCheckedChange = { savePortalPatch(nextAutoSendVisibility = it) },
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Allow resident social sign-in",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Switch(
+                                    checked = allowSocialLogin,
+                                    onCheckedChange = { savePortalPatch(nextAllowSocialLogin = it) },
                                 )
                             }
                         }
