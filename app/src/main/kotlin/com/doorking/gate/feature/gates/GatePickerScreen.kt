@@ -67,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -82,6 +83,7 @@ import com.doorking.gate.core.network.GateConfigDto
 import com.doorking.gate.core.network.GateInfoDto
 import com.doorking.gate.core.network.JobDto
 import com.doorking.gate.core.network.SessionResponse
+import com.doorking.gate.core.ui.components.BrandSurface
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
@@ -91,6 +93,7 @@ import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.SectionCard
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.rememberExpandedModalSheetState
+import com.doorking.gate.core.ui.components.resolveBrandAsset
 import com.doorking.gate.core.ui.components.resolveBrandingImageUrl
 import com.doorking.gate.feature.auth.isValidExternalBrowserUrl
 import com.doorking.gate.feature.auth.launchPinnedCustomTab
@@ -394,8 +397,23 @@ private fun GateRowCard(
         "resident" -> "Resident" to PillTone.Success
         else -> "Read only" to PillTone.Neutral
     }
-    val hasBrandLogo = remember(serverUrl, gate.logoUrl) {
-        resolveBrandingImageUrl(serverUrl, gate.logoUrl) != null
+    val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val hasBrandLogo = remember(
+        serverUrl,
+        isDarkSurface,
+        gate.logoUrl,
+        gate.logoDarkUrl,
+        gate.bannerUrl,
+        gate.bannerDarkUrl,
+    ) {
+        resolveBrandAsset(
+            surface = BrandSurface.COMPACT,
+            isDark = isDarkSurface,
+            logoUrl = resolveBrandingImageUrl(serverUrl, gate.logoUrl),
+            logoDarkUrl = resolveBrandingImageUrl(serverUrl, gate.logoDarkUrl),
+            bannerUrl = resolveBrandingImageUrl(serverUrl, gate.bannerUrl),
+            bannerDarkUrl = resolveBrandingImageUrl(serverUrl, gate.bannerDarkUrl),
+        ).url != null
     }
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -445,7 +463,11 @@ private fun GateRowCard(
                             siteName = gate.siteName.ifBlank { gate.phoneNumber },
                             serverUrl = serverUrl,
                             logoUrl = gate.logoUrl,
+                            logoDarkUrl = gate.logoDarkUrl,
+                            bannerUrl = gate.bannerUrl,
+                            bannerDarkUrl = gate.bannerDarkUrl,
                             logoMode = gate.logoMode,
+                            surface = BrandSurface.COMPACT,
                             maxHeight = 28.dp,
                             maxWidth = 140.dp,
                             textStyle = MaterialTheme.typography.titleMedium,

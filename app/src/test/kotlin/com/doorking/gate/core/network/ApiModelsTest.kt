@@ -659,4 +659,108 @@ class ApiModelsTest {
         val encodedVerify = json.encodeToString(GateDomainVerifyReply.serializer(), verifyFail)
         assertEquals(verifyFail, json.decodeFromString(GateDomainVerifyReply.serializer(), encodedVerify))
     }
+
+    @Test
+    fun decodesGateBrandingV2ModelsAndBackwardsCompatibleDefaults() {
+        val icon = "/api/branding/11111111111111111111111111111111"
+        val iconDark = "/api/branding/22222222222222222222222222222222"
+        val banner = "/api/branding/33333333333333333333333333333333"
+        val bannerDark = "/api/branding/44444444444444444444444444444444"
+
+        val sessionRaw = """
+            {
+              "loggedIn": true,
+              "user": "admin",
+              "hubOrigin": "https://hub.example.com",
+              "verifiedGateCount": 2,
+              "branding": {
+                "siteName": "Oak Ridge",
+                "logoUrl": "$icon",
+                "logoDarkUrl": "$iconDark",
+                "bannerUrl": "$banner",
+                "bannerDarkUrl": "$bannerDark",
+                "logoMode": "replace_name",
+                "slug": "oak-ridge"
+              },
+              "gate": {
+                "phoneNumber": "2145550100",
+                "siteName": "Oak Ridge",
+                "role": "admin",
+                "logoUrl": "$icon",
+                "logoDarkUrl": "$iconDark",
+                "bannerUrl": "$banner",
+                "bannerDarkUrl": "$bannerDark",
+                "logoMode": "replace_name",
+                "logoSlug": "oak-ridge",
+                "customDomain": "gate.oakridge.example"
+              }
+            }
+        """.trimIndent()
+        val session = json.decodeFromString<SessionResponse>(sessionRaw)
+        assertEquals("https://hub.example.com", session.hubOrigin)
+        assertEquals(2, session.verifiedGateCount)
+        assertEquals(iconDark, session.branding?.logoDarkUrl)
+        assertEquals(banner, session.branding?.bannerUrl)
+        assertEquals(bannerDark, session.branding?.bannerDarkUrl)
+        assertEquals(iconDark, session.gate?.logoDarkUrl)
+        assertEquals(banner, session.gate?.bannerUrl)
+        assertEquals(bannerDark, session.gate?.bannerDarkUrl)
+        assertEquals("gate.oakridge.example", session.gate?.customDomain)
+
+        val domainReply = json.decodeFromString<GateDomainReply>(
+            """{"enabled":true,"hubOrigin":"https://hub.example.com","verifiedGateCount":3}""",
+        )
+        assertEquals("https://hub.example.com", domainReply.hubOrigin)
+        assertEquals(3, domainReply.verifiedGateCount)
+
+        // Banner-only GateBrandingDto (null logoUrl) deserializes cleanly
+        val bannerOnly = json.decodeFromString<GateBrandingDto>(
+            """{"siteName":"Oak Ridge","logoUrl":null,"bannerUrl":"$banner","logoMode":"with_name"}""",
+        )
+        assertNull(bannerOnly.logoUrl)
+        assertEquals(banner, bannerOnly.bannerUrl)
+        assertNull(bannerOnly.bannerDarkUrl)
+
+        val logoReply = json.decodeFromString<LogoActionResponse>(
+            """{"ok":true,"logoUrl":"$icon","logoDarkUrl":"$iconDark","bannerUrl":"$banner","bannerDarkUrl":null,"logoMode":"with_name","logoSlug":"oak-ridge"}""",
+        )
+        assertTrue(logoReply.ok)
+        assertEquals(icon, logoReply.logoUrl)
+        assertEquals(iconDark, logoReply.logoDarkUrl)
+        assertEquals(banner, logoReply.bannerUrl)
+        assertNull(logoReply.bannerDarkUrl)
+
+        val uploadDefaultSlot = json.encodeToString(
+            LogoUploadRequest.serializer(),
+            LogoUploadRequest(data = "abc", contentType = "image/png"),
+        )
+        assertTrue(uploadDefaultSlot.contains("\"data\":\"abc\""))
+        val uploadBannerDark = json.encodeToString(
+            LogoUploadRequest.serializer(),
+            LogoUploadRequest(data = "abc", contentType = "image/png", slot = "banner_dark"),
+        )
+        assertTrue(uploadBannerDark.contains("\"slot\":\"banner_dark\""))
+
+        // PortalMeReply effective helpers work for banner-only and dark variants
+        val portal = json.decodeFromString<PortalMeReply>(
+            """
+            {
+              "gate": {
+                "phoneNumber": "2145550100",
+                "siteName": "Oak Ridge",
+                "bannerUrl": "$banner",
+                "bannerDarkUrl": "$bannerDark",
+                "logoMode": "replace_name"
+              },
+              "unit": { "directoryCode": "101", "name": "Smith" },
+              "portal": { "enabled": true },
+              "reroll": { "usedToday": 0, "maxPerDay": 1, "remainingToday": 1 }
+            }
+            """.trimIndent(),
+        )
+        assertNull(portal.effectiveLogoUrl)
+        assertEquals(banner, portal.effectiveBannerUrl)
+        assertEquals(bannerDark, portal.effectiveBannerDarkUrl)
+        assertEquals("replace_name", portal.effectiveLogoMode)
+    }
 }

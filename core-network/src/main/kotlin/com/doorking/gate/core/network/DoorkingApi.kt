@@ -578,7 +578,10 @@ interface DoorkingApi {
     ): Response<LogoActionResponse>
 
     @DELETE("api/gates/{phone}/logo")
-    suspend fun deleteGateLogo(@Path("phone") phone: String): Response<OkResponse>
+    suspend fun deleteGateLogo(
+        @Path("phone") phone: String,
+        @Query("slot") slot: String? = null,
+    ): Response<LogoActionResponse>
 
     @GET("api/gates/{phone}/domain")
     suspend fun getGateDomain(@Path("phone") phone: String): Response<GateDomainReply>

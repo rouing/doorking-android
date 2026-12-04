@@ -11,7 +11,11 @@ import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.AuthLookupResponse
 import com.doorking.gate.core.network.SsoProviderInfo
 import com.doorking.gate.core.push.FirebaseHelper
+import com.doorking.gate.core.ui.components.BrandSurface
+import com.doorking.gate.core.ui.components.ResolvedBrandAsset
+import com.doorking.gate.core.ui.components.resolveBrandAsset
 import com.doorking.gate.core.ui.components.resolveBrandingImageUrl
+import com.doorking.gate.core.ui.components.resolveDirectSignInContext
 import com.doorking.gate.fakes.FakeSessionStorage
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
@@ -328,6 +332,178 @@ class SignInAndStepUpTest {
         assertNull(resolveBrandingImageUrl("https://gate.example.com", "/api/branding/${"z".repeat(32)}"))
         assertNull(resolveBrandingImageUrl("https://gate.example.com", "/api/branding/${"a".repeat(33)}"))
         assertNull(resolveBrandingImageUrl("https://gate.example.com", "/other/$validToken"))
+    }
+
+    @Test
+    fun resolveBrandAssetSelectsOptimalSlotAcrossHeroCompactLightAndDark() {
+        val icon = "https://hub.example.com/api/branding/11111111111111111111111111111111"
+        val iconDark = "https://hub.example.com/api/branding/22222222222222222222222222222222"
+        val banner = "https://hub.example.com/api/branding/33333333333333333333333333333333"
+        val bannerDark = "https://hub.example.com/api/branding/44444444444444444444444444444444"
+
+        // HERO + Light: banner -> icon -> bannerDark -> iconDark
+        assertEquals(
+            ResolvedBrandAsset(banner, isBanner = true),
+            resolveBrandAsset(BrandSurface.HERO, isDark = false, icon, iconDark, banner, bannerDark),
+        )
+        assertEquals(
+            ResolvedBrandAsset(icon, isBanner = false),
+            resolveBrandAsset(BrandSurface.HERO, isDark = false, icon, iconDark, null, bannerDark),
+        )
+        assertEquals(
+            ResolvedBrandAsset(bannerDark, isBanner = true),
+            resolveBrandAsset(BrandSurface.HERO, isDark = false, null, iconDark, null, bannerDark),
+        )
+        assertEquals(
+            ResolvedBrandAsset(iconDark, isBanner = false),
+            resolveBrandAsset(BrandSurface.HERO, isDark = false, null, iconDark, null, null),
+        )
+
+        // HERO + Dark: bannerDark -> banner -> iconDark -> icon
+        assertEquals(
+            ResolvedBrandAsset(bannerDark, isBanner = true),
+            resolveBrandAsset(BrandSurface.HERO, isDark = true, icon, iconDark, banner, bannerDark),
+        )
+        assertEquals(
+            ResolvedBrandAsset(banner, isBanner = true),
+            resolveBrandAsset(BrandSurface.HERO, isDark = true, icon, iconDark, banner, null),
+        )
+        assertEquals(
+            ResolvedBrandAsset(iconDark, isBanner = false),
+            resolveBrandAsset(BrandSurface.HERO, isDark = true, icon, iconDark, null, null),
+        )
+        assertEquals(
+            ResolvedBrandAsset(icon, isBanner = false),
+            resolveBrandAsset(BrandSurface.HERO, isDark = true, icon, null, null, null),
+        )
+
+        // COMPACT + Light: icon -> banner (scaled fallback) -> iconDark -> bannerDark
+        assertEquals(
+            ResolvedBrandAsset(icon, isBanner = false),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, icon, iconDark, banner, bannerDark),
+        )
+        assertEquals(
+            ResolvedBrandAsset(banner, isBanner = true),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, null, iconDark, banner, bannerDark),
+        )
+        assertEquals(
+            ResolvedBrandAsset(iconDark, isBanner = false),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, null, iconDark, null, bannerDark),
+        )
+        assertEquals(
+            ResolvedBrandAsset(bannerDark, isBanner = true),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, null, null, null, bannerDark),
+        )
+
+        // COMPACT + Dark: iconDark -> icon -> bannerDark -> banner (scaled fallback)
+        assertEquals(
+            ResolvedBrandAsset(iconDark, isBanner = false),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, icon, iconDark, banner, bannerDark),
+        )
+        assertEquals(
+            ResolvedBrandAsset(icon, isBanner = false),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, icon, null, banner, bannerDark),
+        )
+        assertEquals(
+            ResolvedBrandAsset(bannerDark, isBanner = true),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, null, null, banner, bannerDark),
+        )
+        assertEquals(
+            ResolvedBrandAsset(banner, isBanner = true),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, null, null, banner, null),
+        )
+
+        // Empty/blank inputs return null
+        assertEquals(
+            ResolvedBrandAsset(null, isBanner = false),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, " ", "", null, "   "),
+        )
+    }
+
+    @Test
+    fun resolveDirectSignInContextHandlesCustomDomainAndHubOriginVisibility() {
+        // Custom domain + single verified gate hides hub slug completely
+        val singleGate = resolveDirectSignInContext(
+            customDomain = "gate.oakridge.example",
+            hubOrigin = "https://hub.example.com/",
+            fallbackServerUrl = "https://gate.oakridge.example",
+            verifiedGateCount = 1,
+            slug = "oak-ridge",
+        )
+        assertTrue(singleGate.hideHubSlug)
+        assertEquals("https://gate.oakridge.example", singleGate.customDomainWebUrl)
+        assertEquals("https://gate.oakridge.example/open-app", singleGate.customDomainOpenAppUrl)
+        assertEquals("https://hub.example.com", singleGate.hubBaseOrigin)
+        assertNull(singleGate.hubSlugWebUrl)
+        assertNull(singleGate.hubSlugOpenAppUrl)
+
+        // Custom domain + multiple gates shows hub slug anchored strictly to hubOrigin (never custom domain)
+        val multiGate = resolveDirectSignInContext(
+            customDomain = "gate.oakridge.example",
+            hubOrigin = "https://hub.example.com/",
+            fallbackServerUrl = "https://gate.oakridge.example",
+            verifiedGateCount = 2,
+            slug = "oak-ridge",
+        )
+        assertFalse(multiGate.hideHubSlug)
+        assertEquals("https://gate.oakridge.example", multiGate.customDomainWebUrl)
+        assertEquals("https://gate.oakridge.example/open-app", multiGate.customDomainOpenAppUrl)
+        assertEquals("https://hub.example.com", multiGate.hubBaseOrigin)
+        assertEquals("https://hub.example.com/?gate=oak-ridge", multiGate.hubSlugWebUrl)
+        assertEquals("https://hub.example.com/open-app?gate=oak-ridge", multiGate.hubSlugOpenAppUrl)
+
+        // Custom domain + multi-gate without hubOrigin must NOT fall back to custom domain / fallbackServerUrl
+        val multiGateNoHub = resolveDirectSignInContext(
+            customDomain = "gate.oakridge.example",
+            hubOrigin = null,
+            fallbackServerUrl = "https://gate.oakridge.example",
+            verifiedGateCount = 3,
+            slug = "oak-ridge",
+        )
+        assertFalse(multiGateNoHub.hideHubSlug)
+        assertNull(multiGateNoHub.hubBaseOrigin)
+        assertNull(multiGateNoHub.hubSlugWebUrl)
+        assertNull(multiGateNoHub.hubSlugOpenAppUrl)
+
+        // No custom domain + hubOrigin uses hubOrigin
+        val hubOnly = resolveDirectSignInContext(
+            customDomain = null,
+            hubOrigin = "https://hub.example.com",
+            fallbackServerUrl = "https://fallback.example.com",
+            verifiedGateCount = 1,
+            slug = "oak-ridge",
+        )
+        assertFalse(hubOnly.hideHubSlug)
+        assertNull(hubOnly.customDomainWebUrl)
+        assertNull(hubOnly.customDomainOpenAppUrl)
+        assertEquals("https://hub.example.com", hubOnly.hubBaseOrigin)
+        assertEquals("https://hub.example.com/?gate=oak-ridge", hubOnly.hubSlugWebUrl)
+        assertEquals("https://hub.example.com/open-app?gate=oak-ridge", hubOnly.hubSlugOpenAppUrl)
+
+        // No custom domain + no hubOrigin falls back to server URL
+        val fallbackOnly = resolveDirectSignInContext(
+            customDomain = "",
+            hubOrigin = null,
+            fallbackServerUrl = "https://server.example.com/",
+            verifiedGateCount = 0,
+            slug = "oak-ridge",
+        )
+        assertFalse(fallbackOnly.hideHubSlug)
+        assertEquals("https://server.example.com", fallbackOnly.hubBaseOrigin)
+        assertEquals("https://server.example.com/?gate=oak-ridge", fallbackOnly.hubSlugWebUrl)
+        assertEquals("https://server.example.com/open-app?gate=oak-ridge", fallbackOnly.hubSlugOpenAppUrl)
+
+        // Blank slug suppresses hub slug URLs
+        val blankSlug = resolveDirectSignInContext(
+            customDomain = null,
+            hubOrigin = "https://hub.example.com",
+            fallbackServerUrl = "https://hub.example.com",
+            verifiedGateCount = 2,
+            slug = "   ",
+        )
+        assertFalse(blankSlug.hideHubSlug)
+        assertNull(blankSlug.hubSlugWebUrl)
+        assertNull(blankSlug.hubSlugOpenAppUrl)
     }
 
     @Test

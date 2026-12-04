@@ -56,6 +56,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.ui.NavDisplay
 import com.doorking.gate.AppContainer
+import com.doorking.gate.core.ui.components.GateBrandingState
 import com.doorking.gate.core.auth.BiometricKeyManager
 import com.doorking.gate.core.auth.BiometricUnlockManager
 import com.doorking.gate.core.auth.GoogleSignInResult
@@ -923,9 +924,7 @@ class SessionBootstrapViewModel(
 
     fun updateActiveGateBranding(
         gatePhone: String,
-        logoUrl: String?,
-        logoMode: String,
-        logoSlug: String?,
+        branding: GateBrandingState,
     ) {
         val current = _bootstrap.value as? BootstrapState.Ready ?: return
         val session = current.session ?: return
@@ -934,9 +933,12 @@ class SessionBootstrapViewModel(
         _bootstrap.value = current.copy(
             session = session.copy(
                 gate = gate.copy(
-                    logoUrl = logoUrl,
-                    logoMode = logoMode,
-                    logoSlug = logoSlug,
+                    logoUrl = branding.logoUrl,
+                    logoDarkUrl = branding.logoDarkUrl,
+                    bannerUrl = branding.bannerUrl,
+                    bannerDarkUrl = branding.bannerDarkUrl,
+                    logoMode = branding.logoMode,
+                    logoSlug = branding.logoSlug,
                 ),
             ),
         )
@@ -1272,8 +1274,8 @@ fun DoorkingNavRoot(container: AppContainer) {
                                 onSwitchGate = vm::returnToGatePicker,
                                 onOpenResidentPortal = { vm.openResidentPortal(key.gatePhone) },
                                 onSignOut = vm::signOut,
-                                onGateBrandingChanged = { logoUrl, logoMode, logoSlug ->
-                                    vm.updateActiveGateBranding(key.gatePhone, logoUrl, logoMode, logoSlug)
+                                onGateBrandingChanged = { branding ->
+                                    vm.updateActiveGateBranding(key.gatePhone, branding)
                                 },
                             )
                         }

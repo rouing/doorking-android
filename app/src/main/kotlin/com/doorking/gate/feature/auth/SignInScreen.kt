@@ -65,6 +65,7 @@ import com.doorking.gate.core.auth.normalizeServerUrl
 import com.doorking.gate.core.network.AuthLookupResponse
 import com.doorking.gate.core.network.SessionResponse
 import com.doorking.gate.core.network.SsoProviderInfo
+import com.doorking.gate.core.ui.components.BrandSurface
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.GateBrandTitle
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
@@ -463,7 +464,11 @@ fun SignInScreen(
                             siteName = brand.siteName,
                             serverUrl = serverUrl,
                             logoUrl = brand.logoUrl,
+                            logoDarkUrl = brand.logoDarkUrl,
+                            bannerUrl = brand.bannerUrl,
+                            bannerDarkUrl = brand.bannerDarkUrl,
                             logoMode = brand.logoMode,
+                            surface = BrandSurface.HERO,
                             maxHeight = 44.dp,
                             maxWidth = 200.dp,
                             textStyle = MaterialTheme.typography.headlineSmall,

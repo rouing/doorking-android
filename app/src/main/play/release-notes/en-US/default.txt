@@ -1,3 +1,4 @@
-• Per-gate Outbound Email in System Settings: use the platform sender with a custom From display name & Reply-To, or configure custom BYO SMTP (STARTTLS/SMTPS, encrypted credentials, and one-tap Send Test Email)
-• Per-gate custom domains with CNAME/A/AAAA & TXT DNS verification, one-tap copy buttons, and automatic HTTPS status
-• Multi-URI Gate SSO callbacks, email-first SSO discovery on sign-in, and custom community logos across sign-in, Gate Picker, and Resident Portal
+• Gate Branding v2: upload separate Icon (≤256×256) and wide Banner (≤1024×256) logos with optional Light & Dark mode variants, rendered cleanly without dark-mode pill backgrounds
+• Dual Light/Dark live branding preview in System Settings
+• Smart sign-in links that prioritize your verified custom domain and anchor multi-gate slugs to the platform hub
+• Connect directly to any gate's verified custom server domain on sign-in, Gate Picker, and Resident Portal

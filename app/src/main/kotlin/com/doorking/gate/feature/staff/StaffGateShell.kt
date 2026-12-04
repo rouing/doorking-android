@@ -87,8 +87,10 @@ import com.doorking.gate.core.media.LiveCameraDialog
 import com.doorking.gate.core.media.PdfShareHelper
 import com.doorking.gate.core.network.ResidentRowDto
 import com.doorking.gate.core.network.SessionResponse
+import com.doorking.gate.core.ui.components.BrandSurface
 import com.doorking.gate.core.ui.components.FullScreenLoading
 import com.doorking.gate.core.ui.components.GateBrandTitle
+import com.doorking.gate.core.ui.components.GateBrandingState
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.SectionCard
 import com.doorking.gate.core.ui.components.StatusPill
@@ -138,7 +140,7 @@ fun StaffGateShell(
     onSwitchGate: () -> Unit,
     onOpenResidentPortal: (() -> Unit)?,
     onSignOut: () -> Unit,
-    onGateBrandingChanged: (logoUrl: String?, logoMode: String, logoSlug: String?) -> Unit = { _, _, _ -> },
+    onGateBrandingChanged: (GateBrandingState) -> Unit = {},
 ) {
     val factory = remember(container, gatePhone) { StaffGateViewModel.factory(container, gatePhone) }
     val vm: StaffGateViewModel = viewModel(
@@ -443,7 +445,11 @@ fun StaffGateShell(
                                 siteName = gateTitle,
                                 serverUrl = vm.serverUrl(),
                                 logoUrl = session?.gate?.logoUrl,
+                                logoDarkUrl = session?.gate?.logoDarkUrl,
+                                bannerUrl = session?.gate?.bannerUrl,
+                                bannerDarkUrl = session?.gate?.bannerDarkUrl,
                                 logoMode = session?.gate?.logoMode ?: "with_name",
+                                surface = BrandSurface.COMPACT,
                                 maxHeight = 30.dp,
                                 maxWidth = 150.dp,
                                 textStyle = MaterialTheme.typography.titleLarge,
@@ -636,9 +642,17 @@ fun StaffGateShell(
                         meUsername = session?.user.orEmpty(),
                         siteName = gateTitle,
                         serverUrl = vm.serverUrl(),
-                        initialLogoUrl = session?.gate?.logoUrl,
-                        initialLogoMode = session?.gate?.logoMode ?: "with_name",
-                        initialLogoSlug = session?.gate?.logoSlug,
+                        initialBranding = GateBrandingState(
+                            logoUrl = session?.gate?.logoUrl,
+                            logoDarkUrl = session?.gate?.logoDarkUrl,
+                            bannerUrl = session?.gate?.bannerUrl,
+                            bannerDarkUrl = session?.gate?.bannerDarkUrl,
+                            logoMode = session?.gate?.logoMode ?: "with_name",
+                            logoSlug = session?.gate?.logoSlug,
+                        ),
+                        initialCustomDomain = session?.gate?.customDomain,
+                        initialHubOrigin = session?.hubOrigin,
+                        initialVerifiedGateCount = session?.verifiedGateCount ?: 0,
                         onGateBrandingChanged = onGateBrandingChanged,
                         onMessage = ::showMessage,
                         onDeletedGate = onSwitchGate,

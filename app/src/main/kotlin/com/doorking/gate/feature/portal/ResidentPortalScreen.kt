@@ -104,6 +104,7 @@ import com.doorking.gate.core.network.BuzzRelayLabelDto
 import com.doorking.gate.core.network.PortalStatusReply
 import com.doorking.gate.core.network.SessionResponse
 import com.doorking.gate.core.network.TransactionRowDto
+import com.doorking.gate.core.ui.components.BrandSurface
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
@@ -213,7 +214,11 @@ fun ResidentPortalScreen(
                             siteName = portalMe?.gate?.siteName?.ifBlank { "Resident Portal" } ?: "Resident Portal",
                             serverUrl = container.sessionStorage.currentServerUrl(),
                             logoUrl = portalMe?.effectiveLogoUrl,
+                            logoDarkUrl = portalMe?.effectiveLogoDarkUrl,
+                            bannerUrl = portalMe?.effectiveBannerUrl,
+                            bannerDarkUrl = portalMe?.effectiveBannerDarkUrl,
                             logoMode = portalMe?.effectiveLogoMode ?: "with_name",
+                            surface = BrandSurface.COMPACT,
                             maxHeight = 30.dp,
                             maxWidth = 150.dp,
                             textStyle = MaterialTheme.typography.titleLarge,

@@ -19,6 +19,7 @@ import com.doorking.gate.core.network.GateSettingRowDto
 import com.doorking.gate.core.network.GateSmtpPublicInfo
 import com.doorking.gate.core.network.GateSsoApplyAllRequest
 import com.doorking.gate.core.network.GateSsoProviderDto
+import com.doorking.gate.core.network.LogoUploadRequest
 import com.doorking.gate.core.network.UpdateGateUserRequest
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.formatTime12Hour
@@ -907,5 +908,71 @@ class AdminFeaturesTest {
         val resetReq = server.takeRequest()
         assertEquals("DELETE", resetReq.method)
         assertEquals("/api/gates/2145550100/email", resetReq.path)
+    }
+
+    @Test
+    fun computeScaledBrandDimensionsRespectsSquareAndRectangularBounds() {
+        // Square icon bounds (256x256)
+        assertEquals(256 to 256, computeScaledBrandDimensions(512, 512, 256, 256))
+        assertEquals(256 to 128, computeScaledBrandDimensions(512, 256, 256, 256))
+        assertEquals(128 to 128, computeScaledBrandDimensions(128, 128, 256, 256))
+
+        // Rectangular banner bounds (1024x256)
+        assertEquals(1024 to 256, computeScaledBrandDimensions(2048, 512, 1024, 256))
+        assertEquals(1024 to 102, computeScaledBrandDimensions(2000, 200, 1024, 256))
+        assertEquals(512 to 256, computeScaledBrandDimensions(800, 400, 1024, 256))
+        assertEquals(400 to 100, computeScaledBrandDimensions(400, 100, 1024, 256))
+    }
+
+    @Test
+    fun gateLogoV2UploadAndSlotDeleteEndpointsHitExactPathsAndPayloads() = runBlocking {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"b".repeat(64)}")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+
+        val icon = "/api/branding/11111111111111111111111111111111"
+        val banner = "/api/branding/33333333333333333333333333333333"
+        val bannerDark = "/api/branding/44444444444444444444444444444444"
+
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"ok":true,"logoUrl":"$icon","logoDarkUrl":null,"bannerUrl":"$banner","bannerDarkUrl":"$bannerDark","logoMode":"with_name","logoSlug":"oak-ridge"}""",
+                ),
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"ok":true,"logoUrl":"$icon","logoDarkUrl":null,"bannerUrl":"$banner","bannerDarkUrl":null,"logoMode":"with_name","logoSlug":"oak-ridge"}""",
+                ),
+        )
+
+        val uploadRes = api.uploadGateLogo(
+            "2145550100",
+            LogoUploadRequest(
+                data = "iVBORw0KGgo=",
+                contentType = "image/png",
+                slot = "banner_dark",
+                logoMode = "with_name",
+                slug = null,
+            ),
+        )
+        assertTrue(uploadRes.isSuccessful)
+        assertEquals(bannerDark, uploadRes.body()?.bannerDarkUrl)
+        val putReq = server.takeRequest()
+        assertEquals("PUT", putReq.method)
+        assertEquals("/api/gates/2145550100/logo", putReq.path)
+        val putBody = putReq.body.readUtf8()
+        assertTrue(putBody.contains(""""slot":"banner_dark""""))
+        assertFalse(putBody.contains(""""slug""""))
+
+        val deleteRes = api.deleteGateLogo("2145550100", slot = "banner_dark")
+        assertTrue(deleteRes.isSuccessful)
+        assertEquals(icon, deleteRes.body()?.logoUrl)
+        assertEquals(banner, deleteRes.body()?.bannerUrl)
+        assertEquals(null, deleteRes.body()?.bannerDarkUrl)
+        val delReq = server.takeRequest()
+        assertEquals("DELETE", delReq.method)
+        assertEquals("/api/gates/2145550100/logo?slot=banner_dark", delReq.path)
     }
 }

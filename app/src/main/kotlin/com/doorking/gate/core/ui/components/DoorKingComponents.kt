@@ -1,7 +1,6 @@
 package com.doorking.gate.core.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -75,7 +74,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
@@ -905,22 +903,162 @@ fun resolveBrandingImageUrl(serverUrl: String, logoUrl: String?): String? {
     return "$rawBase$rawPath"
 }
 
+enum class BrandSurface {
+    COMPACT,
+    HERO,
+}
+
+data class ResolvedBrandAsset(
+    val url: String?,
+    val isBanner: Boolean,
+)
+
+data class GateBrandingState(
+    val logoUrl: String? = null,
+    val logoDarkUrl: String? = null,
+    val bannerUrl: String? = null,
+    val bannerDarkUrl: String? = null,
+    val logoMode: String = "with_name",
+    val logoSlug: String? = null,
+)
+
+data class DirectSignInContext(
+    val hideHubSlug: Boolean,
+    val customDomainWebUrl: String?,
+    val customDomainOpenAppUrl: String?,
+    val hubBaseOrigin: String?,
+    val hubSlugWebUrl: String?,
+    val hubSlugOpenAppUrl: String?,
+)
+
 /**
- * Renders a gate's custom logo alongside or replacing its [siteName], with automatic dark-theme contrast
- * backing and silent fallback to plain text when no logo is configured or image loading fails.
+ * Selects the best branding asset for [surface] and [isDark] mode with graceful light/dark
+ * and icon/banner cross-fallbacks:
+ * - [BrandSurface.HERO]: dark -> bannerDark -> banner -> iconDark -> icon;
+ *   light -> banner -> icon -> bannerDark -> iconDark.
+ * - [BrandSurface.COMPACT]: dark -> iconDark -> icon -> bannerDark -> banner;
+ *   light -> icon -> banner -> iconDark -> bannerDark.
+ */
+fun resolveBrandAsset(
+    surface: BrandSurface,
+    isDark: Boolean,
+    logoUrl: String? = null,
+    logoDarkUrl: String? = null,
+    bannerUrl: String? = null,
+    bannerDarkUrl: String? = null,
+): ResolvedBrandAsset {
+    val icon = logoUrl?.trim()?.takeIf { it.isNotEmpty() }
+    val iconDark = logoDarkUrl?.trim()?.takeIf { it.isNotEmpty() }
+    val banner = bannerUrl?.trim()?.takeIf { it.isNotEmpty() }
+    val bannerDark = bannerDarkUrl?.trim()?.takeIf { it.isNotEmpty() }
+
+    val candidates: List<Pair<String?, Boolean>> = when (surface) {
+        BrandSurface.HERO -> if (isDark) {
+            listOf(
+                bannerDark to true,
+                banner to true,
+                iconDark to false,
+                icon to false,
+            )
+        } else {
+            listOf(
+                banner to true,
+                icon to false,
+                bannerDark to true,
+                iconDark to false,
+            )
+        }
+        BrandSurface.COMPACT -> if (isDark) {
+            listOf(
+                iconDark to false,
+                icon to false,
+                bannerDark to true,
+                banner to true,
+            )
+        } else {
+            listOf(
+                icon to false,
+                banner to true,
+                iconDark to false,
+                bannerDark to true,
+            )
+        }
+    }
+    val chosen = candidates.firstOrNull { !it.first.isNullOrBlank() }
+    return if (chosen != null) {
+        ResolvedBrandAsset(url = chosen.first, isBanner = chosen.second)
+    } else {
+        ResolvedBrandAsset(url = null, isBanner = false)
+    }
+}
+
+/**
+ * Computes direct sign-in link visibility and URLs for a gate:
+ * - Hides hub `/?gate=` slug UI when a verified [customDomain] exists and [verifiedGateCount] <= 1.
+ * - Anchors `/?gate=` and `/open-app?gate=` strictly to [hubOrigin] (falling back to
+ *   [fallbackServerUrl] only when no custom domain is configured; never to [customDomain]).
+ */
+fun resolveDirectSignInContext(
+    customDomain: String?,
+    hubOrigin: String?,
+    fallbackServerUrl: String,
+    verifiedGateCount: Int,
+    slug: String?,
+): DirectSignInContext {
+    val cleanDomain = customDomain?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
+    val hideHubSlug = cleanDomain != null && verifiedGateCount <= 1
+    val customDomainWebUrl = cleanDomain?.let { "https://$it" }
+    val customDomainOpenAppUrl = cleanDomain?.let { "https://$it/open-app" }
+    val cleanHubOrigin = hubOrigin?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
+    val cleanFallback = fallbackServerUrl.trim().trimEnd('/').takeIf { it.isNotEmpty() }
+    val hubBaseOrigin = cleanHubOrigin ?: if (cleanDomain == null) cleanFallback else null
+    val cleanSlug = slug?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+    val canBuildHubSlug = !hideHubSlug && hubBaseOrigin != null && cleanSlug != null
+    val hubSlugWebUrl = if (canBuildHubSlug) "$hubBaseOrigin/?gate=$cleanSlug" else null
+    val hubSlugOpenAppUrl = if (canBuildHubSlug) "$hubBaseOrigin/open-app?gate=$cleanSlug" else null
+    return DirectSignInContext(
+        hideHubSlug = hideHubSlug,
+        customDomainWebUrl = customDomainWebUrl,
+        customDomainOpenAppUrl = customDomainOpenAppUrl,
+        hubBaseOrigin = hubBaseOrigin,
+        hubSlugWebUrl = hubSlugWebUrl,
+        hubSlugOpenAppUrl = hubSlugOpenAppUrl,
+    )
+}
+
+/**
+ * Renders a gate's custom icon or banner alongside or replacing its [siteName], picking the
+ * appropriate light/dark asset for [surface] with silent fallback to plain text when no asset is
+ * configured or image loading fails.
  */
 @Composable
 fun GateBrandTitle(
     siteName: String,
     serverUrl: String,
     logoUrl: String?,
+    logoDarkUrl: String? = null,
+    bannerUrl: String? = null,
+    bannerDarkUrl: String? = null,
     logoMode: String = "with_name",
+    surface: BrandSurface = BrandSurface.COMPACT,
+    forceDark: Boolean? = null,
     maxHeight: Dp = 32.dp,
     maxWidth: Dp = 150.dp,
     textStyle: TextStyle = MaterialTheme.typography.titleMedium,
     modifier: Modifier = Modifier,
 ) {
-    val resolvedUrl = remember(serverUrl, logoUrl) { resolveBrandingImageUrl(serverUrl, logoUrl) }
+    val isDark = forceDark ?: (MaterialTheme.colorScheme.surface.luminance() < 0.5f)
+    val resolved = remember(serverUrl, isDark, surface, logoUrl, logoDarkUrl, bannerUrl, bannerDarkUrl) {
+        resolveBrandAsset(
+            surface = surface,
+            isDark = isDark,
+            logoUrl = resolveBrandingImageUrl(serverUrl, logoUrl),
+            logoDarkUrl = resolveBrandingImageUrl(serverUrl, logoDarkUrl),
+            bannerUrl = resolveBrandingImageUrl(serverUrl, bannerUrl),
+            bannerDarkUrl = resolveBrandingImageUrl(serverUrl, bannerDarkUrl),
+        )
+    }
+    val resolvedUrl = resolved.url
     var loadFailed by remember(resolvedUrl) { mutableStateOf(false) }
     var loaded by remember(resolvedUrl) { mutableStateOf(false) }
 
@@ -943,16 +1081,16 @@ fun GateBrandTitle(
             .crossfade(true)
             .build()
     }
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val replaceName = logoMode == "replace_name"
-    val imageHeight = if (isDark) (maxHeight - 4.dp).coerceAtLeast(16.dp) else maxHeight
-    val logoContainerModifier = if (isDark && loaded) {
-        Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(Color.White.copy(alpha = 0.92f))
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+    val effectiveMaxHeight = if (resolved.isBanner && surface == BrandSurface.HERO) {
+        maxOf(maxHeight, 52.dp)
     } else {
-        Modifier
+        maxHeight
+    }
+    val effectiveMaxWidth = when {
+        resolved.isBanner && surface == BrandSurface.HERO -> maxOf(maxWidth, 280.dp)
+        resolved.isBanner -> maxOf(maxWidth, 160.dp)
+        else -> maxWidth
     }
 
     if (replaceName) {
@@ -968,21 +1106,39 @@ fun GateBrandTitle(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Box(
-                modifier = logoContainerModifier,
-                contentAlignment = Alignment.Center,
-            ) {
-                AsyncImage(
-                    model = request,
-                    contentDescription = siteName,
-                    contentScale = ContentScale.Fit,
-                    onSuccess = { loaded = true },
-                    onError = { loadFailed = true },
-                    modifier = Modifier
-                        .heightIn(max = imageHeight)
-                        .widthIn(max = maxWidth),
-                )
-            }
+            AsyncImage(
+                model = request,
+                contentDescription = siteName,
+                contentScale = ContentScale.Fit,
+                onSuccess = { loaded = true },
+                onError = { loadFailed = true },
+                modifier = Modifier
+                    .heightIn(max = effectiveMaxHeight)
+                    .widthIn(max = effectiveMaxWidth),
+            )
+        }
+    } else if (resolved.isBanner && surface == BrandSurface.HERO) {
+        Column(
+            modifier = modifier,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(if (loaded) 6.dp else 0.dp),
+        ) {
+            AsyncImage(
+                model = request,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                onSuccess = { loaded = true },
+                onError = { loadFailed = true },
+                modifier = Modifier
+                    .heightIn(max = effectiveMaxHeight)
+                    .widthIn(max = effectiveMaxWidth),
+            )
+            Text(
+                text = siteName,
+                style = textStyle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     } else {
         Row(
@@ -990,21 +1146,16 @@ fun GateBrandTitle(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (loaded) 8.dp else 0.dp),
         ) {
-            Box(
-                modifier = logoContainerModifier,
-                contentAlignment = Alignment.Center,
-            ) {
-                AsyncImage(
-                    model = request,
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    onSuccess = { loaded = true },
-                    onError = { loadFailed = true },
-                    modifier = Modifier
-                        .heightIn(max = imageHeight)
-                        .widthIn(max = maxWidth),
-                )
-            }
+            AsyncImage(
+                model = request,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                onSuccess = { loaded = true },
+                onError = { loadFailed = true },
+                modifier = Modifier
+                    .heightIn(max = effectiveMaxHeight)
+                    .widthIn(max = effectiveMaxWidth),
+            )
             Text(
                 text = siteName,
                 style = textStyle,

@@ -54,7 +54,10 @@ typealias SsoProviderDto = SsoProviderInfo
 @Serializable
 data class GateBrandingDto(
     val siteName: String = "",
-    val logoUrl: String = "",
+    val logoUrl: String? = null,
+    val logoDarkUrl: String? = null,
+    val bannerUrl: String? = null,
+    val bannerDarkUrl: String? = null,
     val logoMode: String = "with_name",
     val slug: String? = null,
 )
@@ -75,6 +78,7 @@ data class AuthLookupResponse(
 data class LogoUploadRequest(
     val data: String,
     val contentType: String,
+    val slot: String = "icon",
     val logoMode: String? = null,
     val slug: String? = null,
 )
@@ -89,6 +93,9 @@ data class LogoSettingsRequest(
 data class LogoActionResponse(
     val ok: Boolean = true,
     val logoUrl: String? = null,
+    val logoDarkUrl: String? = null,
+    val bannerUrl: String? = null,
+    val bannerDarkUrl: String? = null,
     val logoMode: String = "with_name",
     val logoSlug: String? = null,
 )
@@ -110,8 +117,12 @@ data class GateInfoDto(
     val addedAt: String = "",
     val role: String = "readonly",
     val logoUrl: String? = null,
+    val logoDarkUrl: String? = null,
+    val bannerUrl: String? = null,
+    val bannerDarkUrl: String? = null,
     val logoMode: String = "with_name",
     val logoSlug: String? = null,
+    val customDomain: String? = null,
 )
 
 @Serializable
@@ -147,6 +158,8 @@ data class SessionResponse(
     val defaults: GateConfigDto? = null,
     val holidayList: List<HolidayItemDto> = emptyList(),
     val branding: GateBrandingDto? = null,
+    val hubOrigin: String? = null,
+    val verifiedGateCount: Int = 0,
 )
 
 @Serializable
@@ -414,6 +427,9 @@ data class PortalGateDto(
     val adminPhone: String = "",
     val grantAccessDigit: String = "9",
     val logoUrl: String? = null,
+    val logoDarkUrl: String? = null,
+    val bannerUrl: String? = null,
+    val bannerDarkUrl: String? = null,
     val logoMode: String = "with_name",
 )
 
@@ -480,15 +496,33 @@ data class PortalMeReply(
     val portal: PortalCapabilitiesDto,
     val reroll: PortalRerollStatusDto,
     val logoUrl: String? = null,
+    val logoDarkUrl: String? = null,
+    val bannerUrl: String? = null,
+    val bannerDarkUrl: String? = null,
     val logoMode: String = "with_name",
 ) {
     val effectiveLogoUrl: String?
         get() = gate.logoUrl ?: logoUrl
 
+    val effectiveLogoDarkUrl: String?
+        get() = gate.logoDarkUrl ?: logoDarkUrl
+
+    val effectiveBannerUrl: String?
+        get() = gate.bannerUrl ?: bannerUrl
+
+    val effectiveBannerDarkUrl: String?
+        get() = gate.bannerDarkUrl ?: bannerDarkUrl
+
     val effectiveLogoMode: String
         get() = when {
-            gate.logoUrl != null -> gate.logoMode
-            logoUrl != null -> logoMode
+            gate.logoUrl != null ||
+                gate.logoDarkUrl != null ||
+                gate.bannerUrl != null ||
+                gate.bannerDarkUrl != null -> gate.logoMode
+            logoUrl != null ||
+                logoDarkUrl != null ||
+                bannerUrl != null ||
+                bannerDarkUrl != null -> logoMode
             gate.logoMode != "with_name" -> gate.logoMode
             else -> logoMode
         }
@@ -1598,6 +1632,8 @@ data class GateDomainReply(
     val enabled: Boolean = false,
     val domain: GateDomainRecordDto? = null,
     val expected: GateDomainExpectedDto = GateDomainExpectedDto(),
+    val hubOrigin: String? = null,
+    val verifiedGateCount: Int = 0,
 )
 
 @Serializable
@@ -1612,6 +1648,8 @@ data class GateDomainVerifyReply(
     val enabled: Boolean = false,
     val domain: GateDomainRecordDto? = null,
     val expected: GateDomainExpectedDto = GateDomainExpectedDto(),
+    val hubOrigin: String? = null,
+    val verifiedGateCount: Int? = null,
 )
 
 // --- Per-Gate Outbound Email / Custom SMTP (Admin Only) ---

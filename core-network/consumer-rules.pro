@@ -92,6 +92,8 @@
 -keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.LogoActionResponse
 -if interface com.doorking.gate.core.network.DoorkingApi { *** updateGateLogoSettings(...); }
 -keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.LogoActionResponse
+-if interface com.doorking.gate.core.network.DoorkingApi { *** deleteGateLogo(...); }
+-keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.LogoActionResponse
 
 -if interface com.doorking.gate.core.network.DoorkingApi { *** updateMe(...); }
 -keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.MeProfileDto
@@ -132,8 +134,6 @@
 -if interface com.doorking.gate.core.network.DoorkingApi { *** reviewResidentRequest(...); }
 -keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.OkResponse
 -if interface com.doorking.gate.core.network.DoorkingApi { *** reportSuspiciousActivity(...); }
--keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.OkResponse
--if interface com.doorking.gate.core.network.DoorkingApi { *** deleteGateLogo(...); }
 -keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.OkResponse
 -if interface com.doorking.gate.core.network.DoorkingApi { *** deleteGateDomain(...); }
 -keep,allowobfuscation @kotlinx.serialization.Serializable class com.doorking.gate.core.network.OkResponse
