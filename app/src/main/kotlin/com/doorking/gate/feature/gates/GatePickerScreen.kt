@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -398,7 +399,7 @@ private fun GateRowCard(
         else -> "Read only" to PillTone.Neutral
     }
     val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val hasBrandLogo = remember(
+    val resolvedBrand = remember(
         serverUrl,
         isDarkSurface,
         gate.logoUrl,
@@ -415,8 +416,9 @@ private fun GateRowCard(
             bannerUrl = resolveBrandingImageUrl(serverUrl, gate.bannerUrl),
             bannerDarkUrl = resolveBrandingImageUrl(serverUrl, gate.bannerDarkUrl),
             logoMode = gate.logoMode,
-        ).url != null
+        )
     }
+    val hasBrandLogo = resolvedBrand.url != null
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -459,7 +461,7 @@ private fun GateRowCard(
                     }
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (resolvedBrand.isBanner) 8.dp else 6.dp),
                     ) {
                         GateBrandTitle(
                             siteName = gate.siteName.ifBlank { gate.phoneNumber },
@@ -470,13 +472,14 @@ private fun GateRowCard(
                             bannerDarkUrl = gate.bannerDarkUrl,
                             logoMode = gate.logoMode,
                             surface = BrandSurface.COMPACT,
-                            maxHeight = 28.dp,
-                            maxWidth = 140.dp,
+                            maxHeight = if (resolvedBrand.isBanner) 44.dp else 32.dp,
+                            maxWidth = if (resolvedBrand.isBanner) 240.dp else 160.dp,
                             textStyle = MaterialTheme.typography.titleMedium,
                         )
-                        Row(
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
                         ) {
                             StatusPill(text = formatUsPhone(gate.phoneNumber), tone = PillTone.Neutral)
                             StatusPill(text = rolePill.first, tone = rolePill.second)

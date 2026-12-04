@@ -1,4 +1,4 @@
-• Gate Branding v2: upload separate Icon and wide Banner logos with optional Light and Dark variants. Wide banners automatically hide duplicate gate name text.
-• "Logo replaces gate name" mode now displays your scaled wide banner in app headers and the Gate Picker.
-• Dual Light/Dark live branding preview in System Settings.
-• Smart sign-in links that use your gate's verified custom domain for direct sign-in, Gate Picker, and Resident Portal.
+• Larger, crisper wide banners on Gate Picker cards (44 × 240 dp) with clean pill wrapping for phone number and role badges.
+• Gate Branding v2: upload separate Icon and wide Banner logos with Light and Dark variants, plus a dual-theme live preview in System Settings.
+• "Logo replaces gate name" mode displays your scaled wide banner in app headers and the Gate Picker while hiding duplicate gate name text.
+• Smart sign-in links for verified custom domains.
