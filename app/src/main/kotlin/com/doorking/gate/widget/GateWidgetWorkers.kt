@@ -258,6 +258,9 @@ object GateWidgetUpdater {
         if (!snapshot.signedIn) {
             RelaySingleWidget.clearAll(context)
             GateRelayTileManager.clearAll(context)
+        } else if (snapshot.liveRelaysUnavailable) {
+            GateRelayTileManager.clearGate(context, snapshot.gatePhone)
+            RelaySingleWidget.markGateUnavailable(context, snapshot.gatePhone)
         } else if (snapshot.statusText != "Offline") {
             val tileConfigs = snapshot.relays.map { entry ->
                 GateRelayTileConfig(

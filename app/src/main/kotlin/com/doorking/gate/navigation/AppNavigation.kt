@@ -81,6 +81,7 @@ import com.doorking.gate.core.network.ChangePasswordRequest
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.FirstSetupRequest
 import com.doorking.gate.core.network.GateBrandingDto
+import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateInfoDto
 import com.doorking.gate.core.network.GoogleIdTokenRequest
 import com.doorking.gate.core.network.GoogleNonceRequest
@@ -1193,6 +1194,20 @@ class SessionBootstrapViewModel(
         )
     }
 
+    fun updateActiveGateConnType(
+        gatePhone: String,
+        connType: String,
+        capabilities: GateCapabilities,
+    ) {
+        val current = _bootstrap.value as? BootstrapState.Ready ?: return
+        val session = current.session ?: return
+        val gate = session.gate ?: return
+        if (gate.phoneNumber != gatePhone) return
+        _bootstrap.value = current.copy(
+            session = session.copy(gate = gate.copy(connType = connType, capabilities = capabilities)),
+        )
+    }
+
     fun signOut() {
         pendingSsoState = null
         pendingSocialState = null
@@ -1612,6 +1627,9 @@ fun DoorkingNavRoot(container: AppContainer) {
                                 onSignOut = vm::signOut,
                                 onGateBrandingChanged = { branding ->
                                     vm.updateActiveGateBranding(key.gatePhone, branding)
+                                },
+                                onGateConnTypeChanged = { connType, capabilities ->
+                                    vm.updateActiveGateConnType(key.gatePhone, connType, capabilities)
                                 },
                             )
                         }

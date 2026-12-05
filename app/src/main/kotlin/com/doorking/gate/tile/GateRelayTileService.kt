@@ -177,6 +177,11 @@ object GateRelayTileManager {
         syncVisibleRelays(context, emptyList(), allowClear = true)
     }
 
+    suspend fun clearGate(context: Context, gatePhone: String) {
+        val remaining = loadSlots(context).filterNot { it.gatePhone == gatePhone }
+        syncVisibleRelays(context, remaining, allowClear = true)
+    }
+
     suspend fun requestAddTile(
         context: Context,
         slotIndex: Int,

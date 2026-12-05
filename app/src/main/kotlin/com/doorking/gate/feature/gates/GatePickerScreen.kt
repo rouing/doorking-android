@@ -61,6 +61,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -81,11 +82,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.doorking.gate.AppContainer
 import com.doorking.gate.core.auth.ThemeMode
 import com.doorking.gate.core.network.GateConfigDto
+import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateInfoDto
 import com.doorking.gate.core.network.JobDto
 import com.doorking.gate.core.network.SessionResponse
+import com.doorking.gate.core.network.TransportsInfo
 import com.doorking.gate.core.ui.components.BrandSurface
 import com.doorking.gate.core.ui.components.BubbleCard
+import com.doorking.gate.core.ui.components.ConnTypeDropdown
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
 import com.doorking.gate.core.ui.components.GateBrandTitle
@@ -195,10 +199,11 @@ fun GatePickerScreen(
                     antiPassBack = "N",
                     interface1816 = "N",
                 ),
+                transports = session?.transports,
                 busy = state.addBusy,
                 error = state.addError,
-                onSubmit = { phone, master, user, pass, cfg ->
-                    vm.startAddGate(phone, master, user, pass, cfg) {
+                onSubmit = { form ->
+                    vm.startAddGate(form) {
                         showAddSheet = false
                     }
                 },
@@ -489,6 +494,9 @@ private fun GateRowCard(
                         ) {
                             StatusPill(text = formatUsPhone(gate.phoneNumber), tone = PillTone.Neutral)
                             StatusPill(text = rolePill.first, tone = rolePill.second)
+                            if (gate.connType != GateConnTypes.DEFAULT) {
+                                StatusPill(text = GateConnTypes.labelFor(gate.connType), tone = PillTone.Neutral)
+                            }
                         }
                     }
                     if (opening) {
@@ -572,21 +580,49 @@ private fun AddGateProgressCard(
 @Composable
 private fun AddGateSheetContent(
     defaults: GateConfigDto,
+    transports: TransportsInfo?,
     busy: Boolean,
     error: String?,
-    onSubmit: (phone: String, masterCode: String, dksUser: String, dksPassword: String, config: GateConfigDto) -> Unit,
+    onSubmit: (AddGateForm) -> Unit,
     onCancel: () -> Unit,
 ) {
     var phone by remember { mutableStateOf("") }
     var masterCode by remember { mutableStateOf("") }
     var dksUser by remember { mutableStateOf("") }
     var dksPassword by remember { mutableStateOf("") }
+    var dksPhone by remember { mutableStateOf("") }
+    var netHost by remember { mutableStateOf("") }
+    var netPort by remember { mutableStateOf(GateConnTypes.DEFAULT_NET_PORT.toString()) }
+    var serialDevice by remember { mutableStateOf("") }
+    var serialBaud by remember { mutableIntStateOf(GateConnTypes.DEFAULT_SERIAL_BAUD) }
+    var connType by remember { mutableStateOf(GateConnTypes.DEFAULT) }
     var siteName by remember { mutableStateOf(defaults.siteName) }
     var memorySize by remember { mutableStateOf(defaults.memorySize.ifBlank { "3000" }) }
     var areaCodes by remember { mutableStateOf(defaults.areaCodes.ifBlank { "255 Area Codes" }) }
     var modelNumber by remember { mutableStateOf(defaults.modelNumber.ifBlank { "1833/1835/1837/1838" }) }
     var antiPassBack by remember { mutableStateOf(defaults.antiPassBack.ifBlank { "N" }) }
     var interface1816 by remember { mutableStateOf(defaults.interface1816.ifBlank { "N" }) }
+    val connOptions = remember(transports) { GateConnTypes.selectableOptions(transports) }
+    val form = AddGateForm(
+        connType = connType,
+        phoneNumber = phone,
+        masterCode = masterCode,
+        dksUser = dksUser,
+        dksPassword = dksPassword,
+        dksPhone = dksPhone,
+        netHost = netHost,
+        netPort = netPort,
+        serialDevice = serialDevice,
+        serialBaud = serialBaud,
+        gateConfig = GateConfigDto(
+            siteName = siteName.trim(),
+            memorySize = memorySize,
+            areaCodes = areaCodes,
+            modelNumber = modelNumber,
+            antiPassBack = antiPassBack,
+            interface1816 = interface1816,
+        ),
+    )
 
     Column(
         modifier = Modifier
@@ -598,17 +634,29 @@ private fun AddGateSheetContent(
     ) {
         Text("Add a gate", style = MaterialTheme.typography.titleLarge)
         Text(
-            text = "Connects via DKS Cloud and runs an initial residents pull before saving the gate.",
+            text = if (form.isDirect) {
+                "Connects directly from this server and runs an initial residents pull before saving the gate."
+            } else {
+                "Connects via DKS Cloud and runs an initial residents pull before saving the gate."
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (error != null) ErrorBanner(error)
 
+        ConnTypeDropdown(
+            value = connType,
+            onSelect = { connType = it },
+            enabled = !busy,
+            options = connOptions,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedTextField(
                 value = phone,
                 onValueChange = { phone = it },
-                label = { Text("Gate phone") },
+                label = { Text(if (form.phoneRequired) "Gate phone" else "Gate phone (optional)") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 modifier = Modifier.weight(1.4f),
@@ -624,21 +672,45 @@ private fun AddGateSheetContent(
             )
         }
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-                value = dksUser,
-                onValueChange = { dksUser = it },
-                label = { Text("DKS user") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-                modifier = Modifier.weight(1f),
+        when (connType) {
+            GateConnTypes.NETWORK_TCP -> NetworkTargetFields(
+                host = netHost,
+                onHostChange = { netHost = it },
+                port = netPort,
+                onPortChange = { netPort = it },
+                allowedPorts = transports?.allowedPorts.orEmpty(),
+                enabled = !busy,
             )
-            PasswordOutlinedField(
-                value = dksPassword,
-                onValueChange = { dksPassword = it },
-                label = "DKS password",
-                modifier = Modifier.weight(1f),
+            GateConnTypes.RS232 -> SerialTargetFields(
+                device = serialDevice,
+                onDeviceChange = { serialDevice = it },
+                baud = serialBaud,
+                onBaudChange = { serialBaud = it },
+                enabled = !busy,
             )
+            else -> {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = dksUser,
+                        onValueChange = { dksUser = it },
+                        label = { Text("DKS user") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+                        modifier = Modifier.weight(1f),
+                    )
+                    PasswordOutlinedField(
+                        value = dksPassword,
+                        onValueChange = { dksPassword = it },
+                        label = "DKS password",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                DksSystemPhoneField(
+                    value = dksPhone,
+                    onValueChange = { dksPhone = it },
+                    enabled = !busy,
+                )
+            }
         }
 
         OutlinedTextField(
@@ -703,24 +775,9 @@ private fun AddGateSheetContent(
                 Text("Cancel")
             }
             Button(
-                enabled = !busy && phone.isNotBlank() && masterCode.length == 4 && dksUser.isNotBlank() && dksPassword.isNotBlank(),
+                enabled = !busy && form.validationError() == null,
                 modifier = Modifier.weight(1.4f),
-                onClick = {
-                    onSubmit(
-                        phone,
-                        masterCode,
-                        dksUser,
-                        dksPassword,
-                        GateConfigDto(
-                            siteName = siteName.trim(),
-                            memorySize = memorySize,
-                            areaCodes = areaCodes,
-                            modelNumber = modelNumber,
-                            antiPassBack = antiPassBack,
-                            interface1816 = interface1816,
-                        ),
-                    )
-                },
+                onClick = { onSubmit(form) },
             ) {
                 Text(if (busy) "Starting…" else "Add & Pull")
             }
@@ -729,31 +786,120 @@ private fun AddGateSheetContent(
     }
 }
 
+/** Host/IP and port for a `network_tcp` gate. */
+@Composable
+internal fun NetworkTargetFields(
+    host: String,
+    onHostChange: (String) -> Unit,
+    port: String,
+    onPortChange: (String) -> Unit,
+    allowedPorts: List<Int>,
+    enabled: Boolean,
+) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedTextField(
+            value = host,
+            onValueChange = onHostChange,
+            label = { Text("Host / IP") },
+            singleLine = true,
+            enabled = enabled,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+            modifier = Modifier.weight(1.6f),
+        )
+        OutlinedTextField(
+            value = port,
+            onValueChange = { next -> onPortChange(next.filter(Char::isDigit).take(5)) },
+            label = { Text("Port") },
+            singleLine = true,
+            enabled = enabled,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            supportingText = if (allowedPorts.isNotEmpty()) {
+                { Text("Allowed: ${allowedPorts.joinToString(", ")}") }
+            } else {
+                null
+            },
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/** Serial device and baud rate for an `rs232` gate. */
+@Composable
+internal fun SerialTargetFields(
+    device: String,
+    onDeviceChange: (String) -> Unit,
+    baud: Int,
+    onBaudChange: (Int) -> Unit,
+    enabled: Boolean,
+) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedTextField(
+            value = device,
+            onValueChange = onDeviceChange,
+            label = { Text("Serial device") },
+            placeholder = { Text("/dev/ttyUSB0") },
+            singleLine = true,
+            enabled = enabled,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+            modifier = Modifier.weight(1.6f),
+        )
+        CompactDropdown(
+            label = "Baud rate",
+            value = baud.toString(),
+            options = GateConnTypes.SERIAL_BAUDS.map(Int::toString),
+            onSelect = { selected -> selected.toIntOrNull()?.let(onBaudChange) },
+            enabled = enabled,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/** Optional DKS System Phone for two panels sharing one DKS Cloud System ID. */
+@Composable
+internal fun DksSystemPhoneField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    enabled: Boolean,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text("DKS System Phone (optional)") },
+        supportingText = { Text("For two panels sharing one DKS System ID. Leave blank to use the gate phone.") },
+        singleLine = true,
+        enabled = enabled,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CompactDropdown(
+internal fun CompactDropdown(
     label: String,
     value: String,
     options: List<String>,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(
         expanded = expanded,
-        onExpandedChange = { expanded = !expanded },
+        onExpandedChange = { if (enabled) expanded = !expanded },
         modifier = modifier,
     ) {
         OutlinedTextField(
             value = value,
             onValueChange = {},
             readOnly = true,
+            enabled = enabled,
             singleLine = true,
             label = { Text(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
                 .fillMaxWidth()
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = enabled),
         )
         ExposedDropdownMenu(
             expanded = expanded,

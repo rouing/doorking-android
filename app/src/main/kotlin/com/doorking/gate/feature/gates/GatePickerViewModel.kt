@@ -10,6 +10,7 @@ import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateConfigDto
+import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateInfoDto
 import com.doorking.gate.core.network.JobDto
 import com.doorking.gate.core.network.OpenGateRequest
@@ -35,6 +36,63 @@ data class GatePickerUiState(
     val addError: String? = null,
     val addJob: JobDto? = null,
 )
+
+/**
+ * Add Gate sheet input. DKS Cloud types need the DKS login (the gate phone is optional when a DKS System
+ * Phone is set); `network_tcp` needs a host and port, `rs232` a serial device and baud rate, and both make
+ * the gate phone optional (the server then assigns a gate key).
+ */
+data class AddGateForm(
+    val connType: String = GateConnTypes.DEFAULT,
+    val phoneNumber: String = "",
+    val masterCode: String = "",
+    val dksUser: String = "",
+    val dksPassword: String = "",
+    val dksPhone: String = "",
+    val netHost: String = "",
+    val netPort: String = GateConnTypes.DEFAULT_NET_PORT.toString(),
+    val serialDevice: String = "",
+    val serialBaud: Int = GateConnTypes.DEFAULT_SERIAL_BAUD,
+    val gateConfig: GateConfigDto = GateConfigDto(),
+) {
+    val isDirect: Boolean get() = GateConnTypes.isDirect(connType)
+
+    val phoneRequired: Boolean get() = !isDirect && dksPhone.isBlank()
+
+    fun validationError(): String? {
+        val code = masterCode.trim()
+        return when {
+            code.length != 4 || !code.all(Char::isDigit) -> "Enter the 4-digit master code."
+            phoneRequired && phoneNumber.isBlank() -> "Enter the gate phone number."
+            connType == GateConnTypes.NETWORK_TCP && netHost.isBlank() -> "Enter the gate's network host or IP address."
+            connType == GateConnTypes.NETWORK_TCP && parsedNetPort() == null -> "Enter a port from 1 to 65535."
+            connType == GateConnTypes.RS232 && serialDevice.isBlank() -> "Enter the serial device."
+            connType == GateConnTypes.RS232 && serialBaud !in GateConnTypes.SERIAL_BAUDS -> "Choose a baud rate of 9600 or 19200."
+            !isDirect && (dksUser.isBlank() || dksPassword.isEmpty()) -> "Enter the DKS Cloud user and password."
+            else -> null
+        }
+    }
+
+    fun toRequest(): AddGateRequest {
+        val base = AddGateRequest(
+            phoneNumber = phoneNumber.trim().ifBlank { null },
+            masterCode = masterCode.trim(),
+            gateConfig = gateConfig,
+            connType = connType,
+        )
+        return when (connType) {
+            GateConnTypes.NETWORK_TCP -> base.copy(netHost = netHost.trim(), netPort = parsedNetPort())
+            GateConnTypes.RS232 -> base.copy(serialDevice = serialDevice.trim(), serialBaud = serialBaud)
+            else -> base.copy(
+                dksUser = dksUser.trim(),
+                dksPassword = dksPassword,
+                dksPhone = dksPhone.trim().ifBlank { null },
+            )
+        }
+    }
+
+    private fun parsedNetPort(): Int? = netPort.trim().toIntOrNull()?.takeIf { it in 1..65535 }
+}
 
 class GatePickerViewModel(
     private val api: DoorkingApi,
@@ -117,20 +175,23 @@ class GatePickerViewModel(
     fun openGate(gate: GateInfoDto, onOpened: (GateInfoDto) -> Unit) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(openingPhone = gate.phoneNumber, error = null)
-            runCatching {
+            val opened = try {
                 api.openGate(OpenGateRequest(phoneNumber = gate.phoneNumber))
                 sessionStorage.setLastGatePhone(gate.phoneNumber)
+                true
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                _uiState.value = _uiState.value.copy(
+                    openingPhone = null,
+                    error = ApiClientFactory.parseErrorMessage(err),
+                )
+                false
             }
-                .onSuccess {
-                    _uiState.value = _uiState.value.copy(openingPhone = null)
-                    onOpened(gate)
-                }
-                .onFailure { err ->
-                    _uiState.value = _uiState.value.copy(
-                        openingPhone = null,
-                        error = ApiClientFactory.parseErrorMessage(err),
-                    )
-                }
+            if (opened) {
+                _uiState.value = _uiState.value.copy(openingPhone = null)
+                onOpened(gate)
+            }
         }
     }
 
@@ -156,45 +217,36 @@ class GatePickerViewModel(
         }
     }
 
-    fun startAddGate(
-        phoneNumber: String,
-        masterCode: String,
-        dksUser: String,
-        dksPassword: String,
-        gateConfig: GateConfigDto,
-        onStarted: () -> Unit = {},
-    ) {
+    fun startAddGate(form: AddGateForm, onStarted: () -> Unit = {}) {
+        val invalid = form.validationError()
+        if (invalid != null) {
+            _uiState.value = _uiState.value.copy(addError = invalid)
+            return
+        }
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(addBusy = true, addError = null)
-            runCatching {
-                val res = api.addGate(
-                    AddGateRequest(
-                        phoneNumber = phoneNumber.trim(),
-                        masterCode = masterCode.trim(),
-                        dksUser = dksUser.trim(),
-                        dksPassword = dksPassword,
-                        gateConfig = gateConfig,
-                    ),
-                )
+            try {
+                val res = api.addGate(form.toRequest())
                 if (!res.isSuccessful) {
                     val raw = res.errorBody()?.string().orEmpty()
-                    val msg = runCatching {
+                    val msg = try {
                         ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw).error
-                    }.getOrNull() ?: "Add gate failed (HTTP ${res.code()})"
+                    } catch (_: Exception) {
+                        null
+                    } ?: "Add gate failed (HTTP ${res.code()})"
                     error(msg)
                 }
+                _uiState.value = _uiState.value.copy(addBusy = false, addError = null)
+                onStarted()
+                startPollingAddJob()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                _uiState.value = _uiState.value.copy(
+                    addBusy = false,
+                    addError = err.message ?: "Could not start gate pull",
+                )
             }
-                .onSuccess {
-                    _uiState.value = _uiState.value.copy(addBusy = false, addError = null)
-                    onStarted()
-                    startPollingAddJob()
-                }
-                .onFailure { err ->
-                    _uiState.value = _uiState.value.copy(
-                        addBusy = false,
-                        addError = err.message ?: "Could not start gate pull",
-                    )
-                }
         }
     }
 
@@ -206,13 +258,17 @@ class GatePickerViewModel(
 
     private fun checkActiveAddJob() {
         viewModelScope.launch {
-            runCatching { api.getGateAddJob().job }
-                .onSuccess { job ->
-                    if (job != null && job.state == "running") {
-                        _uiState.value = _uiState.value.copy(addJob = job)
-                        startPollingAddJob()
-                    }
-                }
+            val job = try {
+                api.getGateAddJob().job
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                null
+            }
+            if (job != null && job.state == "running") {
+                _uiState.value = _uiState.value.copy(addJob = job)
+                startPollingAddJob()
+            }
         }
     }
 

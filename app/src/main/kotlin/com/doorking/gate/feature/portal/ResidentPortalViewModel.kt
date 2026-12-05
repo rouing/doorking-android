@@ -8,6 +8,7 @@ import com.doorking.gate.AppContainer
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BuzzRequest
+import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.CreateResidentRequestBody
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateEventStream
@@ -205,6 +206,10 @@ class ResidentPortalViewModel(
 
     fun buzz(relay: Int, relayName: String) {
         if (_uiState.value.buzzingRelay != null) return
+        if (!GateConnTypes.liveRelaysAvailable(_uiState.value.me?.gate?.capabilities, _status.value)) {
+            _uiState.value = _uiState.value.copy(error = GateConnTypes.BUZZ_UNAVAILABLE_MESSAGE, bannerMessage = null)
+            return
+        }
         val unitCode = _uiState.value.selectedUnitCode
         viewModelScope.launch {
             val perfTrace = traceStarter("gate_buzz_e2e")?.apply {

@@ -85,6 +85,7 @@ import com.doorking.gate.AppContainer
 import com.doorking.gate.core.auth.ThemeMode
 import com.doorking.gate.core.media.LiveCameraDialog
 import com.doorking.gate.core.media.PdfShareHelper
+import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.ResidentRowDto
 import com.doorking.gate.core.network.SessionResponse
 import com.doorking.gate.core.ui.components.BrandSurface
@@ -141,6 +142,7 @@ fun StaffGateShell(
     onOpenResidentPortal: (() -> Unit)?,
     onSignOut: () -> Unit,
     onGateBrandingChanged: (GateBrandingState) -> Unit = {},
+    onGateConnTypeChanged: (connType: String, capabilities: GateCapabilities) -> Unit = { _, _ -> },
 ) {
     val factory = remember(container, gatePhone) { StaffGateViewModel.factory(container, gatePhone) }
     val vm: StaffGateViewModel = viewModel(
@@ -261,6 +263,11 @@ fun StaffGateShell(
         }
     }
 
+    val sessionGate = session?.gate?.takeIf { it.phoneNumber == gatePhone }
+    LaunchedEffect(vm, sessionGate?.connType, sessionGate?.capabilities) {
+        if (sessionGate != null) vm.setGateCapabilities(sessionGate.connType, sessionGate.capabilities)
+    }
+
     LifecycleStartEffect(vm) {
         vm.setActive(true)
         onStopOrDispose {
@@ -276,6 +283,7 @@ fun StaffGateShell(
                 showJobDialog = true
             },
             onDismiss = vm::dismissSendPreview,
+            fullImageSync = state.capabilities.fullImageSync,
         )
     }
 
@@ -655,6 +663,15 @@ fun StaffGateShell(
                         initialVerifiedGateCount = session?.verifiedGateCount ?: 0,
                         onGateBrandingChanged = onGateBrandingChanged,
                         onMessage = ::showMessage,
+                        onGateLoginCheckStarted = {
+                            vm.refreshJob()
+                            showJobDialog = true
+                        },
+                        onGateConnTypeChanged = { connType, capabilities ->
+                            vm.setGateCapabilities(connType, capabilities)
+                            onGateConnTypeChanged(connType, capabilities)
+                        },
+                        transports = session?.transports,
                         onDeletedGate = onSwitchGate,
                         onReloadGate = { vm.loadAll(initial = false) },
                     )
@@ -754,6 +771,7 @@ fun StaffGateShell(
                 StaffTab.More -> {
                     StaffMoreTab(
                         session = session,
+                        liveRelaysAvailable = state.capabilities.liveRelays,
                         onNavigate = { target -> navigateTo(StaffTab.More, target) },
                         onOpenLiveRelays = {
                             showRelaysSheet = true
@@ -771,6 +789,7 @@ fun StaffGateShell(
 @Composable
 private fun StaffMoreTab(
     session: SessionResponse?,
+    liveRelaysAvailable: Boolean,
     onNavigate: (MoreSubScreen) -> Unit,
     onOpenLiveRelays: () -> Unit,
     onSwitchGate: () -> Unit,
@@ -825,7 +844,12 @@ private fun StaffMoreTab(
                 color = MaterialTheme.colorScheme.surfaceContainerLowest,
             ) {
                 Column {
-                    MoreListItem("Live Relays", "Hold open, timed release & status", Icons.Rounded.LockOpen, onOpenLiveRelays)
+                    MoreListItem(
+                        "Live Relays",
+                        if (liveRelaysAvailable) "Hold open, timed release & status" else "Not available for IM Server Modem",
+                        Icons.Rounded.LockOpen,
+                        onOpenLiveRelays,
+                    )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     MoreListItem("Switch Gate", "Return to all gates", Icons.Rounded.SwapHoriz, onSwitchGate)
                     if (onOpenResidentPortal != null) {

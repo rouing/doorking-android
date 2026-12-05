@@ -3,6 +3,7 @@ package com.doorking.gate.car
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthEventBus
 import com.doorking.gate.core.network.DoorkingAuthInterceptor
+import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.fakes.FakeSessionStorage
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
@@ -421,5 +422,74 @@ class CarGateRepositoryTest {
         assertFalse(ResidentGateCarScreen.shouldInvalidateCooldownTick(isFirstTick = false, remainingSeconds = listOf(16)))
         assertTrue(ResidentGateCarScreen.shouldInvalidateCooldownTick(isFirstTick = false, remainingSeconds = listOf(15)))
         assertTrue(ResidentGateCarScreen.shouldInvalidateCooldownTick(isFirstTick = false, remainingSeconds = listOf(0)))
+    }
+
+    @Test
+    fun imServerModemGateHasNoBuzzableTilesAndNeverBuzzes() = runTest {
+        val buzzCalls = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/session" -> json(
+                    """
+                    {
+                      "loggedIn": true,
+                      "user": "jordan@example.com",
+                      "isResidentOnly": true,
+                      "hasPortalUnit": true,
+                      "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Condos", "role": "resident" }
+                    }
+                    """.trimIndent(),
+                )
+                "/api/portal/gates/2145550100/me" -> json(
+                    """
+                    {
+                      "gate": {
+                        "phoneNumber": "2145550100",
+                        "siteName": "Oakridge Condos",
+                        "connType": "im_server_modem",
+                        "capabilities": { "liveRelays": false, "fullImageSync": false, "incrementalTransactions": true }
+                      },
+                      "unit": { "directoryCode": "101", "name": "Jordan Rivera" },
+                      "portal": {
+                        "enabled": true,
+                        "buzzEnabled": false,
+                        "buzzRelays": [],
+                        "buzzRelayLabels": []
+                      },
+                      "reroll": { "usedToday": 0, "maxPerDay": 1, "remainingToday": 1 }
+                    }
+                    """.trimIndent(),
+                )
+                "/api/portal/gates/2145550100/status" ->
+                    json("""{"available":true,"cooldownSeconds":0,"liveRelaysSupported":false}""")
+                "/api/portal/gates/2145550100/buzz" -> {
+                    buzzCalls.incrementAndGet()
+                    json("""{"error":"Live relays are not available"}""", code = 409)
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val (storage, api) = createClient()
+        val state = CarGateRepository.fetchState(storage, api)
+        assertEquals(CarGateUiState.NoBuzzableGates(GateConnTypes.BUZZ_UNAVAILABLE_MESSAGE), state)
+
+        val staleTile = CarRelayTile(
+            key = "2145550100:0",
+            gatePhone = "2145550100",
+            gateName = "Oakridge Condos",
+            relay = 0,
+            relayName = "Main Gate",
+            unitCode = "101",
+            statusText = "Unavailable",
+            canBuzz = false,
+            requirePasskey = false,
+            liveRelaysUnavailable = true,
+        )
+        assertEquals(
+            CarBuzzResult.Failed(GateConnTypes.BUZZ_UNAVAILABLE_MESSAGE),
+            CarGateRepository.buzz(api, staleTile),
+        )
+        assertEquals(0, buzzCalls.get())
     }
 }

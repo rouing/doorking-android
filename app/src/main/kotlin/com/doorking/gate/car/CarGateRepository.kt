@@ -5,12 +5,14 @@ import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BuzzRequest
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.PortalStatusReply
 import com.doorking.gate.core.network.ServerNotConfiguredException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class CarRelayTile(
     val key: String,
@@ -24,6 +26,7 @@ data class CarRelayTile(
     val requirePasskey: Boolean,
     val isBusy: Boolean = false,
     val cooldownSeconds: Int = 0,
+    val liveRelaysUnavailable: Boolean = false,
 )
 
 sealed interface CarGateUiState {
@@ -100,6 +103,7 @@ object CarGateRepository {
             )
         }
 
+        val liveRelaysBlocked = AtomicBoolean(false)
         val perGateResults = coroutineScope {
             candidatePhones.map { phone ->
                 async {
@@ -116,7 +120,14 @@ object CarGateRepository {
                         }
                         meDeferred.await() to statusDeferred.await()
                     }
-                    if (portalMe == null || !portalMe.portal.buzzEnabled || portalMe.portal.buzzRelayLabels.isEmpty()) {
+                    if (portalMe == null) {
+                        return@async null
+                    }
+                    if (!GateConnTypes.liveRelaysAvailable(portalMe.gate.capabilities, status)) {
+                        liveRelaysBlocked.set(true)
+                        return@async null
+                    }
+                    if (!portalMe.portal.buzzEnabled || portalMe.portal.buzzRelayLabels.isEmpty()) {
                         return@async null
                     }
                     val gateName = portalMe.gate.siteName.ifBlank { phone }
@@ -134,6 +145,7 @@ object CarGateRepository {
                             requirePasskey = portalMe.portal.requirePasskeyForBuzz,
                             isBusy = resolved.isBusy,
                             cooldownSeconds = resolved.cooldownSeconds,
+                            liveRelaysUnavailable = resolved.liveRelaysUnavailable,
                         )
                     }
                     gateName to gateTiles
@@ -150,7 +162,11 @@ object CarGateRepository {
 
         if (tiles.isEmpty()) {
             return CarGateUiState.NoBuzzableGates(
-                "Buzz Me In is not enabled for your account on any gate.",
+                if (liveRelaysBlocked.get()) {
+                    GateConnTypes.BUZZ_UNAVAILABLE_MESSAGE
+                } else {
+                    "Buzz Me In is not enabled for your account on any gate."
+                },
             )
         }
 
@@ -185,6 +201,7 @@ object CarGateRepository {
                 canBuzz = resolved.canBuzz,
                 isBusy = resolved.isBusy,
                 cooldownSeconds = resolved.cooldownSeconds,
+                liveRelaysUnavailable = resolved.liveRelaysUnavailable,
             )
         }
         return current.copy(relays = updatedRelays)
@@ -230,6 +247,7 @@ object CarGateRepository {
                 canBuzz = resolved.canBuzz,
                 isBusy = resolved.isBusy,
                 cooldownSeconds = resolved.cooldownSeconds,
+                liveRelaysUnavailable = resolved.liveRelaysUnavailable,
             )
         }
         return current.copy(relays = updated, buzzingKey = null)
@@ -240,6 +258,7 @@ object CarGateRepository {
         val canBuzz: Boolean,
         val isBusy: Boolean,
         val cooldownSeconds: Int,
+        val liveRelaysUnavailable: Boolean,
     )
 
     private fun resolveTileStatus(
@@ -249,6 +268,7 @@ object CarGateRepository {
         val isBusy = status != null && !status.available
         val cooldownSec = status?.cooldownSeconds ?: 0
         val (statusText, canBuzz) = when {
+            status?.liveRelaysSupported == false -> "Unavailable" to false
             requirePasskey -> "Passkey on phone" to false
             isBusy -> {
                 val pct = status.percent?.let { " $it%" } ?: ""
@@ -262,6 +282,7 @@ object CarGateRepository {
             canBuzz = canBuzz,
             isBusy = isBusy,
             cooldownSeconds = cooldownSec,
+            liveRelaysUnavailable = status?.liveRelaysSupported == false,
         )
     }
 
@@ -271,6 +292,9 @@ object CarGateRepository {
     ): CarBuzzResult {
         if (tile.requirePasskey) {
             return CarBuzzResult.RequiresPhonePasskey
+        }
+        if (tile.liveRelaysUnavailable) {
+            return CarBuzzResult.Failed(GateConnTypes.BUZZ_UNAVAILABLE_MESSAGE)
         }
         return runCatching {
             val res = api.portalBuzz(

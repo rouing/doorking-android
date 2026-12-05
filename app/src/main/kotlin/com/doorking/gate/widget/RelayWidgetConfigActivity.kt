@@ -56,6 +56,7 @@ import com.doorking.gate.core.auth.BiometricUnlockManager
 import com.doorking.gate.core.auth.ThemeMode
 import com.doorking.gate.core.auth.shouldRequireBiometricUnlock
 import com.doorking.gate.core.network.ApiClientFactory
+import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.PortalGateRelaysDto
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
@@ -162,12 +163,24 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                     }
                     loading = true
                     error = null
-                    runCatching { app.container.api.getMe() }
-                        .onSuccess { me ->
-                            groups = me.portalRelays
+                    runCatching {
+                        val me = app.container.api.getMe()
+                        val noLiveRelayPhones = runCatching { app.container.api.listGates().gates }
+                            .onFailure { if (it is CancellationException) throw it }
+                            .getOrDefault(emptyList())
+                            .filterNot { it.capabilities.liveRelays }
+                            .mapTo(HashSet()) { it.phoneNumber }
+                        me to noLiveRelayPhones
+                    }
+                        .onSuccess { (me, noLiveRelayPhones) ->
+                            groups = me.portalRelays.filterNot { it.phone in noLiveRelayPhones }
                             linkedUnits = me.linkedUnits.associate { it.gatePhone to it.directoryCode }
                             if (groups.isEmpty()) {
-                                error = "No openable gate relays are available for your account."
+                                error = if (me.portalRelays.isNotEmpty()) {
+                                    GateConnTypes.BUZZ_UNAVAILABLE_MESSAGE
+                                } else {
+                                    "No openable gate relays are available for your account."
+                                }
                             }
                             loading = false
                         }

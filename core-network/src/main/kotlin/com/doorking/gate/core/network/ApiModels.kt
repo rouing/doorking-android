@@ -142,7 +142,105 @@ data class GateInfoDto(
     val logoMode: String = "with_name",
     val logoSlug: String? = null,
     val customDomain: String? = null,
+    val connType: String = GateConnTypes.DEFAULT,
+    val capabilities: GateCapabilities = GateCapabilities(),
 )
+
+@Serializable
+data class GateCapabilities(
+    val liveRelays: Boolean = true,
+    val fullImageSync: Boolean = false,
+    val incrementalTransactions: Boolean = false,
+)
+
+data class ConnTypeOption(
+    val id: String,
+    val label: String,
+    val description: String,
+    /** Direct Series-30 link from the server (no DKS Cloud login). */
+    val isDirect: Boolean = false,
+    val capabilities: GateCapabilities = GateCapabilities(),
+)
+
+@Serializable
+data class TransportsInfo(
+    val networkEnabled: Boolean = false,
+    val allowedPorts: List<Int> = emptyList(),
+    val serialEnabled: Boolean = false,
+)
+
+object GateConnTypes {
+    const val DKS_CELLULAR = "dks_cellular"
+    const val DKS_DATA_IP = "dks_data_ip"
+    const val DKS_VOIP = "dks_voip"
+    const val IM_SERVER_MODEM = "im_server_modem"
+    const val NETWORK_TCP = "network_tcp"
+    const val RS232 = "rs232"
+    const val DEFAULT = DKS_CELLULAR
+
+    const val DEFAULT_NET_PORT = 1040
+    val SERIAL_BAUDS: List<Int> = listOf(9600, 19200)
+    const val DEFAULT_SERIAL_BAUD = 19200
+
+    const val LIVE_RELAYS_UNAVAILABLE_MESSAGE =
+        "Live relay control is not available for IM Server Modem connections."
+    const val BUZZ_UNAVAILABLE_MESSAGE =
+        "Buzz Me In is not available for IM Server Modem connections."
+    const val FULL_IMAGE_SYNC_NOTE =
+        "Full board image sync (131 KB) will be sent to this gate."
+
+    private val FULL_IMAGE_CAPABILITIES = GateCapabilities(liveRelays = true, fullImageSync = true, incrementalTransactions = false)
+
+    val options: List<ConnTypeOption> = listOf(
+        ConnTypeOption(DKS_CELLULAR, "DKS Cellular", "Standard DKS Cloud cellular modem connection."),
+        ConnTypeOption(DKS_DATA_IP, "DKS Data over IP", "Board on the internet via the DKS Data over IP module.", capabilities = FULL_IMAGE_CAPABILITIES),
+        ConnTypeOption(DKS_VOIP, "DKS VoIP Voice + Data", "Board with the DKS VoIP voice + data module.", capabilities = FULL_IMAGE_CAPABILITIES),
+        ConnTypeOption(
+            IM_SERVER_MODEM,
+            "IM Server Modem",
+            "Dial-up IM Server modem. No live relay control.",
+            capabilities = GateCapabilities(liveRelays = false, fullImageSync = false, incrementalTransactions = true),
+        ),
+        ConnTypeOption(
+            NETWORK_TCP,
+            "Network (TCP)",
+            "Direct TCP link from this server to the board's network module.",
+            isDirect = true,
+            capabilities = FULL_IMAGE_CAPABILITIES,
+        ),
+        ConnTypeOption(
+            RS232,
+            "RS-232 Direct",
+            "Direct serial link from this server to the board's RS-232 port.",
+            isDirect = true,
+            capabilities = FULL_IMAGE_CAPABILITIES,
+        ),
+    )
+
+    fun isDirect(connType: String?): Boolean = connType == NETWORK_TCP || connType == RS232
+
+    /**
+     * Connection types offered in pickers: DKS Cloud types always, a direct type only when this server
+     * enables its transport (or it is the gate's current type).
+     */
+    fun selectableOptions(transports: TransportsInfo?, current: String? = null): List<ConnTypeOption> =
+        options.filter { option ->
+            when (option.id) {
+                NETWORK_TCP -> transports?.networkEnabled == true || current == NETWORK_TCP
+                RS232 -> transports?.serialEnabled == true || current == RS232
+                else -> true
+            }
+        }
+
+    fun optionFor(connType: String?): ConnTypeOption =
+        options.firstOrNull { it.id == connType } ?: options.first()
+
+    fun labelFor(connType: String?): String = optionFor(connType).label
+
+    /** Live relays/Buzz Me In are usable only when the gate capability and the live portal status both allow it. */
+    fun liveRelaysAvailable(capabilities: GateCapabilities?, status: PortalStatusReply?): Boolean =
+        (capabilities?.liveRelays ?: true) && (status?.liveRelaysSupported ?: true)
+}
 
 @Serializable
 data class HolidayItemDto(
@@ -183,6 +281,7 @@ data class SessionResponse(
     val branding: GateBrandingDto? = null,
     val hubOrigin: String? = null,
     val verifiedGateCount: Int = 0,
+    val transports: TransportsInfo? = null,
 )
 
 @Serializable
@@ -355,11 +454,17 @@ data class GoogleIdTokenRequest(
 
 @Serializable
 data class AddGateRequest(
-    val phoneNumber: String,
+    val phoneNumber: String? = null,
     val masterCode: String,
-    val dksUser: String,
-    val dksPassword: String,
+    val dksUser: String? = null,
+    val dksPassword: String? = null,
     val gateConfig: GateConfigDto = GateConfigDto(),
+    val connType: String? = null,
+    val dksPhone: String? = null,
+    val netHost: String? = null,
+    val netPort: Int? = null,
+    val serialDevice: String? = null,
+    val serialBaud: Int? = null,
 )
 
 @Serializable
@@ -524,6 +629,8 @@ data class PortalGateDto(
     val bannerUrl: String? = null,
     val bannerDarkUrl: String? = null,
     val logoMode: String = "with_name",
+    val connType: String = GateConnTypes.DEFAULT,
+    val capabilities: GateCapabilities = GateCapabilities(),
 )
 
 @Serializable
@@ -630,6 +737,7 @@ data class PortalStatusReply(
     val percent: Int? = null,
     val phase: String? = null,
     val cooldownSeconds: Int = 0,
+    val liveRelaysSupported: Boolean = true,
 )
 
 @Serializable
@@ -985,13 +1093,26 @@ data class SchedulesReply(
 data class GateLoginDto(
     val dksUser: String = "",
     val dksPasswordSet: Boolean = false,
+    val connType: String = GateConnTypes.DEFAULT,
+    val capabilities: GateCapabilities = GateCapabilities(),
+    val dksPhone: String? = null,
+    val netHost: String? = null,
+    val netPort: Int? = null,
+    val serialDevice: String? = null,
+    val serialBaud: Int? = null,
 )
 
 @Serializable
 data class GateLoginUpdateRequest(
-    val dksUser: String,
-    val dksPassword: String = "",
-    val masterCode: String = "",
+    val dksUser: String? = null,
+    val dksPassword: String? = null,
+    val masterCode: String? = null,
+    val connType: String? = null,
+    val dksPhone: String? = null,
+    val netHost: String? = null,
+    val netPort: Int? = null,
+    val serialDevice: String? = null,
+    val serialBaud: Int? = null,
 )
 
 @Serializable

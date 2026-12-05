@@ -250,6 +250,38 @@ class RelaySingleWidget : GlanceAppWidget() {
             }
         }
 
+        /** Marks every 1x1 widget pinned to [gatePhone] as unavailable (gate has no live relays). */
+        suspend fun markGateUnavailable(context: Context, gatePhone: String) {
+            if (gatePhone.isBlank()) return
+            val widget = RelaySingleWidget()
+            val ids = runCatching {
+                GlanceAppWidgetManager(context).getGlanceIds(RelaySingleWidget::class.java)
+            }.onFailure { if (it is CancellationException) throw it }
+                .getOrDefault(emptyList())
+            for (glanceId in ids) {
+                runCatching {
+                    var updated = false
+                    updateAppWidgetState(context, glanceId) { prefs ->
+                        if (prefs[KEY_GATE_PHONE] != gatePhone) return@updateAppWidgetState
+                        if (prefs[KEY_STATUS] == UNAVAILABLE_STATUS && prefs[KEY_IS_ERROR] == true) {
+                            return@updateAppWidgetState
+                        }
+                        prefs[KEY_BUSY] = false
+                        prefs[KEY_BUSY_SINCE_MS] = 0L
+                        prefs[KEY_OPENED] = false
+                        prefs[KEY_STATUS] = UNAVAILABLE_STATUS
+                        prefs[KEY_IS_ERROR] = true
+                        prefs[KEY_COOLDOWN_UNTIL_MS] = 0L
+                        prefs[KEY_COOLDOWN_TICK_MS] = 0L
+                        updated = true
+                    }
+                    if (updated) widget.update(context, glanceId)
+                }.onFailure { if (it is CancellationException) throw it }
+            }
+        }
+
+        internal const val UNAVAILABLE_STATUS = "Unavailable"
+
         suspend fun clearAll(context: Context) {
             withContext(Dispatchers.IO) {
                 RelayWidgetPinHelper.clearPendingPins(context)

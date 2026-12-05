@@ -8,6 +8,7 @@ import com.doorking.gate.core.network.ConflictDecisionRequest
 import com.doorking.gate.core.network.ConfirmRequest
 import com.doorking.gate.core.network.DeviceRangeDto
 import com.doorking.gate.core.network.ForcePasswordResetRequest
+import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateDomainExpectedDto
 import com.doorking.gate.core.network.GateDomainRecordDto
 import com.doorking.gate.core.network.GateDomainReply
@@ -15,6 +16,7 @@ import com.doorking.gate.core.network.GateDomainVerifyReply
 import com.doorking.gate.core.network.GateDomainWriteRequest
 import com.doorking.gate.core.network.GateEmailSettingsReply
 import com.doorking.gate.core.network.GateEmailTestReply
+import com.doorking.gate.core.network.GateLoginDto
 import com.doorking.gate.core.network.GateSettingRowDto
 import com.doorking.gate.core.network.GateSmtpPublicInfo
 import com.doorking.gate.core.network.GateSsoApplyAllRequest
@@ -35,6 +37,7 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -974,5 +977,54 @@ class AdminFeaturesTest {
         val delReq = server.takeRequest()
         assertEquals("DELETE", delReq.method)
         assertEquals("/api/gates/2145550100/logo?slot=banner_dark", delReq.path)
+    }
+
+    @Test
+    fun gateConnectionFormMapsLoginAndBuildsPerTypeUpdates() {
+        val soapLogin = ApiClientFactory.json.decodeFromString<GateLoginDto>(
+            """{"dksUser":"op","dksPasswordSet":true,"connType":"dks_voip","dksPhone":"2145550199"}""",
+        )
+        val soap = GateConnectionForm.from(soapLogin)
+        assertEquals("2145550199", soap.dksPhone)
+        assertNull(soap.validationError())
+        val soapUpdate = soap.toRequest(previousConnType = GateConnTypes.DKS_VOIP)
+        assertNull(soapUpdate.connType)
+        assertNull(soapUpdate.dksPassword)
+        assertNull(soapUpdate.masterCode)
+        assertEquals("op", soapUpdate.dksUser)
+        assertEquals("2145550199", soapUpdate.dksPhone)
+        assertNull(soapUpdate.netHost)
+        assertEquals("Enter the DKS Cloud password.", soap.copy(dksPasswordSaved = false).validationError())
+        assertEquals("The master code must be 4 digits.", soap.copy(masterCode = "12").validationError())
+
+        val tcp = soap.copy(connType = GateConnTypes.NETWORK_TCP, netHost = " 10.0.0.5 ", netPort = "1041", masterCode = "4321")
+        assertNull(tcp.validationError())
+        val tcpUpdate = tcp.toRequest(previousConnType = GateConnTypes.DKS_VOIP)
+        assertEquals(GateConnTypes.NETWORK_TCP, tcpUpdate.connType)
+        assertEquals("10.0.0.5", tcpUpdate.netHost)
+        assertEquals(1041, tcpUpdate.netPort)
+        assertEquals("4321", tcpUpdate.masterCode)
+        assertNull(tcpUpdate.dksUser)
+        assertNull(tcpUpdate.dksPhone)
+        assertEquals("Enter a port from 1 to 65535.", tcp.copy(netPort = "0").validationError())
+        assertEquals("Enter the gate's network host or IP address.", tcp.copy(netHost = "").validationError())
+
+        val serialLogin = ApiClientFactory.json.decodeFromString<GateLoginDto>(
+            """{"connType":"rs232","serialDevice":"/dev/ttyS0"}""",
+        )
+        val serial = GateConnectionForm.from(serialLogin)
+        assertTrue(serial.isDirect)
+        assertEquals(GateConnTypes.DEFAULT_SERIAL_BAUD, serial.serialBaud)
+        assertNull(serial.validationError())
+        val serialUpdate = serial.copy(serialBaud = 9600).toRequest(previousConnType = GateConnTypes.RS232)
+        assertNull(serialUpdate.connType)
+        assertEquals("/dev/ttyS0", serialUpdate.serialDevice)
+        assertEquals(9600, serialUpdate.serialBaud)
+        assertEquals("Enter the serial device.", serial.copy(serialDevice = "").validationError())
+
+        val defaults = GateConnectionForm.from(null)
+        assertEquals(GateConnTypes.DEFAULT, defaults.connType)
+        assertEquals("1040", defaults.netPort)
+        assertEquals(19200, defaults.serialBaud)
     }
 }

@@ -3,6 +3,9 @@ package com.doorking.gate.core.network
 import com.doorking.gate.core.wear.WearSessionSyncPayload
 import com.doorking.gate.core.wear.WearSyncProtocol
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -866,5 +869,181 @@ class ApiModelsTest {
         assertTrue(exchangeReply.ok)
         assertEquals("dks_tok", exchangeReply.sessionToken)
         assertEquals("social_resident", exchangeReply.authClass)
+    }
+
+    @Test
+    fun gatePayloadsDefaultConnTypeAndCapabilitiesWhenMissing() {
+        val gate = json.decodeFromString<GateInfoDto>("""{"phoneNumber":"2145550100"}""")
+        assertEquals(GateConnTypes.DKS_CELLULAR, gate.connType)
+        assertEquals(GateCapabilities(), gate.capabilities)
+        assertTrue(gate.capabilities.liveRelays)
+
+        val login = json.decodeFromString<GateLoginDto>("""{"dksUser":"op","dksPasswordSet":true}""")
+        assertEquals(GateConnTypes.DKS_CELLULAR, login.connType)
+        assertTrue(login.capabilities.liveRelays)
+
+        val status = json.decodeFromString<PortalStatusReply>("""{"available":true,"cooldownSeconds":0}""")
+        assertTrue(status.liveRelaysSupported)
+    }
+
+    @Test
+    fun decodesImServerModemConnTypeAndCapabilities() {
+        val gate = json.decodeFromString<GateInfoDto>(
+            """
+            {"phoneNumber":"2145550100","connType":"im_server_modem",
+             "capabilities":{"liveRelays":false,"fullImageSync":false,"incrementalTransactions":true}}
+            """.trimIndent(),
+        )
+        assertEquals(GateConnTypes.IM_SERVER_MODEM, gate.connType)
+        assertFalse(gate.capabilities.liveRelays)
+        assertTrue(gate.capabilities.incrementalTransactions)
+        assertEquals("IM Server Modem", GateConnTypes.labelFor(gate.connType))
+
+        val me = json.decodeFromString<PortalMeReply>(
+            """
+            {"gate":{"phoneNumber":"2145550100","connType":"dks_data_ip","capabilities":{"liveRelays":true,"fullImageSync":true,"incrementalTransactions":false}},
+             "unit":{"directoryCode":"101"},"portal":{},"reroll":{}}
+            """.trimIndent(),
+        )
+        assertEquals(GateConnTypes.DKS_DATA_IP, me.gate.connType)
+        assertTrue(me.gate.capabilities.fullImageSync)
+
+        val status = json.decodeFromString<PortalStatusReply>(
+            """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":false}""",
+        )
+        assertFalse(GateConnTypes.liveRelaysAvailable(me.gate.capabilities, status))
+        assertFalse(GateConnTypes.liveRelaysAvailable(gate.capabilities, null))
+        assertTrue(GateConnTypes.liveRelaysAvailable(null, null))
+    }
+
+    @Test
+    fun connTypeLabelsAndRequestEncoding() {
+        assertEquals(
+            listOf("dks_cellular", "dks_data_ip", "dks_voip", "im_server_modem", "network_tcp", "rs232"),
+            GateConnTypes.options.map { it.id },
+        )
+        assertEquals("DKS Cellular", GateConnTypes.labelFor(null))
+        assertEquals("DKS Cellular", GateConnTypes.labelFor("unknown_future_type"))
+        assertEquals("DKS VoIP Voice + Data", GateConnTypes.labelFor("dks_voip"))
+
+        val add = json.encodeToString(
+            AddGateRequest.serializer(),
+            AddGateRequest("2145550100", "1234", "op", "pw", connType = "dks_voip"),
+        )
+        assertTrue(add.contains("\"connType\":\"dks_voip\""))
+        val loginNoChange = json.encodeToString(
+            GateLoginUpdateRequest.serializer(),
+            GateLoginUpdateRequest(dksUser = "op"),
+        )
+        assertFalse(loginNoChange.contains("connType"))
+        val loginChange = json.encodeToString(
+            GateLoginUpdateRequest.serializer(),
+            GateLoginUpdateRequest(dksUser = "op", connType = "im_server_modem"),
+        )
+        assertTrue(loginChange.contains("\"connType\":\"im_server_modem\""))
+    }
+
+    @Test
+    fun sessionTransportsParseAndDefaultToNull() {
+        val bare = json.decodeFromString<SessionResponse>("""{"loggedIn":true}""")
+        assertNull(bare.transports)
+
+        val session = json.decodeFromString<SessionResponse>(
+            """{"loggedIn":true,"transports":{"networkEnabled":true,"allowedPorts":[1040,1041],"serialEnabled":false}}""",
+        )
+        val transports = session.transports
+        assertNotNull(transports)
+        assertTrue(transports!!.networkEnabled)
+        assertEquals(listOf(1040, 1041), transports.allowedPorts)
+        assertFalse(transports.serialEnabled)
+
+        val partial = json.decodeFromString<TransportsInfo>("""{"serialEnabled":true}""")
+        assertEquals(TransportsInfo(networkEnabled = false, allowedPorts = emptyList(), serialEnabled = true), partial)
+    }
+
+    @Test
+    fun directConnTypesExposeMetadataAndSelectableFiltering() {
+        val fullImage = GateCapabilities(liveRelays = true, fullImageSync = true, incrementalTransactions = false)
+        for (id in listOf(GateConnTypes.NETWORK_TCP, GateConnTypes.RS232)) {
+            val option = GateConnTypes.optionFor(id)
+            assertEquals(id, option.id)
+            assertTrue(option.isDirect)
+            assertTrue(GateConnTypes.isDirect(id))
+            assertEquals(fullImage, option.capabilities)
+        }
+        assertEquals("Network (TCP)", GateConnTypes.labelFor("network_tcp"))
+        assertEquals("RS-232 Direct", GateConnTypes.labelFor("rs232"))
+        assertFalse(GateConnTypes.isDirect(GateConnTypes.DKS_VOIP))
+        assertFalse(GateConnTypes.isDirect(null))
+        assertEquals(1040, GateConnTypes.DEFAULT_NET_PORT)
+        assertEquals(19200, GateConnTypes.DEFAULT_SERIAL_BAUD)
+        assertEquals(listOf(9600, 19200), GateConnTypes.SERIAL_BAUDS)
+
+        val soapOnly = listOf("dks_cellular", "dks_data_ip", "dks_voip", "im_server_modem")
+        assertEquals(soapOnly, GateConnTypes.selectableOptions(null).map { it.id })
+        assertEquals(soapOnly, GateConnTypes.selectableOptions(TransportsInfo()).map { it.id })
+        assertEquals(
+            soapOnly + "network_tcp",
+            GateConnTypes.selectableOptions(TransportsInfo(networkEnabled = true)).map { it.id },
+        )
+        assertEquals(
+            soapOnly + "rs232",
+            GateConnTypes.selectableOptions(TransportsInfo(serialEnabled = true)).map { it.id },
+        )
+        assertEquals(
+            soapOnly + "rs232",
+            GateConnTypes.selectableOptions(null, current = GateConnTypes.RS232).map { it.id },
+        )
+
+        val gate = json.decodeFromString<GateInfoDto>(
+            """{"phoneNumber":"9001234567","connType":"rs232","capabilities":{"liveRelays":true,"fullImageSync":true,"incrementalTransactions":false}}""",
+        )
+        assertTrue(GateConnTypes.liveRelaysAvailable(gate.capabilities, null))
+    }
+
+    @Test
+    fun directLinkRequestsAndLoginEncodeOnlyRelevantFields() {
+        val tcp = json.parseToJsonElement(
+            json.encodeToString(
+                AddGateRequest.serializer(),
+                AddGateRequest(masterCode = "1234", connType = "network_tcp", netHost = "10.0.0.5", netPort = 1040),
+            ),
+        ).jsonObject
+        assertEquals("10.0.0.5", tcp["netHost"]?.jsonPrimitive?.content)
+        assertEquals(1040, tcp["netPort"]?.jsonPrimitive?.int)
+        assertFalse(tcp.containsKey("phoneNumber"))
+        assertFalse(tcp.containsKey("dksUser"))
+        assertFalse(tcp.containsKey("dksPassword"))
+
+        val dual = json.parseToJsonElement(
+            json.encodeToString(
+                AddGateRequest.serializer(),
+                AddGateRequest(masterCode = "1234", dksUser = "op", dksPassword = "pw", dksPhone = "2145550199"),
+            ),
+        ).jsonObject
+        assertEquals("2145550199", dual["dksPhone"]?.jsonPrimitive?.content)
+        assertFalse(dual.containsKey("phoneNumber"))
+
+        val update = json.parseToJsonElement(
+            json.encodeToString(
+                GateLoginUpdateRequest.serializer(),
+                GateLoginUpdateRequest(connType = "rs232", serialDevice = "/dev/ttyUSB0", serialBaud = 19200),
+            ),
+        ).jsonObject
+        assertEquals(setOf("connType", "serialDevice", "serialBaud"), update.keys)
+        assertEquals(19200, update["serialBaud"]?.jsonPrimitive?.int)
+
+        val login = json.decodeFromString<GateLoginDto>(
+            """
+            {"dksUser":"","dksPasswordSet":false,"connType":"network_tcp",
+             "capabilities":{"liveRelays":true,"fullImageSync":true,"incrementalTransactions":false},
+             "netHost":"gate.example.test","netPort":1041}
+            """.trimIndent(),
+        )
+        assertEquals(GateConnTypes.NETWORK_TCP, login.connType)
+        assertEquals("gate.example.test", login.netHost)
+        assertEquals(1041, login.netPort)
+        assertNull(login.serialDevice)
+        assertNull(login.dksPhone)
     }
 }

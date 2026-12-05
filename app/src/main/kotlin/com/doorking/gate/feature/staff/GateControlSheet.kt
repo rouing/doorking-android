@@ -58,6 +58,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.JobDto
 import com.doorking.gate.core.network.SendPreviewDto
 import com.doorking.gate.core.ui.components.BubbleCard
@@ -251,11 +252,19 @@ fun GateControlSheetContent(
 
         FilledTonalButton(
             onClick = { onClose(); onOpenLiveRelays() },
+            enabled = state.capabilities.liveRelays,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
             Text("Live relays")
+        }
+        if (!state.capabilities.liveRelays) {
+            Text(
+                text = GateConnTypes.LIVE_RELAYS_UNAVAILABLE_MESSAGE,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         if (state.job != null && state.job.log.isNotEmpty()) {
@@ -279,6 +288,7 @@ fun SendPreviewDialog(
     preview: SendPreviewDto,
     onConfirmSend: () -> Unit,
     onDismiss: () -> Unit,
+    fullImageSync: Boolean = false,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -288,6 +298,13 @@ fun SendPreviewDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (fullImageSync) {
+                    Text(
+                        text = GateConnTypes.FULL_IMAGE_SYNC_NOTE,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (preview.changes.isEmpty()) {
                     Text("Changed blocks: ${preview.changedBlocks.keys.joinToString(", ")}")
                 } else {
@@ -518,6 +535,25 @@ private val HOLD_DURATION_OPTIONS = listOf(
 )
 private val SHOWN_RELAYS = listOf(0, 1, 2)
 
+@Composable
+private fun LiveRelaysUnavailableContent(onClose: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Live Relays", style = MaterialTheme.typography.titleLarge)
+        Text(
+            text = GateConnTypes.LIVE_RELAYS_UNAVAILABLE_MESSAGE,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        TextButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Close") }
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LiveRelaysSheetContent(
@@ -529,6 +565,10 @@ fun LiveRelaysSheetContent(
     onRenameRelay: ((relay: Int, newName: String) -> Unit)? = null,
     onClose: () -> Unit,
 ) {
+    if (!state.capabilities.liveRelays) {
+        LiveRelaysUnavailableContent(onClose = onClose)
+        return
+    }
     var holdMinutes by remember { mutableIntStateOf(30) }
     var holdMenuOpen by remember { mutableStateOf(false) }
     var editingRelay by remember { mutableStateOf<Int?>(null) }

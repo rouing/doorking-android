@@ -5,6 +5,7 @@ import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BuzzRequest
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.ServerNotConfiguredException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -31,6 +32,7 @@ data class GateWidgetSnapshot(
     val unitCode: String? = null,
     val busy: Boolean = false,
     val cooldownSeconds: Int = 0,
+    val liveRelaysUnavailable: Boolean = false,
 ) {
     companion object {
         const val TONE_NEUTRAL = "neutral"
@@ -116,6 +118,23 @@ object GateWidgetRepository {
             }
         } else {
             null to null
+        }
+
+        if (
+            portalMe != null &&
+            !GateConnTypes.liveRelaysAvailable(portalMe.gate.capabilities, status)
+        ) {
+            return GateWidgetSnapshot(
+                signedIn = true,
+                gatePhone = phone,
+                gateName = portalMe.gate.siteName.ifBlank { phone },
+                subtitle = GateConnTypes.BUZZ_UNAVAILABLE_MESSAGE,
+                statusText = "Unavailable",
+                statusTone = GateWidgetSnapshot.TONE_NEUTRAL,
+                canBuzz = false,
+                unitCode = portalMe.unit.directoryCode,
+                liveRelaysUnavailable = true,
+            )
         }
 
         if (portalMe != null && portalMe.portal.buzzEnabled && portalMe.portal.buzzRelayLabels.isNotEmpty()) {

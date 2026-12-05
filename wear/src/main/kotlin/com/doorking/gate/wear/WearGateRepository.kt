@@ -7,6 +7,7 @@ import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BuzzRequest
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.PortalStatusReply
 import com.doorking.gate.core.network.ServerNotConfiguredException
 import com.doorking.gate.core.network.TransactionRowDto
@@ -42,6 +43,7 @@ data class WearGateSnapshot(
     val entryCode: String = "",
     val relays: List<WearRelayItem> = emptyList(),
     val updatedAtMs: Long = 0L,
+    val relaysUnavailableReason: String = "",
 )
 
 data class WearActivityItem(
@@ -228,7 +230,8 @@ class WearGateRepository(
                 val gateName = portalMe.gate.siteName.ifBlank { fallbackGateName }
                 val unitCode = portalMe.unit.directoryCode.ifBlank { null }
                 val unitLabel = formatUnitLabel(portalMe.unit.directoryCode, portalMe.unit.name)
-                val relays = if (portalMe.portal.buzzEnabled) {
+                val buzzUnavailable = !GateConnTypes.liveRelaysAvailable(portalMe.gate.capabilities, portalStatus)
+                val relays = if (portalMe.portal.buzzEnabled && !buzzUnavailable) {
                     portalMe.portal.buzzRelayLabels.map { label ->
                         WearRelayItem(
                             gatePhone = gatePhone,
@@ -251,14 +254,15 @@ class WearGateRepository(
                     linked = true,
                     gatePhone = gatePhone,
                     gateName = gateName,
-                    statusText = resolvedStatus.statusText,
+                    statusText = if (buzzUnavailable) UNAVAILABLE_STATUS else resolvedStatus.statusText,
                     isBusy = resolvedStatus.isBusy,
-                    cooldownSeconds = resolvedStatus.cooldownSeconds,
+                    cooldownSeconds = if (buzzUnavailable) 0 else resolvedStatus.cooldownSeconds,
                     requirePasskeyForBuzz = portalMe.portal.requirePasskeyForBuzz,
                     unitLabel = unitLabel,
                     entryCode = portalMe.unit.entryCode.trim(),
                     relays = relays,
                     updatedAtMs = clockMs(),
+                    relaysUnavailableReason = if (buzzUnavailable) GateConnTypes.BUZZ_UNAVAILABLE_MESSAGE else "",
                 )
                 cache.write(snapshot)
                 val activity = portalActivity?.rows.orEmpty().take(MAX_ACTIVITY_ITEMS).map { it.toWearActivity() }
@@ -268,8 +272,10 @@ class WearGateRepository(
             }
 
             // Staff-only fallback when the account has gate access without a resident portal unit.
+            val liveRelays = selectedGate?.capabilities?.liveRelays != false
             val (relaysReply, dataReply) = coroutineScope {
                 val relaysDef = async {
+                    if (!liveRelays) return@async null
                     runCatching { api.getRelays(gatePhone) }
                         .onFailure { if (it is CancellationException) throw it }
                         .getOrNull()
@@ -280,6 +286,24 @@ class WearGateRepository(
                         .getOrNull()
                 }
                 relaysDef.await() to dataDef.await()
+            }
+
+            if (!liveRelays) {
+                val snapshot = WearGateSnapshot(
+                    linked = true,
+                    gatePhone = gatePhone,
+                    gateName = fallbackGateName,
+                    statusText = UNAVAILABLE_STATUS,
+                    updatedAtMs = clockMs(),
+                    relaysUnavailableReason = GateConnTypes.LIVE_RELAYS_UNAVAILABLE_MESSAGE,
+                )
+                cache.write(snapshot)
+                val activity = dataReply?.transactions?.rows.orEmpty()
+                    .take(MAX_ACTIVITY_ITEMS)
+                    .map { it.toWearActivity() }
+                outcome = "ok"
+                perfTrace?.putMetric("items", activity.size.toLong())
+                return WearLoadResult.Loaded(snapshot = snapshot, activity = activity)
             }
 
             if (relaysReply != null) {
@@ -334,6 +358,10 @@ class WearGateRepository(
         surface: String = "wear_app",
     ): WearBuzzResult {
         val label = relayLabel?.takeIf { it.isNotBlank() } ?: "Gate ${relay + 1}"
+        val cached = cache.read()
+        if (cached.gatePhone == gatePhone && cached.relaysUnavailableReason.isNotBlank()) {
+            return WearBuzzResult.Failed(cached.relaysUnavailableReason)
+        }
         val perfTrace = traceStarter("gate_buzz_e2e")?.apply {
             putAttribute("surface", surface)
         }
@@ -480,5 +508,6 @@ class WearGateRepository(
 
     private companion object {
         const val MAX_ACTIVITY_ITEMS = 10
+        const val UNAVAILABLE_STATUS = "Unavailable"
     }
 }

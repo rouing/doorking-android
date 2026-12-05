@@ -12,6 +12,8 @@ import com.doorking.gate.core.network.BulkResidentsRequest
 import com.doorking.gate.core.network.CameraSettingsDto
 import com.doorking.gate.core.network.ConflictDecisionRequest
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.GateCapabilities
+import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateEventStream
 import com.doorking.gate.core.network.GatePrefsDto
 import com.doorking.gate.core.network.GateStreamEvent
@@ -77,6 +79,8 @@ data class StaffGateUiState(
     val relaysBusy: Boolean = false,
     val sendPreview: SendPreviewDto? = null,
     val sendPreviewBusy: Boolean = false,
+    val connType: String = GateConnTypes.DEFAULT,
+    val capabilities: GateCapabilities = GateCapabilities(),
     val editBusy: Boolean = false,
     val bannerMessage: String? = null,
     val error: String? = null,
@@ -150,6 +154,20 @@ class StaffGateViewModel(
     }
 
     fun serverUrl(): String = sessionStorage.currentServerUrl()
+
+    fun setGateCapabilities(connType: String, capabilities: GateCapabilities) {
+        val current = _uiState.value
+        if (current.connType == connType && current.capabilities == capabilities) return
+        _uiState.value = current.copy(connType = connType, capabilities = capabilities)
+        if (!capabilities.liveRelays) {
+            _liveState.value = _liveState.value.copy(
+                relays = emptyList(),
+                relayTimers = emptyList(),
+                relaysCheckedAt = "",
+                relaysBusy = false,
+            )
+        }
+    }
 
     fun loadAll(initial: Boolean = false) {
         loadJob?.cancel()
@@ -373,6 +391,7 @@ class StaffGateViewModel(
     }
 
     fun refreshRelays() {
+        if (!_uiState.value.capabilities.liveRelays) return
         viewModelScope.launch {
             _liveState.value = _liveState.value.copy(relaysBusy = true)
             _uiState.value = _uiState.value.copy(error = null)
@@ -395,6 +414,10 @@ class StaffGateViewModel(
     }
 
     fun toggleRelay(relay: Int, holdOpen: Boolean, holdMinutes: Int) {
+        if (!_uiState.value.capabilities.liveRelays) {
+            _uiState.value = _uiState.value.copy(error = GateConnTypes.LIVE_RELAYS_UNAVAILABLE_MESSAGE)
+            return
+        }
         viewModelScope.launch {
             _liveState.value = _liveState.value.copy(relaysBusy = true)
             _uiState.value = _uiState.value.copy(error = null)
@@ -432,6 +455,7 @@ class StaffGateViewModel(
     }
 
     fun cancelRelayTimer(relay: Int) {
+        if (!_uiState.value.capabilities.liveRelays) return
         viewModelScope.launch {
             _liveState.value = _liveState.value.copy(relaysBusy = true)
             _uiState.value = _uiState.value.copy(error = null)

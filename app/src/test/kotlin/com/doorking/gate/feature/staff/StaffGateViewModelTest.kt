@@ -3,6 +3,8 @@ package com.doorking.gate.feature.staff
 import androidx.lifecycle.viewModelScope
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthEventBus
+import com.doorking.gate.core.network.GateCapabilities
+import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateEventStream
 import com.doorking.gate.core.network.GateStreamEvent
 import com.doorking.gate.core.network.JobDto
@@ -693,5 +695,41 @@ class StaffGateViewModelTest {
         val filteredLarge = hidePortalHoldNoise(large)
         assertEquals(1_000, filteredLarge.size)
         assertTrue(filteredLarge.all { it.eventType == "Portal Open" })
+    }
+
+    @Test
+    fun skipsLiveRelayCallsWhenGateHasNoLiveRelays() = runBlocking {
+        val relayHits = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path!!.startsWith("/api/gates/2145550100/relays") -> {
+                    relayHits.incrementAndGet()
+                    json(409, """{"error":"Live relays are not available for this connection type."}""")
+                }
+                request.path == "/api/gates/2145550100/job" -> json(200, """{"state":"idle","log":[]}""")
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"4".repeat(64)}")
+        val api = ApiClientFactory.createApi(
+            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+            baseUrl = "$baseUrl/",
+        )
+        val vm = StaffGateViewModel("2145550100", api, storage, pollIntervalMs = 20L).also { activeViewModels += it }
+        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+        vm.setGateCapabilities(GateConnTypes.IM_SERVER_MODEM, GateCapabilities(liveRelays = false))
+
+        vm.refreshRelays()
+        vm.cancelRelayTimer(0)
+        vm.toggleRelay(relay = 0, holdOpen = false, holdMinutes = 0)
+
+        assertEquals(GateConnTypes.LIVE_RELAYS_UNAVAILABLE_MESSAGE, vm.uiState.value.error)
+        assertEquals(GateConnTypes.IM_SERVER_MODEM, vm.uiState.value.connType)
+        assertFalse(vm.uiState.value.capabilities.liveRelays)
+        delay(200)
+        assertEquals(0, relayHits.get())
+        assertTrue(vm.liveState.value.relays.isEmpty())
     }
 }

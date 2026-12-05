@@ -97,6 +97,8 @@ import com.doorking.gate.core.network.CreateWebhookRequest
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.ForcePasswordResetRequest
 import com.doorking.gate.core.network.GateAlertSettings
+import com.doorking.gate.core.network.GateCapabilities
+import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateDomainRecordDto
 import com.doorking.gate.core.network.GateDomainReply
 import com.doorking.gate.core.network.GateDomainVerifyReply
@@ -114,6 +116,7 @@ import com.doorking.gate.core.network.GateSsoRoleMapDto
 import com.doorking.gate.core.network.GateSsoTestReply
 import com.doorking.gate.core.network.GateSsoWriteRequest
 import com.doorking.gate.core.network.GateUserDto
+import com.doorking.gate.core.network.JobDto
 import com.doorking.gate.core.network.LogoSettingsRequest
 import com.doorking.gate.core.network.LogoUploadRequest
 import com.doorking.gate.core.network.RepeatedDeniedRule
@@ -123,11 +126,13 @@ import com.doorking.gate.core.network.ReviewResidentRequestBody
 import com.doorking.gate.core.network.ShareGateRequest
 import com.doorking.gate.core.network.SuspiciousReportDto
 import com.doorking.gate.core.network.TestAlertRequest
+import com.doorking.gate.core.network.TransportsInfo
 import com.doorking.gate.core.network.UpdateGateEmailRequest
 import com.doorking.gate.core.network.UpdateGateUserRequest
 import com.doorking.gate.core.network.WebhookInfoDto
 import com.doorking.gate.core.ui.components.BrandSurface
 import com.doorking.gate.core.ui.components.BubbleCard
+import com.doorking.gate.core.ui.components.ConnTypeDropdown
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
 import com.doorking.gate.core.ui.components.GateBrandTitle
@@ -139,16 +144,22 @@ import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.resolveDirectSignInContext
 import com.doorking.gate.core.ui.formatLocalDate
 import com.doorking.gate.core.ui.theme.LocalDoorkingColors
+import com.doorking.gate.feature.gates.DksSystemPhoneField
+import com.doorking.gate.feature.gates.NetworkTargetFields
+import com.doorking.gate.feature.gates.SerialTargetFields
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.ByteArrayOutputStream
 import java.net.URI
 import kotlin.math.roundToInt
@@ -808,6 +819,9 @@ fun SystemSettingsScreen(
     initialVerifiedGateCount: Int = 0,
     onGateBrandingChanged: (GateBrandingState) -> Unit = {},
     onMessage: (String) -> Unit = {},
+    onGateLoginCheckStarted: () -> Unit = {},
+    onGateConnTypeChanged: (connType: String, capabilities: GateCapabilities) -> Unit = { _, _ -> },
+    transports: TransportsInfo? = null,
     onDeletedGate: () -> Unit,
     onReloadGate: () -> Unit,
 ) {
@@ -885,12 +899,11 @@ fun SystemSettingsScreen(
         }
     }
 
-    suspend fun refreshLogin() {
-        safeSystemCall { api.getGateLogin(gatePhone) }?.let { loaded ->
+    suspend fun refreshLogin(): GateLoginDto? =
+        safeSystemCall { api.getGateLogin(gatePhone) }?.also { loaded ->
             login = loaded
             loginSyncVersion++
         }
-    }
 
     suspend fun refreshUsers() {
         safeSystemCall { api.getGateUsers(gatePhone).users }?.let { users = it }
@@ -1261,22 +1274,25 @@ fun SystemSettingsScreen(
             }
 
             if (isAdmin) {
-                // 1. Gate Login
+                // 1. Gate Connection
                 item(key = "login", contentType = "section_login") {
                     CollapsibleSection(
-                        title = "Gate Login (DKS Cloud)",
+                        title = "Gate Connection",
                         expanded = openLogin,
                         onToggle = { openLogin = !openLogin },
-                        helpText = "The DKS Cloud username, password, and 4-digit gate master code used for every pull, send, live relay action, and scheduled transfer. Stored encrypted on your server.",
+                        helpText = "The connection type, 4-digit gate master code, and DKS Cloud login or direct-link target (network host or serial device) used for every pull, send, live relay action, and scheduled transfer. Stored encrypted on your server.",
                     ) {
                         GateLoginSectionContent(
                             gatePhone = gatePhone,
                             api = api,
                             login = login,
+                            transports = transports,
                             syncVersion = loginSyncVersion,
                             onError = { error = it },
                             onMessage = onMessage,
                             onSaved = { refreshLogin() },
+                            onCheckStarted = onGateLoginCheckStarted,
+                            onConnTypeChanged = onGateConnTypeChanged,
                         )
                     }
                 }
@@ -1948,64 +1964,222 @@ fun SystemSettingsScreen(
     }
 }
 
+/**
+ * Gate Connection editor input. Only the fields of the chosen connection type are sent; a blank master
+ * code or DKS password keeps the saved value, and a blank DKS System Phone clears it.
+ */
+internal data class GateConnectionForm(
+    val connType: String = GateConnTypes.DEFAULT,
+    val masterCode: String = "",
+    val dksUser: String = "",
+    val dksPassword: String = "",
+    val dksPasswordSaved: Boolean = false,
+    val dksPhone: String = "",
+    val netHost: String = "",
+    val netPort: String = GateConnTypes.DEFAULT_NET_PORT.toString(),
+    val serialDevice: String = "",
+    val serialBaud: Int = GateConnTypes.DEFAULT_SERIAL_BAUD,
+) {
+    val isDirect: Boolean get() = GateConnTypes.isDirect(connType)
+
+    fun validationError(): String? {
+        val code = masterCode.trim()
+        return when {
+            code.isNotEmpty() && (code.length != 4 || !code.all(Char::isDigit)) -> "The master code must be 4 digits."
+            connType == GateConnTypes.NETWORK_TCP && netHost.isBlank() -> "Enter the gate's network host or IP address."
+            connType == GateConnTypes.NETWORK_TCP && parsedNetPort() == null -> "Enter a port from 1 to 65535."
+            connType == GateConnTypes.RS232 && serialDevice.isBlank() -> "Enter the serial device."
+            connType == GateConnTypes.RS232 && serialBaud !in GateConnTypes.SERIAL_BAUDS -> "Choose a baud rate of 9600 or 19200."
+            !isDirect && dksUser.isBlank() -> "Enter the DKS Cloud user."
+            !isDirect && dksPassword.isEmpty() && !dksPasswordSaved -> "Enter the DKS Cloud password."
+            else -> null
+        }
+    }
+
+    fun toRequest(previousConnType: String?): GateLoginUpdateRequest {
+        val base = GateLoginUpdateRequest(
+            masterCode = masterCode.trim().ifEmpty { null },
+            connType = connType.takeIf { it != previousConnType },
+        )
+        return when (connType) {
+            GateConnTypes.NETWORK_TCP -> base.copy(netHost = netHost.trim(), netPort = parsedNetPort())
+            GateConnTypes.RS232 -> base.copy(serialDevice = serialDevice.trim(), serialBaud = serialBaud)
+            else -> base.copy(
+                dksUser = dksUser.trim(),
+                dksPassword = dksPassword.ifEmpty { null },
+                dksPhone = dksPhone.trim(),
+            )
+        }
+    }
+
+    private fun parsedNetPort(): Int? = netPort.trim().toIntOrNull()?.takeIf { it in 1..65535 }
+
+    companion object {
+        fun from(login: GateLoginDto?): GateConnectionForm = GateConnectionForm(
+            connType = login?.connType ?: GateConnTypes.DEFAULT,
+            dksUser = login?.dksUser.orEmpty(),
+            dksPasswordSaved = login?.dksPasswordSet == true,
+            dksPhone = login?.dksPhone.orEmpty(),
+            netHost = login?.netHost.orEmpty(),
+            netPort = (login?.netPort ?: GateConnTypes.DEFAULT_NET_PORT).toString(),
+            serialDevice = login?.serialDevice.orEmpty(),
+            serialBaud = login?.serialBaud ?: GateConnTypes.DEFAULT_SERIAL_BAUD,
+        )
+    }
+}
+
 @Composable
 private fun GateLoginSectionContent(
     gatePhone: String,
     api: DoorkingApi,
     login: GateLoginDto?,
+    transports: TransportsInfo?,
     syncVersion: Int,
     onError: (String?) -> Unit,
     onMessage: (String) -> Unit,
-    onSaved: suspend () -> Unit,
+    onSaved: suspend () -> GateLoginDto?,
+    onCheckStarted: () -> Unit,
+    onConnTypeChanged: (connType: String, capabilities: GateCapabilities) -> Unit,
 ) {
-    var dksUser by remember(gatePhone, login?.dksUser, syncVersion) { mutableStateOf(login?.dksUser.orEmpty()) }
-    var dksPassword by remember(gatePhone) { mutableStateOf("") }
-    var masterCode by remember(gatePhone) { mutableStateOf("") }
+    var form by remember(gatePhone, login, syncVersion) { mutableStateOf(GateConnectionForm.from(login)) }
+    var busy by remember(gatePhone) { mutableStateOf(false) }
+    var checking by remember(gatePhone) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val connOptions = remember(transports, login?.connType) {
+        GateConnTypes.selectableOptions(transports, current = login?.connType)
+    }
+    val savedLabel = if (form.isDirect) "Gate connection updated." else "Gate login updated."
 
-    OutlinedTextField(
-        value = dksUser,
-        onValueChange = { dksUser = it },
-        label = { Text("DKS user") },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+    ConnTypeDropdown(
+        value = form.connType,
+        onSelect = { form = form.copy(connType = it) },
+        enabled = !busy && login != null,
+        options = connOptions,
         modifier = Modifier.fillMaxWidth(),
     )
+    when (form.connType) {
+        GateConnTypes.NETWORK_TCP -> NetworkTargetFields(
+            host = form.netHost,
+            onHostChange = { form = form.copy(netHost = it) },
+            port = form.netPort,
+            onPortChange = { form = form.copy(netPort = it) },
+            allowedPorts = transports?.allowedPorts.orEmpty(),
+            enabled = !busy,
+        )
+        GateConnTypes.RS232 -> SerialTargetFields(
+            device = form.serialDevice,
+            onDeviceChange = { form = form.copy(serialDevice = it) },
+            baud = form.serialBaud,
+            onBaudChange = { form = form.copy(serialBaud = it) },
+            enabled = !busy,
+        )
+        else -> {
+            OutlinedTextField(
+                value = form.dksUser,
+                onValueChange = { form = form.copy(dksUser = it) },
+                label = { Text("DKS user") },
+                singleLine = true,
+                enabled = !busy,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            PasswordOutlinedField(
+                value = form.dksPassword,
+                onValueChange = { form = form.copy(dksPassword = it) },
+                label = if (form.dksPasswordSaved) "DKS password (blank keeps saved)" else "DKS password",
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            DksSystemPhoneField(
+                value = form.dksPhone,
+                onValueChange = { form = form.copy(dksPhone = it) },
+                enabled = !busy,
+            )
+        }
+    }
     PasswordOutlinedField(
-        value = dksPassword,
-        onValueChange = { dksPassword = it },
-        label = if (login?.dksPasswordSet == true) "DKS password (blank keeps saved)" else "DKS password",
-        modifier = Modifier.fillMaxWidth(),
-    )
-    PasswordOutlinedField(
-        value = masterCode,
-        onValueChange = { masterCode = it },
+        value = form.masterCode,
+        onValueChange = { form = form.copy(masterCode = it) },
         label = "Master code (4 digits, blank keeps saved)",
         digitsOnly = true,
         maxLength = 4,
         showVisibilityToggle = false,
+        enabled = !busy,
         modifier = Modifier.fillMaxWidth(),
     )
+    if (checking) {
+        Text(
+            text = "Checking the new settings with a residents pull. They are saved when the pull succeeds.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     Button(
         modifier = Modifier.fillMaxWidth(),
+        enabled = !busy && login != null && form.validationError() == null,
         onClick = {
             onError(null)
+            val previousConnType = login?.connType
+            val request = form.toRequest(previousConnType)
+            busy = true
             scope.launch {
-                runCatching {
-                    val res = api.updateGateLogin(gatePhone, GateLoginUpdateRequest(dksUser.trim(), dksPassword, masterCode))
+                try {
+                    val res = api.updateGateLogin(gatePhone, request)
                     if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Save failed"))
-                }
-                    .onSuccess {
-                        dksPassword = ""
-                        masterCode = ""
-                        onMessage("Gate login updated.")
-                        onSaved()
+                    val startedCheck = res.code() == 202 ||
+                        res.body()?.get("checking")?.jsonPrimitive?.booleanOrNull == true
+                    form = form.copy(dksPassword = "", masterCode = "")
+                    var checkPassed = !startedCheck
+                    if (startedCheck) {
+                        checking = true
+                        onMessage("Checking the new gate settings with a residents pull…")
+                        onCheckStarted()
+                        val job = awaitGateLoginCheck(api, gatePhone)
+                        checking = false
+                        checkPassed = job?.state == "done"
+                        when {
+                            checkPassed -> onMessage(savedLabel)
+                            job?.state == "failed" -> onError(job.error?.let { "Not saved: $it" } ?: "Not saved: the check pull failed.")
+                            else -> onError("Lost track of the check pull. Refresh to see whether it was saved.")
+                        }
+                    } else {
+                        onMessage(savedLabel)
                     }
-                    .onFailure { onError(it.message ?: "Save failed") }
+                    if (checkPassed) {
+                        val reloaded = onSaved()
+                        if (reloaded != null && reloaded.connType != previousConnType) {
+                            onConnTypeChanged(reloaded.connType, reloaded.capabilities)
+                        }
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    onError(t.message ?: "Save failed")
+                } finally {
+                    checking = false
+                    busy = false
+                }
             }
         },
-    ) { Text("Save gate login") }
+    ) { Text(if (busy) "Saving…" else "Save gate connection") }
 }
+
+private suspend fun awaitGateLoginCheck(api: DoorkingApi, gatePhone: String): JobDto? {
+    var errors = 0
+    repeat(GATE_LOGIN_CHECK_MAX_POLLS) {
+        val job = safeSystemCall { api.getJob(gatePhone) }
+        if (job == null) {
+            if (++errors >= 5) return null
+        } else {
+            errors = 0
+            if (job.state != "running") return job
+        }
+        delay(2_000L)
+    }
+    return null
+}
+
+private const val GATE_LOGIN_CHECK_MAX_POLLS = 300
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable

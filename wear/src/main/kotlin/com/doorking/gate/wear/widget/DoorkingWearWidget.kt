@@ -75,7 +75,11 @@ fun DoorkingWearWidgetContent(
     }
 
     if (!snapshot.linked || snapshot.relays.isEmpty()) {
-        val subtitle = if (!snapshot.linked) "Pair on phone" else "No relays"
+        val subtitle = when {
+            !snapshot.linked -> "Pair on phone"
+            snapshot.relaysUnavailableReason.isNotBlank() -> "Unavailable"
+            else -> "No relays"
+        }
         RemoteColumn(
             modifier = RemoteModifier
                 .fillMaxSize()

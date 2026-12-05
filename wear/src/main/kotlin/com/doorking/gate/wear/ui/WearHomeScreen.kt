@@ -240,7 +240,7 @@ fun WearHomeScreen(
                             transformation = SurfaceTransformation(transformationSpec),
                         ) {
                             Text(
-                                text = "No openable gate relays available.",
+                                text = snap.relaysUnavailableReason.ifBlank { "No openable gate relays available." },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,

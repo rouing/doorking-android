@@ -43,7 +43,12 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -97,6 +102,8 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.size.Size
 import com.doorking.gate.core.auth.ThemeMode
+import com.doorking.gate.core.network.ConnTypeOption
+import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.ui.theme.LocalDoorkingColors
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -812,6 +819,56 @@ fun rememberExpandedModalSheetState(): SheetState = rememberBottomSheetState(
     initialValue = SheetValue.Hidden,
     enabledValues = EXPANDED_MODAL_SHEET_VALUES,
 )
+
+/**
+ * Gate connection type picker (DKS Cloud types plus the `network_tcp` / `rs232` direct links this
+ * server enables) with the selected mode's description as supporting text.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ConnTypeDropdown(
+    value: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    options: List<ConnTypeOption> = GateConnTypes.options,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val selected = GateConnTypes.optionFor(value)
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { if (enabled) expanded = !expanded },
+        modifier = modifier,
+    ) {
+        OutlinedTextField(
+            value = selected.label,
+            onValueChange = {},
+            readOnly = true,
+            enabled = enabled,
+            singleLine = true,
+            label = { Text("Connection type") },
+            supportingText = { Text(selected.description) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = enabled),
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option.label) },
+                    onClick = {
+                        onSelect(option.id)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
 
 /**
  * Material 3 1.5.0 `OutlinedSecureTextField` wrapper synced with String state, replacing deprecated

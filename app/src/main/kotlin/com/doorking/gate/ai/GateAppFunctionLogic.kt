@@ -13,6 +13,7 @@ import com.doorking.gate.car.CarGateUiState
 import com.doorking.gate.car.CarRelayTile
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.GateConnTypes
 
 /** An authorized gate entrance relay available to the signed-in user. */
 @AppFunctionSerializable(isDescribedByKDoc = true)
@@ -214,6 +215,9 @@ object GateAppFunctionLogic {
                 message = "${tile.gateName} requires confirmation in Doorking Gate before opening ${tile.relayName}.",
                 openAppIntent = openAppIntentProvider(),
             )
+        }
+        if (tile.liveRelaysUnavailable) {
+            throw GateAppFunctionException.InvalidArgument(GateConnTypes.BUZZ_UNAVAILABLE_MESSAGE)
         }
         if (!tile.canBuzz) {
             throw GateAppFunctionException.InvalidArgument(

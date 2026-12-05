@@ -102,6 +102,7 @@ import com.doorking.gate.AppContainer
 import com.doorking.gate.core.auth.ThemeMode
 import com.doorking.gate.core.media.PdfShareHelper
 import com.doorking.gate.core.network.BuzzRelayLabelDto
+import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.PortalStatusReply
 import com.doorking.gate.core.network.SessionResponse
 import com.doorking.gate.core.network.TransactionRowDto
@@ -414,7 +415,18 @@ internal fun PortalGateTab(
             }
         }
 
-        if (me.portal.buzzEnabled && me.portal.buzzRelayLabels.isNotEmpty()) {
+        val liveRelaysAvailable = GateConnTypes.liveRelaysAvailable(me.gate.capabilities, state.status)
+        if (!liveRelaysAvailable) {
+            item(key = "buzz_unavailable", contentType = "note") {
+                Text(
+                    text = GateConnTypes.BUZZ_UNAVAILABLE_MESSAGE,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        if (me.portal.buzzEnabled && me.portal.buzzRelayLabels.isNotEmpty() && liveRelaysAvailable) {
             item(key = "buzz_section", contentType = "buzz_section") {
                 PortalBuzzSection(
                     relays = me.portal.buzzRelayLabels,
