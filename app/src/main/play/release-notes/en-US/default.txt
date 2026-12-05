@@ -1,4 +1,3 @@
-• Resident Social Login: sign in or accept resident invites with Google, Microsoft, Apple, Facebook, or LinkedIn.
-• Link or unlink social accounts in Account Settings, with security settings protected during social sessions.
-• Per-gate "Allow resident social sign-in" toggle in System Settings.
-• Larger wide banners on Gate Picker cards (44 × 240 dp) with clean pill wrapping for phone number and role badges.
+• Multi-connection gate setup: configure DKS Cellular, Data over IP, VoIP Voice + Data, IM Server Modem, Direct TCP, and RS-232 Direct gates, plus dual-panel phone numbers.
+• Capability-aware controls across phone, widgets, Quick Settings tiles, Android Auto, and Wear OS when live relays are unavailable.
+• Local RS-232 (Web Serial) gate support: clear desktop sync notices in Gate Control and System Settings, snapshot-only schedules, and full working copy editing on the go.

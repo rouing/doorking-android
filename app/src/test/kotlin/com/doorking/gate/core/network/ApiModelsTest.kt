@@ -919,12 +919,13 @@ class ApiModelsTest {
     @Test
     fun connTypeLabelsAndRequestEncoding() {
         assertEquals(
-            listOf("dks_cellular", "dks_data_ip", "dks_voip", "im_server_modem", "network_tcp", "rs232"),
+            listOf("dks_cellular", "dks_data_ip", "dks_voip", "im_server_modem", "network_tcp", "rs232", "local_serial"),
             GateConnTypes.options.map { it.id },
         )
         assertEquals("DKS Cellular", GateConnTypes.labelFor(null))
         assertEquals("DKS Cellular", GateConnTypes.labelFor("unknown_future_type"))
         assertEquals("DKS VoIP Voice + Data", GateConnTypes.labelFor("dks_voip"))
+        assertEquals("Local RS-232 (Web Serial)", GateConnTypes.labelFor("local_serial"))
 
         val add = json.encodeToString(
             AddGateRequest.serializer(),
@@ -1045,5 +1046,46 @@ class ApiModelsTest {
         assertEquals(1041, login.netPort)
         assertNull(login.serialDevice)
         assertNull(login.dksPhone)
+    }
+
+    @Test
+    fun localSerialConnTypeDecodesCleanlyAndMarksServerInitiatedFalse() {
+        val gate = json.decodeFromString<GateInfoDto>(
+            """
+            {"phoneNumber":"9000001","siteName":"Shop Gate","connType":"local_serial",
+             "capabilities":{"liveRelays":false,"fullImageSync":true,"incrementalTransactions":false,"serverInitiated":false}}
+            """.trimIndent(),
+        )
+        assertEquals(GateConnTypes.LOCAL_SERIAL, gate.connType)
+        assertEquals("Local RS-232 (Web Serial)", GateConnTypes.labelFor(gate.connType))
+        assertEquals(GateConnTypes.LOCAL_SERIAL, GateConnTypes.optionFor(gate.connType).id)
+        assertTrue(GateConnTypes.isClient(gate.connType))
+        assertFalse(GateConnTypes.isDirect(gate.connType))
+        assertFalse(gate.capabilities.liveRelays)
+        assertTrue(gate.capabilities.fullImageSync)
+        assertFalse(gate.capabilities.incrementalTransactions)
+        assertFalse(gate.capabilities.serverInitiated)
+        assertFalse(gate.supportsServerInitiated)
+        assertFalse(GateConnTypes.liveRelaysAvailable(gate.capabilities, null))
+
+        // Even if capabilities are omitted for a local_serial gate, supportsServerInitiated must be false.
+        val minimalLocal = json.decodeFromString<GateInfoDto>("""{"phoneNumber":"9000002","connType":"local_serial"}""")
+        assertEquals(GateConnTypes.LOCAL_SERIAL, minimalLocal.connType)
+        assertFalse(minimalLocal.supportsServerInitiated)
+
+        // Older servers omit serverInitiated on server-initiated connection types -> treated as true.
+        val legacyCellular = json.decodeFromString<GateInfoDto>(
+            """{"phoneNumber":"2145550100","connType":"dks_cellular","capabilities":{"liveRelays":true,"fullImageSync":false,"incrementalTransactions":false}}""",
+        )
+        assertTrue(legacyCellular.capabilities.serverInitiated)
+        assertTrue(legacyCellular.supportsServerInitiated)
+
+        // Add Gate never offers local_serial on mobile; Gate Login includes it only when already current.
+        val allTransports = TransportsInfo(networkEnabled = true, serialEnabled = true)
+        assertFalse(GateConnTypes.selectableOptions(allTransports).any { it.id == GateConnTypes.LOCAL_SERIAL })
+        assertTrue(
+            GateConnTypes.selectableOptions(null, current = GateConnTypes.LOCAL_SERIAL)
+                .any { it.id == GateConnTypes.LOCAL_SERIAL },
+        )
     }
 }

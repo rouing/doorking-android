@@ -625,6 +625,7 @@ fun StaffGateShell(
                         gatePhone = gatePhone,
                         api = container.api,
                         isAdmin = isAdmin,
+                        supportsServerInitiated = state.supportsServerInitiated,
                         onMessage = ::showMessage,
                     )
                     is MoreSubScreen.Board -> BoardSettingsScreen(

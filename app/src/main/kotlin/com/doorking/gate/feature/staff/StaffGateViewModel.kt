@@ -84,7 +84,13 @@ data class StaffGateUiState(
     val editBusy: Boolean = false,
     val bannerMessage: String? = null,
     val error: String? = null,
-)
+) {
+    val supportsServerInitiated: Boolean
+        get() = GateConnTypes.supportsServerInitiated(connType, capabilities)
+
+    val supportsLiveRelays: Boolean
+        get() = capabilities.liveRelays && connType != GateConnTypes.LOCAL_SERIAL
+}
 
 class StaffGateViewModel(
     val gatePhone: String,
@@ -159,7 +165,7 @@ class StaffGateViewModel(
         val current = _uiState.value
         if (current.connType == connType && current.capabilities == capabilities) return
         _uiState.value = current.copy(connType = connType, capabilities = capabilities)
-        if (!capabilities.liveRelays) {
+        if (!capabilities.liveRelays || connType == GateConnTypes.LOCAL_SERIAL) {
             _liveState.value = _liveState.value.copy(
                 relays = emptyList(),
                 relayTimers = emptyList(),
@@ -312,6 +318,10 @@ class StaffGateViewModel(
     }
 
     fun startPull(what: String) {
+        if (!_uiState.value.supportsServerInitiated) {
+            _uiState.value = _uiState.value.copy(error = GateConnTypes.LOCAL_SERIAL_SYNC_BANNER)
+            return
+        }
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(error = null)
             runCatchingNonFatal {
@@ -350,6 +360,10 @@ class StaffGateViewModel(
     }
 
     fun startSend() {
+        if (!_uiState.value.supportsServerInitiated) {
+            _uiState.value = _uiState.value.copy(error = GateConnTypes.LOCAL_SERIAL_SYNC_BANNER, sendPreview = null)
+            return
+        }
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(error = null, sendPreview = null)
             runCatchingNonFatal { api.startSend(gatePhone) }
@@ -391,7 +405,7 @@ class StaffGateViewModel(
     }
 
     fun refreshRelays() {
-        if (!_uiState.value.capabilities.liveRelays) return
+        if (!_uiState.value.supportsLiveRelays) return
         viewModelScope.launch {
             _liveState.value = _liveState.value.copy(relaysBusy = true)
             _uiState.value = _uiState.value.copy(error = null)
@@ -414,8 +428,10 @@ class StaffGateViewModel(
     }
 
     fun toggleRelay(relay: Int, holdOpen: Boolean, holdMinutes: Int) {
-        if (!_uiState.value.capabilities.liveRelays) {
-            _uiState.value = _uiState.value.copy(error = GateConnTypes.LIVE_RELAYS_UNAVAILABLE_MESSAGE)
+        if (!_uiState.value.supportsLiveRelays) {
+            _uiState.value = _uiState.value.copy(
+                error = GateConnTypes.liveRelaysUnavailableMessage(_uiState.value.connType),
+            )
             return
         }
         viewModelScope.launch {
@@ -455,7 +471,7 @@ class StaffGateViewModel(
     }
 
     fun cancelRelayTimer(relay: Int) {
-        if (!_uiState.value.capabilities.liveRelays) return
+        if (!_uiState.value.supportsLiveRelays) return
         viewModelScope.launch {
             _liveState.value = _liveState.value.copy(relaysBusy = true)
             _uiState.value = _uiState.value.copy(error = null)

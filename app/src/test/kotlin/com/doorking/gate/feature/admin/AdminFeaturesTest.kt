@@ -37,6 +37,7 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -1021,6 +1022,24 @@ class AdminFeaturesTest {
         assertEquals("/dev/ttyS0", serialUpdate.serialDevice)
         assertEquals(9600, serialUpdate.serialBaud)
         assertEquals("Enter the serial device.", serial.copy(serialDevice = "").validationError())
+
+        val localSerialLogin = ApiClientFactory.json.decodeFromString<GateLoginDto>(
+            """{"connType":"local_serial","serialBaud":9600,"capabilities":{"liveRelays":false,"fullImageSync":true,"incrementalTransactions":false,"serverInitiated":false}}""",
+        )
+        val localSerial = GateConnectionForm.from(localSerialLogin)
+        assertEquals(GateConnTypes.LOCAL_SERIAL, localSerial.connType)
+        assertTrue(localSerial.isClient)
+        assertFalse(localSerial.isDirect)
+        assertEquals(9600, localSerial.serialBaud)
+        assertEquals(9600, localSerial.serialBaudSaved)
+        assertNull(localSerial.validationError())
+        assertNotNull(localSerial.copy(masterCode = "4321").validationError())
+        val localSerialUpdate = localSerial.toRequest(previousConnType = GateConnTypes.LOCAL_SERIAL)
+        assertNull(localSerialUpdate.connType)
+        assertEquals(9600, localSerialUpdate.serialBaud)
+        assertNull(localSerialUpdate.dksUser)
+        assertNull(localSerialUpdate.dksPassword)
+        assertNull(localSerialUpdate.dksPhone)
 
         val defaults = GateConnectionForm.from(null)
         assertEquals(GateConnTypes.DEFAULT, defaults.connType)

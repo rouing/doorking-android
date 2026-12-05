@@ -1979,19 +1979,23 @@ internal data class GateConnectionForm(
     val netPort: String = GateConnTypes.DEFAULT_NET_PORT.toString(),
     val serialDevice: String = "",
     val serialBaud: Int = GateConnTypes.DEFAULT_SERIAL_BAUD,
+    val serialBaudSaved: Int? = null,
 ) {
     val isDirect: Boolean get() = GateConnTypes.isDirect(connType)
+    val isClient: Boolean get() = GateConnTypes.isClient(connType)
 
     fun validationError(): String? {
         val code = masterCode.trim()
         return when {
+            isClient && code.isNotEmpty() -> "Change the master code from a desktop browser connected via Web Serial."
+            isClient && serialBaud !in GateConnTypes.SERIAL_BAUDS -> "Choose a baud rate of 9600 or 19200."
             code.isNotEmpty() && (code.length != 4 || !code.all(Char::isDigit)) -> "The master code must be 4 digits."
             connType == GateConnTypes.NETWORK_TCP && netHost.isBlank() -> "Enter the gate's network host or IP address."
             connType == GateConnTypes.NETWORK_TCP && parsedNetPort() == null -> "Enter a port from 1 to 65535."
             connType == GateConnTypes.RS232 && serialDevice.isBlank() -> "Enter the serial device."
             connType == GateConnTypes.RS232 && serialBaud !in GateConnTypes.SERIAL_BAUDS -> "Choose a baud rate of 9600 or 19200."
-            !isDirect && dksUser.isBlank() -> "Enter the DKS Cloud user."
-            !isDirect && dksPassword.isEmpty() && !dksPasswordSaved -> "Enter the DKS Cloud password."
+            !isDirect && !isClient && dksUser.isBlank() -> "Enter the DKS Cloud user."
+            !isDirect && !isClient && dksPassword.isEmpty() && !dksPasswordSaved -> "Enter the DKS Cloud password."
             else -> null
         }
     }
@@ -2004,6 +2008,7 @@ internal data class GateConnectionForm(
         return when (connType) {
             GateConnTypes.NETWORK_TCP -> base.copy(netHost = netHost.trim(), netPort = parsedNetPort())
             GateConnTypes.RS232 -> base.copy(serialDevice = serialDevice.trim(), serialBaud = serialBaud)
+            GateConnTypes.LOCAL_SERIAL -> base.copy(serialBaud = serialBaud)
             else -> base.copy(
                 dksUser = dksUser.trim(),
                 dksPassword = dksPassword.ifEmpty { null },
@@ -2024,6 +2029,7 @@ internal data class GateConnectionForm(
             netPort = (login?.netPort ?: GateConnTypes.DEFAULT_NET_PORT).toString(),
             serialDevice = login?.serialDevice.orEmpty(),
             serialBaud = login?.serialBaud ?: GateConnTypes.DEFAULT_SERIAL_BAUD,
+            serialBaudSaved = login?.serialBaud,
         )
     }
 }
@@ -2048,7 +2054,7 @@ private fun GateLoginSectionContent(
     val connOptions = remember(transports, login?.connType) {
         GateConnTypes.selectableOptions(transports, current = login?.connType)
     }
-    val savedLabel = if (form.isDirect) "Gate connection updated." else "Gate login updated."
+    val savedLabel = if (form.isDirect || form.isClient) "Gate connection updated." else "Gate login updated."
 
     ConnTypeDropdown(
         value = form.connType,
@@ -2073,6 +2079,31 @@ private fun GateLoginSectionContent(
             onBaudChange = { form = form.copy(serialBaud = it) },
             enabled = !busy,
         )
+        GateConnTypes.LOCAL_SERIAL -> {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "${GateConnTypes.LOCAL_SERIAL_SYNC_BANNER}. Connect from a desktop Chromium browser to pull, send, or change the master code.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
+            if (form.serialBaudSaved != null) {
+                OutlinedTextField(
+                    value = "${form.serialBaudSaved} bps",
+                    onValueChange = {},
+                    readOnly = true,
+                    enabled = false,
+                    singleLine = true,
+                    label = { Text("Saved baud rate") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
         else -> {
             OutlinedTextField(
                 value = form.dksUser,
@@ -2097,16 +2128,18 @@ private fun GateLoginSectionContent(
             )
         }
     }
-    PasswordOutlinedField(
-        value = form.masterCode,
-        onValueChange = { form = form.copy(masterCode = it) },
-        label = "Master code (4 digits, blank keeps saved)",
-        digitsOnly = true,
-        maxLength = 4,
-        showVisibilityToggle = false,
-        enabled = !busy,
-        modifier = Modifier.fillMaxWidth(),
-    )
+    if (!form.isClient) {
+        PasswordOutlinedField(
+            value = form.masterCode,
+            onValueChange = { form = form.copy(masterCode = it) },
+            label = "Master code (4 digits, blank keeps saved)",
+            digitsOnly = true,
+            maxLength = 4,
+            showVisibilityToggle = false,
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
     if (checking) {
         Text(
             text = "Checking the new settings with a residents pull. They are saved when the pull succeeds.",
@@ -2114,54 +2147,56 @@ private fun GateLoginSectionContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    Button(
-        modifier = Modifier.fillMaxWidth(),
-        enabled = !busy && login != null && form.validationError() == null,
-        onClick = {
-            onError(null)
-            val previousConnType = login?.connType
-            val request = form.toRequest(previousConnType)
-            busy = true
-            scope.launch {
-                try {
-                    val res = api.updateGateLogin(gatePhone, request)
-                    if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Save failed"))
-                    val startedCheck = res.code() == 202 ||
-                        res.body()?.get("checking")?.jsonPrimitive?.booleanOrNull == true
-                    form = form.copy(dksPassword = "", masterCode = "")
-                    var checkPassed = !startedCheck
-                    if (startedCheck) {
-                        checking = true
-                        onMessage("Checking the new gate settings with a residents pull…")
-                        onCheckStarted()
-                        val job = awaitGateLoginCheck(api, gatePhone)
+    if (!form.isClient) {
+        Button(
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !busy && login != null && form.validationError() == null,
+            onClick = {
+                onError(null)
+                val previousConnType = login?.connType
+                val request = form.toRequest(previousConnType)
+                busy = true
+                scope.launch {
+                    try {
+                        val res = api.updateGateLogin(gatePhone, request)
+                        if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Save failed"))
+                        val startedCheck = res.code() == 202 ||
+                            res.body()?.get("checking")?.jsonPrimitive?.booleanOrNull == true
+                        form = form.copy(dksPassword = "", masterCode = "")
+                        var checkPassed = !startedCheck
+                        if (startedCheck) {
+                            checking = true
+                            onMessage("Checking the new gate settings with a residents pull…")
+                            onCheckStarted()
+                            val job = awaitGateLoginCheck(api, gatePhone)
+                            checking = false
+                            checkPassed = job?.state == "done"
+                            when {
+                                checkPassed -> onMessage(savedLabel)
+                                job?.state == "failed" -> onError(job.error?.let { "Not saved: $it" } ?: "Not saved: the check pull failed.")
+                                else -> onError("Lost track of the check pull. Refresh to see whether it was saved.")
+                            }
+                        } else {
+                            onMessage(savedLabel)
+                        }
+                        if (checkPassed) {
+                            val reloaded = onSaved()
+                            if (reloaded != null && reloaded.connType != previousConnType) {
+                                onConnTypeChanged(reloaded.connType, reloaded.capabilities)
+                            }
+                        }
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (t: Throwable) {
+                        onError(t.message ?: "Save failed")
+                    } finally {
                         checking = false
-                        checkPassed = job?.state == "done"
-                        when {
-                            checkPassed -> onMessage(savedLabel)
-                            job?.state == "failed" -> onError(job.error?.let { "Not saved: $it" } ?: "Not saved: the check pull failed.")
-                            else -> onError("Lost track of the check pull. Refresh to see whether it was saved.")
-                        }
-                    } else {
-                        onMessage(savedLabel)
+                        busy = false
                     }
-                    if (checkPassed) {
-                        val reloaded = onSaved()
-                        if (reloaded != null && reloaded.connType != previousConnType) {
-                            onConnTypeChanged(reloaded.connType, reloaded.capabilities)
-                        }
-                    }
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (t: Throwable) {
-                    onError(t.message ?: "Save failed")
-                } finally {
-                    checking = false
-                    busy = false
                 }
-            }
-        },
-    ) { Text(if (busy) "Saving…" else "Save gate connection") }
+            },
+        ) { Text(if (busy) "Saving…" else "Save gate connection") }
+    }
 }
 
 private suspend fun awaitGateLoginCheck(api: DoorkingApi, gatePhone: String): JobDto? {

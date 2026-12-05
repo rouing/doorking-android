@@ -84,6 +84,8 @@ fun GateControlSheetContent(
 ) {
     val cache = state.residentsReply?.cache
     val running = state.job?.state == "running"
+    val serverInitiated = state.supportsServerInitiated
+    val liveRelays = state.supportsLiveRelays
     val hasConflicts = cache?.conflicts?.isNotEmpty() == true
     val hasEdits = cache?.edited == true
     val semantic = LocalDoorkingColors.current
@@ -154,6 +156,21 @@ fun GateControlSheetContent(
             }
         }
 
+        if (!serverInitiated) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = GateConnTypes.LOCAL_SERIAL_SYNC_BANNER,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
+        }
+
         if (running) {
             Text(
                 text = "Connection running (${state.job.what.orEmpty()}). Data reloads automatically when finished.",
@@ -194,7 +211,7 @@ fun GateControlSheetContent(
         if (!readOnly) {
             Button(
                 onClick = { onPreviewSend() },
-                enabled = isAdmin && !running && hasEdits && !hasConflicts && !state.sendPreviewBusy,
+                enabled = serverInitiated && isAdmin && !running && hasEdits && !hasConflicts && !state.sendPreviewBusy,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 if (state.sendPreviewBusy) {
@@ -232,7 +249,7 @@ fun GateControlSheetContent(
 
         FilledTonalButton(
             onClick = { onPull("residents"); onClose() },
-            enabled = !running,
+            enabled = serverInitiated && !running,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Icon(Icons.Rounded.People, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -242,7 +259,7 @@ fun GateControlSheetContent(
 
         FilledTonalButton(
             onClick = { onPull("transactions"); onClose() },
-            enabled = !running,
+            enabled = serverInitiated && !running,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Icon(Icons.AutoMirrored.Rounded.ListAlt, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -252,16 +269,16 @@ fun GateControlSheetContent(
 
         FilledTonalButton(
             onClick = { onClose(); onOpenLiveRelays() },
-            enabled = state.capabilities.liveRelays,
+            enabled = serverInitiated && liveRelays,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
             Text("Live relays")
         }
-        if (!state.capabilities.liveRelays) {
+        if (serverInitiated && !liveRelays) {
             Text(
-                text = GateConnTypes.LIVE_RELAYS_UNAVAILABLE_MESSAGE,
+                text = GateConnTypes.liveRelaysUnavailableMessage(state.connType),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -536,7 +553,7 @@ private val HOLD_DURATION_OPTIONS = listOf(
 private val SHOWN_RELAYS = listOf(0, 1, 2)
 
 @Composable
-private fun LiveRelaysUnavailableContent(onClose: () -> Unit) {
+private fun LiveRelaysUnavailableContent(connType: String, onClose: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -545,7 +562,7 @@ private fun LiveRelaysUnavailableContent(onClose: () -> Unit) {
     ) {
         Text("Live Relays", style = MaterialTheme.typography.titleLarge)
         Text(
-            text = GateConnTypes.LIVE_RELAYS_UNAVAILABLE_MESSAGE,
+            text = GateConnTypes.liveRelaysUnavailableMessage(connType),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -565,8 +582,8 @@ fun LiveRelaysSheetContent(
     onRenameRelay: ((relay: Int, newName: String) -> Unit)? = null,
     onClose: () -> Unit,
 ) {
-    if (!state.capabilities.liveRelays) {
-        LiveRelaysUnavailableContent(onClose = onClose)
+    if (!state.supportsLiveRelays) {
+        LiveRelaysUnavailableContent(connType = state.connType, onClose = onClose)
         return
     }
     var holdMinutes by remember { mutableIntStateOf(30) }

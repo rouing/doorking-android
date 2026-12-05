@@ -144,13 +144,18 @@ data class GateInfoDto(
     val customDomain: String? = null,
     val connType: String = GateConnTypes.DEFAULT,
     val capabilities: GateCapabilities = GateCapabilities(),
-)
+) {
+    /** True when the server can initiate pulls, sends, and scheduled gate transfers. */
+    val supportsServerInitiated: Boolean
+        get() = GateConnTypes.supportsServerInitiated(connType, capabilities)
+}
 
 @Serializable
 data class GateCapabilities(
     val liveRelays: Boolean = true,
     val fullImageSync: Boolean = false,
     val incrementalTransactions: Boolean = false,
+    val serverInitiated: Boolean = true,
 )
 
 data class ConnTypeOption(
@@ -176,6 +181,7 @@ object GateConnTypes {
     const val IM_SERVER_MODEM = "im_server_modem"
     const val NETWORK_TCP = "network_tcp"
     const val RS232 = "rs232"
+    const val LOCAL_SERIAL = "local_serial"
     const val DEFAULT = DKS_CELLULAR
 
     const val DEFAULT_NET_PORT = 1040
@@ -184,12 +190,30 @@ object GateConnTypes {
 
     const val LIVE_RELAYS_UNAVAILABLE_MESSAGE =
         "Live relay control is not available for IM Server Modem connections."
+    const val LOCAL_SERIAL_LIVE_RELAYS_UNAVAILABLE_MESSAGE =
+        "Server-side live relays are not available for Local RS-232 gates. Plug in via Web Serial from a desktop browser to test relays on-site."
+    const val LOCAL_SERIAL_SYNC_BANNER =
+        "Synced via desktop browser Web Serial"
+    const val LOCAL_SERIAL_SCHEDULES_NOTE =
+        "Gate transfers require desktop browser Web Serial. Only camera snapshot schedules run from the server."
     const val BUZZ_UNAVAILABLE_MESSAGE =
         "Buzz Me In is not available for IM Server Modem connections."
     const val FULL_IMAGE_SYNC_NOTE =
         "Full board image sync (131 KB) will be sent to this gate."
 
-    private val FULL_IMAGE_CAPABILITIES = GateCapabilities(liveRelays = true, fullImageSync = true, incrementalTransactions = false)
+    private val FULL_IMAGE_CAPABILITIES = GateCapabilities(
+        liveRelays = true,
+        fullImageSync = true,
+        incrementalTransactions = false,
+        serverInitiated = true,
+    )
+
+    private val LOCAL_SERIAL_CAPABILITIES = GateCapabilities(
+        liveRelays = false,
+        fullImageSync = true,
+        incrementalTransactions = false,
+        serverInitiated = false,
+    )
 
     val options: List<ConnTypeOption> = listOf(
         ConnTypeOption(DKS_CELLULAR, "DKS Cellular", "Standard DKS Cloud cellular modem connection."),
@@ -199,7 +223,7 @@ object GateConnTypes {
             IM_SERVER_MODEM,
             "IM Server Modem",
             "Dial-up IM Server modem. No live relay control.",
-            capabilities = GateCapabilities(liveRelays = false, fullImageSync = false, incrementalTransactions = true),
+            capabilities = GateCapabilities(liveRelays = false, fullImageSync = false, incrementalTransactions = true, serverInitiated = true),
         ),
         ConnTypeOption(
             NETWORK_TCP,
@@ -215,19 +239,35 @@ object GateConnTypes {
             isDirect = true,
             capabilities = FULL_IMAGE_CAPABILITIES,
         ),
+        ConnTypeOption(
+            LOCAL_SERIAL,
+            "Local RS-232 (Web Serial)",
+            "Synced via desktop Chromium browser over a local USB-to-RS-232 cable.",
+            capabilities = LOCAL_SERIAL_CAPABILITIES,
+        ),
     )
 
     fun isDirect(connType: String?): Boolean = connType == NETWORK_TCP || connType == RS232
 
+    fun isClient(connType: String?): Boolean = connType == LOCAL_SERIAL
+
+    fun supportsServerInitiated(connType: String?, capabilities: GateCapabilities? = null): Boolean =
+        (capabilities?.serverInitiated ?: true) && connType != LOCAL_SERIAL
+
+    fun liveRelaysUnavailableMessage(connType: String?): String =
+        if (connType == LOCAL_SERIAL) LOCAL_SERIAL_LIVE_RELAYS_UNAVAILABLE_MESSAGE else LIVE_RELAYS_UNAVAILABLE_MESSAGE
+
     /**
      * Connection types offered in pickers: DKS Cloud types always, a direct type only when this server
-     * enables its transport (or it is the gate's current type).
+     * enables its transport (or it is the gate's current type), and Local RS-232 only when it is already
+     * the gate's current type (mobile cannot initiate Web Serial).
      */
     fun selectableOptions(transports: TransportsInfo?, current: String? = null): List<ConnTypeOption> =
         options.filter { option ->
             when (option.id) {
                 NETWORK_TCP -> transports?.networkEnabled == true || current == NETWORK_TCP
                 RS232 -> transports?.serialEnabled == true || current == RS232
+                LOCAL_SERIAL -> current == LOCAL_SERIAL
                 else -> true
             }
         }

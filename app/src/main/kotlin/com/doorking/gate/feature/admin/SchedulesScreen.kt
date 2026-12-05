@@ -30,6 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.ScheduleDto
 import com.doorking.gate.core.network.ScheduleInputDto
 import com.doorking.gate.core.ui.components.BubbleCard
@@ -74,6 +76,7 @@ fun SchedulesScreen(
     gatePhone: String,
     api: DoorkingApi,
     isAdmin: Boolean,
+    supportsServerInitiated: Boolean = true,
     onMessage: (String) -> Unit = {},
 ) {
     var loading by remember { mutableStateOf(true) }
@@ -134,6 +137,7 @@ fun SchedulesScreen(
         ) {
             ScheduleEditorSheet(
                 existing = editing,
+                supportsServerInitiated = supportsServerInitiated,
                 onSave = { input ->
                     val target = editing
                     showCreate = false
@@ -174,6 +178,23 @@ fun SchedulesScreen(
             if (error != null) {
                 item(key = "err", contentType = "error") {
                     ErrorBanner(error!!, onRetry = { scope.launch { load(initial = false) } })
+                }
+            }
+
+            if (!supportsServerInitiated) {
+                item(key = "local_serial_note", contentType = "info") {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = GateConnTypes.LOCAL_SERIAL_SCHEDULES_NOTE,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
+                    }
                 }
             }
 
@@ -256,13 +277,24 @@ fun SchedulesScreen(
 @Composable
 private fun ScheduleEditorSheet(
     existing: ScheduleDto?,
+    supportsServerInitiated: Boolean = true,
     onSave: (ScheduleInputDto) -> Unit,
     onCancel: () -> Unit,
 ) {
+    val allowedOptions = remember(supportsServerInitiated) {
+        if (supportsServerInitiated) ACTION_OPTIONS else ACTION_OPTIONS.filter { it.first == "snapshots" }
+    }
     var time by remember(existing) { mutableStateOf(existing?.time ?: "02:00") }
     var enabled by remember(existing) { mutableStateOf(existing?.enabled ?: true) }
     var days by remember(existing) { mutableStateOf((existing?.days ?: listOf(0, 1, 2, 3, 4, 5, 6)).toSet()) }
-    var actions by remember(existing) { mutableStateOf((existing?.actions ?: listOf("transactions")).toSet()) }
+    var actions by remember(existing, supportsServerInitiated) {
+        val initial = if (supportsServerInitiated) {
+            existing?.actions ?: listOf("transactions")
+        } else {
+            listOf("snapshots")
+        }
+        mutableStateOf(initial.toSet())
+    }
 
     Column(
         modifier = Modifier
@@ -305,8 +337,15 @@ private fun ScheduleEditorSheet(
         }
 
         Text("Transfers", style = MaterialTheme.typography.labelLarge)
+        if (!supportsServerInitiated) {
+            Text(
+                text = GateConnTypes.LOCAL_SERIAL_SCHEDULES_NOTE,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ACTION_OPTIONS.forEach { (id, label) ->
+            allowedOptions.forEach { (id, label) ->
                 val active = id in actions
                 FilterChip(
                     selected = active,
