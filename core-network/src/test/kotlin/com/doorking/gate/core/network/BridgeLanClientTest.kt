@@ -214,7 +214,7 @@ class BridgeLanClientTest {
 
     @Test
     fun p4NanoFormattedAndRecognizedAsWireless() {
-        assertEquals("P4 Nano (Wi-Fi 6)", formatBoardVariant(BridgeBoardVariants.P4_NANO))
+        assertEquals("ESP32-P4-NANO", formatBoardVariant(BridgeBoardVariants.P4_NANO))
         assertTrue(BridgeBoardVariants.isWireless(BridgeBoardVariants.P4_NANO))
         assertTrue(BridgeBoardVariants.isWireless(BridgeBoardVariants.P4_WIFI6))
         assertFalse(BridgeBoardVariants.isWireless(BridgeBoardVariants.P4_ETH))
