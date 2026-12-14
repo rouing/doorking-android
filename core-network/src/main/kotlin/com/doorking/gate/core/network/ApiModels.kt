@@ -2009,6 +2009,9 @@ data class GateEmailTestReply(
 object BridgeBoardVariants {
     const val P4_ETH = "p4-eth"
     const val P4_WIFI6 = "p4-wifi6"
+    const val P4_NANO = "p4-nano"
+
+    fun isWireless(variant: String?): Boolean = variant == P4_WIFI6 || variant == P4_NANO
 }
 
 @Serializable
@@ -2300,6 +2303,7 @@ data class BridgeLocalUserReveal(
 fun formatBoardVariant(variant: String?): String = when (variant) {
     BridgeBoardVariants.P4_ETH -> "ESP32-P4 Ethernet"
     BridgeBoardVariants.P4_WIFI6 -> "ESP32-P4 Wi-Fi 6"
+    BridgeBoardVariants.P4_NANO -> "P4 Nano (Wi-Fi 6)"
     null, "" -> "Unknown board"
     else -> variant
 }

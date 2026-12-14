@@ -213,6 +213,22 @@ class BridgeLanClientTest {
     }
 
     @Test
+    fun p4NanoFormattedAndRecognizedAsWireless() {
+        assertEquals("P4 Nano (Wi-Fi 6)", formatBoardVariant(BridgeBoardVariants.P4_NANO))
+        assertTrue(BridgeBoardVariants.isWireless(BridgeBoardVariants.P4_NANO))
+        assertTrue(BridgeBoardVariants.isWireless(BridgeBoardVariants.P4_WIFI6))
+        assertFalse(BridgeBoardVariants.isWireless(BridgeBoardVariants.P4_ETH))
+
+        val (c, fake) = client(http(infoJson.replace("p4-eth", "p4-nano").replace("[\"identify_led\"]", "[\"wifi\"]")))
+        val e = assertThrows(BridgeLanException::class.java) {
+            runBlocking { c.sendCommand("""{"op":"configure","wifiSsid":"x"}""") }
+        }
+        assertEquals("field_not_allowed", e.code)
+        assertEquals("wifiSsid", e.field)
+        assertTrue(fake.requests.isEmpty())
+    }
+
+    @Test
     fun rejectsRedirectsOversizedBodiesAndMalformedReplies() {
         val (redirect, _) = client(http("", "302 Found", "Location: http://example.com/\r\n"))
         assertEquals("redirect_refused", assertThrows(BridgeLanException::class.java) { runBlocking { redirect.getInfo() } }.code)
