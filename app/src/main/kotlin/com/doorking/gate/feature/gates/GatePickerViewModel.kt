@@ -14,6 +14,8 @@ import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateInfoDto
 import com.doorking.gate.core.network.JobDto
 import com.doorking.gate.core.network.OpenGateRequest
+import com.doorking.gate.core.network.formatClaimCode
+import com.doorking.gate.core.network.normalizeBridgeDeviceId
 import com.doorking.gate.core.push.FirebaseHelper
 import com.doorking.gate.core.push.PerfTraceHandle
 import kotlinx.coroutines.CancellationException
@@ -53,6 +55,12 @@ data class AddGateForm(
     val netPort: String = GateConnTypes.DEFAULT_NET_PORT.toString(),
     val serialDevice: String = "",
     val serialBaud: Int = GateConnTypes.DEFAULT_SERIAL_BAUD,
+    /** `serial_bridge` only: the 16-hex-character device ID printed on the bridge (dashes/spaces allowed). */
+    val bridgeDevice: String = "",
+    /** `serial_bridge` only: the `XXXX-XXXX` claim code shown while the bridge is unlinked. */
+    val bridgeClaimCode: String = "",
+    /** `serial_bridge` only: optional display name (1..64 characters). */
+    val bridgeName: String = "",
     val gateConfig: GateConfigDto = GateConfigDto(),
 ) {
     val isDirect: Boolean get() = GateConnTypes.isDirect(connType)
@@ -68,6 +76,12 @@ data class AddGateForm(
             connType == GateConnTypes.NETWORK_TCP && parsedNetPort() == null -> "Enter a port from 1 to 65535."
             connType == GateConnTypes.RS232 && serialDevice.isBlank() -> "Enter the serial device."
             connType == GateConnTypes.RS232 && serialBaud !in GateConnTypes.SERIAL_BAUDS -> "Choose a baud rate of 9600 or 19200."
+            connType == GateConnTypes.SERIAL_BRIDGE && normalizeBridgeDeviceId(bridgeDevice) == null ->
+                "Enter the bridge's 16-character device ID."
+            connType == GateConnTypes.SERIAL_BRIDGE && formatClaimCode(bridgeClaimCode) == null ->
+                "Enter the bridge's claim code (XXXX-XXXX)."
+            connType == GateConnTypes.SERIAL_BRIDGE && bridgeName.isNotBlank() && bridgeName.trim().length > MAX_BRIDGE_NAME ->
+                "Bridge name must be 64 characters or fewer."
             !isDirect && (dksUser.isBlank() || dksPassword.isEmpty()) -> "Enter the DKS Cloud user and password."
             else -> null
         }
@@ -83,6 +97,11 @@ data class AddGateForm(
         return when (connType) {
             GateConnTypes.NETWORK_TCP -> base.copy(netHost = netHost.trim(), netPort = parsedNetPort())
             GateConnTypes.RS232 -> base.copy(serialDevice = serialDevice.trim(), serialBaud = serialBaud)
+            GateConnTypes.SERIAL_BRIDGE -> base.copy(
+                bridgeDevice = normalizeBridgeDeviceId(bridgeDevice),
+                bridgeClaimCode = formatClaimCode(bridgeClaimCode),
+                bridgeName = bridgeName.trim().ifBlank { null },
+            )
             else -> base.copy(
                 dksUser = dksUser.trim(),
                 dksPassword = dksPassword,
@@ -92,6 +111,10 @@ data class AddGateForm(
     }
 
     private fun parsedNetPort(): Int? = netPort.trim().toIntOrNull()?.takeIf { it in 1..65535 }
+
+    private companion object {
+        const val MAX_BRIDGE_NAME = 64
+    }
 }
 
 class GatePickerViewModel(

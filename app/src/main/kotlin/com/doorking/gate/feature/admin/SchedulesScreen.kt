@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateConnTypes
@@ -58,7 +59,6 @@ import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.TimePickerField
 import com.doorking.gate.core.ui.components.rememberExpandedModalSheetState
 import com.doorking.gate.core.ui.formatLocalDateTime
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private val HHMM_REGEX = Regex("^\\d{2}:\\d{2}$")
@@ -91,10 +91,9 @@ fun SchedulesScreen(
     suspend fun load(initial: Boolean = false) {
         if (initial) loading = true else refreshing = true
         error = null
-        runCatching { api.getSchedules(gatePhone).schedules }
+        runCatchingNonFatal { api.getSchedules(gatePhone).schedules }
             .onSuccess { schedules = it; loading = false; refreshing = false }
             .onFailure {
-                if (it is CancellationException) throw it
                 error = ApiClientFactory.parseErrorMessage(it)
                 loading = false
                 refreshing = false
@@ -118,7 +117,7 @@ fun SchedulesScreen(
                     onClick = {
                         deleteTarget = null
                         scope.launch {
-                            runCatching { api.deleteSchedule(gatePhone, target.id) }
+                            runCatchingNonFatal { api.deleteSchedule(gatePhone, target.id) }
                                 .onSuccess { onMessage("Schedule deleted."); load() }
                                 .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
                         }
@@ -143,7 +142,7 @@ fun SchedulesScreen(
                     showCreate = false
                     editing = null
                     scope.launch {
-                        runCatching {
+                        runCatchingNonFatal {
                             val res = if (target == null) {
                                 api.createSchedule(gatePhone, input)
                             } else {
@@ -237,7 +236,7 @@ fun SchedulesScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     IconButton(onClick = {
                                         scope.launch {
-                                            runCatching { api.runScheduleNow(gatePhone, sch.id) }
+                                            runCatchingNonFatal { api.runScheduleNow(gatePhone, sch.id) }
                                                 .onSuccess { onMessage("Schedule queued to run now."); load() }
                                                 .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
                                         }

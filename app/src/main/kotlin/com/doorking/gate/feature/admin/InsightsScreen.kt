@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.media.MediaItemEntry
 import com.doorking.gate.core.media.MediaViewerDialog
 import com.doorking.gate.core.network.AccessAuditReply
@@ -60,7 +61,6 @@ import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.SectionCard
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.formatLocalDate
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -198,7 +198,7 @@ fun InsightsScreen(
     suspend fun load(targetDays: Int, initial: Boolean = false) {
         if (initial) loading = true else refreshing = true
         error = null
-        runCatching { fetchInsightsPayload(targetDays) }
+        runCatchingNonFatal { fetchInsightsPayload(targetDays) }
             .onSuccess { payload ->
                 audit = payload.audit
                 dailyTraffic = payload.dailyTraffic
@@ -207,7 +207,6 @@ fun InsightsScreen(
                 refreshing = false
             }
             .onFailure {
-                if (it is CancellationException) throw it
                 error = ApiClientFactory.parseErrorMessage(it)
                 loading = false
                 refreshing = false
@@ -539,7 +538,7 @@ fun InsightsScreen(
                                                 loadingSnapshotMinute = minute
                                                 error = null
                                                 scope.launch {
-                                                    runCatching { api.getSnapshots(gatePhone) }
+                                                    runCatchingNonFatal { api.getSnapshots(gatePhone) }
                                                         .onSuccess { reply ->
                                                             val files = reply.snapshots[minute]
                                                                 ?.takeIf { it.status != "removed" }
@@ -569,7 +568,6 @@ fun InsightsScreen(
                                                             }
                                                         }
                                                         .onFailure {
-                                                            if (it is CancellationException) throw it
                                                             error = ApiClientFactory.parseErrorMessage(it)
                                                         }
                                                     loadingSnapshotMinute = null

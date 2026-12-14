@@ -179,6 +179,18 @@ fun GateControlSheetContent(
             )
         }
 
+        if (!running && state.job?.linkOffline == true) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                StatusPill(text = "Gate offline", tone = PillTone.Warning)
+                Text(
+                    text = "The gate's link is offline. Actions resume when it reconnects.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
         if (!readOnly && draftActions != null && draftActions.unsavedCount > 0) {
             Button(
                 onClick = { draftActions.save(); onClose() },
@@ -307,6 +319,7 @@ fun SendPreviewDialog(
     onDismiss: () -> Unit,
     fullImageSync: Boolean = false,
 ) {
+    val bridgeUnsafe = preview.bridgeUnsafeSection?.takeIf { it.isNotBlank() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Review changes before sending") },
@@ -315,6 +328,11 @@ fun SendPreviewDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (bridgeUnsafe != null) {
+                    ErrorBanner(
+                        "This change touches the $bridgeUnsafe section, which cannot be sent safely through the serial bridge. Send is disabled.",
+                    )
+                }
                 if (fullImageSync) {
                     Text(
                         text = GateConnTypes.FULL_IMAGE_SYNC_NOTE,
@@ -355,7 +373,7 @@ fun SendPreviewDialog(
             }
         },
         confirmButton = {
-            Button(onClick = onConfirmSend) { Text("Send to gate") }
+            Button(onClick = onConfirmSend, enabled = bridgeUnsafe == null) { Text("Send to gate") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
@@ -461,6 +479,9 @@ fun JobProgressDialog(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val jobError = job.error
                 if (!jobError.isNullOrBlank()) ErrorBanner(jobError)
+                if (job.linkOffline) {
+                    StatusPill("Gate offline", tone = PillTone.Warning)
+                }
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(

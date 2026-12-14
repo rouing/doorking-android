@@ -68,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.DeviceRangeDto
@@ -424,7 +425,7 @@ fun BoardSettingsScreen(
         val base = serverUrl.trimEnd('/')
         if (okHttpClient == null || base.isBlank()) return null
         return withContext(Dispatchers.IO) {
-            runCatching {
+            runCatchingNonFatal {
                 val req = Request.Builder().url("$base/api/gates/$gatePhone/prefs").get().build()
                 okHttpClient.newCall(req).execute().use { res ->
                     if (!res.isSuccessful) return@use null
@@ -439,7 +440,7 @@ fun BoardSettingsScreen(
     suspend fun load(initial: Boolean = false) {
         if (initial) loading = true else refreshing = true
         error = null
-        runCatching {
+        runCatchingNonFatal {
             val loadedFields = api.getSettings(gatePhone).fields
             val elevFlag = checkElevatorsFeature()
             val loadedPrefs = try {
@@ -469,7 +470,6 @@ fun BoardSettingsScreen(
                 refreshing = false
             }
             .onFailure {
-                if (it is CancellationException) throw it
                 error = ApiClientFactory.parseErrorMessage(it)
                 loading = false
                 refreshing = false
@@ -489,7 +489,7 @@ fun BoardSettingsScreen(
             val payload = edits.toMap()
             error = null
             scope.launch {
-                runCatching {
+                runCatchingNonFatal {
                     val res = api.saveSettings(gatePhone, payload)
                     if (!res.isSuccessful) {
                         val raw = res.errorBody()?.string().orEmpty()
@@ -782,7 +782,7 @@ fun BoardSettingsScreen(
                                                             },
                                                         )
                                                     }
-                                                    runCatching {
+                                                    runCatchingNonFatal {
                                                         val res = api.updatePrefs(gatePhone, body)
                                                         if (!res.isSuccessful) {
                                                             val raw = res.errorBody()?.string().orEmpty()
@@ -1647,7 +1647,7 @@ fun BoardSettingsScreen(
                                                     },
                                                 )
                                                 val body = buildJsonObject { put("deviceAssociation", arr) }
-                                                runCatching {
+                                                runCatchingNonFatal {
                                                     val res = api.updatePrefs(gatePhone, body)
                                                     if (!res.isSuccessful) {
                                                         val raw = res.errorBody()?.string().orEmpty()

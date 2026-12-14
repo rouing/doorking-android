@@ -84,11 +84,13 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ALERT_CATEGORY_META
 import com.doorking.gate.core.network.AlertExtraRecipient
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.ApiKeyInfoDto
+import com.doorking.gate.core.network.BridgeDeviceInfo
 import com.doorking.gate.core.network.CameraSettingsDto
 import com.doorking.gate.core.network.CameraTestChannelDto
 import com.doorking.gate.core.network.CreateApiKeyRequest
@@ -771,15 +773,6 @@ private suspend inline fun <T> safeSystemCall(block: () -> T): T? =
         null
     }
 
-private inline fun <T> runCatchingNonFatal(block: () -> T): Result<T> =
-    try {
-        Result.success(block())
-    } catch (ce: CancellationException) {
-        throw ce
-    } catch (t: Throwable) {
-        Result.failure(t)
-    }
-
 private fun gateRoleLabel(role: String): String = when (role) {
     "admin" -> "Admin"
     "editor" -> "Editor"
@@ -857,6 +850,7 @@ fun SystemSettingsScreen(
 
     // Collapsible sections
     var openLogin by remember { mutableStateOf(true) }
+    var openBridges by remember { mutableStateOf(false) }
     var openBranding by remember { mutableStateOf(false) }
     var openDomain by remember { mutableStateOf(false) }
     var openUsers by remember { mutableStateOf(false) }
@@ -1070,7 +1064,7 @@ fun SystemSettingsScreen(
     suspend fun load(initial: Boolean = false) {
         if (initial) loading = true else refreshing = true
         error = null
-        runCatching {
+        runCatchingNonFatal {
             val p = api.getPrefs(gatePhone)
             prefs = p
             prefsSyncVersion++
@@ -1143,7 +1137,6 @@ fun SystemSettingsScreen(
         }
             .onSuccess { hasLoadedOnce = true; loading = false; refreshing = false }
             .onFailure {
-                if (it is CancellationException) throw it
                 error = ApiClientFactory.parseErrorMessage(it)
                 loading = false
                 refreshing = false
@@ -1184,7 +1177,7 @@ fun SystemSettingsScreen(
                     onClick = {
                         revokeKeyTarget = null
                         scope.launch {
-                            runCatching {
+                            runCatchingNonFatal {
                                 val res = api.revokeApiKey(gatePhone, target.id)
                                 if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Revoke failed"))
                             }
@@ -1210,7 +1203,7 @@ fun SystemSettingsScreen(
                     onClick = {
                         deleteWebhookTarget = null
                         scope.launch {
-                            runCatching {
+                            runCatchingNonFatal {
                                 val res = api.deleteWebhook(gatePhone, target.id)
                                 if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Delete failed"))
                             }
@@ -1238,7 +1231,7 @@ fun SystemSettingsScreen(
                     onClick = {
                         confirmDeleteGate = false
                         scope.launch {
-                            runCatching {
+                            runCatchingNonFatal {
                                 val res = api.deleteGateData(gatePhone)
                                 if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Delete failed"))
                             }
@@ -1294,6 +1287,28 @@ fun SystemSettingsScreen(
                             onCheckStarted = onGateLoginCheckStarted,
                             onConnTypeChanged = onGateConnTypeChanged,
                         )
+                    }
+                }
+
+                // 1a. Gate-Owned Bridges
+                if (transports?.bridgeEnabled == true || login?.connType == GateConnTypes.SERIAL_BRIDGE) {
+                    item(key = "bridges", contentType = "section_bridges") {
+                        CollapsibleSection(
+                            title = "Bridges",
+                            expanded = openBridges,
+                            onToggle = { openBridges = !openBridges },
+                            helpText = "Serial bridges owned by this gate. Claim a bridge, check its status, update its firmware, or provision it on your local network.",
+                        ) {
+                            GateBridgesSectionContent(
+                                gatePhone = gatePhone,
+                                api = api,
+                                serverUrl = serverUrl,
+                                bridgeUrl = transports?.bridgeUrl,
+                                gateConnType = login?.connType,
+                                onMessage = onMessage,
+                                onGateChanged = { refreshLogin() },
+                            )
+                        }
                     }
                 }
 
@@ -1498,7 +1513,7 @@ fun SystemSettingsScreen(
                                 onCheckedChange = { next ->
                                     scope.launch {
                                         val body = buildJsonObject { put("requireStrongAdmin", JsonPrimitive(next)) }
-                                        runCatching {
+                                        runCatchingNonFatal {
                                             val res = api.updatePrefs(gatePhone, body)
                                             if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Save failed"))
                                         }
@@ -1547,7 +1562,7 @@ fun SystemSettingsScreen(
                                         },
                                     )
                                 }
-                                runCatching {
+                                runCatchingNonFatal {
                                     val res = api.updatePrefs(gatePhone, body)
                                     if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Save failed"))
                                 }
@@ -1664,7 +1679,7 @@ fun SystemSettingsScreen(
                                     modifier = Modifier.weight(1f),
                                     onClick = {
                                         scope.launch {
-                                            runCatching { api.reviewResidentRequest(gatePhone, req.id, ReviewResidentRequestBody("rejected")) }
+                                            runCatchingNonFatal { api.reviewResidentRequest(gatePhone, req.id, ReviewResidentRequestBody("rejected")) }
                                                 .onSuccess { onMessage("Request rejected."); refreshRequests() }
                                                 .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
                                         }
@@ -1674,7 +1689,7 @@ fun SystemSettingsScreen(
                                     modifier = Modifier.weight(1f),
                                     onClick = {
                                         scope.launch {
-                                            runCatching { api.reviewResidentRequest(gatePhone, req.id, ReviewResidentRequestBody("approved", apply = true)) }
+                                            runCatchingNonFatal { api.reviewResidentRequest(gatePhone, req.id, ReviewResidentRequestBody("approved", apply = true)) }
                                                 .onSuccess { onMessage("Request approved."); refreshRequests(); onReloadGate() }
                                                 .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
                                         }
@@ -1699,7 +1714,7 @@ fun SystemSettingsScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
                                     scope.launch {
-                                        runCatching { api.resolveSuspiciousReport(gatePhone, rep.id, ResolveReportRequest("Reviewed in app")) }
+                                        runCatchingNonFatal { api.resolveSuspiciousReport(gatePhone, rep.id, ResolveReportRequest("Reviewed in app")) }
                                             .onSuccess { onMessage("Report resolved."); refreshReports() }
                                             .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
                                     }
@@ -1873,7 +1888,7 @@ fun SystemSettingsScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     TextButton(onClick = {
                                         scope.launch {
-                                            runCatching { api.testWebhook(gatePhone, w.id) }
+                                            runCatchingNonFatal { api.testWebhook(gatePhone, w.id) }
                                                 .onSuccess { onMessage("Test webhook sent.") }
                                                 .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
                                         }
@@ -1980,6 +1995,9 @@ internal data class GateConnectionForm(
     val serialDevice: String = "",
     val serialBaud: Int = GateConnTypes.DEFAULT_SERIAL_BAUD,
     val serialBaudSaved: Int? = null,
+    /** `serial_bridge` only: the bridge the gate routes through (device id). */
+    val bridgeDevice: String = "",
+    val bridgeDeviceSaved: String = "",
 ) {
     val isDirect: Boolean get() = GateConnTypes.isDirect(connType)
     val isClient: Boolean get() = GateConnTypes.isClient(connType)
@@ -1994,6 +2012,7 @@ internal data class GateConnectionForm(
             connType == GateConnTypes.NETWORK_TCP && parsedNetPort() == null -> "Enter a port from 1 to 65535."
             connType == GateConnTypes.RS232 && serialDevice.isBlank() -> "Enter the serial device."
             connType == GateConnTypes.RS232 && serialBaud !in GateConnTypes.SERIAL_BAUDS -> "Choose a baud rate of 9600 or 19200."
+            connType == GateConnTypes.SERIAL_BRIDGE && bridgeDevice.isBlank() -> "Choose a bridge. Claim one in the Bridges section first."
             !isDirect && !isClient && dksUser.isBlank() -> "Enter the DKS Cloud user."
             !isDirect && !isClient && dksPassword.isEmpty() && !dksPasswordSaved -> "Enter the DKS Cloud password."
             else -> null
@@ -2009,6 +2028,9 @@ internal data class GateConnectionForm(
             GateConnTypes.NETWORK_TCP -> base.copy(netHost = netHost.trim(), netPort = parsedNetPort())
             GateConnTypes.RS232 -> base.copy(serialDevice = serialDevice.trim(), serialBaud = serialBaud)
             GateConnTypes.LOCAL_SERIAL -> base.copy(serialBaud = serialBaud)
+            GateConnTypes.SERIAL_BRIDGE -> base.copy(
+                bridgeDevice = bridgeDevice.takeIf { it.isNotBlank() && (it != bridgeDeviceSaved || connType != previousConnType) },
+            )
             else -> base.copy(
                 dksUser = dksUser.trim(),
                 dksPassword = dksPassword.ifEmpty { null },
@@ -2030,7 +2052,49 @@ internal data class GateConnectionForm(
             serialDevice = login?.serialDevice.orEmpty(),
             serialBaud = login?.serialBaud ?: GateConnTypes.DEFAULT_SERIAL_BAUD,
             serialBaudSaved = login?.serialBaud,
+            bridgeDevice = login?.bridge?.id.orEmpty(),
+            bridgeDeviceSaved = login?.bridge?.id.orEmpty(),
         )
+    }
+}
+
+/** Dropdown of this gate's non-revoked bridges (`GET .../bridges`) used by the Serial Bridge connection type. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BridgeSelector(
+    gatePhone: String,
+    api: DoorkingApi,
+    selectedId: String,
+    onSelect: (String) -> Unit,
+    enabled: Boolean,
+) {
+    var bridges by remember(gatePhone) { mutableStateOf<List<BridgeDeviceInfo>?>(null) }
+    var expanded by remember { mutableStateOf(false) }
+    LaunchedEffect(gatePhone) {
+        bridges = runCatchingNonFatal { api.listBridges(gatePhone).bridges.filter { it.state != "revoked" } }.getOrNull()
+    }
+    val options = bridges.orEmpty()
+    val selected = options.firstOrNull { it.id == selectedId }
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it && enabled && options.isNotEmpty() }) {
+        OutlinedTextField(
+            value = selected?.let { it.name.ifBlank { it.displayId.ifBlank { it.id } } }
+                ?: if (bridges == null) "Loading bridges…" else if (options.isEmpty()) "No bridges yet" else "Select a bridge",
+            onValueChange = {},
+            readOnly = true,
+            enabled = enabled,
+            singleLine = true,
+            label = { Text("Bridge") },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+        )
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { b ->
+                DropdownMenuItem(
+                    text = { Text("${b.name.ifBlank { b.displayId.ifBlank { b.id } }}${if (b.online) "" else " (offline)"}") },
+                    onClick = { onSelect(b.id); expanded = false },
+                )
+            }
+        }
     }
 }
 
@@ -2056,6 +2120,20 @@ private fun GateLoginSectionContent(
     }
     val savedLabel = if (form.isDirect || form.isClient) "Gate connection updated." else "Gate login updated."
 
+    // UD-B10: a connection type this app does not know is shown read-only so it is never overwritten.
+    if (login != null && !GateConnTypes.isKnown(login.connType)) {
+        Text(
+            text = "Connection type: ${login.connType}",
+            style = MaterialTheme.typography.titleSmall,
+        )
+        Text(
+            text = GateConnTypes.UNKNOWN_TYPE_MANAGE_MESSAGE,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+
     ConnTypeDropdown(
         value = form.connType,
         onSelect = { form = form.copy(connType = it) },
@@ -2079,6 +2157,20 @@ private fun GateLoginSectionContent(
             onBaudChange = { form = form.copy(serialBaud = it) },
             enabled = !busy,
         )
+        GateConnTypes.SERIAL_BRIDGE -> {
+            Text(
+                text = "This gate talks to the board through its serial bridge. Choose which bridge it uses; claim or manage bridges in the Bridges section.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            BridgeSelector(
+                gatePhone = gatePhone,
+                api = api,
+                selectedId = form.bridgeDevice,
+                onSelect = { form = form.copy(bridgeDevice = it) },
+                enabled = !busy,
+            )
+        }
         GateConnTypes.LOCAL_SERIAL -> {
             Surface(
                 color = MaterialTheme.colorScheme.secondaryContainer,
@@ -2907,7 +2999,7 @@ private fun ApiKeyCreateForm(
                 enabled = keyName.isNotBlank(),
                 onClick = {
                     scope.launch {
-                        runCatching {
+                        runCatchingNonFatal {
                             val selectedScopes = when (keyScopePreset) {
                                 "mcpRead" -> MCP_READ_SCOPES
                                 "mcpStaging" -> MCP_STAGING_SCOPES
@@ -2985,7 +3077,7 @@ private fun WebhookAddForm(
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 scope.launch {
-                    runCatching {
+                    runCatchingNonFatal {
                         val res = api.createWebhook(gatePhone, CreateWebhookRequest(whName.trim(), whUrl.trim(), DEFAULT_WEBHOOK_EVENTS))
                         if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Add webhook failed"))
                     }
@@ -3037,7 +3129,7 @@ private fun CameraSettingsSection(
         saving = true
         val payload = buildCameraSettingsPayload(form)
         scope.launch {
-            runCatching {
+            runCatchingNonFatal {
                 val res = api.saveCameras(gatePhone, payload)
                 if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Save failed"))
             }
@@ -3088,7 +3180,7 @@ private fun CameraSettingsSection(
                         statusMessage = null
                         deleting = true
                         scope.launch {
-                            runCatching {
+                            runCatchingNonFatal {
                                 val res = api.deleteCameras(gatePhone)
                                 if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Remove failed"))
                             }
@@ -3125,7 +3217,7 @@ private fun CameraSettingsSection(
                         statusMessage = null
                         deleting = true
                         scope.launch {
-                            runCatching {
+                            runCatchingNonFatal {
                                 val res = api.deleteAllSnapshots(gatePhone)
                                 if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Delete failed"))
                                 res.body()
@@ -3444,7 +3536,7 @@ private fun CameraSettingsSection(
             statusMessage = "Connecting to the recorder… (up to a minute)"
             testing = true
             scope.launch {
-                runCatching {
+                runCatchingNonFatal {
                     val res = cameraTestApi.testCameras(gatePhone)
                     if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Test failed"))
                     res.body()?.channels.orEmpty()

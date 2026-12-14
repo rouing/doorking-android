@@ -101,6 +101,7 @@ import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.rememberExpandedModalSheetState
 import com.doorking.gate.core.ui.components.resolveBrandAsset
 import com.doorking.gate.core.ui.components.resolveBrandingImageUrl
+import com.doorking.gate.feature.admin.formatClaimCodeInput
 import com.doorking.gate.feature.auth.isValidExternalBrowserUrl
 import com.doorking.gate.feature.auth.launchPinnedCustomTab
 import com.doorking.gate.feature.auth.resolvePrivacyPolicyUrl
@@ -596,6 +597,9 @@ private fun AddGateSheetContent(
     var serialDevice by remember { mutableStateOf("") }
     var serialBaud by remember { mutableIntStateOf(GateConnTypes.DEFAULT_SERIAL_BAUD) }
     var connType by remember { mutableStateOf(GateConnTypes.DEFAULT) }
+    var bridgeDevice by remember { mutableStateOf("") }
+    var bridgeClaimCode by remember { mutableStateOf("") }
+    var bridgeName by remember { mutableStateOf("") }
     var siteName by remember { mutableStateOf(defaults.siteName) }
     var memorySize by remember { mutableStateOf(defaults.memorySize.ifBlank { "3000" }) }
     var areaCodes by remember { mutableStateOf(defaults.areaCodes.ifBlank { "255 Area Codes" }) }
@@ -614,6 +618,9 @@ private fun AddGateSheetContent(
         netPort = netPort,
         serialDevice = serialDevice,
         serialBaud = serialBaud,
+        bridgeDevice = bridgeDevice,
+        bridgeClaimCode = bridgeClaimCode,
+        bridgeName = bridgeName,
         gateConfig = GateConfigDto(
             siteName = siteName.trim(),
             memorySize = memorySize,
@@ -688,6 +695,41 @@ private fun AddGateSheetContent(
                 onBaudChange = { serialBaud = it },
                 enabled = !busy,
             )
+            GateConnTypes.SERIAL_BRIDGE -> {
+                Text(
+                    text = "Enter the device ID and claim code shown on the bridge (its Local Setup page or serial console). The bridge is claimed and assigned to this gate when it is created.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = bridgeDevice,
+                    onValueChange = { bridgeDevice = it },
+                    label = { Text("Bridge device ID") },
+                    supportingText = { Text("16 characters, e.g. 0123456789abcdef") },
+                    singleLine = true,
+                    enabled = !busy,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = bridgeClaimCode,
+                    onValueChange = { bridgeClaimCode = formatClaimCodeInput(it) },
+                    label = { Text("Claim code") },
+                    placeholder = { Text("XXXX-XXXX") },
+                    singleLine = true,
+                    enabled = !busy,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = bridgeName,
+                    onValueChange = { bridgeName = it.take(64) },
+                    label = { Text("Bridge name (optional)") },
+                    singleLine = true,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             else -> {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(

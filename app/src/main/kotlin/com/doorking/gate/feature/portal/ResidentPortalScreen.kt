@@ -415,7 +415,7 @@ internal fun PortalGateTab(
             }
         }
 
-        val liveRelaysAvailable = GateConnTypes.liveRelaysAvailable(me.gate.capabilities, state.status)
+        val liveRelaysAvailable = GateConnTypes.liveRelaysAvailable(me.gate.connType, me.gate.capabilities, state.status)
         if (!liveRelaysAvailable) {
             item(key = "buzz_unavailable", contentType = "note") {
                 Text(
@@ -551,22 +551,26 @@ private fun PortalBuzzSection(
     ) {
         relays.forEach { entry ->
             val isBuzzing = buzzingRelay == entry.relay
-            val isBusy = !status.available
-            val isCooldown = !isBusy && status.cooldownSeconds > 0
-            val enabled = !isBusy && !isCooldown && buzzingRelay == null
+            val isOffline = status.busyReason == "offline"
+            val isBusy = !status.available && !isOffline
+            val isCooldown = !isBusy && !isOffline && status.cooldownSeconds > 0
+            val enabled = !isOffline && !isBusy && !isCooldown && buzzingRelay == null
 
             val containerColor = when {
+                isOffline -> MaterialTheme.colorScheme.surfaceContainerHighest
                 isBusy -> semantic.warning
                 isCooldown -> MaterialTheme.colorScheme.surfaceContainerHighest
                 else -> semantic.success
             }
             val contentColor = when {
+                isOffline -> MaterialTheme.colorScheme.onSurfaceVariant
                 isBusy -> semantic.onWarning
                 isCooldown -> MaterialTheme.colorScheme.onSurfaceVariant
                 else -> semantic.onSuccess
             }
             val buttonLabel = when {
                 isBuzzing -> "Opening ${entry.name}…"
+                isOffline -> "${entry.name} · Gate offline"
                 isBusy -> status.percent?.let { "${entry.name} · Busy $it%" }
                     ?: "${entry.name} · Busy"
                 isCooldown -> "${entry.name} · Wait ${status.cooldownSeconds}s"
@@ -601,6 +605,7 @@ private fun PortalBuzzSection(
                 } else {
                     Icon(
                         imageVector = when {
+                            isOffline -> Icons.Rounded.Schedule
                             isBusy -> Icons.Rounded.HourglassTop
                             isCooldown -> Icons.Rounded.Schedule
                             else -> Icons.Rounded.LockOpen

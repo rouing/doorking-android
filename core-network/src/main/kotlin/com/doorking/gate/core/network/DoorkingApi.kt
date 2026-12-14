@@ -712,4 +712,77 @@ interface DoorkingApi {
         @Path("phone") phone: String,
         @Body body: PortalCodeRequest,
     ): Response<ResponseBody>
+
+    // --- Gate-Owned Serial Bridges (`api/web/routes/bridges.ts`) ---
+
+    @GET("api/gates/{phone}/bridges")
+    suspend fun listBridges(@Path("phone") phone: String): BridgeListReply
+
+    @POST("api/gates/{phone}/bridges")
+    suspend fun registerBridge(@Path("phone") phone: String, @Body body: BridgeRegisterRequest): BridgeReply
+
+    @PUT("api/gates/{phone}/bridges/{id}")
+    suspend fun renameBridge(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+        @Body body: BridgeRenameRequest,
+    ): BridgeReply
+
+    @DELETE("api/gates/{phone}/bridges/{id}")
+    suspend fun forgetBridge(@Path("phone") phone: String, @Path("id") id: String): BridgeListReply
+
+    @POST("api/gates/{phone}/bridges/{id}/identify")
+    suspend fun identifyBridge(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+        @Body body: BridgeIdentifyRequest = BridgeIdentifyRequest(),
+    ): BridgeIdentifyReply
+
+    @POST("api/gates/{phone}/bridges/{id}/revoke")
+    suspend fun revokeBridge(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+        @Body body: BridgeRevokeRequest = BridgeRevokeRequest(),
+    ): BridgeReply
+
+    @GET("api/gates/{phone}/bridges/{id}/status")
+    suspend fun getBridgeStatus(@Path("phone") phone: String, @Path("id") id: String): BridgeAdminStatus
+
+    @POST("api/gates/{phone}/bridges/{id}/radio/recover")
+    suspend fun recoverBridgeRadio(@Path("phone") phone: String, @Path("id") id: String): BridgeAtResult
+
+    @POST("api/gates/{phone}/bridges/{id}/restart")
+    suspend fun restartBridge(@Path("phone") phone: String, @Path("id") id: String): JsonObject
+
+    @POST("api/gates/{phone}/bridges/{id}/local-auth-grant")
+    suspend fun createBridgeLocalAuthGrant(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+        @Body body: BridgeLocalAuthGrantRequest = BridgeLocalAuthGrantRequest(),
+    ): BridgeLocalAuthGrant
+
+    @POST("api/gates/{phone}/bridges/{id}/local-user/reveal")
+    suspend fun revealBridgeLocalUser(@Path("phone") phone: String, @Path("id") id: String): BridgeLocalUserReveal
+
+    @GET("api/gates/{phone}/bridges/{id}/ota/status")
+    suspend fun getBridgeOtaStatus(@Path("phone") phone: String, @Path("id") id: String): BridgeOtaStatusReply
+
+    @POST("api/gates/{phone}/bridges/{id}/ota/start")
+    suspend fun startBridgeOta(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+        @Body body: BridgeOtaStartRequest,
+    ): BridgeOtaStartReply
+
+    @POST("api/gates/{phone}/bridges/{id}/ota/abort")
+    suspend fun abortBridgeOta(@Path("phone") phone: String, @Path("id") id: String): JsonObject
+
+    @GET("api/admin/bridge-ota/releases")
+    suspend fun listBridgeOtaReleases(@Query("boardVariant") boardVariant: String? = null): BridgeOtaListReply
+
+    @GET("api/bridge/ota-releases/github-latest")
+    suspend fun getGithubBridgeOtaLatest(@Query("refresh") refresh: Int? = null): GithubBridgeOtaLatest
+
+    @POST("api/bridge/ota-releases/github-import")
+    suspend fun importGithubBridgeOta(@Body body: GithubBridgeOtaImportRequest): GithubBridgeOtaImportResult
 }

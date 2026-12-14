@@ -172,6 +172,9 @@ data class TransportsInfo(
     val networkEnabled: Boolean = false,
     val allowedPorts: List<Int> = emptyList(),
     val serialEnabled: Boolean = false,
+    val bridgeEnabled: Boolean = false,
+    val bridgeUrl: String? = null,
+    val radioUpdateEnabled: Boolean = false,
 )
 
 object GateConnTypes {
@@ -181,6 +184,7 @@ object GateConnTypes {
     const val IM_SERVER_MODEM = "im_server_modem"
     const val NETWORK_TCP = "network_tcp"
     const val RS232 = "rs232"
+    const val SERIAL_BRIDGE = "serial_bridge"
     const val LOCAL_SERIAL = "local_serial"
     const val DEFAULT = DKS_CELLULAR
 
@@ -198,6 +202,8 @@ object GateConnTypes {
         "Gate transfers require desktop browser Web Serial. Only camera snapshot schedules run from the server."
     const val BUZZ_UNAVAILABLE_MESSAGE =
         "Buzz Me In is not available for IM Server Modem connections."
+    const val UNKNOWN_TYPE_MANAGE_MESSAGE =
+        "Manage this gate's connection from the web app."
     const val FULL_IMAGE_SYNC_NOTE =
         "Full board image sync (131 KB) will be sent to this gate."
 
@@ -240,6 +246,13 @@ object GateConnTypes {
             capabilities = FULL_IMAGE_CAPABILITIES,
         ),
         ConnTypeOption(
+            SERIAL_BRIDGE,
+            "Serial Bridge",
+            "Gate-owned ESP32-P4 Serial Bridge that links this server to the board's RS-232 port.",
+            isDirect = true,
+            capabilities = FULL_IMAGE_CAPABILITIES,
+        ),
+        ConnTypeOption(
             LOCAL_SERIAL,
             "Local RS-232 (Web Serial)",
             "Synced via desktop Chromium browser over a local USB-to-RS-232 cable.",
@@ -247,7 +260,12 @@ object GateConnTypes {
         ),
     )
 
-    fun isDirect(connType: String?): Boolean = connType == NETWORK_TCP || connType == RS232
+    fun isDirect(connType: String?): Boolean =
+        connType == NETWORK_TCP || connType == RS232 || connType == SERIAL_BRIDGE
+
+    /** True for a null/blank type (server default) or any type this app knows how to render and edit. */
+    fun isKnown(connType: String?): Boolean =
+        connType.isNullOrBlank() || options.any { it.id == connType }
 
     fun isClient(connType: String?): Boolean = connType == LOCAL_SERIAL
 
@@ -267,19 +285,31 @@ object GateConnTypes {
             when (option.id) {
                 NETWORK_TCP -> transports?.networkEnabled == true || current == NETWORK_TCP
                 RS232 -> transports?.serialEnabled == true || current == RS232
+                SERIAL_BRIDGE -> transports?.bridgeEnabled == true || current == SERIAL_BRIDGE
                 LOCAL_SERIAL -> current == LOCAL_SERIAL
                 else -> true
             }
         }
 
-    fun optionFor(connType: String?): ConnTypeOption =
-        options.firstOrNull { it.id == connType } ?: options.first()
+    /**
+     * Option for [connType]. A null/blank type falls back to the default; an unknown type keeps its raw
+     * name (`UD-B10`) so callers never show or overwrite it as DKS Cellular.
+     */
+    fun optionFor(connType: String?): ConnTypeOption {
+        if (connType.isNullOrBlank()) return options.first()
+        return options.firstOrNull { it.id == connType }
+            ?: ConnTypeOption(connType, connType, UNKNOWN_TYPE_MANAGE_MESSAGE)
+    }
 
     fun labelFor(connType: String?): String = optionFor(connType).label
 
     /** Live relays/Buzz Me In are usable only when the gate capability and the live portal status both allow it. */
     fun liveRelaysAvailable(capabilities: GateCapabilities?, status: PortalStatusReply?): Boolean =
         (capabilities?.liveRelays ?: true) && (status?.liveRelaysSupported ?: true)
+
+    /** Same as above, but an unknown connection type never claims live relay support. */
+    fun liveRelaysAvailable(connType: String?, capabilities: GateCapabilities?, status: PortalStatusReply?): Boolean =
+        isKnown(connType) && liveRelaysAvailable(capabilities, status)
 }
 
 @Serializable
@@ -505,6 +535,9 @@ data class AddGateRequest(
     val netPort: Int? = null,
     val serialDevice: String? = null,
     val serialBaud: Int? = null,
+    val bridgeDevice: String? = null,
+    val bridgeClaimCode: String? = null,
+    val bridgeName: String? = null,
 )
 
 @Serializable
@@ -605,6 +638,7 @@ data class JobDto(
     val error: String? = null,
     val adding: Boolean = false,
     val busyElsewhere: Boolean = false,
+    val linkOffline: Boolean = false,
 )
 
 @Serializable
@@ -656,6 +690,7 @@ data class SendPreviewDto(
     val changedBlocks: Map<String, List<Int>> = emptyMap(),
     val residentCounts: List<Int> = emptyList(),
     val changes: List<SendChangeDto> = emptyList(),
+    val bridgeUnsafeSection: String? = null,
 )
 
 @Serializable
@@ -1140,6 +1175,7 @@ data class GateLoginDto(
     val netPort: Int? = null,
     val serialDevice: String? = null,
     val serialBaud: Int? = null,
+    val bridge: BridgeDeviceInfo? = null,
 )
 
 @Serializable
@@ -1153,6 +1189,7 @@ data class GateLoginUpdateRequest(
     val netPort: Int? = null,
     val serialDevice: String? = null,
     val serialBaud: Int? = null,
+    val bridgeDevice: String? = null,
 )
 
 @Serializable
@@ -1966,3 +2003,340 @@ data class GateEmailTestReply(
     val testedAt: String? = null,
     val error: String? = null,
 )
+
+// --- Gate-Owned Serial Bridges (`api/web/routes/bridges.ts`, `web-ui/src/types.ts`) ---
+
+object BridgeBoardVariants {
+    const val P4_ETH = "p4-eth"
+    const val P4_WIFI6 = "p4-wifi6"
+}
+
+@Serializable
+data class StickUpdateState(
+    val state: String = "",
+    val image: String? = null,
+    val stickPresent: Boolean = false,
+    val blocksDone: Int = 0,
+    val blocks: Int = 0,
+    val result: String? = null,
+    val block: Int? = null,
+    val finalLine: String? = null,
+    val statusSeen: List<Int>? = null,
+    val inUpdateMode: Boolean? = null,
+)
+
+@Serializable
+data class BridgeDeviceInfo(
+    val id: String,
+    val name: String = "",
+    /** `unassigned`, `assigned`, or `revoked`. */
+    val state: String = "unassigned",
+    val online: Boolean = false,
+    val serialReady: Boolean? = null,
+    val revokedAt: String? = null,
+    val boardVariant: String? = null,
+    val chipRev: String? = null,
+    val keySource: String? = null,
+    val firmware: String? = null,
+    val lastSeenAt: String? = null,
+    val connectedSince: String? = null,
+    val serialBaud: Int? = null,
+    val serialBaudWarning: String? = null,
+    val wifiRssi: Int? = null,
+    val radio: String? = null,
+    val features: List<String>? = null,
+    val adminInFlight: String? = null,
+    val stickUpdate: StickUpdateState? = null,
+    val gatePhone: String? = null,
+    /** True when this is the bridge the gate currently routes through. */
+    val active: Boolean = false,
+    /** Short human-readable device id (dash-grouped). */
+    val displayId: String = "",
+)
+
+@Serializable
+data class BridgeListReply(
+    val bridges: List<BridgeDeviceInfo> = emptyList(),
+)
+
+/** Reply of `GET/PUT/POST .../bridge` and `.../bridges` register/rename calls. */
+@Serializable
+data class BridgeReply(
+    val bridge: BridgeDeviceInfo? = null,
+    val serialBaudWarning: String? = null,
+    val job: JobDto? = null,
+)
+
+@Serializable
+data class BridgeRegisterRequest(
+    val deviceId: String? = null,
+    val name: String? = null,
+    val claimCode: String? = null,
+    val assign: Boolean = false,
+)
+
+@Serializable
+data class BridgeRenameRequest(
+    val name: String,
+)
+
+@Serializable
+data class BridgeIdentifyRequest(
+    val seconds: Int? = null,
+)
+
+@Serializable
+data class BridgeIdentifyReply(
+    val ok: Boolean = false,
+    val ledSupported: Boolean = false,
+)
+
+@Serializable
+data class BridgeRevokeRequest(
+    val confirm: Boolean = true,
+)
+
+@Serializable
+data class BridgeHeap(
+    val internalFree: Long = 0,
+    val internalMinFree: Long = 0,
+    val psramFree: Long = 0,
+)
+
+@Serializable
+data class BridgeCrashInfo(
+    val task: String = "",
+    val pc: String = "",
+)
+
+@Serializable
+data class BridgeAdminNetwork(
+    val link: String = "",
+    val ethLinkUp: Boolean = false,
+    val ipv4Mode: String = "dhcp",
+    val ipv4: String = "",
+    val gateway: String = "",
+    val dns: String = "",
+    val wifiSsid: String? = null,
+    val wifiRssi: Int? = null,
+)
+
+@Serializable
+data class BridgeAdminServer(
+    val url: String = "",
+    val state: String = "",
+)
+
+@Serializable
+data class BridgeAdminSerial(
+    val ready: Boolean = false,
+    val baud: Int = 0,
+    val rxBytes: Long = 0,
+    val txBytes: Long = 0,
+    val dropped: Long = 0,
+)
+
+@Serializable
+data class BridgeAdminRadio(
+    val state: String = "unknown",
+    val profileVerified: Boolean = false,
+    val lastResult: String? = null,
+)
+
+@Serializable
+data class BridgeAdminConfigState(
+    val configured: Boolean = false,
+    val linked: Boolean = false,
+    val lastChange: String = "none",
+)
+
+@Serializable
+data class BridgeAdminStatus(
+    val firmware: String = "",
+    val idf: String = "",
+    val boardVariant: String = "",
+    val chipRev: String = "",
+    val keySource: String = "",
+    val features: List<String> = emptyList(),
+    val flashEncryptionEnabled: Boolean = false,
+    val nvsEncrypted: Boolean = false,
+    val uptimeS: Long = 0,
+    val resetReason: String = "",
+    val crash: BridgeCrashInfo? = null,
+    val heap: BridgeHeap = BridgeHeap(),
+    val stacks: Map<String, Int> = emptyMap(),
+    val network: BridgeAdminNetwork = BridgeAdminNetwork(),
+    val server: BridgeAdminServer = BridgeAdminServer(),
+    val serial: BridgeAdminSerial = BridgeAdminSerial(),
+    val radio: BridgeAdminRadio = BridgeAdminRadio(),
+    val config: BridgeAdminConfigState = BridgeAdminConfigState(),
+)
+
+@Serializable
+data class BridgeAtResult(
+    val ok: Boolean = false,
+    val radio: String? = null,
+    val exitConfirmed: Boolean = false,
+)
+
+@Serializable
+data class BridgeOtaRelease(
+    val id: String,
+    val version: String = "",
+    val boardVariant: String = "",
+    val sha256: String = "",
+    val sizeBytes: Long = 0,
+    val notes: String? = null,
+    val uploadedBy: String? = null,
+    val createdAt: String = "",
+)
+
+@Serializable
+data class BridgeOtaListReply(
+    val releases: List<BridgeOtaRelease> = emptyList(),
+)
+
+@Serializable
+data class BridgeOtaStatus(
+    val deviceId: String = "",
+    /** `idle`, `starting`, `downloading`, `verifying`, `rebooting`, `succeeded`, `failed`, or `aborted`. */
+    val state: String = "idle",
+    val releaseId: String? = null,
+    val version: String? = null,
+    val boardVariant: String? = null,
+    val bytes: Long = 0,
+    val total: Long = 0,
+    val percent: Int = 0,
+    val error: String? = null,
+    val restarting: Boolean = false,
+    val updatedAt: String = "",
+)
+
+@Serializable
+data class BridgeOtaStatusReply(
+    val ota: BridgeOtaStatus? = null,
+)
+
+@Serializable
+data class BridgeOtaStartRequest(
+    val releaseId: String,
+)
+
+@Serializable
+data class BridgeOtaStartReply(
+    val releaseId: String = "",
+    val version: String = "",
+    val boardVariant: String = "",
+    val status: String = "",
+)
+
+@Serializable
+data class GithubBridgeOtaVariant(
+    val boardVariant: String = "",
+    val version: String = "",
+    val filename: String = "",
+    val size: Long = 0,
+    val sha256: String = "",
+    val alreadyImported: Boolean = false,
+    val releaseId: String? = null,
+)
+
+@Serializable
+data class GithubBridgeOtaLatest(
+    val repo: String = "",
+    val tag: String = "",
+    val version: String = "",
+    val publishedAt: String? = null,
+    val releaseUrl: String? = null,
+    val notes: String? = null,
+    val variants: List<GithubBridgeOtaVariant> = emptyList(),
+)
+
+@Serializable
+data class GithubBridgeOtaImportRequest(
+    val tag: String? = null,
+    val boardVariant: String? = null,
+)
+
+@Serializable
+data class GithubBridgeOtaImportResult(
+    val repo: String = "",
+    val tag: String = "",
+    val version: String = "",
+    val imported: List<BridgeOtaRelease> = emptyList(),
+    val skipped: List<BridgeOtaRelease> = emptyList(),
+)
+
+@Serializable
+data class BridgeLocalAuthGrantRequest(
+    val ttlS: Int? = null,
+)
+
+/** One-time Security 2 sign-in grant. [toString] hides the password so it never reaches logs. */
+@Serializable
+data class BridgeLocalAuthGrant(
+    val grantId: String = "",
+    val username: String = "",
+    val password: String = "",
+    val ttlS: Int = 0,
+    val expiresAt: String = "",
+) {
+    override fun toString(): String = "BridgeLocalAuthGrant(grantId=$grantId, username=$username, ttlS=$ttlS)"
+}
+
+/** Offline break-glass credential. [toString] hides the password so it never reaches logs. */
+@Serializable
+data class BridgeLocalUserReveal(
+    val username: String = "",
+    val password: String = "",
+    val generation: Int = 0,
+    val revealedAt: String = "",
+) {
+    override fun toString(): String = "BridgeLocalUserReveal(username=$username, generation=$generation)"
+}
+
+// --- Bridge display helpers (match `web-ui` bridge formatters) ---
+
+fun formatBoardVariant(variant: String?): String = when (variant) {
+    BridgeBoardVariants.P4_ETH -> "ESP32-P4 Ethernet"
+    BridgeBoardVariants.P4_WIFI6 -> "ESP32-P4 Wi-Fi 6"
+    null, "" -> "Unknown board"
+    else -> variant
+}
+
+fun formatKeySource(source: String?): String = when (source) {
+    "ecdsa_efuse" -> "Hardware key (eFuse)"
+    "nvs_sw" -> "Software key (NVS)"
+    null, "" -> "Unknown"
+    else -> source
+}
+
+private val BRIDGE_DEVICE_ID_CLEAN = Regex("^[0-9a-f]{16}$")
+
+/** Strips dashes/spaces and lower-cases a bridge device ID; null unless it is exactly 16 hex characters. */
+fun normalizeBridgeDeviceId(raw: String?): String? =
+    raw.orEmpty().replace(Regex("[-\\s]"), "").lowercase().takeIf { BRIDGE_DEVICE_ID_CLEAN.matches(it) }
+
+private val CLAIM_CODE_CLEAN = Regex("^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{8}$")
+
+/** Normalizes an 8-character Crockford Base32 claim code into `XXXX-XXXX`, or null when invalid. */
+fun formatClaimCode(raw: String?): String? {
+    val clean = raw.orEmpty().trim().replace(Regex("[-\\s]"), "").uppercase()
+    if (!CLAIM_CODE_CLEAN.matches(clean)) return null
+    return "${clean.substring(0, 4)}-${clean.substring(4)}"
+}
+
+private fun parseSemver(version: String): Triple<Int, Int, Int>? {
+    val core = version.trim().removePrefix("v").substringBefore('-').substringBefore('+')
+    val parts = core.split('.')
+    if (parts.size != 3) return null
+    val nums = parts.map { it.toIntOrNull() ?: return null }
+    return Triple(nums[0], nums[1], nums[2])
+}
+
+/** True when [candidate] is a strictly newer `major.minor.patch` than [current]; unparsable input is false. */
+fun isNewerSemver(candidate: String?, current: String?): Boolean {
+    val a = parseSemver(candidate ?: return false) ?: return false
+    val b = parseSemver(current ?: return false) ?: return false
+    return compareValuesBy(a, b, { it.first }, { it.second }, { it.third }) > 0
+}

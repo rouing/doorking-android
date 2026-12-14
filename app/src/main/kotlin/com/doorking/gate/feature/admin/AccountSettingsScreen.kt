@@ -89,6 +89,7 @@ import com.doorking.gate.core.auth.PasskeyAuthenticator
 import com.doorking.gate.core.auth.PasskeyResult
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.auth.ThemeMode
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ALERT_CATEGORY_META
 import com.doorking.gate.core.network.AiClientSessionDto
 import com.doorking.gate.core.network.AlertChannelPref
@@ -302,7 +303,7 @@ fun AccountSettingsScreen(
         error = null
         linkSocialPasswordError = null
         scope.launch {
-            runCatching {
+            runCatchingNonFatal {
                 val res = api.startSocialLink(
                     SocialLinkStartRequest(
                         provider = provider.id,
@@ -352,7 +353,6 @@ fun AccountSettingsScreen(
                     }
                 }
                 .onFailure { err ->
-                    if (err is CancellationException) throw err
                     socialBusy = false
                     val msg = err.message ?: "Could not link ${provider.name}"
                     if (linkSocialPasswordTarget != null) {
@@ -367,7 +367,7 @@ fun AccountSettingsScreen(
     suspend fun load(initial: Boolean = false) {
         if (initial) loading = true else refreshing = true
         notificationPermGranted = FirebaseHelper.hasNotificationPermission(context)
-        runCatching {
+        runCatchingNonFatal {
             coroutineScope {
                 val meDef = async { api.getMe() }
                 val pksDef = async {
@@ -427,7 +427,6 @@ fun AccountSettingsScreen(
                 refreshing = false
             }
             .onFailure {
-                if (it is CancellationException) throw it
                 error = ApiClientFactory.parseErrorMessage(it)
                 loading = false
                 refreshing = false
@@ -440,7 +439,7 @@ fun AccountSettingsScreen(
         scope.launch {
             val previousIds = fcmTokens.map { it.id }.toSet()
             val deviceLabel = FirebaseHelper.defaultDeviceLabel()
-            runCatching {
+            runCatchingNonFatal {
                 sessionStorage?.setPushOptIn(true)
                 FirebaseHelper.enablePushAutoInit(context)
                 val token = FirebaseHelper.fetchFcmToken(context)
@@ -472,7 +471,6 @@ fun AccountSettingsScreen(
                     onMessage("Push notifications enabled on this device.")
                 }
                 .onFailure { err ->
-                    if (err is CancellationException) throw err
                     try {
                         if (sessionStorage != null) {
                             FirebaseHelper.disablePushOptIn(context, sessionStorage)
@@ -500,13 +498,12 @@ fun AccountSettingsScreen(
     fun persistToggle(key: String, next: Boolean, rollback: () -> Unit) {
         scope.launch {
             val body = buildJsonObject { put(key, JsonPrimitive(next)) }
-            runCatching {
+            runCatchingNonFatal {
                 val res = api.updateMe(body)
                 if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Could not save preference"))
             }
                 .onSuccess { onMessage("Notification preference saved.") }
                 .onFailure { err ->
-                    if (err is CancellationException) throw err
                     rollback()
                     error = err.message ?: "Could not save preference"
                 }
@@ -518,7 +515,7 @@ fun AccountSettingsScreen(
         prev: Map<String, AlertChannelPref>,
     ) {
         scope.launch {
-            runCatching {
+            runCatchingNonFatal {
                 val res = api.updateMe(UpdateMeRequest(alertPrefs = next))
                 if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Could not save alert preferences"))
                 res.body()
@@ -530,7 +527,6 @@ fun AccountSettingsScreen(
                     onMessage("Alert preferences saved.")
                 }
                 .onFailure { err ->
-                    if (err is CancellationException) throw err
                     alertPrefs = prev
                     error = err.message ?: "Could not save alert preferences"
                 }
@@ -665,7 +661,7 @@ fun AccountSettingsScreen(
                         addingPasskey = true
                         error = null
                         scope.launch {
-                            runCatching {
+                            runCatchingNonFatal {
                                 val optBody = buildJsonObject {
                                     if (addPasskeyPassword.isNotBlank()) put("password", JsonPrimitive(addPasskeyPassword))
                                 }
@@ -675,7 +671,7 @@ fun AccountSettingsScreen(
                                 }
                                 val optionsJson = optRes.body()?.toString() ?: error("Empty passkey options")
                                 when (val created = passkeyAuthenticator.register(context, optionsJson)) {
-                                    is PasskeyResult.Cancelled -> return@runCatching false
+                                    is PasskeyResult.Cancelled -> return@runCatchingNonFatal false
                                     is PasskeyResult.Error -> error(created.message)
                                     is PasskeyResult.Success -> {
                                         val payload = ApiClientFactory.json.parseToJsonElement(created.assertionJson)
@@ -735,7 +731,7 @@ fun AccountSettingsScreen(
                     onClick = {
                         deletePasskeyTarget = null
                         scope.launch {
-                            runCatching {
+                            runCatchingNonFatal {
                                 val res = api.deletePasskey(target.id)
                                 if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Could not remove passkey"))
                             }
@@ -1136,7 +1132,7 @@ fun AccountSettingsScreen(
                                                         },
                                                     )
                                                 }
-                                                runCatching {
+                                                runCatchingNonFatal {
                                                     val res = api.updateMe(body)
                                                     if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Could not save relay visibility"))
                                                 }
@@ -1290,7 +1286,7 @@ fun AccountSettingsScreen(
                                     fcmBusy = true
                                     error = null
                                     scope.launch {
-                                        runCatching {
+                                        runCatchingNonFatal {
                                             val res = api.sendTestAllPush()
                                             if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Test push failed"))
                                             res.body()
@@ -1336,7 +1332,7 @@ fun AccountSettingsScreen(
                                     onClick = {
                                         fcmBusy = true
                                         scope.launch {
-                                            runCatching {
+                                            runCatchingNonFatal {
                                                 val res = api.deleteFcmToken(dev.id)
                                                 if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Could not remove device"))
                                                 res.body()
@@ -1401,7 +1397,7 @@ fun AccountSettingsScreen(
                                     onClick = {
                                         fcmBusy = true
                                         scope.launch {
-                                            runCatching {
+                                            runCatchingNonFatal {
                                                 val res = api.deleteWebPushSubscription(sub.id)
                                                 if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Could not remove browser"))
                                                 res.body()
@@ -1574,7 +1570,7 @@ fun AccountSettingsScreen(
                                                 biometricKeyBusyId = key.id
                                                 error = null
                                                 scope.launch {
-                                                    runCatching {
+                                                    runCatchingNonFatal {
                                                         val res = api.deleteBiometricKey(key.id)
                                                         if (!res.isSuccessful) {
                                                             error(
@@ -1596,7 +1592,6 @@ fun AccountSettingsScreen(
                                                             onMessage("Revoked ${key.label.ifBlank { "fingerprint key" }}.")
                                                         }
                                                         .onFailure { err ->
-                                                            if (err is CancellationException) throw err
                                                             biometricKeyBusyId = null
                                                             error = err.message ?: "Could not revoke biometric key"
                                                         }
@@ -1671,7 +1666,7 @@ fun AccountSettingsScreen(
                                             aiBusyId = client.id
                                             error = null
                                             scope.launch {
-                                                runCatching {
+                                                runCatchingNonFatal {
                                                     val res = api.revokeAiClient(client.id)
                                                     if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Could not revoke AI client"))
                                                     res.body()
@@ -2087,12 +2082,12 @@ fun AccountSettingsScreen(
                                         scope.launch {
                                             sessionStorage.setCrashlyticsEnabled(enabled)
                                             FirebaseHelper.setCrashlyticsOptIn(context, enabled)
-                                            runCatching {
+                                            runCatchingNonFatal {
                                                 WearPhoneSyncHelper.pushSessionToWatches(
                                                     context.applicationContext,
                                                     sessionStorage,
                                                 )
-                                            }.onFailure { if (it is CancellationException) throw it }
+                                            }
                                             onMessage(
                                                 if (enabled) "Diagnostics & usage analytics enabled."
                                                 else "Diagnostics & usage analytics disabled.",
@@ -2336,7 +2331,7 @@ private fun AccountEmailSection(
             FilledTonalButton(
                 onClick = {
                     scope.launch {
-                        runCatching {
+                        runCatchingNonFatal {
                             val res = api.resendEmailVerification()
                             if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Could not resend link"))
                         }
@@ -2377,7 +2372,7 @@ private fun AccountEmailSection(
                         put("email", JsonPrimitive(emailTrimmed))
                         if (emailPassword.isNotBlank()) put("password", JsonPrimitive(emailPassword))
                     }
-                    runCatching {
+                    runCatchingNonFatal {
                         val res = api.updateMe(body)
                         if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Email save failed"))
                         res.body()
@@ -2437,7 +2432,7 @@ private fun AccountPhoneSection(
                 onError(null)
                 scope.launch {
                     val body = buildJsonObject { put("phone", JsonPrimitive(phone.trim())) }
-                    runCatching {
+                    runCatchingNonFatal {
                         val res = api.updateMe(body)
                         if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Save failed"))
                         res.body()
@@ -2507,7 +2502,7 @@ private fun AccountPasswordSection(
                 }
                 onError(null)
                 scope.launch {
-                    runCatching {
+                    runCatchingNonFatal {
                         val res = api.changePassword(ChangePasswordRequest(currentPw, newPw))
                         if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Password update failed"))
                     }

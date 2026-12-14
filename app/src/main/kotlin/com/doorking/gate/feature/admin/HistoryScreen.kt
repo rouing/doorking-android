@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ALERT_CATEGORY_META
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ApiErrorResponse
@@ -82,6 +83,7 @@ private val ACTION_LABELS = mapOf(
     "apikey" to "API key",
     "webhook" to "Webhook",
     "note" to "Note",
+    "bridge" to "Bridge device",
 )
 
 private val EMAIL_CATEGORY_LABELS = ALERT_CATEGORY_META.associate { it.key to it.label }
@@ -128,7 +130,7 @@ fun HistoryScreen(
     suspend fun loadEmails() {
         emailsLoading = true
         emailsError = null
-        runCatching { api.getGateEmails(gatePhone) }
+        runCatchingNonFatal { api.getGateEmails(gatePhone) }
             .onSuccess { reply ->
                 emailEnabled = reply.emailEnabled
                 gateEmails = reply.emails
@@ -136,7 +138,6 @@ fun HistoryScreen(
                 emailsLoading = false
             }
             .onFailure { err ->
-                if (err is CancellationException) throw err
                 emailsError = ApiClientFactory.parseErrorMessage(err)
                 emailsLoading = false
             }
@@ -145,7 +146,7 @@ fun HistoryScreen(
     suspend fun load(initial: Boolean = false) {
         if (initial) loading = true else refreshing = true
         error = null
-        runCatching {
+        runCatchingNonFatal {
             coroutineScope {
                 val hDef = async { api.getHistory(gatePhone) }
                 val pDef = async {
@@ -175,7 +176,6 @@ fun HistoryScreen(
         }
             .onSuccess { (h, p, a) -> history = h; pulls = p; loginAudit = a; loading = false; refreshing = false }
             .onFailure {
-                if (it is CancellationException) throw it
                 error = ApiClientFactory.parseErrorMessage(it)
                 loading = false
                 refreshing = false
@@ -194,7 +194,7 @@ fun HistoryScreen(
                 Button(onClick = {
                     revertTarget = null
                     scope.launch {
-                        runCatching {
+                        runCatchingNonFatal {
                             val res = api.revertHistory(gatePhone, ev.id)
                             if (!res.isSuccessful) {
                                 val raw = res.errorBody()?.string().orEmpty()
@@ -227,7 +227,7 @@ fun HistoryScreen(
                         restoreTarget = null
                         diffView = null
                         scope.launch {
-                            runCatching {
+                            runCatchingNonFatal {
                                 val res = api.restorePullArchive(gatePhone, pull.id)
                                 if (!res.isSuccessful) error("Restore failed (HTTP ${res.code()})")
                             }
@@ -343,7 +343,7 @@ fun HistoryScreen(
                                     modifier = Modifier.weight(1f),
                                     onClick = {
                                         scope.launch {
-                                            runCatching { api.diffPullArchive(gatePhone, pull.id) }
+                                            runCatchingNonFatal { api.diffPullArchive(gatePhone, pull.id) }
                                                 .onSuccess { diffView = it }
                                                 .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
                                         }

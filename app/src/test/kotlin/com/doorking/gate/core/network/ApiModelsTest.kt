@@ -917,13 +917,61 @@ class ApiModelsTest {
     }
 
     @Test
+    fun serialBridgeIsDirectFullImageAndGatedOnBridgeEnabled() {
+        val option = GateConnTypes.optionFor(GateConnTypes.SERIAL_BRIDGE)
+        assertEquals("serial_bridge", option.id)
+        assertTrue(option.isDirect)
+        assertTrue(GateConnTypes.isDirect("serial_bridge"))
+        assertEquals(GateConnTypes.optionFor(GateConnTypes.RS232).capabilities, option.capabilities)
+        assertFalse(GateConnTypes.selectableOptions(TransportsInfo(serialEnabled = true)).any { it.id == "serial_bridge" })
+        assertTrue(GateConnTypes.selectableOptions(TransportsInfo(bridgeEnabled = true)).any { it.id == "serial_bridge" })
+        assertTrue(GateConnTypes.selectableOptions(null, current = "serial_bridge").any { it.id == "serial_bridge" })
+        val transports = json.decodeFromString<TransportsInfo>("""{"bridgeEnabled":true,"bridgeUrl":"wss://x.test/api/bridge/v1","radioUpdateEnabled":true}""")
+        assertTrue(transports.bridgeEnabled && transports.radioUpdateEnabled)
+        assertEquals("wss://x.test/api/bridge/v1", transports.bridgeUrl)
+    }
+
+    @Test
+    fun unknownConnTypeIsPreservedAndFlaggedReadOnly() {
+        assertTrue(GateConnTypes.isKnown(null))
+        assertTrue(GateConnTypes.isKnown("serial_bridge"))
+        assertFalse(GateConnTypes.isKnown("quantum_link"))
+        assertEquals("quantum_link", GateConnTypes.optionFor("quantum_link").id)
+        assertEquals("quantum_link", GateConnTypes.labelFor("quantum_link"))
+        assertFalse(GateConnTypes.optionFor("quantum_link").isDirect)
+        assertEquals("Manage this gate's connection from the web app.", GateConnTypes.UNKNOWN_TYPE_MANAGE_MESSAGE)
+        assertFalse(GateConnTypes.liveRelaysAvailable("quantum_link", GateCapabilities(), null))
+        assertTrue(GateConnTypes.liveRelaysAvailable("rs232", GateCapabilities(), null))
+    }
+
+    @Test
+    fun decodesBridgeFieldsAndFormatsHelpers() {
+        val login = json.decodeFromString<GateLoginDto>(
+            """{"connType":"serial_bridge","bridge":{"id":"0123456789abcdef","name":"Bridge","state":"assigned","online":true,"boardVariant":"p4-eth","features":["ota"],"future":1}}""",
+        )
+        assertEquals("0123456789abcdef", login.bridge?.id)
+        assertTrue(login.bridge!!.online)
+        assertTrue(json.decodeFromString<JobDto>("""{"state":"failed","linkOffline":true}""").linkOffline)
+        assertEquals("header", json.decodeFromString<SendPreviewDto>("""{"bridgeUnsafeSection":"header"}""").bridgeUnsafeSection)
+        assertTrue(json.encodeToString(GateLoginUpdateRequest(connType = "serial_bridge", bridgeDevice = "abc")).contains("\"bridgeDevice\":\"abc\""))
+
+        assertEquals("ABCD-EFGH", formatClaimCode(" abcd efgh "))
+        assertEquals(null, formatClaimCode("ABCD-EFGI"))
+        assertEquals("ESP32-P4 Ethernet", formatBoardVariant("p4-eth"))
+        assertEquals("Hardware key (eFuse)", formatKeySource("ecdsa_efuse"))
+        assertTrue(isNewerSemver("v1.10.0", "1.9.9"))
+        assertFalse(isNewerSemver("1.2.3", "1.2.3"))
+        assertFalse(isNewerSemver("garbage", "1.0.0"))
+    }
+
+    @Test
     fun connTypeLabelsAndRequestEncoding() {
         assertEquals(
-            listOf("dks_cellular", "dks_data_ip", "dks_voip", "im_server_modem", "network_tcp", "rs232", "local_serial"),
+            listOf("dks_cellular", "dks_data_ip", "dks_voip", "im_server_modem", "network_tcp", "rs232", "serial_bridge", "local_serial"),
             GateConnTypes.options.map { it.id },
         )
         assertEquals("DKS Cellular", GateConnTypes.labelFor(null))
-        assertEquals("DKS Cellular", GateConnTypes.labelFor("unknown_future_type"))
+        assertEquals("unknown_future_type", GateConnTypes.labelFor("unknown_future_type"))
         assertEquals("DKS VoIP Voice + Data", GateConnTypes.labelFor("dks_voip"))
         assertEquals("Local RS-232 (Web Serial)", GateConnTypes.labelFor("local_serial"))
 
@@ -1087,5 +1135,22 @@ class ApiModelsTest {
             GateConnTypes.selectableOptions(null, current = GateConnTypes.LOCAL_SERIAL)
                 .any { it.id == GateConnTypes.LOCAL_SERIAL },
         )
+    }
+
+    @Test
+    fun decodesBridgeAdminStatusWithNullLastResultAndCrash() {
+        val status = json.decodeFromString<BridgeAdminStatus>(
+            """{"firmware":"1.0.0","crash":null,"radio":{"state":"ok","profileVerified":true,"lastResult":null}}""",
+        )
+        assertNull(status.radio.lastResult)
+        assertNull(status.crash)
+        assertEquals("ok", status.radio.state)
+    }
+
+    @Test
+    fun decodesGithubBridgeOtaLatestWithNullReleaseUrl() {
+        val latest = json.decodeFromString<GithubBridgeOtaLatest>("""{"repo":"o/r","tag":"v1","version":"1","releaseUrl":null}""")
+        assertNull(latest.releaseUrl)
+        assertEquals("v1", latest.tag)
     }
 }

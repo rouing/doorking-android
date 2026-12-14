@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.doorking.gate.AppContainer
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BuzzRequest
@@ -206,7 +207,7 @@ class ResidentPortalViewModel(
 
     fun buzz(relay: Int, relayName: String) {
         if (_uiState.value.buzzingRelay != null) return
-        if (!GateConnTypes.liveRelaysAvailable(_uiState.value.me?.gate?.capabilities, _status.value)) {
+        if (!GateConnTypes.liveRelaysAvailable(_uiState.value.me?.gate?.connType, _uiState.value.me?.gate?.capabilities, _status.value)) {
             _uiState.value = _uiState.value.copy(error = GateConnTypes.BUZZ_UNAVAILABLE_MESSAGE, bannerMessage = null)
             return
         }
@@ -609,14 +610,6 @@ class ResidentPortalViewModel(
                 }
             }
         }
-    }
-
-    private inline fun <T> runCatchingNonFatal(block: () -> T): Result<T> = try {
-        Result.success(block())
-    } catch (ce: CancellationException) {
-        throw ce
-    } catch (t: Throwable) {
-        Result.failure(t)
     }
 
     private fun parseError(raw: String?, code: Int, fallback: String): String {

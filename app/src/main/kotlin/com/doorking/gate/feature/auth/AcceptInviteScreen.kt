@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.doorking.gate.BuildConfig
 import com.doorking.gate.core.auth.BiometricUnlockManager
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.InviteCheckResponse
 import com.doorking.gate.core.network.PublicSocialProviderInfo
 import com.doorking.gate.core.network.SessionResponse
@@ -338,7 +339,7 @@ fun AcceptInviteScreen(
                 .onSuccess { info ->
                     inviteInfo = info
                     if (info.isResident && info.allowSocialLogin) {
-                        socialProviders = runCatching { onLoadSocialProviders(serverUrl) }
+                        socialProviders = runCatchingNonFatal { onLoadSocialProviders(serverUrl) }
                             .getOrDefault(emptyList())
                     }
                     checking = false
