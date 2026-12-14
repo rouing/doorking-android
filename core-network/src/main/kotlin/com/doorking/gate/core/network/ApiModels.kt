@@ -2301,7 +2301,7 @@ data class BridgeLocalUserReveal(
 // --- Bridge display helpers (match `web-ui` bridge formatters) ---
 
 fun formatBoardVariant(variant: String?): String = when (variant) {
-    BridgeBoardVariants.P4_ETH -> "ESP32-P4-POE-ETH"
+    BridgeBoardVariants.P4_ETH -> "ESP32-P4-ETH"
     BridgeBoardVariants.P4_WIFI6 -> "ESP32-P4-NANO-WIFI6-DB"
     BridgeBoardVariants.P4_NANO -> "ESP32-P4-NANO"
     null, "" -> "Unknown board"

@@ -957,7 +957,7 @@ class ApiModelsTest {
 
         assertEquals("ABCD-EFGH", formatClaimCode(" abcd efgh "))
         assertEquals(null, formatClaimCode("ABCD-EFGI"))
-        assertEquals("ESP32-P4-POE-ETH", formatBoardVariant("p4-eth"))
+        assertEquals("ESP32-P4-ETH", formatBoardVariant("p4-eth"))
         assertEquals("ESP32-P4-NANO-WIFI6-DB", formatBoardVariant("p4-wifi6"))
         assertEquals("ESP32-P4-NANO", formatBoardVariant("p4-nano"))
         assertEquals("Hardware key (eFuse)", formatKeySource("ecdsa_efuse"))
