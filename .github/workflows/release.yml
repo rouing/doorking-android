@@ -1,0 +1,104 @@
+name: Release to Google Play
+
+# BOILERPLATE - does nothing until you finish the setup below. Publishing currently happens
+# from a developer machine with `./gradlew publishReleaseBundle`; this workflow does the same
+# from CI once enabled.
+#
+# TO ENABLE
+#   1. Create a GitHub environment named `play-store` (Settings > Environments) and add
+#      required reviewers, so every publish needs a human approval.
+#   2. Add these secrets to that environment (never to the repository):
+#        ANDROID_KEYSTORE_B64            base64 of the release keystore file
+#        ANDROID_KEYSTORE_PASSWORD
+#        ANDROID_KEY_ALIAS
+#        ANDROID_KEY_PASSWORD
+#        PLAY_SERVICE_ACCOUNT_JSON_B64   base64 of the Google Play service account key
+#        GOOGLE_SERVICES_JSON_B64        optional, base64 of the Firebase config; without it the
+#                                        Firebase/Crashlytics plugins are skipped
+#      Passwords containing backslashes or colons need escaping in a .properties file.
+#   3. Set the repository variable PLAY_PUBLISH_ENABLED to `true` (Settings > Variables).
+#   4. Bump versionCode/versionName, then push a tag `v<versionName>`, or run this workflow
+#      manually and pick a track.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      track:
+        description: 'Play track to publish to'
+        type: choice
+        default: internal
+        options: [internal, alpha, beta, production]
+
+permissions:
+  contents: read
+
+# A publish is never cancelled mid-run; a second one waits its turn.
+concurrency:
+  group: play-release
+  cancel-in-progress: false
+
+jobs:
+  # Same checks as pull requests: unit tests, debug assemble, lint and release-notes length.
+  verify:
+    if: ${{ vars.PLAY_PUBLISH_ENABLED == 'true' }}
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: publish bundle
+    needs: verify
+    if: ${{ vars.PLAY_PUBLISH_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    environment: play-store
+    env:
+      TRACK: ${{ inputs.track || 'internal' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag must match versionName
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version_name=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts | head -n 1)
+          if [ "v${version_name}" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match versionName v${version_name}"
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # Writes the gitignored files the Gradle build reads. Removed again in the last step.
+      - name: Materialize signing and Play credentials
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          PLAY_SERVICE_ACCOUNT_JSON_B64: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON_B64 }}
+          GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+        run: |
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$RUNNER_TEMP/release.jks" "$ANDROID_KEYSTORE_PASSWORD" \
+            "$ANDROID_KEY_ALIAS" "$ANDROID_KEY_PASSWORD" > keystore.properties
+          printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON_B64" | base64 -d > "$RUNNER_TEMP/play-service-account.json"
+          echo "PLAY_SERVICE_ACCOUNT_CREDENTIALS=$RUNNER_TEMP/play-service-account.json" >> "$GITHUB_ENV"
+          if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_B64" | base64 -d > app/google-services.json
+          fi
+
+      - name: Publish bundle to ${{ env.TRACK }}
+        run: ./gradlew :app:publishReleaseBundle -PplayTrack="$TRACK" --stacktrace
+
+      - name: Remove credentials
+        if: always()
+        run: |
+          rm -f keystore.properties app/google-services.json \
+            "$RUNNER_TEMP/release.jks" "$RUNNER_TEMP/play-service-account.json"
