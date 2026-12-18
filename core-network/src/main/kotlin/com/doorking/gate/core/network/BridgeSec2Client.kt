@@ -78,6 +78,7 @@ class Sec2Cipher(sessionKey: ByteArray, initialNonce: ByteArray) {
  *
  * @param clientPrivateA fixed SRP private value; production callers leave it null for a random one.
  */
+// Callers must run construction and the SRP handshake on Dispatchers.Default.
 class BridgeSec2Client(
     private val username: String,
     private val password: String,

@@ -65,6 +65,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -105,8 +106,6 @@ import com.doorking.gate.feature.admin.SchedulesScreen
 import com.doorking.gate.feature.admin.SettingsDraftActions
 import com.doorking.gate.feature.admin.SystemSettingsScreen
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private enum class StaffTab(val label: String) {
@@ -150,9 +149,11 @@ fun StaffGateShell(
         factory = factory,
     )
     val state by vm.uiState.collectAsStateWithLifecycle()
-    val hardwareVideoDecoding by remember(container.sessionStorage) {
-        container.sessionStorage.state.map { it.hardwareVideoDecoding }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = container.sessionStorage.state.value.hardwareVideoDecoding)
+    val sessionState = container.sessionStorage.state.collectAsStateWithLifecycle()
+    val hardwareVideoDecoding by remember(sessionState) {
+        derivedStateOf { sessionState.value.hardwareVideoDecoding }
+    }
+
     var tab by remember { mutableStateOf(StaffTab.Residents) }
     var subScreen by remember { mutableStateOf<MoreSubScreen?>(null) }
     val navHistory = remember { ArrayDeque<NavHistoryEntry>() }

@@ -101,7 +101,7 @@ import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.rememberExpandedModalSheetState
 import com.doorking.gate.core.ui.components.resolveBrandAsset
 import com.doorking.gate.core.ui.components.resolveBrandingImageUrl
-import com.doorking.gate.feature.admin.formatClaimCodeInput
+import com.doorking.gate.feature.admin.bridge.formatClaimCodeInput
 import com.doorking.gate.feature.auth.isValidExternalBrowserUrl
 import com.doorking.gate.feature.auth.launchPinnedCustomTab
 import com.doorking.gate.feature.auth.resolvePrivacyPolicyUrl

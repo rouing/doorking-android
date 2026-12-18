@@ -1,5 +1,5 @@
-• Bridge Admin: seven-tab sheet for status, logs, network, device settings, E220 radio & AT console, firmware, and audit.
-• Set up a new bridge over Bluetooth, then Save & Claim in one tap.
-• Update bridge firmware from GitHub in one tap, or locally over Bluetooth or your LAN.
-• Secure LAN sign-in with Security 2.
-• Approve console sign-ins from your phone via doorking://approve links.
+• Full Serial Bridge admin in the app: status, logs, network & device settings with automatic rollback on failed reconnects.
+• Waveshare & E220 radio settings plus a raw AT console.
+• One-tap GitHub firmware updates, or local updates over Bluetooth or Wi-Fi/LAN.
+• Set up new bridges over Bluetooth with Security 2 and 1-tap Save & Claim.
+• Approve bridge console sign-ins from doorking://approve links after confirming the code.

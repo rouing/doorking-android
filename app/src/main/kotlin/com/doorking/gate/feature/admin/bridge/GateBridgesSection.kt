@@ -122,13 +122,11 @@ fun GateBridgesSectionContent(
     gateConnType: String? = null,
     onMessage: (String) -> Unit,
     onGateChanged: suspend () -> Unit = {},
-    lockRegistry: BridgeAdminLockRegistry? = null,
 ) {
+    // One app-wide registry so every bridge WebSocket call shares the same per-bridge lock.
     val context = LocalContext.current
-    val resolvedLocks = remember(lockRegistry, context) {
-        lockRegistry
-            ?: (context.applicationContext as? DoorkingApp)?.container?.bridgeAdminLocks
-            ?: BridgeAdminLockRegistry()
+    val resolvedLocks = remember(context) {
+        (context.applicationContext as DoorkingApp).container.bridgeAdminLocks
     }
     val scope = rememberCoroutineScope()
     var bridges by remember(gatePhone) { mutableStateOf<List<BridgeDeviceInfo>>(emptyList()) }

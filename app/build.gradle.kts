@@ -241,6 +241,7 @@ dependencies {
   implementation(libs.androidx.media3.datasource.okhttp)
 
   // Local Unit Tests
+  testImplementation(testFixtures(project(":core-network")))
   testImplementation(libs.junit)
   testImplementation(libs.androidx.car.app.testing)
   testImplementation(libs.kotlinx.coroutines.test)

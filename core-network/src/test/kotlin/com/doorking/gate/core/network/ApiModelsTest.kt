@@ -49,8 +49,8 @@ class ApiModelsTest {
             .replace("\"ea60\"", "60000")
             .replace("1700000100", "\"2026-12-16T00:00:00Z\"")
         val parsedInt = json.decodeFromString<BridgeAdminStatus>(rawInt)
-        assertEquals("4292", parsedInt.serial.usbVid)
-        assertEquals("60000", parsedInt.serial.usbPid)
+        assertEquals("10c4", parsedInt.serial.usbVid)
+        assertEquals("ea60", parsedInt.serial.usbPid)
         assertEquals(UsbRadioKind.SH_L1A, detectUsbRadioKind(parsedInt.serial))
         assertEquals("2026-12-16T00:00:00Z", parsedInt.clock?.lastServerTimeAt)
 
@@ -58,6 +58,25 @@ class ApiModelsTest {
         assertThrows(SerializationException::class.java) {
             json.decodeFromString<BridgeAdminStatus>(rawBadBool)
         }
+    }
+
+    @Test
+    fun bridgeUsbIdsNormalizeHexStringsAndIntegerValuesWithoutDecimalStringGuessing() {
+        val mixed = json.decodeFromString<BridgeAdminSerial>(
+            """{"ready":true,"usbVid":" 0X1A86 ","usbPid":21971}""",
+        )
+        assertEquals("1a86", mixed.usbVid)
+        assertEquals("55d3", mixed.usbPid)
+        assertEquals(UsbRadioKind.WAVESHARE, detectUsbRadioKind(mixed))
+
+        val bounds = json.decodeFromString<BridgeAdminSerial>("""{"usbVid":1,"usbPid":65536}""")
+        assertEquals("0001", bounds.usbVid)
+        assertNull(bounds.usbPid)
+
+        val strings = json.decodeFromString<BridgeAdminSerial>("""{"ready":true,"usbVid":"4292","usbPid":"60000"}""")
+        assertEquals("4292", strings.usbVid)
+        assertNull(strings.usbPid)
+        assertNull(detectUsbRadioKind(strings))
     }
 
     @Test

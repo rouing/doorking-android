@@ -193,8 +193,10 @@
         <receiver
             android:name="androidx.work.impl.diagnostics.DiagnosticsReceiver"
             tools:node="remove" />
+        <!-- Pulled in transitively via WorkManager/room-runtime; intentionally removed because multi-instance Room invalidation is unused. -->
         <service
             android:name="androidx.room.MultiInstanceInvalidationService"
+            tools:ignore="MissingClass"
             tools:node="remove" />
 
         <service

@@ -329,6 +329,7 @@ class MainActivity : FragmentActivity() {
                                 if (consoleCode != null && hasSession) {
                                     BridgeConsoleApproveDialog(
                                         initialCode = consoleCode,
+                                        codeFromLink = consoleCode.isNotBlank(),
                                         api = container.api,
                                         availableGates = consoleApproveGates,
                                         onDismiss = { pendingConsoleApproveCode = null },

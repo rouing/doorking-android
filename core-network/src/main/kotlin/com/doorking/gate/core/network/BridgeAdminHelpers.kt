@@ -1,6 +1,7 @@
 package com.doorking.gate.core.network
 
 import java.net.URI
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -18,59 +19,15 @@ enum class UsbRadioKind(val wireValue: String) {
 }
 
 private val PLAIN_DEC_RE = Regex("^\\d+$")
-private val HEX_1_TO_4_RE = Regex("^[0-9a-f]{1,4}$")
 
-private fun normalizeUsbHexId(value: Any?): String = when (value) {
-    is Number -> {
-        val n = value.toLong()
-        if (n in 0L..0xFFFFL) n.toString(16).padStart(4, '0') else ""
+// Identifies a known transceiver only when the USB serial link is ready.
+fun detectUsbRadioKind(serial: BridgeAdminSerial?): UsbRadioKind? {
+    if (serial == null || !serial.ready) return null
+    return when {
+        serial.usbVid == "10c4" && serial.usbPid == "ea60" -> UsbRadioKind.SH_L1A
+        serial.usbVid == "1a86" && serial.usbPid == "55d3" -> UsbRadioKind.WAVESHARE
+        else -> null
     }
-    is String -> {
-        val trimmed = value.trim()
-        val stripped = when {
-            trimmed.startsWith("0x", ignoreCase = true) -> trimmed.substring(2).lowercase()
-            else -> trimmed.lowercase()
-        }
-        if (HEX_1_TO_4_RE.matches(stripped)) stripped.padStart(4, '0') else ""
-    }
-    else -> ""
-}
-
-private fun tryDecimalPairAsHex(vid: Any?, pid: Any?): Pair<String, String>? {
-    if (vid !is String || pid !is String) return null
-    val vTrim = vid.trim()
-    val pTrim = pid.trim()
-    if (!PLAIN_DEC_RE.matches(vTrim) || !PLAIN_DEC_RE.matches(pTrim)) return null
-    val vNum = vTrim.toLongOrNull() ?: return null
-    val pNum = pTrim.toLongOrNull() ?: return null
-    if (vNum !in 0L..0xFFFFL || pNum !in 0L..0xFFFFL) return null
-    return vNum.toString(16).padStart(4, '0') to pNum.toString(16).padStart(4, '0')
-}
-
-/**
- * Identifies the connected USB DTU transceiver from [BridgeAdminSerial].
- * Returns `null` when `!serial.ready` or when VID:PID does not match a known transceiver.
- */
-fun detectUsbRadioKind(serial: BridgeAdminSerial?): UsbRadioKind? =
-    if (serial == null) null else detectUsbRadioKind(serial.ready, serial.usbVid, serial.usbPid)
-
-/**
- * Overload accepting raw [ready], [usbVid] (hex string, `0x`-prefixed hex, or numeric VID), and [usbPid].
- */
-fun detectUsbRadioKind(ready: Boolean, usbVid: Any?, usbPid: Any?): UsbRadioKind? {
-    if (!ready) return null
-    val vid = normalizeUsbHexId(usbVid)
-    val pid = normalizeUsbHexId(usbPid)
-    if (vid == "10c4" && pid == "ea60") return UsbRadioKind.SH_L1A
-    if (vid == "1a86" && pid == "55d3") return UsbRadioKind.WAVESHARE
-    // BridgeAdminSerial stores numeric JSON VID/PID values via FlexibleStringSerializer as decimal strings
-    // (e.g. "4292"/"60000" for 0x10c4:0xea60, "6790"/"21971" for 0x1a86:0x55d3).
-    val decPair = tryDecimalPairAsHex(usbVid, usbPid)
-    if (decPair != null) {
-        if (decPair.first == "10c4" && decPair.second == "ea60") return UsbRadioKind.SH_L1A
-        if (decPair.first == "1a86" && decPair.second == "55d3") return UsbRadioKind.WAVESHARE
-    }
-    return null
 }
 
 // --- Network & Server Config Validation & Diff (`PC-7`, `AC-21`, `dks_admin_req.h`) ---
@@ -238,8 +195,9 @@ fun buildBridgeConfigDiff(current: BridgeAdminConfig, draft: BridgeAdminConfig):
         val nextDns = draft.dns.trim()
         if (switchingToStatic || nextIp != current.ip) ip = nextIp
         if (switchingToStatic || nextMask != current.mask) mask = nextMask
-        if (if (switchingToStatic) nextGw.isNotEmpty() else nextGw != current.gw) gw = nextGw
-        if (if (switchingToStatic) nextDns.isNotEmpty() else nextDns != current.dns) dns = nextDns
+        if (nextGw != current.gw.trim() || (switchingToStatic && nextGw.isNotEmpty())) gw = nextGw
+        if (nextDns != current.dns.trim() || (switchingToStatic && nextDns.isNotEmpty())) dns = nextDns
+
     }
 
     val nextServerUrl = draft.serverUrl.trim()
@@ -482,11 +440,7 @@ fun isE220NoReplyError(error: Throwable?): Boolean {
     if (error == null) return false
     if (error is BridgeLanException && error.code == "e220_no_reply") return true
     if (error.message?.contains("e220_no_reply", ignoreCase = true) == true) return true
-    if (error is HttpException) {
-        val body = runCatching { error.response()?.errorBody()?.string() }.getOrNull()
-        if (body?.contains("e220_no_reply", ignoreCase = true) == true) return true
-    }
-    return false
+    return error is HttpException && isE220NoReplyError(error.errorBodyText())
 }
 
 fun isE220NoReplyError(codeOrMessage: String?): Boolean =
@@ -514,6 +468,35 @@ val RADIO_FIELD_SPECS: List<RadioFieldSpec> = listOf(
     RadioFieldSpec("lbt", "LBT", "Listen before talk (LBT)", 0, 1),
     RadioFieldSpec("key", "KEY", "Key (KEY)", 0, 65535),
 )
+
+private const val MAX_RADIO_COMMANDS = 8
+
+data class BridgeRadioSettingsDiff(val diff: BridgeRadioUpdateRequest, val count: Int) {
+    val tooMany: Boolean get() = count > MAX_RADIO_COMMANDS
+}
+
+// Omits unset and unchanged fields; each remaining field consumes one AT command.
+fun buildRadioSettingsDiff(current: BridgeRadioSettings?, draft: BridgeRadioSettings): BridgeRadioSettingsDiff {
+    var count = 0
+    fun changed(previous: Int?, next: Int?): Int? {
+        if (next == null || next == previous) return null
+        count++
+        return next
+    }
+    val diff = BridgeRadioUpdateRequest(
+        sf = changed(current?.sf, draft.sf),
+        bw = changed(current?.bw, draft.bw),
+        cr = changed(current?.cr, draft.cr),
+        pwr = changed(current?.pwr, draft.pwr),
+        netId = changed(current?.netId, draft.netId),
+        txCh = changed(current?.txCh, draft.txCh),
+        rxCh = changed(current?.rxCh, draft.rxCh),
+        addr = changed(current?.addr, draft.addr),
+        lbt = changed(current?.lbt, draft.lbt),
+        key = changed(current?.key, draft.key),
+    )
+    return BridgeRadioSettingsDiff(diff, count)
+}
 
 private val RC9_SET_RANGES: Map<String, IntRange> = mapOf(
     "SF" to 7..12,
@@ -616,24 +599,44 @@ fun validateRc9AtCommand(raw: String): Rc9CommandValidation {
     return Rc9CommandValidation.Valid(normalized)
 }
 
+data class Rc9BatchValidation(val commands: List<String>, val errors: Map<Int, String>, val listError: String?) {
+    val valid: Boolean get() = listError == null && errors.isEmpty()
+}
+
+// Checks the command limit and marks invalid commands by index among nonblank lines.
+fun validateRc9AtCommands(rawLines: List<String>): Rc9BatchValidation {
+    val commands = mutableListOf<String>()
+    val errors = linkedMapOf<Int, String>()
+    var slowCount = 0
+    for (line in rawLines) {
+        if (line.isBlank()) continue
+        val index = commands.size
+        val result = validateRc9AtCommand(line)
+        commands += result.normalized
+        when (result) {
+            is Rc9CommandValidation.Invalid -> errors[index] = result.reason
+            is Rc9CommandValidation.Valid -> {
+                if (result.normalized == "AT+VER" || result.normalized == "AT+HELP") {
+                    if (++slowCount > 6) errors[index] = "Send at most 6 AT+VER or AT+HELP commands at a time."
+                }
+            }
+        }
+    }
+    val listError = "Send 1 to $MAX_RADIO_COMMANDS commands of at most 48 characters each."
+        .takeUnless { commands.size in 1..MAX_RADIO_COMMANDS }
+    return Rc9BatchValidation(commands, errors, listError)
+}
+
 // --- Console Sign-In Approval Code Normalization (`AC-33`) ---
 
-private val CONSOLE_AUTH_CODE_RE = Regex("^[A-Za-z0-9-]{8,12}$")
+private const val CONSOLE_CODE_GROUP = "[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{4}"
+private val CONSOLE_AUTH_CODE_RE = Regex("($CONSOLE_CODE_GROUP)-?($CONSOLE_CODE_GROUP)")
 
-/**
- * Validates and normalizes a USB-C console sign-in code (`[A-Za-z0-9-]{8,12}`).
- * Returns `XXXX-XXXX` for 8-alphanumeric codes or uppercase compact form for longer valid codes, or `null`.
- */
+// Normalizes an eight-character Crockford Base32 code to XXXX-XXXX.
 fun normalizeConsoleAuthCode(raw: String?): String? {
-    val trimmed = raw?.trim().orEmpty()
-    if (!CONSOLE_AUTH_CODE_RE.matches(trimmed)) return null
-    val compact = trimmed.replace("-", "").uppercase()
-    if (compact.length < 8) return null
-    return if (compact.length == 8) {
-        "${compact.substring(0, 4)}-${compact.substring(4)}"
-    } else {
-        compact
-    }
+    val match = CONSOLE_AUTH_CODE_RE.matchEntire(raw?.trim().orEmpty()) ?: return null
+    val (first, second) = match.destructured
+    return "${first.uppercase()}-${second.uppercase()}"
 }
 
 // --- App-Scoped Single-Slot Bridge WebSocket Lock Registry ---
@@ -657,10 +660,27 @@ class BridgeAdminLockRegistry {
 
 private val FILENAME_RE = Regex("filename=\"?([^\";\\r\\n]+)\"?")
 
-/**
- * Parses a streaming firmware `.bin` [Response] (`github-ota/app-bin` or `ota/releases/{id}/bin`)
- * into a [BridgeAppBinaryDownload]. Throws an [IllegalStateException] on non-2xx or empty body.
- */
+// Both OTA application slots in the bridge's partitions.csv are 0x400000 bytes.
+const val MAX_BRIDGE_FIRMWARE_BYTES = 0x400000
+
+// Rejects empty images and images that do not fit in a bridge app partition.
+fun requireFirmwareSize(length: Long) {
+    if (length <= 0) throw BridgeLanException("invalid_size", message = "Firmware image is empty.")
+    if (length > MAX_BRIDGE_FIRMWARE_BYTES) {
+        throw BridgeLanException("invalid_size", message = "The firmware image is larger than the bridge's 4 MiB limit.")
+    }
+}
+
+// Computes the lowercase checksum used by both firmware downloads and uploads.
+internal fun sha256Hex(bytes: ByteArray): String = buildString(64) {
+    for (byte in MessageDigest.getInstance("SHA-256").digest(bytes)) {
+        val value = byte.toInt() and 0xFF
+        append("0123456789abcdef"[value ushr 4])
+        append("0123456789abcdef"[value and 0x0F])
+    }
+}
+
+// Reads a streaming firmware image within the partition limit and verifies its advertised checksum.
 fun Response<ResponseBody>.toBridgeAppBinaryDownload(
     fallbackVariant: String,
     fallbackVersion: String? = null,
@@ -668,24 +688,29 @@ fun Response<ResponseBody>.toBridgeAppBinaryDownload(
     if (!isSuccessful) {
         error("Firmware download failed with HTTP ${code()}")
     }
-    val bytes = body()?.use { it.bytes() } ?: ByteArray(0)
-    if (bytes.isEmpty()) {
-        error("Downloaded firmware image is empty.")
-    }
+    val bytes = body()?.use { response ->
+        val declared = response.contentLength()
+        if (declared >= 0) requireFirmwareSize(declared)
+        val source = response.source()
+        source.request(MAX_BRIDGE_FIRMWARE_BYTES.toLong() + 1)
+        val length = source.buffer.size
+        requireFirmwareSize(length)
+        if (declared >= 0 && declared != length) {
+            throw BridgeLanException("invalid_size", message = "Firmware download did not match its expected size.")
+        }
+        source.readByteArray(length)
+    } ?: throw BridgeLanException("invalid_size", message = "Firmware image is empty.")
     val hdrs = headers()
+    val bridgeSha256 = hdrs["X-Bridge-Sha256"]
+    if (bridgeSha256 != null && !bridgeSha256.equals(sha256Hex(bytes), ignoreCase = true)) {
+        throw BridgeLanException("sha256_mismatch")
+    }
     val version = hdrs["X-Bridge-Version"]
-        ?: hdrs["X-Firmware-Version"]
-        ?: hdrs["X-Version"]
         ?: fallbackVersion?.trim()?.takeIf { it.isNotEmpty() }
         ?: ""
     val boardVariant = hdrs["X-Bridge-Variant"]
-        ?: hdrs["X-Board-Variant"]
-        ?: hdrs["X-Variant"]
         ?: fallbackVariant
-    val sha256 = hdrs["X-Bridge-Sha256"]
-        ?: hdrs["X-Firmware-Sha256"]
-        ?: hdrs["X-Sha256"]
-        ?: ""
+    val sha256 = bridgeSha256.orEmpty()
     val disposition = hdrs["Content-Disposition"].orEmpty()
     val filename = FILENAME_RE.find(disposition)?.groupValues?.get(1)?.trim()
         ?: "dks-bridge-$boardVariant.bin"

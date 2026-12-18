@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -62,6 +63,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun BridgeConsoleApproveDialog(
     initialCode: String = "",
+    codeFromLink: Boolean = false,
     api: DoorkingApi,
     availableGates: List<GateInfoDto> = emptyList(),
     defaultGatePhone: String? = null,
@@ -76,6 +78,10 @@ fun BridgeConsoleApproveDialog(
     var gates by remember(availableGates) { mutableStateOf(availableGates) }
     var selectedGatePhone by remember(defaultGatePhone) { mutableStateOf(defaultGatePhone) }
     var gateMenuExpanded by remember { mutableStateOf(false) }
+    // A code that arrived in a link must be confirmed against the bridge's own console before approving.
+    var codeConfirmed by remember(initialCode) { mutableStateOf(!codeFromLink) }
+    // The server only accepts a gate the user administers, so editors are not offered.
+    val adminGates = remember(gates) { gates.filter { it.role.equals("admin", ignoreCase = true) } }
     var loading by remember { mutableStateOf(false) }
     var submitting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -292,11 +298,17 @@ fun BridgeConsoleApproveDialog(
                             )
                         }
 
-                        if (isPending && gates.isNotEmpty()) {
-                            val selectedLabel = gates
+                        if (isPending && adminGates.isNotEmpty()) {
+                            // An unlinked bridge with no choice is claimed to the first admin gate; a linked one lets the console pick.
+                            val unassignedLabel = if (item.linked) {
+                                "Console menu (choose on bridge)"
+                            } else {
+                                "First admin gate (${adminGates.first().let { it.siteName.ifBlank { it.phoneNumber } }})"
+                            }
+                            val selectedLabel = adminGates
                                 .firstOrNull { it.phoneNumber == selectedGatePhone }
                                 ?.let { "${it.siteName.ifBlank { it.phoneNumber }} (${it.phoneNumber})" }
-                                ?: "Console menu (choose on bridge)"
+                                ?: unassignedLabel
                             ExposedDropdownMenuBox(
                                 expanded = gateMenuExpanded,
                                 onExpandedChange = { if (!submitting) gateMenuExpanded = !gateMenuExpanded },
@@ -319,13 +331,13 @@ fun BridgeConsoleApproveDialog(
                                     onDismissRequest = { gateMenuExpanded = false },
                                 ) {
                                     DropdownMenuItem(
-                                        text = { Text("Console menu (choose on bridge)") },
+                                        text = { Text(unassignedLabel) },
                                         onClick = {
                                             selectedGatePhone = null
                                             gateMenuExpanded = false
                                         },
                                     )
-                                    gates.forEach { gate ->
+                                    adminGates.forEach { gate ->
                                         DropdownMenuItem(
                                             text = {
                                                 Text("${gate.siteName.ifBlank { gate.phoneNumber }} (${gate.phoneNumber})")
@@ -340,13 +352,29 @@ fun BridgeConsoleApproveDialog(
                             }
                         }
 
+                        if (isPending && codeFromLink) {
+                            Text(
+                                "You opened this from a link. Only approve a code that is showing on the bridge's own USB-C console right now.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = codeConfirmed,
+                                    onCheckedChange = { codeConfirmed = it },
+                                    enabled = !submitting,
+                                )
+                                Text("The code on the bridge console matches", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+
                         if (isPending) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Button(
-                                    enabled = !submitting,
+                                    enabled = !submitting && codeConfirmed,
                                     onClick = { submitDecision(approve = true) },
                                     modifier = Modifier.weight(1f),
                                 ) {

@@ -23,6 +23,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,14 +40,13 @@ import com.doorking.gate.core.network.E220_PACKET_SIZE_OPTIONS
 import com.doorking.gate.core.network.E220_PARITY_OPTIONS
 import com.doorking.gate.core.network.E220_WOR_CYCLE_OPTIONS
 import com.doorking.gate.core.network.RADIO_FIELD_SPECS
-import com.doorking.gate.core.network.Rc9CommandValidation
 import com.doorking.gate.core.network.UsbRadioKind
 import com.doorking.gate.core.network.computeE220FreqKhz
 import com.doorking.gate.core.network.getE220BandInfo
 import com.doorking.gate.core.network.getE220PowerOptions
 import com.doorking.gate.core.network.matchesDoorKingE220Preset
 import com.doorking.gate.core.network.validateE220Draft
-import com.doorking.gate.core.network.validateRc9AtCommand
+import com.doorking.gate.core.network.validateRc9AtCommands
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.PillTone
@@ -420,6 +420,7 @@ private fun WaveshareRadioSection(
             HorizontalDivider()
             Text("Modem settings", style = MaterialTheme.typography.titleSmall)
             val editable = !state.writesDisabled && !state.radioBusy
+            var anyModemInvalid = false
             RADIO_FIELD_SPECS.forEach { spec ->
                 val currentValue = when (spec.key) {
                     "sf" -> state.radioDraft.sf
@@ -434,11 +435,12 @@ private fun WaveshareRadioSection(
                     "key" -> state.radioDraft.key
                     else -> null
                 }
-                var text by remember(info, currentValue) {
+                var text by remember(info, spec.key) {
                     mutableStateOf(currentValue?.toString().orEmpty())
                 }
                 val parsed = text.trim().toIntOrNull()
                 val invalid = text.isNotBlank() && (parsed == null || parsed !in spec.min..spec.max)
+                if (invalid) anyModemInvalid = true
                 OutlinedTextField(
                     value = text,
                     onValueChange = { raw ->
@@ -489,7 +491,7 @@ private fun WaveshareRadioSection(
                 )
             }
             Button(
-                enabled = editable && state.radioAck,
+                enabled = editable && state.radioAck && !anyModemInvalid,
                 onClick = onSaveRadio,
             ) { Text(if (state.radioBusy) "Saving…" else "Save radio settings") }
 
@@ -497,10 +499,16 @@ private fun WaveshareRadioSection(
             Text("Raw AT Console", style = MaterialTheme.typography.titleSmall)
             val atLines = state.atText.lines().map { it.trim() }.filter { it.isNotEmpty() }
             val atError = remember(state.atText) {
-                atLines.firstNotNullOfOrNull { line ->
-                    when (val res = validateRc9AtCommand(line)) {
-                        is Rc9CommandValidation.Valid -> null
-                        is Rc9CommandValidation.Invalid -> "${res.normalized}: ${res.reason}"
+                if (atLines.isEmpty()) {
+                    null
+                } else {
+                    val batch = validateRc9AtCommands(atLines)
+                    if (batch.valid) {
+                        null
+                    } else {
+                        batch.listError ?: batch.errors.entries.firstOrNull()?.let { (index, reason) ->
+                            "${batch.commands.getOrElse(index) { atLines.getOrElse(index) { "" } }}: $reason"
+                        }
                     }
                 }
             }

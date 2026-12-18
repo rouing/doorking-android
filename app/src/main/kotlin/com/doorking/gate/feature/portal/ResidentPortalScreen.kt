@@ -80,6 +80,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -117,8 +118,6 @@ import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.theme.LocalDoorkingColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private enum class PortalTab(val label: String) {
@@ -153,9 +152,11 @@ fun ResidentPortalScreen(
         factory = factory,
     )
     val state by vm.uiState.collectAsStateWithLifecycle()
-    val hardwareVideoDecoding by remember(container.sessionStorage) {
-        container.sessionStorage.state.map { it.hardwareVideoDecoding }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = container.sessionStorage.state.value.hardwareVideoDecoding)
+    val sessionState = container.sessionStorage.state.collectAsStateWithLifecycle()
+    val hardwareVideoDecoding by remember(sessionState) {
+        derivedStateOf { sessionState.value.hardwareVideoDecoding }
+    }
+
     var tab by remember { mutableStateOf(PortalTab.Gate) }
     val tabHistory = remember { ArrayDeque<PortalTab>() }
     var hasHistory by remember { mutableStateOf(false) }

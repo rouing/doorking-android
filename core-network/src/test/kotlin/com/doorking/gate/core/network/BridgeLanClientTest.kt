@@ -1,12 +1,7 @@
 package com.doorking.gate.core.network
 
-import java.io.ByteArrayOutputStream
-import java.io.InputStream
-import java.net.InetAddress
-import java.net.ServerSocket
 import java.security.MessageDigest
-import java.util.concurrent.LinkedBlockingQueue
-import kotlin.concurrent.thread
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
@@ -25,68 +20,110 @@ import org.junit.Test
 
 class BridgeLanClientTest {
 
-    private class Captured(val head: String, val body: ByteArray) {
-        fun header(name: String): String? =
-            head.split("\r\n").drop(1).firstOrNull { it.startsWith("$name:", ignoreCase = true) }?.substringAfter(':')?.trim()
-    }
-
-    /** One-connection-per-reply loopback HTTP server that records each request. */
-    private class FakeBridge(private val replies: List<(Captured) -> ByteArray>) : AutoCloseable {
-        val server = ServerSocket(0, 10, InetAddress.getLoopbackAddress())
-        val requests = LinkedBlockingQueue<Captured>()
-
-        init {
-            thread(isDaemon = true) {
-                for (reply in replies) {
-                    val socket = runCatching { server.accept() }.getOrNull() ?: return@thread
-                    runCatching {
-                        socket.use {
-                            val request = readRequest(it.getInputStream())
-                            requests += request
-                            val resp = reply(request)
-                            it.getOutputStream().apply { write(resp); flush() }
-                        }
-                    }
-                }
-            }
-        }
-
-        private fun readRequest(input: InputStream): Captured {
-            val head = ByteArrayOutputStream()
-            var tail = 0
-            while (tail != 0x0D0A0D0A) {
-                val b = input.read()
-                if (b < 0) break
-                head.write(b)
-                tail = (tail shl 8) or b
-            }
-            val text = head.toString(Charsets.ISO_8859_1)
-            val length = Regex("(?i)content-length:\\s*(\\d+)").find(text)?.groupValues?.get(1)?.toInt() ?: 0
-            return Captured(text, input.readNBytes(length))
-        }
-
-        override fun close() = server.close()
-    }
-
     private val fakes = mutableListOf<FakeBridge>()
 
     @After
     fun tearDown() = fakes.forEach(FakeBridge::close)
 
     private fun http(body: ByteArray, status: String = "200 OK", extra: String = ""): ByteArray =
-        "HTTP/1.1 $status\r\nContent-Length: ${body.size}\r\n$extra\r\n".toByteArray() + body
+        httpResponse(body, status, extra)
 
     private fun http(body: String, status: String = "200 OK", extra: String = ""): ByteArray =
-        http(body.toByteArray(), status, extra)
+        httpResponse(body, status, extra)
 
     private fun client(vararg replies: ByteArray, host: String = "bridge.local"): Pair<BridgeLanClient, FakeBridge> {
-        val fake = FakeBridge(replies.map { fixed -> { _: Captured -> fixed } }).also(fakes::add)
+        val fake = FakeBridge(replies.map { fixed -> { _: CapturedBridgeRequest -> fixed } }).also(fakes::add)
         return BridgeLanClient(host, port = fake.server.localPort, connectAddress = "127.0.0.1") to fake
     }
 
     private val infoJson = """{"ok":true,"deviceId":"0123456789abcdef","firmware":"1.2.3","boardVariant":"p4-eth",
         "chipRev":"v1.0","keySource":"nvs_sw","features":["identify_led"],"configured":true,"linked":false,
         "serialReady":true,"claimCode":"abcd efgh","network":{"link":"ethernet"}}""".replace("\n", "")
+
+    // Models one authenticated slot, a grant consumed by Cmd1, and firmware's 300-second idle expiry.
+    private fun statefulSec2Bridge(
+        oneTimeGrant: Boolean = false,
+        elapsedSeconds: () -> Long = { 0L },
+    ): Pair<BridgeLanClient, FakeBridge> {
+        val device = Sec2TestDevice("alice", "s3cret", ByteArray(16) { (it + 1).toByte() })
+        var deviceProof = ByteArray(0)
+        var deviceCipher: Sec2Cipher? = null
+        var grantConsumed = false
+        var cookie = 10
+        var lastActivity = 0L
+        var otaBegun = false
+        val linkedInfo = infoJson.replace("\"linked\":false", "\"linked\":true")
+
+        fun clearSession() {
+            deviceCipher?.close()
+            deviceCipher = null
+            otaBegun = false
+        }
+
+        val fake = FakeBridge { req ->
+            val now = elapsedSeconds()
+            if (deviceCipher != null && now - lastActivity >= 300) clearSession()
+            val hasCookie = req.header("Cookie") == "session=$cookie"
+            when (req.head.substringAfter(' ').substringBefore(' ')) {
+                "/api/prov/info" -> http(linkedInfo)
+                "/api/prov/sec2/session" -> when (val msg = BridgeSec2Client.decodeMessage(req.body)) {
+                    is Sec2Message.Cmd0 -> {
+                        if (deviceCipher != null && !hasCookie) {
+                            http("""{"ok":false,"error":"busy"}""", "409 Conflict")
+                        } else {
+                            clearSession()
+                            deviceProof = device.verify(msg.username, msg.clientPubkey)
+                            cookie++
+                            http(device.resp0(), extra = "Set-Cookie: session=$cookie; Path=/api/prov/sec2\r\n")
+                        }
+                    }
+                    is Sec2Message.Cmd1 -> {
+                        if (!hasCookie || (oneTimeGrant && grantConsumed) || !msg.clientProof.contentEquals(device.m1)) {
+                            http("""{"ok":false,"error":"sec2_auth_failed"}""", "401 Unauthorized")
+                        } else {
+                            grantConsumed = true
+                            lastActivity = now
+                            val nonce = ByteArray(12).also { it[0] = cookie.toByte(); it[11] = 1 }
+                            deviceCipher = Sec2Cipher(device.key.copyOf(32), nonce)
+                            http(device.resp1(deviceProof, nonce))
+                        }
+                    }
+                    else -> error("Expected a Security 2 handshake request")
+                }
+                "/api/prov/sec2/cmd" -> {
+                    val cipher = deviceCipher
+                    if (!hasCookie || cipher == null) {
+                        http("""{"ok":false,"error":"sec2_session_expired"}""", "401 Unauthorized")
+                    } else {
+                        lastActivity = now
+                        val json = cipher.decrypt(req.body).toString(Charsets.UTF_8)
+                        val op = ApiClientFactory.json.parseToJsonElement(json).jsonObject["op"]!!.jsonPrimitive.content
+                        val response = when (op) {
+                            "info", "identify" -> """{"ok":true,"op":"$op"}"""
+                            "configure" -> """{"ok":true,"configured":true,"restart":false}"""
+                            "ota_begin" -> {
+                                otaBegun = true
+                                """{"ok":true,"uploadToken":"session-ota"}"""
+                            }
+                            "logout" -> """{"ok":true,"op":"logout"}"""
+                            else -> error("Unexpected command $op")
+                        }
+                        val reply = http(cipher.encrypt(response.toByteArray()))
+                        if (op == "logout") clearSession()
+                        reply
+                    }
+                }
+                "/api/ota" -> {
+                    assertTrue(otaBegun)
+                    assertEquals("session-ota", req.header("X-DKS-OTA-Token"))
+                    clearSession()
+                    http("""{"ok":true,"restarting":true}""")
+                }
+                else -> error("Unexpected request")
+            }
+        }.also(fakes::add)
+        return BridgeLanClient("bridge.local", fake.server.localPort, connectAddress = "127.0.0.1") to fake
+    }
 
     @Test
     fun targetGuardAcceptsOnlyPrivateLanHosts() {
@@ -160,14 +197,6 @@ class BridgeLanClientTest {
         }
         assertThrows(BridgeLanException::class.java) { runBlocking { c.sendCommand("""{"op":"configure","baudRate":9600}""") } }
         assertTrue(fake.requests.isEmpty())
-
-        // Over Sec2 the info lookup runs first; p4-eth has no Wi-Fi so the refusal happens before the handshake.
-        val (c2, fake2) = client(http(infoJson.replace("\"features\":[\"identify_led\"]", "\"features\":[\"wifi\"]")))
-        val e = assertThrows(BridgeLanException::class.java) {
-            runBlocking { c2.sendSec2Command("u", "p", """{"op":"configure","wifiSsid":"x"}""") }
-        }
-        assertEquals("wifiSsid", e.field)
-        assertEquals(1, fake2.requests.size)
     }
 
     @Test
@@ -201,7 +230,9 @@ class BridgeLanClientTest {
         ).also(fakes::add)
         val c = BridgeLanClient("bridge.local", port = fake.server.localPort, connectAddress = "127.0.0.1")
 
-        val reply = c.sendSec2Command("alice", "s3cret", """{"op":"configure","wifiSsid":"x"}""")
+        c.getInfo()
+        val session = c.openSec2Session("alice", "s3cret")
+        val reply = session.command("""{"op":"configure","wifiSsid":"x"}""")
         assertTrue(reply["restart"]!!.jsonPrimitive.boolean)
 
         fake.requests.take() // info
@@ -219,6 +250,65 @@ class BridgeLanClientTest {
             assertEquals("close", req.header("Connection"))
             assertNull(req.header("Origin"))
         }
+    }
+
+    @Test
+    fun oneTimeGrantSessionSupportsInfoIdentifyConfigureAndOtaWithoutReauthenticating() = runBlocking {
+        val (client, fake) = statefulSec2Bridge(oneTimeGrant = true)
+        client.getInfo()
+        val session = client.openSec2Session("alice", "s3cret")
+        try {
+            assertEquals("info", session.command("""{"op":"info"}""")["op"]!!.jsonPrimitive.content)
+            val busy = assertThrows(BridgeLanException::class.java) {
+                runBlocking { client.openSec2Session("alice", "s3cret") }
+            }
+            assertEquals("busy", busy.code)
+            assertEquals("identify", session.command("""{"op":"identify"}""")["op"]!!.jsonPrimitive.content)
+            val forbidden = assertThrows(BridgeLanException::class.java) {
+                runBlocking { session.command("""{"op":"configure","wifiSsid":"not-allowed"}""") }
+            }
+            assertEquals("wifiSsid", forbidden.field)
+            assertTrue(session.command("""{"op":"configure","hostname":"bridge"}""")["configured"]!!.jsonPrimitive.boolean)
+            assertTrue(session.isOpen)
+            session.flashOta(byteArrayOf(1, 2, 3), "p4-eth")
+            assertFalse(session.isOpen)
+            session.logout()
+            val commandRequests = fake.requests.filter { it.head.startsWith("POST /api/prov/sec2/cmd ") }
+            assertEquals(List(4) { "session=11" }, commandRequests.map { it.header("Cookie") })
+            val used = assertThrows(BridgeLanException::class.java) {
+                runBlocking { client.openSec2Session("alice", "s3cret") }
+            }
+            assertEquals("sec2_auth_failed", used.code)
+        } finally {
+            session.logout()
+        }
+    }
+
+
+    @Test
+    fun aLocallyClosedSessionRemainsBusyUntilFirmwareIdleExpiry() = runBlocking {
+        val now = AtomicLong()
+        val (client, fake) = statefulSec2Bridge(elapsedSeconds = now::get)
+        val stale = client.openSec2Session("alice", "s3cret")
+        stale.close()
+        assertFalse(stale.isOpen)
+        stale.logout()
+        assertFalse(fake.requests.any { it.head.startsWith("POST /api/prov/sec2/cmd ") })
+
+        now.set(299)
+        val busy = assertThrows(BridgeLanException::class.java) {
+            runBlocking { client.openSec2Session("alice", "s3cret") }
+        }
+        assertEquals("busy", busy.code)
+        now.set(300)
+        val replacement = client.openSec2Session("alice", "s3cret")
+        try {
+            assertTrue(replacement.command("""{"op":"info"}""")["ok"]!!.jsonPrimitive.boolean)
+        } finally {
+            replacement.logout()
+        }
+        replacement.logout()
+        assertEquals(2, fake.requests.count { it.head.startsWith("POST /api/prov/sec2/cmd ") })
     }
 
     @Test
@@ -376,8 +466,7 @@ class BridgeLanClientTest {
     }
 
     @Test
-    fun flashLanOtaLinkedSec2KeepsSingleSessionThroughOtaAbortAndLogoutOnFailure() = runBlocking {
-        val linkedInfo = infoJson.replace("\"linked\":false", "\"linked\":true")
+    fun persistentSessionCanSendAnotherCommandAfterAbortingAFailedOta() = runBlocking {
         val firmware = ByteArray(2048) { 0x11 }
         val device = Sec2TestDevice("alice", "s3cret", ByteArray(16) { (it + 1).toByte() })
         val nonce = ByteArray(12).also { it[11] = 1 }
@@ -411,43 +500,49 @@ class BridgeLanClientTest {
                 { req ->
                     val plain = deviceCipher!!.decrypt(req.body).toString(Charsets.UTF_8)
                     ops += plain
+                    http(deviceCipher!!.encrypt("""{"ok":true,"identifying":true}""".toByteArray()))
+                },
+                { req ->
+                    val plain = deviceCipher!!.decrypt(req.body).toString(Charsets.UTF_8)
+                    ops += plain
                     http(deviceCipher!!.encrypt("""{"ok":true,"op":"logout"}""".toByteArray()))
                 },
             ),
         ).also(fakes::add)
 
         val c = BridgeLanClient("bridge.local", port = fake.server.localPort, connectAddress = "127.0.0.1")
-        val parsedInfo = BridgeLanClient.parseInfo(ApiClientFactory.json.parseToJsonElement(linkedInfo).jsonObject)
-
-        val err = assertThrows(BridgeLanException::class.java) {
-            runBlocking {
-                c.flashLanOta(
-                    bytes = firmware,
-                    boardVariant = "p4-eth",
-                    info = parsedInfo,
-                    username = "alice",
-                    password = "s3cret",
-                )
+        val session = c.openSec2Session("alice", "s3cret")
+        try {
+            val err = assertThrows(BridgeLanException::class.java) {
+                runBlocking { session.flashOta(firmware, "p4-eth") }
             }
+            assertEquals("unauthorized", err.code)
+            assertTrue(session.isOpen)
+            val identified = session.command("""{"op":"identify"}""")
+            assertTrue(identified["identifying"]!!.jsonPrimitive.boolean)
+        } finally {
+            session.logout()
         }
-        assertEquals("unauthorized", err.code)
-        assertEquals(3, ops.size)
+        assertEquals(4, ops.size)
         assertTrue(ops[0].contains("\"op\":\"ota_begin\""))
         assertEquals("""{"op":"ota_abort"}""", ops[1])
-        assertEquals("""{"op":"logout"}""", ops[2])
+        assertEquals("""{"op":"identify"}""", ops[2])
+        assertEquals("""{"op":"logout"}""", ops[3])
 
-        // Verify exact request order: only ONE handshake (cmd0, cmd1), then ota_begin, POST /api/ota, ota_abort, logout
+        // Only one handshake, then OTA begin/upload/abort, identify, and explicit logout.
         val cmd0 = fake.requests.take()
         val cmd1 = fake.requests.take()
         val beginReq = fake.requests.take()
         val otaReq = fake.requests.take()
         val abortReq = fake.requests.take()
+        val identifyReq = fake.requests.take()
         val logoutReq = fake.requests.take()
         assertTrue(cmd0.head.startsWith("POST /api/prov/sec2/session "))
         assertTrue(cmd1.head.startsWith("POST /api/prov/sec2/session "))
         assertEquals("session=11223344", beginReq.header("Cookie"))
         assertTrue(otaReq.head.startsWith("POST /api/ota "))
         assertEquals("session=11223344", abortReq.header("Cookie"))
+        assertEquals("session=11223344", identifyReq.header("Cookie"))
         assertEquals("session=11223344", logoutReq.header("Cookie"))
     }
 

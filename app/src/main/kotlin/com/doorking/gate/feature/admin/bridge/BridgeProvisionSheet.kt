@@ -43,6 +43,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -61,13 +62,14 @@ import androidx.core.content.ContextCompat
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.BridgeBoardVariants
 import com.doorking.gate.core.network.BridgeDeviceInfo
-import com.doorking.gate.core.network.BridgeLanClient
+import com.doorking.gate.core.network.MAX_BRIDGE_FIRMWARE_BYTES
 import com.doorking.gate.core.network.BridgeLanOtaProgress
 import com.doorking.gate.core.network.BridgeOtaRelease
 import com.doorking.gate.core.network.BridgeProvisionInfo
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.formatBoardVariant
 import com.doorking.gate.core.network.formatClaimCode
+import com.doorking.gate.core.network.requireFirmwareSize
 import com.doorking.gate.core.network.formatKeySource
 import com.doorking.gate.core.network.isValidBridgeServerUrl
 import com.doorking.gate.core.network.isValidLanTarget
@@ -85,9 +87,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -281,13 +280,11 @@ private fun LanProvisionTab(
     var scanning by remember { mutableStateOf(false) }
     var permissionDenied by remember { mutableStateOf(false) }
 
-    var info by remember { mutableStateOf<BridgeProvisionInfo?>(null) }
-    var sec2Unlocked by remember { mutableStateOf(false) }
-    var sec2User by remember(prefillUsername) { mutableStateOf(prefillUsername) }
-    var sec2Pass by remember(prefillPassword) { mutableStateOf(prefillPassword) }
-    var busy by remember { mutableStateOf(false) }
-    var feedback by remember { mutableStateOf<BridgeFeedback?>(null) }
-    var otaJob by remember { mutableStateOf<Job?>(null) }
+    val controller = remember { BridgeProvisionSessionController(prefillUsername, prefillPassword) }
+    val sessionState by controller.state.collectAsState()
+    LaunchedEffect(prefillUsername, prefillPassword) {
+        controller.applyPrefillCredentials(prefillUsername, prefillPassword)
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) scanning = true else permissionDenied = true
@@ -314,8 +311,8 @@ private fun LanProvisionTab(
         }
     }
 
-    DisposableEffect(Unit) {
-        onDispose { otaJob?.cancel() }
+    DisposableEffect(controller) {
+        onDispose { controller.dispose() }
     }
 
     Text(
@@ -353,7 +350,7 @@ private fun LanProvisionTab(
         onValueChange = { host = it.trim() },
         label = { Text("IPv4 or .local address") },
         singleLine = true,
-        enabled = !busy,
+        enabled = !sessionState.busy,
         isError = host.isNotEmpty() && !isValidLanTarget(host),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
         modifier = Modifier.fillMaxWidth(),
@@ -364,83 +361,36 @@ private fun LanProvisionTab(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Button(
-            enabled = !busy && isValidLanTarget(host),
-            onClick = {
-                scope.launch {
-                    busy = true
-                    feedback = null
-                    sec2Unlocked = false
-                    runCatchingNonFatal {
-                        BridgeLanClient(host).getInfo()
-                    }.onSuccess { loaded ->
-                        info = loaded
-                    }.onFailure { err ->
-                        feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(err))
-                    }
-                    busy = false
-                }
-            },
+            enabled = !sessionState.busy && isValidLanTarget(host),
+            onClick = { scope.launch { controller.connectLan(host) } },
         ) {
-            Text(if (busy) "Connecting…" else if (info == null) "Connect" else "Reconnect")
+            Text(if (sessionState.busy) "Connecting…" else if (sessionState.info == null) "Connect" else "Reconnect")
         }
 
-        if (info != null) {
+        if (sessionState.info != null) {
             OutlinedButton(
-                enabled = !busy && isValidLanTarget(host),
-                onClick = {
-                    scope.launch {
-                        busy = true
-                        feedback = null
-                        runCatchingNonFatal { BridgeLanClient(host).getInfo() }
-                            .onSuccess { info = it }
-                            .onFailure { err ->
-                                feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(err))
-                            }
-                        busy = false
-                    }
-                },
+                enabled = !sessionState.busy && isValidLanTarget(host),
+                onClick = { scope.launch { controller.refreshLanInfo(host) } },
             ) { Text("Refresh info") }
 
-            if (info?.features.orEmpty().contains("identify_led")) {
-                val canBlink = info?.sec2Required != true || sec2Unlocked
+            if (sessionState.info?.features.orEmpty().contains("identify_led")) {
+                val canBlink = sessionState.info?.sec2Required != true || sessionState.sec2Unlocked
                 OutlinedButton(
-                    enabled = !busy && canBlink,
-                    onClick = {
-                        scope.launch {
-                            busy = true
-                            feedback = null
-                            val cmd = """{"op":"identify"}"""
-                            runCatchingNonFatal {
-                                if (info?.sec2Required == true) {
-                                    BridgeLanClient(host).sendSec2Command(sec2User.trim(), sec2Pass, cmd)
-                                } else {
-                                    BridgeLanClient(host).sendCommand(cmd)
-                                }
-                            }.onSuccess {
-                                feedback = BridgeFeedback(BridgeFeedbackSeverity.SUCCESS, "Identify LED blink sent over LAN.")
-                            }.onFailure { err ->
-                                feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(err))
-                            }
-                            busy = false
-                        }
-                    },
+                    enabled = !sessionState.busy && canBlink,
+                    onClick = { scope.launch { controller.blinkLan(host) } },
                 ) { Text("Blink") }
             }
 
             TextButton(
-                enabled = !busy,
-                onClick = {
-                    info = null
-                    sec2Unlocked = false
-                    feedback = null
-                },
+                enabled = !sessionState.busy,
+                onClick = { scope.launch { controller.disconnect() } },
             ) { Text("Disconnect") }
         }
     }
 
-    feedback?.let { BridgeFeedbackBanner(it) }
+    sessionState.feedback?.let { BridgeFeedbackBanner(it) }
 
-    val activeInfo = info
+    val activeInfo = sessionState.info
     if (activeInfo != null) {
         val lanWifiAllowed = activeInfo.boardVariant != BridgeBoardVariants.P4_ETH &&
             "wifi" in activeInfo.features &&
@@ -462,59 +412,22 @@ private fun LanProvisionTab(
                 null
             },
             otaSupported = true,
-            sec2Unlocked = sec2Unlocked,
-            sec2Username = sec2User,
-            sec2Password = sec2Pass,
-            onSec2UsernameChange = { sec2User = it },
-            onSec2PasswordChange = { sec2Pass = it },
-            onUnlockSec2 = {
-                if (sec2User.isBlank() || sec2Pass.isEmpty()) return@ProvisionInfoAndControls
-                scope.launch {
-                    busy = true
-                    feedback = null
-                    // Verify credentials against `info` over Sec2 so invalid secrets fail immediately.
-                    runCatchingNonFatal {
-                        BridgeLanClient(host).sendSec2Command(sec2User.trim(), sec2Pass, """{"op":"info"}""")
-                    }.onSuccess { reply ->
-                        info = BridgeLanClient.parseInfo(reply)
-                        sec2Unlocked = true
-                        feedback = BridgeFeedback(BridgeFeedbackSeverity.SUCCESS, "Security 2 unlocked over LAN.")
-                    }.onFailure { err ->
-                        feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(err))
-                    }
-                    busy = false
-                }
-            },
-            busy = busy,
-            setBusy = { busy = it },
-            setFeedback = { feedback = it },
-            onConfigure = { payloadJson ->
-                val reply: JsonObject = if (activeInfo.sec2Required) {
-                    BridgeLanClient(host).sendSec2Command(sec2User.trim(), sec2Pass, payloadJson)
-                } else {
-                    BridgeLanClient(host).sendCommand(payloadJson)
-                }
-                (reply["restart"] as? JsonPrimitive)?.booleanOrNull == true
-            },
+            sec2Unlocked = sessionState.sec2Unlocked,
+            sec2Username = sessionState.sec2User,
+            sec2Password = sessionState.sec2Pass,
+            onSec2UsernameChange = controller::setSec2User,
+            onSec2PasswordChange = controller::setSec2Pass,
+            onUnlockSec2 = { scope.launch { controller.unlockLanSec2(host) } },
+            busy = sessionState.busy,
+            runBusy = { block -> controller.runBusy { block() } },
+            setFeedback = controller::setFeedback,
+            matchesLastSavedPayload = controller::matchesLastSavedPayload,
+            onConfigure = { payloadJson -> controller.configureLan(host, payloadJson) },
             onFlashLocalOta = { bytes, variant, onProgress ->
-                BridgeLanClient(host).flashLanOta(
-                    bytes = bytes,
-                    boardVariant = variant,
-                    info = activeInfo,
-                    username = sec2User.trim().takeIf { activeInfo.sec2Required },
-                    password = sec2Pass.takeIf { activeInfo.sec2Required },
-                    onProgress = onProgress,
-                )
+                controller.flashLanOta(host, bytes, variant, onProgress)
             },
-            onStartOtaJob = { block ->
-                otaJob?.cancel()
-                val job = scope.launch { block() }
-                otaJob = job
-                job
-            },
-            onAbortLocalOta = {
-                otaJob?.cancel()
-            },
+            onStartOtaJob = { block -> controller.launchOtaJob(scope, block) },
+            onAbortLocalOta = controller::abortOta,
             onClaimed = onClaimed,
             onUseForClaim = onUseForClaim,
             onMessage = onMessage,
@@ -542,14 +455,11 @@ private fun BleProvisionTab(
     var permissionDenied by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
     var discovered by remember { mutableStateOf<List<DiscoveredBleBridge>>(emptyList()) }
-    var session by remember { mutableStateOf<AndroidBridgeBleSession?>(null) }
-    var info by remember { mutableStateOf<BridgeProvisionInfo?>(null) }
-    var sec2Unlocked by remember { mutableStateOf(false) }
-    var sec2User by remember(prefillUsername) { mutableStateOf(prefillUsername) }
-    var sec2Pass by remember(prefillPassword) { mutableStateOf(prefillPassword) }
-    var busy by remember { mutableStateOf(false) }
-    var feedback by remember { mutableStateOf<BridgeFeedback?>(null) }
-    var otaJob by remember { mutableStateOf<Job?>(null) }
+    val controller = remember { BridgeProvisionSessionController(prefillUsername, prefillPassword) }
+    val sessionState by controller.state.collectAsState()
+    LaunchedEffect(prefillUsername, prefillPassword) {
+        controller.applyPrefillCredentials(prefillUsername, prefillPassword)
+    }
 
     val blePermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -568,19 +478,12 @@ private fun BleProvisionTab(
             }
         }.onFailure { err ->
             scanning = false
-            feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, err.message ?: "Bluetooth scan failed.")
+            controller.setFeedback(BridgeFeedback(BridgeFeedbackSeverity.ERROR, err.message ?: "Bluetooth scan failed."))
         }
     }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            otaJob?.cancel()
-            val active = session
-            session = null
-            if (active != null) {
-                scope.launch { active.close() }
-            }
-        }
+    DisposableEffect(controller) {
+        onDispose { controller.dispose() }
     }
 
     Text(
@@ -609,68 +512,36 @@ private fun BleProvisionTab(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (session == null) {
+            if (!sessionState.bleConnected) {
                 OutlinedButton(
-                    enabled = !busy,
+                    enabled = !sessionState.busy,
                     onClick = {
-                        feedback = null
+                        controller.setFeedback(null)
                         scanning = !scanning
                     },
                 ) { Text(if (scanning) "Stop scan" else "Scan Bluetooth") }
             } else {
                 OutlinedButton(
-                    enabled = !busy,
-                    onClick = {
-                        scope.launch {
-                            busy = true
-                            runCatchingNonFatal {
-                                val next = session?.readInfo()
-                                if (next != null) info = next
-                            }.onFailure { err ->
-                                feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, err.message ?: "Refresh failed.")
-                            }
-                            busy = false
-                        }
-                    },
+                    enabled = !sessionState.busy,
+                    onClick = { scope.launch { controller.refreshBleInfo() } },
                 ) { Text("Refresh info") }
 
-                if (info?.features.orEmpty().contains("identify_led")) {
-                    val canBlink = info?.sec2Required != true || sec2Unlocked
+                if (sessionState.info?.features.orEmpty().contains("identify_led")) {
+                    val canBlink = sessionState.info?.sec2Required != true || sessionState.sec2Unlocked
                     OutlinedButton(
-                        enabled = !busy && canBlink,
-                        onClick = {
-                            scope.launch {
-                                busy = true
-                                runCatchingNonFatal { session?.identify() }
-                                    .onSuccess {
-                                        feedback = BridgeFeedback(BridgeFeedbackSeverity.SUCCESS, "Identify LED blink sent over Bluetooth.")
-                                    }
-                                    .onFailure { err ->
-                                        feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, err.message ?: "Identify failed.")
-                                    }
-                                busy = false
-                            }
-                        },
+                        enabled = !sessionState.busy && canBlink,
+                        onClick = { scope.launch { controller.blinkBle() } },
                     ) { Text("Blink") }
                 }
 
                 TextButton(
-                    enabled = !busy,
-                    onClick = {
-                        scope.launch {
-                            otaJob?.cancel()
-                            session?.close()
-                            session = null
-                            info = null
-                            sec2Unlocked = false
-                            feedback = null
-                        }
-                    },
+                    enabled = !sessionState.busy,
+                    onClick = { scope.launch { controller.disconnect() } },
                 ) { Text("Disconnect") }
             }
         }
 
-        if (session == null && scanning) {
+        if (!sessionState.bleConnected && scanning) {
             Text(
                 text = if (discovered.isEmpty()) "Scanning for DKS-Bridge-* devices…" else "Select a bridge to connect:",
                 style = MaterialTheme.typography.bodySmall,
@@ -678,26 +549,13 @@ private fun BleProvisionTab(
             )
         }
 
-        if (session == null) {
+        if (!sessionState.bleConnected) {
             discovered.forEach { dev ->
                 BubbleCard(
                     onClick = {
-                        if (busy) return@BubbleCard
-                        scope.launch {
-                            scanning = false
-                            busy = true
-                            feedback = null
-                            sec2Unlocked = false
-                            runCatchingNonFatal {
-                                AndroidBridgeBleSession.connect(context, dev.device)
-                            }.onSuccess { connected ->
-                                session = connected
-                                info = connected.info
-                            }.onFailure { err ->
-                                feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, err.message ?: "Bluetooth connection failed.")
-                            }
-                            busy = false
-                        }
+                        if (sessionState.busy) return@BubbleCard
+                        scanning = false
+                        scope.launch { controller.connectBle(context, dev.device) }
                     },
                 ) {
                     Row(
@@ -720,11 +578,10 @@ private fun BleProvisionTab(
         }
     }
 
-    feedback?.let { BridgeFeedbackBanner(it) }
+    sessionState.feedback?.let { BridgeFeedbackBanner(it) }
 
-    val activeSession = session
-    val activeInfo = info
-    if (activeSession != null && activeInfo != null) {
+    val activeInfo = sessionState.info
+    if (sessionState.bleConnected && activeInfo != null) {
         val bleWifiAllowed = activeInfo.boardVariant != BridgeBoardVariants.P4_ETH && "wifi" in activeInfo.features
         ProvisionInfoAndControls(
             info = activeInfo,
@@ -734,55 +591,26 @@ private fun BleProvisionTab(
             defaultAssign = defaultAssign,
             wifiAllowed = bleWifiAllowed,
             wifiUnavailableNote = null,
-            otaSupported = activeSession.hasOtaCharacteristic,
-            otaUnsupportedReason = if (!activeSession.hasOtaCharacteristic) {
+            otaSupported = sessionState.bleHasOtaCharacteristic,
+            otaUnsupportedReason = if (!sessionState.bleHasOtaCharacteristic) {
                 "This bridge firmware does not advertise the BLE OTA characteristic (d9a40003)."
             } else {
                 null
             },
-            sec2Unlocked = sec2Unlocked,
-            sec2Username = sec2User,
-            sec2Password = sec2Pass,
-            onSec2UsernameChange = { sec2User = it },
-            onSec2PasswordChange = { sec2Pass = it },
-            onUnlockSec2 = {
-                if (sec2User.isBlank() || sec2Pass.isEmpty()) return@ProvisionInfoAndControls
-                scope.launch {
-                    busy = true
-                    feedback = null
-                    runCatchingNonFatal {
-                        activeSession.authenticateSec2(sec2User.trim(), sec2Pass)
-                        activeSession.readInfo()
-                    }.onSuccess { refreshed ->
-                        info = refreshed
-                        sec2Unlocked = true
-                        feedback = BridgeFeedback(BridgeFeedbackSeverity.SUCCESS, "Security 2 session unlocked over Bluetooth.")
-                    }.onFailure { err ->
-                        feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, err.message ?: "Security 2 sign-in failed.")
-                    }
-                    busy = false
-                }
-            },
-            busy = busy,
-            setBusy = { busy = it },
-            setFeedback = { feedback = it },
-            onConfigure = { payloadJson ->
-                val reply = activeSession.configure(payloadJson)
-                (reply["restart"] as? JsonPrimitive)?.booleanOrNull == true
-            },
-            onFlashLocalOta = { bytes, variant, onProgress ->
-                activeSession.flashOta(bytes, variant, onProgress)
-            },
-            onStartOtaJob = { block ->
-                otaJob?.cancel()
-                val job = scope.launch { block() }
-                otaJob = job
-                job
-            },
-            onAbortLocalOta = {
-                otaJob?.cancel()
-                scope.launch { activeSession.abortOta() }
-            },
+            sec2Unlocked = sessionState.sec2Unlocked,
+            sec2Username = sessionState.sec2User,
+            sec2Password = sessionState.sec2Pass,
+            onSec2UsernameChange = controller::setSec2User,
+            onSec2PasswordChange = controller::setSec2Pass,
+            onUnlockSec2 = { scope.launch { controller.unlockBleSec2() } },
+            busy = sessionState.busy,
+            runBusy = { block -> controller.runBusy { block() } },
+            setFeedback = controller::setFeedback,
+            matchesLastSavedPayload = controller::matchesLastSavedPayload,
+            onConfigure = controller::configureBle,
+            onFlashLocalOta = controller::flashBleOta,
+            onStartOtaJob = { block -> controller.launchOtaJob(scope, block) },
+            onAbortLocalOta = controller::abortOta,
             onClaimed = onClaimed,
             onUseForClaim = onUseForClaim,
             onMessage = onMessage,
@@ -809,8 +637,9 @@ private fun ProvisionInfoAndControls(
     onSec2PasswordChange: (String) -> Unit,
     onUnlockSec2: () -> Unit,
     busy: Boolean,
-    setBusy: (Boolean) -> Unit,
+    runBusy: suspend (suspend () -> Unit) -> Unit,
     setFeedback: (BridgeFeedback?) -> Unit,
+    matchesLastSavedPayload: (String) -> Boolean,
     onConfigure: suspend (String) -> Boolean,
     onFlashLocalOta: suspend (ByteArray, String, (BridgeLanOtaProgress) -> Unit) -> Unit,
     onStartOtaJob: (suspend () -> Unit) -> Job,
@@ -898,7 +727,6 @@ private fun ProvisionInfoAndControls(
     var draft by remember(info.deviceId, info.firmware, info.server?.url, info.network?.hostname, info.network?.ipv4Mode) {
         mutableStateOf(makeProvisionDraft(info, defaultServerUrl))
     }
-    var lastSavedPayload by remember(info.deviceId) { mutableStateOf<String?>(null) }
     var claimName by remember(info.deviceId, gatePhone) {
         mutableStateOf(if (!gatePhone.isNullOrBlank()) "Bridge $gatePhone" else "Main Gate Bridge")
     }
@@ -909,7 +737,7 @@ private fun ProvisionInfoAndControls(
 
     val serverUrlValid = isValidBridgeServerUrl(draft.serverUrl)
     val currentPayload = draft.toConfigureJson(wifiAllowed)
-    val needsConfigure = (lastSavedPayload == null || lastSavedPayload != currentPayload) &&
+    val needsConfigure = !matchesLastSavedPayload(currentPayload) &&
         draft.hasChangesComparedTo(info, wifiAllowed)
 
     BubbleCard {
@@ -1021,23 +849,21 @@ private fun ProvisionInfoAndControls(
             enabled = !busy && serverUrlValid,
             onClick = {
                 scope.launch {
-                    setBusy(true)
-                    setFeedback(null)
-                    runCatchingNonFatal {
-                        onConfigure(currentPayload)
-                    }.onSuccess { restarted ->
-                        lastSavedPayload = currentPayload
-                        val msg = if (restarted) {
-                            "Saved bridge settings. The bridge is restarting to apply changes."
-                        } else {
-                            "Saved bridge settings."
+                    runBusy {
+                        runCatchingNonFatal {
+                            onConfigure(currentPayload)
+                        }.onSuccess { restarted ->
+                            val msg = if (restarted) {
+                                "Saved bridge settings. The bridge is restarting to apply changes."
+                            } else {
+                                "Saved bridge settings."
+                            }
+                            setFeedback(BridgeFeedback(BridgeFeedbackSeverity.SUCCESS, msg))
+                            onMessage(msg)
+                        }.onFailure { err ->
+                            setFeedback(BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(err)))
                         }
-                        setFeedback(BridgeFeedback(BridgeFeedbackSeverity.SUCCESS, msg))
-                        onMessage(msg)
-                    }.onFailure { err ->
-                        setFeedback(BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(err)))
                     }
-                    setBusy(false)
                 }
             },
         ) { Text("Save bridge settings") }
@@ -1077,55 +903,53 @@ private fun ProvisionInfoAndControls(
                     enabled = !busy && claimName.isNotBlank() && formatClaimCode(claimCode) != null && (!needsConfigure || serverUrlValid),
                     onClick = {
                         scope.launch {
-                            setBusy(true)
-                            setFeedback(null)
-                            val controller = BridgeSaveAndClaimController(api)
-                            runCatchingNonFatal {
-                                controller.saveAndClaim(
-                                    gatePhone = gatePhone,
-                                    deviceId = info.deviceId,
-                                    name = claimName,
-                                    claimCode = claimCode,
-                                    assign = assign,
-                                    needsConfigure = needsConfigure,
-                                    onConfigure = {
-                                        onConfigure(currentPayload)
-                                        lastSavedPayload = currentPayload
-                                    },
-                                    onProgressText = { text ->
-                                        setFeedback(BridgeFeedback(BridgeFeedbackSeverity.INFO, text))
-                                    },
-                                )
-                            }.onSuccess { res ->
-                                when (res) {
-                                    is SaveAndClaimResult.Claimed -> {
-                                        val msg = if (res.assigned) {
-                                            "Registered bridge \"${res.bridge.name}\" and switched gate to Serial Bridge."
-                                        } else {
-                                            "Registered bridge \"${res.bridge.name}\"."
+                            runBusy {
+                                val controller = BridgeSaveAndClaimController(api)
+                                runCatchingNonFatal {
+                                    controller.saveAndClaim(
+                                        gatePhone = gatePhone,
+                                        deviceId = info.deviceId,
+                                        name = claimName,
+                                        claimCode = claimCode,
+                                        assign = assign,
+                                        needsConfigure = needsConfigure,
+                                        onConfigure = {
+                                            onConfigure(currentPayload)
+                                        },
+                                        onProgressText = { text ->
+                                            setFeedback(BridgeFeedback(BridgeFeedbackSeverity.INFO, text))
+                                        },
+                                    )
+                                }.onSuccess { res ->
+                                    when (res) {
+                                        is SaveAndClaimResult.Claimed -> {
+                                            val msg = if (res.assigned) {
+                                                "Registered bridge \"${res.bridge.name}\" and switched gate to Serial Bridge."
+                                            } else {
+                                                "Registered bridge \"${res.bridge.name}\"."
+                                            }
+                                            setFeedback(BridgeFeedback(BridgeFeedbackSeverity.SUCCESS, msg))
+                                            onMessage(msg)
+                                            onClaimed(res.bridge, res.assigned)
                                         }
-                                        setFeedback(BridgeFeedback(BridgeFeedbackSeverity.SUCCESS, msg))
-                                        onMessage(msg)
-                                        onClaimed(res.bridge, res.assigned)
+                                        SaveAndClaimResult.AlreadyRegistered -> {
+                                            setFeedback(
+                                                BridgeFeedback(BridgeFeedbackSeverity.WARNING, "This bridge is already registered to a gate."),
+                                            )
+                                        }
+                                        is SaveAndClaimResult.Timeout -> {
+                                            setFeedback(
+                                                BridgeFeedback(
+                                                    BridgeFeedbackSeverity.WARNING,
+                                                    "Bridge did not connect to the server within ${res.maxWaitSec}s — check Wi-Fi/Ethernet and tap Save & Claim again once it's online.",
+                                                ),
+                                            )
+                                        }
                                     }
-                                    SaveAndClaimResult.AlreadyRegistered -> {
-                                        setFeedback(
-                                            BridgeFeedback(BridgeFeedbackSeverity.WARNING, "This bridge is already registered to a gate."),
-                                        )
-                                    }
-                                    is SaveAndClaimResult.Timeout -> {
-                                        setFeedback(
-                                            BridgeFeedback(
-                                                BridgeFeedbackSeverity.WARNING,
-                                                "Bridge did not connect to the server within ${res.maxWaitSec}s — check Wi-Fi/Ethernet and tap Save & Claim again once it's online.",
-                                            ),
-                                        )
-                                    }
+                                }.onFailure { err ->
+                                    setFeedback(BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(err)))
                                 }
-                            }.onFailure { err ->
-                                setFeedback(BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(err)))
                             }
-                            setBusy(false)
                         }
                     },
                 ) {
@@ -1149,7 +973,6 @@ private fun ProvisionInfoAndControls(
         otaSupported = otaSupported,
         otaUnsupportedReason = otaUnsupportedReason,
         busy = busy,
-        setBusy = setBusy,
         setFeedback = setFeedback,
         onFlashLocalOta = onFlashLocalOta,
         onStartOtaJob = onStartOtaJob,
@@ -1167,7 +990,6 @@ private fun LocalOtaSection(
     otaSupported: Boolean,
     otaUnsupportedReason: String?,
     busy: Boolean,
-    setBusy: (Boolean) -> Unit,
     setFeedback: (BridgeFeedback?) -> Unit,
     onFlashLocalOta: suspend (ByteArray, String, (BridgeLanOtaProgress) -> Unit) -> Unit,
     onStartOtaJob: (suspend () -> Unit) -> Job,
@@ -1300,9 +1122,7 @@ private fun LocalOtaSection(
                 onClick = {
                     onStartOtaJob {
                         otaBusy = true
-                        setBusy(true)
                         progress = null
-                        setFeedback(null)
                         try {
                             val (bytes, label) = when (source) {
                                 LocalOtaSource.GITHUB -> {
@@ -1327,8 +1147,12 @@ private fun LocalOtaSection(
                                 LocalOtaSource.LOCAL_FILE -> {
                                     otaStage = "Reading local firmware file…"
                                     val loaded = withContext(Dispatchers.IO) {
-                                        context.contentResolver.openInputStream(localUri!!)?.use { it.readBytes() }
-                                            ?: ByteArray(0)
+                                        context.contentResolver.openInputStream(localUri!!)?.use { input ->
+                                            // Read one byte past the limit so an oversized file is refused before it is buffered whole.
+                                            val bytes = input.readNBytes(MAX_BRIDGE_FIRMWARE_BYTES + 1)
+                                            requireFirmwareSize(bytes.size.toLong())
+                                            bytes
+                                        } ?: ByteArray(0)
                                     }
                                     if (loaded.isEmpty()) error("Could not read firmware file.")
                                     loaded to localName
@@ -1347,14 +1171,12 @@ private fun LocalOtaSection(
                             )
                         } catch (ce: CancellationException) {
                             otaStage = "Aborted."
-                            setFeedback(BridgeFeedback(BridgeFeedbackSeverity.INFO, "Local firmware update aborted."))
                             throw ce
                         } catch (t: Throwable) {
                             otaStage = ""
                             setFeedback(BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(t)))
                         } finally {
                             otaBusy = false
-                            setBusy(false)
                         }
                     }
                 },

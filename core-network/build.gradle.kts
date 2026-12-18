@@ -24,6 +24,10 @@ android {
   testOptions {
     unitTests.isReturnDefaultValues = true
   }
+
+  testFixtures {
+    enable = true
+  }
 }
 
 kotlin {

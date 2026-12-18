@@ -50,7 +50,7 @@ class BridgeBleProtocolTest {
     }
 
     @Test
-    fun sec2FrameEncodeDecodeAndReassembly() {
+    fun sec2FrameEncodingAndReassembly() {
         val payload = ByteArray(300) { (it and 0xFF).toByte() }
         val frame = encodeBleSec2Frame(BridgeBleProtocol.CHAN_SEC2_CMD, payload)
         assertEquals(303, frame.size)
@@ -58,7 +58,7 @@ class BridgeBleProtocolTest {
         assertEquals(0x01.toByte(), frame[1])
         assertEquals(0x2C.toByte(), frame[2])
 
-        val decoded = decodeBleSec2Frame(frame)
+        val decoded = BleSec2FrameReassembler().push(frame).single()
         assertEquals(BridgeBleProtocol.CHAN_SEC2_CMD, decoded.channel)
         assertArrayEquals(payload, decoded.payload)
 
@@ -85,10 +85,6 @@ class BridgeBleProtocolTest {
 
     @Test
     fun bleOtaMtuGuardChunkClampingPacketEncodingAndWindowAckTracker() {
-        assertFalse(isBleOtaMtuSupported(23))
-        assertFalse(isBleOtaMtuSupported(39))
-        assertTrue(isBleOtaMtuSupported(40))
-
         val mtuErr = assertThrows(BridgeBleException::class.java) { bleOtaChunkSize(23) }
         assertEquals("mtu_too_small", mtuErr.code)
         assertThrows(BridgeBleException::class.java) { bleOtaChunkSize(39) }

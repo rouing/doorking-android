@@ -1,8 +1,10 @@
 package com.doorking.gate.feature.admin.bridge
 
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.PersistableBundle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,6 +94,10 @@ internal fun BridgeAdminSheet(
     onForget: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    // The holder outlives recompositions, so route callbacks through the latest lambdas.
+    val currentOnMessage by rememberUpdatedState(onMessage)
+    val currentOnStatusSynced by rememberUpdatedState(onStatusSynced)
+    val currentOnGateBridgesRefresh by rememberUpdatedState(onGateBridgesRefresh)
     val holder = remember(gatePhone, bridge.id, initialTab, initialOtaTargetVersion) {
         BridgeAdminStateHolder(
             gatePhone = gatePhone,
@@ -100,9 +107,9 @@ internal fun BridgeAdminSheet(
             scope = scope,
             initialTab = initialTab,
             initialOtaTargetVersion = initialOtaTargetVersion,
-            onMessage = onMessage,
-            onStatusSynced = onStatusSynced,
-            onGateBridgesRefreshRequested = onGateBridgesRefresh,
+            onMessage = { currentOnMessage(it) },
+            onStatusSynced = { serialReady, firmware -> currentOnStatusSynced(serialReady, firmware) },
+            onGateBridgesRefreshRequested = { currentOnGateBridgesRefresh() },
         )
     }
 
@@ -234,6 +241,7 @@ internal fun BridgeAdminSheet(
                         onChangeGrantTtl = holder::setGrantTtlS,
                         onIssueGrant = { scope.launch { holder.issueLocalAuthGrant() } },
                         onRequestReveal = { confirmReveal = true },
+                        onHideCredentials = holder::hideCredentials,
                     )
                     BridgeAdminTab.LOGS -> BridgeLogsTabContent(
                         state = state,
@@ -367,6 +375,7 @@ private fun BridgeStatusTabContent(
     onChangeGrantTtl: (Int) -> Unit,
     onIssueGrant: () -> Unit,
     onRequestReveal: () -> Unit,
+    onHideCredentials: () -> Unit,
 ) {
     val context = LocalContext.current
     val st = state.status
@@ -516,6 +525,7 @@ private fun BridgeStatusTabContent(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { copyTextToClipboard(context, "Bridge username", g.username) }) { Text("Copy user") }
                 TextButton(onClick = { copyTextToClipboard(context, "Bridge password", g.password) }) { Text("Copy password") }
+                TextButton(onClick = onHideCredentials) { Text("Hide") }
             }
         }
     }
@@ -531,6 +541,7 @@ private fun BridgeStatusTabContent(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { copyTextToClipboard(context, "Break-glass username", r.username) }) { Text("Copy user") }
                 TextButton(onClick = { copyTextToClipboard(context, "Break-glass password", r.password) }) { Text("Copy password") }
+                TextButton(onClick = onHideCredentials) { Text("Hide") }
             }
         }
     }
@@ -699,7 +710,10 @@ internal fun formatByteSize(bytes: Long): String = when {
     else -> "${"%.2f".format(bytes / (1024.0 * 1024.0))} MiB"
 }
 
+// Copies a bridge credential; flagged sensitive so Android keeps it out of the clipboard preview.
 internal fun copyTextToClipboard(context: Context, label: String, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    cm.setPrimaryClip(ClipData.newPlainText(label, text))
+    val clip = ClipData.newPlainText(label, text)
+    clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+    cm.setPrimaryClip(clip)
 }

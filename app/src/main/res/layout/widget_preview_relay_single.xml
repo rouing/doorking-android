@@ -11,12 +11,14 @@
     android:theme="@android:style/Theme.DeviceDefault.DayNight"
     tools:ignore="HardcodedText">
 
+    <!-- RemoteViews widget preview inflated by the launcher requires framework android:tint; app:tint is unsupported. -->
     <ImageView
         android:layout_width="22dp"
         android:layout_height="22dp"
         android:importantForAccessibility="no"
         android:src="@drawable/ic_widget_lock"
-        android:tint="@android:color/system_accent1_900" />
+        android:tint="@android:color/system_accent1_900"
+        tools:ignore="UseAppTint" />
 
     <TextView
         android:id="@+id/preview_relay_title"

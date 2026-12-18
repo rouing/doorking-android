@@ -29,8 +29,10 @@ import com.doorking.gate.core.network.BridgeBleException
 import com.doorking.gate.core.network.BridgeBleProtocol
 import com.doorking.gate.core.network.BridgeBoardVariants
 import com.doorking.gate.core.network.BridgeLanClient
+import com.doorking.gate.core.network.BridgeLanException
 import com.doorking.gate.core.network.BridgeLanOtaProgress
 import com.doorking.gate.core.network.BridgeProvisionInfo
+import com.doorking.gate.core.network.requireFirmwareSize
 import com.doorking.gate.core.network.BridgeSec2Client
 import com.doorking.gate.core.network.Sec2Cipher
 import com.doorking.gate.core.network.Sec2Exception
@@ -45,6 +47,8 @@ import com.doorking.gate.core.network.requireBleOtaMtu
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
@@ -172,11 +176,12 @@ class AndroidBridgeBleSession private constructor(
     private val otaChar: BluetoothGattCharacteristic?,
     private val gattQueue: GattIoCoordinator,
     private val channelState: BleChannelState,
-    initialMtu: Int,
+    private val initialMtu: Int,
     initialInfo: BridgeProvisionInfo,
 ) {
-    var negotiatedMtu: Int = initialMtu
-        private set
+    // The MTU can still be raised after the connect-time wait gave up, so read the coordinator's latest value.
+    val negotiatedMtu: Int
+        get() = maxOf(initialMtu, gattQueue.lastMtu)
 
     var info: BridgeProvisionInfo = initialInfo
         private set
@@ -201,14 +206,15 @@ class AndroidBridgeBleSession private constructor(
     suspend fun authenticateSec2(username: String, password: String) {
         controlMutex.withLock {
             ensureOpen()
-            val sec2 = BridgeSec2Client(username, password)
+            // SRP-3072 modular maths takes long enough to stall the UI thread, so it runs on Default.
+            val sec2 = withContext(Dispatchers.Default) { BridgeSec2Client(username, password) }
             val resp0 = sendSec2FrameLocked(
                 channel = BridgeBleProtocol.CHAN_SEC2_SESSION,
                 payload = sec2.buildCmd0(),
                 timeoutMs = BridgeBleProtocol.SRP_TIMEOUT_MS,
             )
             val cmd1 = try {
-                sec2.processResp0(resp0)
+                withContext(Dispatchers.Default) { sec2.processResp0(resp0) }
             } catch (e: Sec2Exception) {
                 throw BridgeBleException("sec2_auth_failed", e.message)
             }
@@ -218,7 +224,7 @@ class AndroidBridgeBleSession private constructor(
                 timeoutMs = BridgeBleProtocol.SRP_TIMEOUT_MS,
             )
             val cipher = try {
-                sec2.processResp1(resp1)
+                withContext(Dispatchers.Default) { sec2.processResp1(resp1) }
             } catch (e: Sec2Exception) {
                 throw BridgeBleException("sec2_auth_failed", e.message)
             }
@@ -257,7 +263,14 @@ class AndroidBridgeBleSession private constructor(
         }
         val wifiAllowed = info.boardVariant != BridgeBoardVariants.P4_ETH && "wifi" in info.features
         BridgeLanClient.checkConfigureFields(parsed, wifiAllowed = wifiAllowed)
-        return sendControlJson(jsonText = payloadJson)
+        val reply = sendControlJson(jsonText = payloadJson)
+        val restarts = (reply["restart"] as? JsonPrimitive)?.booleanOrNull == true ||
+            (reply["restarting"] as? JsonPrimitive)?.booleanOrNull == true
+        if (restarts) {
+            sec2Cipher?.close()
+            sec2Cipher = null
+        }
+        return reply
     }
 
     suspend fun flashOta(
@@ -271,8 +284,10 @@ class AndroidBridgeBleSession private constructor(
             "This bridge firmware does not support Bluetooth OTA.",
         )
         requireBleOtaMtu(negotiatedMtu)
-        if (bytes.isEmpty()) {
-            throw BridgeBleException("invalid_size", "Firmware image is empty.")
+        try {
+            requireFirmwareSize(bytes.size.toLong())
+        } catch (e: BridgeLanException) {
+            throw BridgeBleException("invalid_size", e.message)
         }
         if (sec2Required && sec2Cipher == null) {
             throw BridgeBleException("auth_required", "Unlock Security 2 before starting Bluetooth OTA.")
@@ -366,10 +381,13 @@ class AndroidBridgeBleSession private constructor(
             ensureNotAborted()
             sendControlJson("""{"op":"ota_finish"}""", timeoutMs = BridgeBleProtocol.COMMAND_TIMEOUT_MS)
             otaFinished = true
+            sec2Cipher?.close()
+            sec2Cipher = null
         } catch (t: Throwable) {
             if (otaBegun && !otaFinished && !channelState.isClosed) {
                 withContext(NonCancellable) {
-                    runCatchingNonFatal {
+                    // Plain runCatching: a timeout here must not replace the error that ended the update.
+                    runCatching {
                         sendControlJson("""{"op":"ota_abort"}""", timeoutMs = BridgeBleProtocol.COMMAND_TIMEOUT_MS)
                     }
                 }
@@ -378,20 +396,16 @@ class AndroidBridgeBleSession private constructor(
         }
     }
 
-    suspend fun abortOta() {
+    // Stops a running update: flashOta sees the flag, wakes from its ACK wait and sends the single ota_abort itself.
+    fun abortOta() {
         otaAbortRequested = true
         channelState.otaAckChannel.trySend(
             Result.failure(CancellationException("Bluetooth OTA aborted.")),
         )
-        if (!channelState.isClosed) {
-            runCatchingNonFatal {
-                sendControlJson("""{"op":"ota_abort"}""", timeoutMs = BridgeBleProtocol.COMMAND_TIMEOUT_MS)
-            }
-        }
     }
 
     @SuppressLint("MissingPermission")
-    suspend fun close() {
+    fun close() {
         channelState.closeWith(BridgeBleException("closed", "Bluetooth session closed."))
         sec2Cipher?.close()
         sec2Cipher = null
@@ -431,11 +445,15 @@ class AndroidBridgeBleSession private constructor(
             }
             val replyCt = try {
                 sendSec2FrameLocked(BridgeBleProtocol.CHAN_SEC2_CMD, sealed, timeoutMs)
+            } catch (t: TimeoutCancellationException) {
+                // The command may already have reached the bridge, so the cipher counters can no longer be trusted.
+                cipher.close()
+                sec2Cipher = null
+                throw BridgeBleException("sec2_session_expired", "The bridge did not reply in time. Unlock Security 2 again.")
             } catch (t: Throwable) {
-                if (t !is CancellationException) {
-                    cipher.close()
-                    sec2Cipher = null
-                }
+                // Failure or cancel after the request was written leaves the same counter mismatch.
+                cipher.close()
+                sec2Cipher = null
                 throw t
             }
             val plain = try {
@@ -805,12 +823,18 @@ private class GattIoCoordinator {
         }
     }
 
+    // Latest MTU the bridge granted, including an answer that arrives after the connect-time wait timed out.
+    @Volatile
+    var lastMtu: Int = BridgeBleProtocol.DEFAULT_MTU
+        private set
+
     fun onMtuChanged(mtu: Int, status: Int) {
         val resolved = if (status == BluetoothGatt.GATT_SUCCESS && mtu >= BridgeBleProtocol.DEFAULT_MTU) {
             mtu
         } else {
             BridgeBleProtocol.DEFAULT_MTU
         }
+        lastMtu = resolved
         pendingMtu?.complete(resolved)
         pendingMtu = null
     }
@@ -981,6 +1005,7 @@ private class BridgeGattCallback(
     private val gattQueue: GattIoCoordinator,
     private val channelState: BleChannelState,
 ) : BluetoothGattCallback() {
+    @SuppressLint("MissingPermission")
     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
         if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
             gattQueue.onConnected(gatt)
@@ -991,6 +1016,8 @@ private class BridgeGattCallback(
             )
             gattQueue.onDisconnected(err)
             channelState.closeWith(err)
+            // A dropped link must release the GATT client or the bridge stays unreachable for the next connect.
+            runCatchingNonFatal { gatt.close() }
         }
     }
 

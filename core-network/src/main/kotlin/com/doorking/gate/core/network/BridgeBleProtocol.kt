@@ -49,9 +49,6 @@ object BridgeBleProtocol {
 fun bleAttPayloadSize(mtu: Int): Int =
     maxOf(BridgeBleProtocol.MIN_ATT_PAYLOAD, minOf(mtu - 3, BridgeBleProtocol.MAX_ATT_PAYLOAD))
 
-/** True when [mtu] meets the minimum 40-byte requirement for BLE OTA ACK notifications. */
-fun isBleOtaMtuSupported(mtu: Int): Boolean = mtu >= BridgeBleProtocol.MIN_OTA_MTU
-
 /** Guards that negotiated [mtu] is at least 40 bytes so 29-byte OTA ACK notifications are not truncated. */
 fun requireBleOtaMtu(mtu: Int) {
     if (mtu < BridgeBleProtocol.MIN_OTA_MTU) {
@@ -185,22 +182,6 @@ fun encodeBleSec2Frame(channel: Byte, payload: ByteArray): ByteArray {
     out[2] = (payload.size and 0xFF).toByte()
     payload.copyInto(out, 3)
     return out
-}
-
-/** Decodes a single complete 3-byte BLE Security 2 frame. */
-fun decodeBleSec2Frame(frameBytes: ByteArray): BleSec2Frame {
-    if (frameBytes.size < 4 || frameBytes.size > BridgeBleProtocol.SEC2_MAX_FRAME_BYTES) {
-        throw BridgeBleException("sec2_invalid_payload")
-    }
-    val ch = frameBytes[0]
-    if (ch != BridgeBleProtocol.CHAN_SEC2_SESSION && ch != BridgeBleProtocol.CHAN_SEC2_CMD) {
-        throw BridgeBleException("sec2_invalid_payload")
-    }
-    val len = ((frameBytes[1].toInt() and 0xFF) shl 8) or (frameBytes[2].toInt() and 0xFF)
-    if (len <= 0 || 3 + len != frameBytes.size) {
-        throw BridgeBleException("sec2_invalid_payload")
-    }
-    return BleSec2Frame(ch, frameBytes.copyOfRange(3, frameBytes.size))
 }
 
 /** Incrementally reassembles 3-byte BLE Security 2 frames across GATT notifications. */

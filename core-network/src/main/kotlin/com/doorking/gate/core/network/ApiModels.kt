@@ -1,14 +1,11 @@
 package com.doorking.gate.core.network
 
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.descriptors.PrimitiveKind
-import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
-import kotlinx.serialization.descriptors.SerialDescriptor
-import kotlinx.serialization.descriptors.nullable
+import kotlinx.serialization.builtins.nullable
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonDecoder
@@ -16,38 +13,39 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
 
-/**
- * Deserializes a JSON string or numeric primitive into a nullable [String].
- * Rejects booleans, objects, and arrays.
- */
-@OptIn(ExperimentalSerializationApi::class)
-object FlexibleStringSerializer : KSerializer<String?> {
-    override val descriptor: SerialDescriptor =
-        PrimitiveSerialDescriptor("FlexibleString", PrimitiveKind.STRING).nullable
+// Accepts strings and numbers, but not booleans, arrays, or objects.
+private open class FlexibleStringSerializer(private val decode: (JsonPrimitive) -> String?) : KSerializer<String?> {
+    private val string = String.serializer().nullable
+    override val descriptor = string.descriptor
 
     override fun deserialize(decoder: Decoder): String? {
-        if (decoder is JsonDecoder) {
-            val element = decoder.decodeJsonElement()
-            if (element is JsonNull) return null
-            val prim = element as? JsonPrimitive
-                ?: throw SerializationException("Expected string or numeric primitive, got $element")
-            if (!prim.isString && prim.booleanOrNull != null) {
-                throw SerializationException("Expected string or numeric primitive, got boolean")
-            }
-            return prim.content
+        if (decoder !is JsonDecoder) return string.deserialize(decoder)
+        val element = decoder.decodeJsonElement()
+        if (element is JsonNull) return null
+        val primitive = element as? JsonPrimitive
+        if (primitive == null || (!primitive.isString && primitive.booleanOrNull != null)) {
+            throw SerializationException("Expected a string or number.")
         }
-        return if (decoder.decodeNotNullMark()) {
-            decoder.decodeString()
-        } else {
-            decoder.decodeNull()
-            null
-        }
+        return decode(primitive)
     }
 
-    override fun serialize(encoder: Encoder, value: String?) {
-        if (value == null) encoder.encodeNull() else encoder.encodeString(value)
+    override fun serialize(encoder: Encoder, value: String?) = string.serialize(encoder, value)
+}
+
+private object ClockTimestampSerializer : FlexibleStringSerializer(JsonPrimitive::content)
+private object UsbHexIdSerializer : FlexibleStringSerializer(::normalizeUsbHexId)
+private val USB_HEX_ID_RE = Regex("[0-9a-f]{1,4}")
+
+// USB IDs on the wire are hex strings or unsigned 16-bit JSON integers.
+private fun normalizeUsbHexId(value: JsonPrimitive): String? {
+    val hex = if (value.isString) {
+        value.content.trim().lowercase().removePrefix("0x").takeIf(USB_HEX_ID_RE::matches)
+    } else {
+        value.intOrNull?.takeIf { it in 0..0xffff }?.toString(16)
     }
+    return hex?.padStart(4, '0')
 }
 
 @Serializable
@@ -2182,9 +2180,10 @@ data class BridgeAdminSerial(
     val rxBytes: Long = 0,
     val txBytes: Long = 0,
     val dropped: Long = 0,
-    @Serializable(with = FlexibleStringSerializer::class)
+    // Decoded USB IDs are lowercase four-digit hex, or null when unavailable.
+    @Serializable(with = UsbHexIdSerializer::class)
     val usbVid: String? = null,
-    @Serializable(with = FlexibleStringSerializer::class)
+    @Serializable(with = UsbHexIdSerializer::class)
     val usbPid: String? = null,
 )
 
@@ -2205,7 +2204,7 @@ data class BridgeAdminConfigState(
 @Serializable
 data class BridgeClockStatus(
     val floorSet: Boolean = false,
-    @Serializable(with = FlexibleStringSerializer::class)
+    @Serializable(with = ClockTimestampSerializer::class)
     val lastServerTimeAt: String? = null,
 )
 

@@ -11,6 +11,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.ResponseBody.Companion.asResponseBody
 import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
@@ -172,7 +173,7 @@ object ApiClientFactory {
 
     fun parseErrorMessage(error: Throwable): String {
         if (error is HttpException) {
-            val raw = runCatching { error.response()?.errorBody()?.string() }.getOrNull()
+            val raw = error.errorBodyText()
             if (!raw.isNullOrBlank()) {
                 val parsed = runCatching { json.decodeFromString<ApiErrorResponse>(raw) }.getOrNull()
                 if (parsed != null && parsed.error.isNotBlank()) return parsed.error
@@ -182,3 +183,10 @@ object ApiClientFactory {
         return error.message?.takeIf { it.isNotBlank() } ?: "Unable to reach server"
     }
 }
+
+// Reads a copy of the response so another error handler can still inspect the body.
+fun HttpException.errorBodyText(): String? = runCatching {
+    response()?.errorBody()?.let { body ->
+        body.source().peek().asResponseBody(body.contentType()).string()
+    }
+}.getOrNull()

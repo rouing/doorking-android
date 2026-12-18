@@ -1,6 +1,5 @@
 package com.doorking.gate.core.network
 
-import androidx.annotation.VisibleForTesting
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -8,12 +7,14 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.security.MessageDigest
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
@@ -33,13 +34,14 @@ private fun bridgeErrorText(code: String, field: String?): String = when (code) 
     "invalid_target" -> "Enter a bridge IPv4 address on your local network or a .local hostname."
     "auth_required" -> "This bridge needs a local sign-in before it can be changed."
     "auth_locked_out" -> "Too many failed sign-in attempts. Wait a minute and try again."
+    "busy" -> "Another local setup session is active. Disconnect it or wait up to five minutes before trying again."
     "sec2_session_expired" -> "The local sign-in session timed out. Start a new session."
     "sec2_auth_failed" -> "The local sign-in was refused. Check the username and password."
     "ota_busy" -> "Another firmware update is already in progress on this bridge."
     "variant_mismatch" -> "That firmware file is for a different bridge board model."
     "invalid_size" -> "The firmware file size is not valid for this bridge."
     "invalid_sha256" -> "The firmware file checksum is invalid."
-    "sha256_mismatch" -> "The firmware file checksum did not match after upload."
+    "sha256_mismatch" -> "The firmware file checksum did not match."
     "ota_begin_failed" -> "The bridge could not prepare flash for the update."
     "ota_failed" -> "The bridge firmware update failed."
     "unauthorized" -> "The local OTA upload token was rejected by the bridge."
@@ -92,6 +94,13 @@ private val LAN_IPV4 = Regex("^(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(\\.(25[0-5]
 private val LAN_LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 private val LAN_MDNS = Regex("^$LAN_LABEL(?:\\.$LAN_LABEL)*\\.local$")
 
+private val JsonObject.operation: String?
+    get() = (this["op"] as? JsonPrimitive)?.contentOrNull
+
+private fun JsonObject.restartsBridge(): Boolean =
+    (this["restart"] as? JsonPrimitive)?.booleanOrNull == true ||
+        (this["restarting"] as? JsonPrimitive)?.booleanOrNull == true
+
 /**
  * Accepts only a private-LAN bridge target (`OP-12`): an RFC1918 or link-local (`169.254/16`) IPv4
  * literal, or a `.local` mDNS hostname. Returns the lower-cased host; throws [BridgeLanException]
@@ -138,7 +147,7 @@ fun isValidLanTarget(host: String): Boolean = runCatching { validateLanTarget(ho
  * @param connectAddress test seam: socket address to dial instead of [host]; the `Host` header still uses [host].
  * Without it, [host] is resolved and the socket is pinned to a validated private IPv4 address.
  */
-class BridgeLanClient @VisibleForTesting internal constructor(
+class BridgeLanClient internal constructor(
     host: String,
     private val port: Int,
     private val connectAddress: String?,
@@ -151,7 +160,7 @@ class BridgeLanClient @VisibleForTesting internal constructor(
         if (port !in 1..65535) throw BridgeLanException("invalid_target")
     }
 
-    private var lastInfo: BridgeProvisionInfo? = null
+    @Volatile private var lastInfo: BridgeProvisionInfo? = null
 
     /** `GET /api/prov/info`. */
     suspend fun getInfo(): BridgeProvisionInfo {
@@ -166,63 +175,11 @@ class BridgeLanClient @VisibleForTesting internal constructor(
      * over plain LAN HTTP.
      */
     suspend fun sendCommand(json: String): JsonObject {
-        val payload = parseCommand(json)
-        checkConfigureFields(payload, wifiAllowed = false)
-        val reply = exchange("POST", "/api/prov/cmd", json.toByteArray(Charsets.UTF_8), "application/json", null)
-        return parseJsonReply(reply)
+        checkConfigureFields(parseCommand(json), wifiAllowed = false)
+        return sendPlainCommand(json, TIMEOUT_MS)
     }
 
-    /**
-     * Linked write over a Security 2 session: `POST /api/prov/sec2/session` (Cmd0, Cmd1) then one
-     * encrypted `POST /api/prov/sec2/cmd`, carrying the `session=<u32>` cookie between requests.
-     * Wi-Fi fields are allowed only when the bridge reports the `wifi` feature and is not `p4-eth`.
-     */
-    suspend fun sendSec2Command(username: String, password: String, json: String): JsonObject {
-        val payload = parseCommand(json)
-        val info = lastInfo ?: getInfo()
-        checkConfigureFields(payload, wifiAllowed = info.boardVariant != BridgeBoardVariants.P4_ETH && "wifi" in info.features)
-
-        val (cookie, cipher) = openSec2Session(username, password)
-        // A configure that did not end in a restart leaves the bridge's local session locked (5 min), so
-        // end it explicitly with a best-effort `logout`.
-        val isConfigure = payload["op"]?.jsonPrimitive?.contentOrNull == "configure"
-        var needLogout = false
-        try {
-            val sealed = cipher.encrypt(json.toByteArray(Charsets.UTF_8))
-            val reply = exchange("POST", SEC2_CMD_PATH, sealed, OCTET_STREAM, cookie)
-            requireSuccess(reply)
-            val plain = try {
-                cipher.decrypt(reply.body)
-            } catch (e: Sec2Exception) {
-                throw BridgeLanException("sec2_session_expired", message = e.message)
-            }
-            val result = parseJsonReply(HttpReply(reply.status, reply.headers, plain))
-            if (isConfigure && (result["restart"] as? JsonPrimitive)?.booleanOrNull != true) needLogout = true
-            return result
-        } catch (e: Exception) {
-            if (isConfigure && e !is CancellationException) needLogout = true
-            throw e
-        } finally {
-            if (needLogout) {
-                withContext(NonCancellable) {
-                    runCatching {
-                        val bye = cipher.encrypt("{\"op\":\"logout\"}".toByteArray(Charsets.UTF_8))
-                        exchange("POST", SEC2_CMD_PATH, bye, OCTET_STREAM, cookie)
-                    }
-                }
-            }
-            cipher.close()
-        }
-    }
-
-    /**
-     * Streams a local firmware `.bin` over LAN HTTP (`POST /api/ota`, `W14-2 = B`, `OP-12`).
-     *
-     * When the bridge requires Security 2, a single `(cookie, Sec2Cipher)` session is held across
-     * `ota_begin` (`25 s` timeout) -> chunked `POST /api/ota` (`120 s` timeout, `X-DKS-OTA-Token`,
-     * no `Origin`) -> best-effort `ota_abort` on cancel/failure when `otaBegun`. Best-effort
-     * `{"op":"logout"}` runs in `finally` only when `POST /api/ota` did not return `200 {"ok":true,"restarting":true}`.
-     */
+    // Flashes firmware on an unlinked bridge or uses a one-shot Security 2 session.
     suspend fun flashLanOta(
         bytes: ByteArray,
         boardVariant: String,
@@ -231,25 +188,146 @@ class BridgeLanClient @VisibleForTesting internal constructor(
         password: String? = null,
         onProgress: ((BridgeLanOtaProgress) -> Unit)? = null,
     ) {
-        if (bytes.isEmpty()) {
-            throw BridgeLanException("invalid_size", message = "Firmware image is empty.")
-        }
+        requireFirmwareSize(bytes.size.toLong())
         val resolvedInfo = info ?: getInfo()
-        val sha256Hex = sha256Hex(bytes)
+        if (!resolvedInfo.sec2Required) {
+            transferLanOta(bytes, boardVariant, onProgress, ::sendPlainCommand)
+            return
+        }
+        if (username.isNullOrEmpty() || password.isNullOrEmpty()) throw BridgeLanException("auth_required")
+        val session = openSec2Session(username, password)
+        try {
+            session.flashOta(bytes, boardVariant, onProgress)
+        } finally {
+            session.logout()
+        }
+    }
 
-        var cookie: Long? = null
-        var cipher: Sec2Cipher? = null
-        if (resolvedInfo.sec2Required) {
-            if (username.isNullOrEmpty() || password.isNullOrEmpty()) {
-                throw BridgeLanException("auth_required")
+    // Authenticates once; keep this session for all operations in the local setup tab.
+    suspend fun openSec2Session(username: String, password: String): BridgeLanSec2Session {
+        var opened: BridgeLanSec2Session? = null
+        try {
+            return withContext(Dispatchers.Default) {
+                val sec2 = BridgeSec2Client(username, password)
+                val first = exchange("POST", SESSION_PATH, sec2.buildCmd0(), OCTET_STREAM, null)
+                requireSuccess(first)
+                val cookie = sessionCookie(first) ?: throw BridgeLanException("sec2_session_expired")
+                val cmd1 = sec2.processResp0(first.body)
+                ensureActive()
+                // Once Cmd1 starts, finish reading the nonce so cancellation can still log out.
+                val session = withContext(NonCancellable) {
+                    val second = exchange("POST", SESSION_PATH, cmd1, OCTET_STREAM, cookie)
+                    requireSuccess(second)
+                    BridgeLanSec2Session(sessionCookie(second) ?: cookie, sec2.processResp1(second.body))
+                        .also { opened = it }
+                }
+                ensureActive()
+                session
             }
-            val session = openSec2Session(username, password)
-            cookie = session.first
-            cipher = session.second
+        } catch (e: Sec2Exception) {
+            throw BridgeLanException("sec2_auth_failed")
+        } catch (e: CancellationException) {
+            opened?.logout()
+            throw e
+        }
+    }
+
+    // Owns the cookie and cipher until logout, transport failure, or a restart reply.
+    inner class BridgeLanSec2Session internal constructor(
+        private val cookie: Long,
+        private val cipher: Sec2Cipher,
+    ) : AutoCloseable {
+        private val mutex = Mutex()
+
+        @Volatile private var open = true
+        val isOpen: Boolean get() = open
+
+        // Sends one encrypted command. Configure uses the same field allow-list as one-shot calls.
+        suspend fun command(json: String): JsonObject {
+            requireOpen()
+            val payload = parseCommand(json)
+            checkSec2ConfigureFields(payload)
+            return executeCommand(json, payload.operation)
         }
 
+        internal suspend fun executeCommand(json: String, op: String?): JsonObject = mutex.withLock {
+            sendEncryptedCommand(json, TIMEOUT_MS).also {
+                if (op == "logout") close()
+                currentCoroutineContext().ensureActive()
+            }
+        }
+
+        // Holds the session through the OTA upload and any abort without logging out between operations.
+        suspend fun flashOta(
+            bytes: ByteArray,
+            boardVariant: String,
+            onProgress: ((BridgeLanOtaProgress) -> Unit)? = null,
+        ) {
+            requireFirmwareSize(bytes.size.toLong())
+            mutex.withLock {
+                transferLanOta(bytes, boardVariant, onProgress, ::sendEncryptedCommand)
+                close()
+            }
+        }
+
+        // Releases the firmware's session even when the calling coroutine has been cancelled.
+        suspend fun logout() {
+            withContext(NonCancellable) {
+                mutex.withLock {
+                    if (!isOpen) return@withLock
+                    try {
+                        runCatching { sendEncryptedCommand("""{"op":"logout"}""", TIMEOUT_MS) }
+                    } finally {
+                        close()
+                    }
+                }
+            }
+        }
+
+        // Wipes the local cipher without sending a network request.
+        override fun close() {
+            open = false
+            cipher.close()
+        }
+
+        private fun requireOpen() {
+            if (!isOpen) throw BridgeLanException("sec2_session_expired")
+        }
+
+        // Requires the caller to hold the mutex; an unknown nonce position makes the cipher unusable.
+        private suspend fun sendEncryptedCommand(json: String, timeoutMs: Int): JsonObject {
+            requireOpen()
+            currentCoroutineContext().ensureActive()
+            // Finish the nonce exchange before acting on cancellation so logout or OTA abort can still run.
+            return withContext(NonCancellable) {
+                val plain = try {
+                    val sealed = cipher.encrypt(json.toByteArray(Charsets.UTF_8))
+                    val reply = exchange("POST", SEC2_CMD_PATH, sealed, OCTET_STREAM, cookie, timeoutMs)
+                    requireSuccess(reply)
+                    cipher.decrypt(reply.body)
+                } catch (_: Sec2Exception) {
+                    close()
+                    throw BridgeLanException("sec2_session_expired")
+                } catch (e: Exception) {
+                    close()
+                    throw e
+                }
+                // Encrypted command errors still consume a nonce in both directions; the channel is in sync.
+                parseJsonReply(200, plain).also {
+                    if (it.restartsBridge()) close()
+                }
+            }
+        }
+    }
+
+    // Runs the same OTA protocol for unlinked HTTP and encrypted Security 2 sessions.
+    private suspend fun transferLanOta(
+        bytes: ByteArray,
+        boardVariant: String,
+        onProgress: ((BridgeLanOtaProgress) -> Unit)?,
+        command: suspend (String, Int) -> JsonObject,
+    ) {
         var otaBegun = false
-        var otaFinished = false
         try {
             val beginPayload = buildString {
                 append("{\"op\":\"ota_begin\",\"boardVariant\":")
@@ -257,22 +335,16 @@ class BridgeLanClient @VisibleForTesting internal constructor(
                 append(",\"size\":")
                 append(bytes.size)
                 append(",\"sha256\":\"")
-                append(sha256Hex)
+                append(sha256Hex(bytes))
                 append("\"}")
             }
-            val beginJson = sendSessionOrPlainCommand(
-                jsonText = beginPayload,
-                cookie = cookie,
-                cipher = cipher,
-                timeoutMs = OTA_BEGIN_TIMEOUT_MS,
-            )
+            val beginJson = command(beginPayload, OTA_BEGIN_TIMEOUT_MS)
+            otaBegun = true
             val uploadToken = (beginJson["uploadToken"] as? JsonPrimitive)
                 ?.takeIf { it.isString }
                 ?.content
                 ?.takeIf { it.isNotEmpty() }
                 ?: throw BridgeLanException("invalid_json")
-            otaBegun = true
-
             val otaReply = exchange(
                 method = "POST",
                 path = LAN_OTA_PATH,
@@ -283,89 +355,25 @@ class BridgeLanClient @VisibleForTesting internal constructor(
                 extraHeaders = listOf("X-DKS-OTA-Token" to uploadToken),
                 onProgress = onProgress,
             )
-            val postJson = parseJsonReply(otaReply)
-            val restarting = (postJson["restarting"] as? JsonPrimitive)?.booleanOrNull == true
-            if (!restarting) {
-                throw BridgeLanException("ota_failed")
-            }
-            otaFinished = true
+            if (!parseJsonReply(otaReply).restartsBridge()) throw BridgeLanException("ota_failed")
         } catch (t: Throwable) {
-            if (otaBegun && !otaFinished) {
+            if (otaBegun) {
                 withContext(NonCancellable) {
-                    runCatching {
-                        sendSessionOrPlainCommand(
-                            jsonText = """{"op":"ota_abort"}""",
-                            cookie = cookie,
-                            cipher = cipher,
-                            timeoutMs = TIMEOUT_MS,
-                        )
-                    }
+                    runCatching { command("""{"op":"ota_abort"}""", TIMEOUT_MS) }
                 }
             }
             throw t
-        } finally {
-            if (cipher != null) {
-                if (!otaFinished && cookie != null) {
-                    withContext(NonCancellable) {
-                        runCatching {
-                            val bye = cipher.encrypt("""{"op":"logout"}""".toByteArray(Charsets.UTF_8))
-                            exchange("POST", SEC2_CMD_PATH, bye, OCTET_STREAM, cookie)
-                        }
-                    }
-                }
-                cipher.close()
-            }
         }
     }
 
-    private suspend fun openSec2Session(username: String, password: String): Pair<Long, Sec2Cipher> {
-        val sec2 = BridgeSec2Client(username, password)
-        val first = exchange("POST", SESSION_PATH, sec2.buildCmd0(), OCTET_STREAM, null)
-        requireSuccess(first)
-        var cookie = sessionCookie(first) ?: throw BridgeLanException("sec2_session_expired")
-        val cmd1 = try {
-            sec2.processResp0(first.body)
-        } catch (e: Sec2Exception) {
-            throw BridgeLanException("sec2_auth_failed", message = e.message)
-        }
-        val second = exchange("POST", SESSION_PATH, cmd1, OCTET_STREAM, cookie)
-        requireSuccess(second)
-        cookie = sessionCookie(second) ?: cookie
-        val cipher = try {
-            sec2.processResp1(second.body)
-        } catch (e: Sec2Exception) {
-            throw BridgeLanException("sec2_auth_failed", message = e.message)
-        }
-        return cookie to cipher
+    private suspend fun checkSec2ConfigureFields(payload: JsonObject) {
+        if (payload.operation != "configure") return
+        val info = lastInfo ?: getInfo()
+        checkConfigureFields(payload, wifiAllowed = info.boardVariant != BridgeBoardVariants.P4_ETH && "wifi" in info.features)
     }
 
-    private suspend fun sendSessionOrPlainCommand(
-        jsonText: String,
-        cookie: Long?,
-        cipher: Sec2Cipher?,
-        timeoutMs: Int,
-    ): JsonObject {
-        if (cipher != null && cookie != null) {
-            val sealed = cipher.encrypt(jsonText.toByteArray(Charsets.UTF_8))
-            val reply = exchange("POST", SEC2_CMD_PATH, sealed, OCTET_STREAM, cookie, timeoutMs)
-            requireSuccess(reply)
-            val plain = try {
-                cipher.decrypt(reply.body)
-            } catch (e: Sec2Exception) {
-                throw BridgeLanException("sec2_session_expired", message = e.message)
-            }
-            return parseJsonReply(HttpReply(reply.status, reply.headers, plain))
-        }
-        val reply = exchange(
-            method = "POST",
-            path = PLAIN_CMD_PATH,
-            body = jsonText.toByteArray(Charsets.UTF_8),
-            contentType = "application/json",
-            cookie = null,
-            timeoutMs = timeoutMs,
-        )
-        return parseJsonReply(reply)
-    }
+    private suspend fun sendPlainCommand(json: String, timeoutMs: Int): JsonObject =
+        parseJsonReply(exchange("POST", PLAIN_CMD_PATH, json.toByteArray(Charsets.UTF_8), "application/json", null, timeoutMs))
 
     private class HttpReply(val status: Int, val headers: List<Pair<String, String>>, val body: ByteArray)
 
@@ -502,17 +510,19 @@ class BridgeLanClient @VisibleForTesting internal constructor(
             .firstNotNullOfOrNull { SESSION_COOKIE.find(it.second)?.groupValues?.get(1)?.toLongOrNull() }
             ?.takeIf { it in 1L..U32_MAX }
 
-    private fun parseJsonReply(reply: HttpReply): JsonObject {
+    private fun parseJsonReply(reply: HttpReply): JsonObject = parseJsonReply(reply.status, reply.body)
+
+    private fun parseJsonReply(status: Int, body: ByteArray): JsonObject {
         val obj = try {
-            ApiClientFactory.json.parseToJsonElement(reply.body.toString(Charsets.UTF_8)) as? JsonObject
+            ApiClientFactory.json.parseToJsonElement(body.toString(Charsets.UTF_8)) as? JsonObject
         } catch (_: IllegalArgumentException) {
             null
         }
         if (obj == null) {
-            throw BridgeLanException(if (reply.status in 200..299) "invalid_json" else "http_${reply.status}")
+            throw BridgeLanException(if (status in 200..299) "invalid_json" else "http_$status")
         }
-        if ((obj["ok"] as? JsonPrimitive)?.booleanOrNull == false || reply.status !in 200..299) {
-            val code = obj["error"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() } ?: "http_${reply.status}"
+        if ((obj["ok"] as? JsonPrimitive)?.booleanOrNull == false || status !in 200..299) {
+            val code = obj["error"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotEmpty() } ?: "http_$status"
             throw BridgeLanException(code, obj["field"]?.jsonPrimitive?.contentOrNull)
         }
         return obj
@@ -556,17 +566,6 @@ class BridgeLanClient @VisibleForTesting internal constructor(
             )
         }
 
-        private fun sha256Hex(bytes: ByteArray): String {
-            val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-            val sb = StringBuilder(digest.size * 2)
-            for (b in digest) {
-                val v = b.toInt() and 0xFF
-                if (v < 16) sb.append('0')
-                sb.append(v.toString(16))
-            }
-            return sb.toString()
-        }
-
         private val BASE_FIELDS = setOf(
             "op", "serverUrl", "ethUseStatic", "ethIp", "ethNetmask", "ethGateway", "ethDns", "hostname",
         )
@@ -583,7 +582,7 @@ class BridgeLanClient @VisibleForTesting internal constructor(
          * `configure` commands. Other ops pass through untouched.
          */
         fun checkConfigureFields(payload: JsonObject, wifiAllowed: Boolean) {
-            if (payload["op"]?.jsonPrimitive?.contentOrNull != "configure") return
+            if (payload.operation != "configure") return
             for (key in payload.keys) {
                 val allowed = key in BASE_FIELDS || (wifiAllowed && key in WIFI_FIELDS)
                 if (!allowed) throw BridgeLanException("field_not_allowed", key)

@@ -42,6 +42,7 @@ import com.doorking.gate.core.network.configDiffNeedsRestart
 import com.doorking.gate.core.network.detectUsbRadioKind
 import com.doorking.gate.core.network.formatClaimCode
 import com.doorking.gate.core.network.getE220BandInfo
+import com.doorking.gate.core.network.errorBodyText
 import com.doorking.gate.core.network.isE220NoReplyError
 import com.doorking.gate.core.network.isEmpty
 import com.doorking.gate.core.network.toBridgeAppBinaryDownload
@@ -49,7 +50,8 @@ import com.doorking.gate.core.network.toWriteRequest
 import com.doorking.gate.core.network.validateBridgeConfigDraft
 import com.doorking.gate.core.network.validateE220Draft
 import com.doorking.gate.core.network.validateLogLevelTag
-import com.doorking.gate.core.network.validateRc9AtCommand
+import com.doorking.gate.core.network.buildRadioSettingsDiff
+import com.doorking.gate.core.network.validateRc9AtCommands
 import com.doorking.gate.core.network.validateRtcEpoch
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
@@ -203,22 +205,17 @@ data class BridgeAdminUiState(
     }
 }
 
-/**
- * Formats HTTP / Bridge / LAN errors cleanly, surfacing `503 BRIDGE_BUSY` with retry guidance.
- */
+private const val BRIDGE_BUSY_MESSAGE = "The bridge is busy with another operation (BRIDGE_BUSY). Wait a moment and try again."
+
+// Formats HTTP / Bridge / LAN errors cleanly, surfacing `503 BRIDGE_BUSY` with retry guidance.
+// The error body is read through errorBodyText so parseErrorMessage still sees it afterwards.
 fun formatBridgeAdminError(t: Throwable): String {
     if (t is BridgeLanException) return t.message ?: "Bridge error"
-    if (t is HttpException) {
-        val body = runCatchingNonFatal { t.response()?.errorBody()?.string() }.getOrNull().orEmpty()
-        if (t.code() == 503 || body.contains("BRIDGE_BUSY", ignoreCase = true) || body.contains("bridge_busy", ignoreCase = true)) {
-            return "The bridge is busy with another operation (BRIDGE_BUSY). Wait a moment and try again."
-        }
-    }
+    val body = (t as? HttpException)?.errorBodyText().orEmpty()
     val msg = ApiClientFactory.parseErrorMessage(t)
-    if (msg.contains("BRIDGE_BUSY", ignoreCase = true) || msg.contains("bridge_busy", ignoreCase = true)) {
-        return "The bridge is busy with another operation (BRIDGE_BUSY). Wait a moment and try again."
-    }
-    return msg
+    val busy = (t as? HttpException)?.code() == 503 ||
+        listOf(body, msg).any { it.contains("bridge_busy", ignoreCase = true) }
+    return if (busy) BRIDGE_BUSY_MESSAGE else msg
 }
 
 internal fun normalizeFirmwareVersion(version: String?): String =
@@ -299,7 +296,9 @@ class BridgeAdminStateHolder(
     private val pollTrialDelayMs: Long = 3_000L,
     private val pollOtaDelayMs: Long = 3_000L,
     private val pollOtaMaxBackoffMs: Long = 30_000L,
-    private val pollReconnectDelayMs: Long = 2_000L,
+    private val pollOtaMaxPolls: Int = MAX_OTA_POLLS,
+    private val pollReconnectDelayMs: Long = 3_000L,
+    private val credentialClearDelayMs: Long = 30_000L,
 ) {
     private val _state = MutableStateFlow(
         BridgeAdminUiState(
@@ -314,6 +313,7 @@ class BridgeAdminStateHolder(
     private var trialPollJob: Job? = null
     private var otaPollJob: Job? = null
     private var reconnectPollJob: Job? = null
+    private var credentialClearJob: Job? = null
     private var disposed = false
 
     val bridgeId: String
@@ -349,8 +349,25 @@ class BridgeAdminStateHolder(
 
     fun selectTab(tab: BridgeAdminTab) {
         if (tab == BridgeAdminTab.RADIO && _state.value.detectedRadio == null) return
+        if (tab != _state.value.selectedTab) {
+            hideCredentials()
+        }
         _state.update { it.copy(selectedTab = tab) }
         onTabSelected(tab, forceAttempt = false)
+    }
+
+    fun hideCredentials() {
+        credentialClearJob?.cancel()
+        credentialClearJob = null
+        _state.update { it.copy(grantResult = null, breakGlassResult = null) }
+    }
+
+    private fun scheduleCredentialClear() {
+        credentialClearJob?.cancel()
+        credentialClearJob = scope.launch {
+            delay(credentialClearDelayMs)
+            hideCredentials()
+        }
     }
 
     private fun onTabSelected(tab: BridgeAdminTab, forceAttempt: Boolean) {
@@ -552,7 +569,7 @@ class BridgeAdminStateHolder(
             val reply = lockRegistry.withLock(bridgeId) {
                 api.updateBridgeConfig(gatePhone, bridgeId, diff)
             }
-            if (reply.restarting) {
+            if (reply.restarting && (!reply.trialId.isNullOrBlank() || reply.trialSeconds > 0)) {
                 val secs = if (reply.trialSeconds > 0) reply.trialSeconds else 300
                 _state.update {
                     it.copy(
@@ -570,6 +587,19 @@ class BridgeAdminStateHolder(
                     )
                 }
                 startTrialPolling()
+            } else if (reply.restarting) {
+                _state.update {
+                    it.copy(
+                        configSaving = false,
+                        config = draft,
+                        configDraft = draft,
+                        trial = null,
+                        feedback = BridgeFeedback(
+                            BridgeFeedbackSeverity.SUCCESS,
+                            "Settings saved. The bridge is restarting.",
+                        ),
+                    )
+                }
             } else {
                 _state.update {
                     it.copy(
@@ -636,25 +666,23 @@ class BridgeAdminStateHolder(
         trialPollJob?.cancel()
         trialPollJob = scope.launch {
             var polls = 0
+            var waitMs = pollTrialDelayMs
             while (polls < MAX_TRIAL_POLLS) {
-                delay(pollTrialDelayMs)
+                delay(waitMs)
                 polls += 1
                 // Server-only endpoint: intentionally bypasses BridgeAdminLockRegistry.
+                // A failed or throttled read doubles the wait (capped) so polling never eats the admin-read quota.
                 val status = runCatchingNonFatal {
                     api.getBridgeConfigTrial(gatePhone, bridgeId)
-                }.getOrNull() ?: continue
+                }.getOrNull()
+                if (status == null) {
+                    waitMs = (waitMs * 2).coerceAtMost(pollOtaMaxBackoffMs)
+                    continue
+                }
+                waitMs = pollTrialDelayMs
                 _state.update { it.copy(trial = status) }
                 if (status.status != "pending") {
-                    val severity = if (status.status == "reverted" || status.status == "failed") {
-                        BridgeFeedbackSeverity.WARNING
-                    } else {
-                        BridgeFeedbackSeverity.SUCCESS
-                    }
-                    val message = when (status.status) {
-                        "reverted" -> "Bridge did not confirm within 5 minutes; settings reverted."
-                        "failed" -> status.error ?: "Settings trial failed."
-                        else -> "Bridge reconnected and kept the new settings."
-                    }
+                    val (severity, message) = trialOutcome(status)
                     _state.update { it.copy(feedback = BridgeFeedback(severity, message)) }
                     loadConfig()
                     loadStatus()
@@ -1077,20 +1105,19 @@ class BridgeAdminStateHolder(
     suspend fun saveRadioSettings() {
         val cur = _state.value
         if (cur.writesDisabled || cur.radioBusy || !cur.radioAck) return
-        val d = cur.radioDraft
-        val req = BridgeRadioUpdateRequest(
-            sf = d.sf,
-            bw = d.bw,
-            cr = d.cr,
-            pwr = d.pwr,
-            netId = d.netId,
-            txCh = d.txCh,
-            rxCh = d.rxCh,
-            addr = d.addr,
-            lbt = d.lbt,
-            key = d.key,
-            farUnitAcknowledged = true,
-        )
+        // Only changed fields are sent: each one costs an AT command and the server accepts at most eight.
+        val change = buildRadioSettingsDiff(cur.radioInfo?.let { it.live ?: it.cached }, cur.radioDraft)
+        if (change.count == 0) {
+            _state.update { it.copy(feedback = BridgeFeedback(BridgeFeedbackSeverity.INFO, "No radio changes to save.")) }
+            return
+        }
+        if (change.tooMany) {
+            _state.update {
+                it.copy(feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, "Change at most 8 radio settings at a time, then save again."))
+            }
+            return
+        }
+        val req = change.diff.copy(farUnitAcknowledged = true)
         _state.update { it.copy(radioBusy = true, feedback = null) }
         try {
             val res = lockRegistry.withLock(bridgeId) {
@@ -1124,18 +1151,13 @@ class BridgeAdminStateHolder(
         if (cur.writesDisabled || cur.radioBusy) return
         val rawLines = cur.atText.lines().map { it.trim() }.filter { it.isNotEmpty() }
         if (rawLines.isEmpty()) return
-        val normalized = mutableListOf<String>()
-        for (line in rawLines) {
-            when (val res = validateRc9AtCommand(line)) {
-                is com.doorking.gate.core.network.Rc9CommandValidation.Valid -> normalized.add(res.normalized)
-                is com.doorking.gate.core.network.Rc9CommandValidation.Invalid -> {
-                    _state.update {
-                        it.copy(feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, "${res.normalized}: ${res.reason}"))
-                    }
-                    return
-                }
-            }
+        val batch = validateRc9AtCommands(rawLines)
+        if (!batch.valid) {
+            val message = batch.listError ?: batch.errors.entries.first().let { (index, reason) -> "${batch.commands[index]}: $reason" }
+            _state.update { it.copy(feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, message)) }
+            return
         }
+        val normalized = batch.commands
         val hasSet = normalized.any { '=' in it }
         if (hasSet && !cur.atAck) {
             _state.update {
@@ -1235,24 +1257,37 @@ class BridgeAdminStateHolder(
     suspend fun issueLocalAuthGrant() {
         val cur = _state.value
         if (cur.writesDisabled || cur.grantBusy) return
+        val requestTab = cur.selectedTab
         _state.update { it.copy(grantBusy = true, feedback = null) }
         try {
             val grant = lockRegistry.withLock(bridgeId) {
                 api.createBridgeLocalAuthGrant(gatePhone, bridgeId, BridgeLocalAuthGrantRequest(ttlS = cur.grantTtlS))
             }
+            var published = false
             _state.update {
-                it.copy(
-                    grantBusy = false,
-                    grantResult = grant,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.SUCCESS, "Issued one-time Security 2 grant (${grant.ttlS}s TTL)."),
-                )
+                if (it.selectedTab != requestTab) {
+                    published = false
+                    it.copy(grantBusy = false)
+                } else {
+                    published = true
+                    it.copy(
+                        grantBusy = false,
+                        grantResult = grant,
+                        feedback = BridgeFeedback(BridgeFeedbackSeverity.SUCCESS, "Issued one-time Security 2 grant (${grant.ttlS}s TTL)."),
+                    )
+                }
             }
+            if (published) scheduleCredentialClear()
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
             _state.update {
                 it.copy(
                     grantBusy = false,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(t)),
+                    feedback = if (it.selectedTab == requestTab) {
+                        BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(t))
+                    } else {
+                        it.feedback
+                    },
                 )
             }
         }
@@ -1261,25 +1296,38 @@ class BridgeAdminStateHolder(
     suspend fun revealBreakGlass() {
         val cur = _state.value
         if (cur.bridge.online || cur.breakGlassBusy) return
+        val requestTab = cur.selectedTab
         _state.update { it.copy(breakGlassBusy = true, feedback = null) }
         try {
             val reveal = api.revealBridgeLocalUser(gatePhone, bridgeId)
+            var published = false
             _state.update {
-                it.copy(
-                    breakGlassBusy = false,
-                    breakGlassResult = reveal,
-                    feedback = BridgeFeedback(
-                        BridgeFeedbackSeverity.WARNING,
-                        "Offline break-glass password revealed and audit-logged.",
-                    ),
-                )
+                if (it.selectedTab != requestTab) {
+                    published = false
+                    it.copy(breakGlassBusy = false)
+                } else {
+                    published = true
+                    it.copy(
+                        breakGlassBusy = false,
+                        breakGlassResult = reveal,
+                        feedback = BridgeFeedback(
+                            BridgeFeedbackSeverity.WARNING,
+                            "Offline break-glass password revealed and audit-logged.",
+                        ),
+                    )
+                }
             }
+            if (published) scheduleCredentialClear()
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
             _state.update {
                 it.copy(
                     breakGlassBusy = false,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(t)),
+                    feedback = if (it.selectedTab == requestTab) {
+                        BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(t))
+                    } else {
+                        it.feedback
+                    },
                 )
             }
         }
@@ -1398,6 +1446,10 @@ class BridgeAdminStateHolder(
     suspend fun abortOta() {
         val cur = _state.value
         if (cur.otaBusy) return
+        otaPollJob?.cancel()
+        otaPollJob = null
+        reconnectPollJob?.cancel()
+        reconnectPollJob = null
         _state.update { it.copy(otaBusy = true, feedback = null) }
         try {
             lockRegistry.withLock(bridgeId) {
@@ -1428,8 +1480,10 @@ class BridgeAdminStateHolder(
         otaPollJob?.cancel()
         otaPollJob = scope.launch {
             var waitMs = pollOtaDelayMs
-            while (true) {
+            var polls = 0
+            while (polls < pollOtaMaxPolls) {
                 delay(waitMs)
+                polls += 1
                 // Server-only GET .../ota/status MUST bypass BridgeAdminLockRegistry so polling never starves.
                 val next = runCatchingNonFatal {
                     api.getBridgeOtaStatus(gatePhone, bridgeId).ota
@@ -1438,6 +1492,10 @@ class BridgeAdminStateHolder(
                     waitMs = pollOtaDelayMs
                     _state.update { it.copy(otaStatus = next) }
                     if (next.state in BridgeAdminUiState.TERMINAL_OTA_STATES) {
+                        if (next.state !in OTA_STATES_WITH_OWN_OUTCOME) {
+                            // aborted / idle / none / completed / cancelled: stop showing the "waiting for bridge" spinner.
+                            _state.update { it.copy(waitingForOtaVersion = null) }
+                        }
                         if (next.state == "succeeded") {
                             val targetVer = normalizeFirmwareVersion(next.version ?: _state.value.waitingForOtaVersion)
                             val curVer = normalizeFirmwareVersion(_state.value.bridge.firmware)
@@ -1471,6 +1529,15 @@ class BridgeAdminStateHolder(
                     waitMs = (waitMs * 2).coerceAtMost(pollOtaMaxBackoffMs)
                 }
             }
+            _state.update {
+                it.copy(
+                    waitingForOtaVersion = null,
+                    feedback = BridgeFeedback(
+                        BridgeFeedbackSeverity.WARNING,
+                        "Stopped waiting for the firmware update. Tap Refresh to check the bridge.",
+                    ),
+                )
+            }
         }
     }
 
@@ -1484,7 +1551,6 @@ class BridgeAdminStateHolder(
                 delay(pollReconnectDelayMs)
                 // Server-only GET .../bridges bypasses BridgeAdminLockRegistry.
                 val list = runCatchingNonFatal { api.listBridges(gatePhone) }.getOrNull() ?: continue
-                onGateBridgesRefreshRequested()
                 val updated = list.bridges.firstOrNull { it.id == bridgeId } ?: continue
                 _state.update { it.copy(bridge = it.bridge.mergedWithListEntry(updated)) }
                 if (updated.online && normalizeFirmwareVersion(updated.firmware) == normalizedTarget) {
@@ -1498,9 +1564,11 @@ class BridgeAdminStateHolder(
                         )
                     }
                     loadStatus()
+                    onGateBridgesRefreshRequested()
                     return@launch
                 }
             }
+            onGateBridgesRefreshRequested()
             _state.update {
                 it.copy(
                     waitingForOtaVersion = null,
@@ -1544,11 +1612,25 @@ class BridgeAdminStateHolder(
         trialPollJob?.cancel()
         otaPollJob?.cancel()
         reconnectPollJob?.cancel()
+        credentialClearJob?.cancel()
     }
 
     companion object {
         const val MAX_TRIAL_POLLS = 120
         const val MAX_RECONNECT_POLLS = 20
+
+        // About 30 minutes at the 3 s base cadence; backoff stretches this rather than shortening it.
+        const val MAX_OTA_POLLS = 600
+        private val OTA_STATES_WITH_OWN_OUTCOME = setOf("succeeded", "failed", "error")
+
+        // Maps a finished settings trial to user-facing severity and text (none = bridge has no trial on record).
+        internal fun trialOutcome(status: BridgeConfigTrialStatus): Pair<BridgeFeedbackSeverity, String> = when (status.status) {
+            "committed" -> BridgeFeedbackSeverity.SUCCESS to "Bridge reconnected and kept the new settings."
+            "reverted" -> BridgeFeedbackSeverity.WARNING to "Bridge did not confirm the new settings, so they were reverted."
+            "timed_out" -> BridgeFeedbackSeverity.WARNING to "The settings trial timed out. Check the bridge's current settings before trying again."
+            "failed" -> BridgeFeedbackSeverity.WARNING to (status.error ?: "Settings trial failed.")
+            else -> BridgeFeedbackSeverity.WARNING to "No settings trial is running. Tap Refresh to see the bridge's current settings."
+        }
     }
 }
 
