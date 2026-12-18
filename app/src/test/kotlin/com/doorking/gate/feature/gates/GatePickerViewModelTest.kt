@@ -1,13 +1,17 @@
 package com.doorking.gate.feature.gates
 
 import com.doorking.gate.core.network.ApiClientFactory
+import androidx.lifecycle.viewModelScope
 import com.doorking.gate.core.network.AuthEventBus
+import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateConfigDto
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateInfoDto
 import com.doorking.gate.fakes.FakeSessionStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -40,6 +44,11 @@ class GatePickerViewModelTest {
 
     private lateinit var server: MockWebServer
     private val mainThread = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+    private val createdViewModels = mutableListOf<GatePickerViewModel>()
+
+    // Every view model polls on Dispatchers.Main; tearDown cancels them so no loop outlives its test.
+    private fun newViewModel(api: DoorkingApi, storage: FakeSessionStorage, pollIntervalMs: Long) =
+        GatePickerViewModel(api, storage, pollIntervalMs = pollIntervalMs).also { createdViewModels += it }
 
     @Before
     fun setUp() {
@@ -50,6 +59,8 @@ class GatePickerViewModelTest {
 
     @After
     fun tearDown() {
+        runBlocking { createdViewModels.forEach { it.viewModelScope.coroutineContext[Job]?.cancelAndJoin() } }
+        createdViewModels.clear()
         server.shutdown()
         Dispatchers.resetMain()
         mainThread.close()
@@ -82,7 +93,7 @@ class GatePickerViewModelTest {
             baseUrl = "$baseUrl/",
         )
 
-        val vm = GatePickerViewModel(api, storage, pollIntervalMs = 20L)
+        val vm = newViewModel(api, storage, 20L)
         val loaded = withTimeout(5_000) { vm.uiState.first { !it.loading } }
 
         assertEquals(1, loaded.gates.size)
@@ -143,7 +154,7 @@ class GatePickerViewModelTest {
             baseUrl = "$baseUrl/",
         )
 
-        val vm = GatePickerViewModel(api, storage, pollIntervalMs = 20L)
+        val vm = newViewModel(api, storage, 20L)
         withTimeout(5_000) { vm.uiState.first { !it.loading } }
 
         vm.startAddGate(
@@ -188,7 +199,7 @@ class GatePickerViewModelTest {
             baseUrl = "$baseUrl/",
         )
 
-        val vm = GatePickerViewModel(api, storage, pollIntervalMs = 20L)
+        val vm = newViewModel(api, storage, 20L)
         val loaded = withTimeout(5_000) { vm.uiState.first { !it.loading } }
         assertEquals(GateConnTypes.IM_SERVER_MODEM, loaded.gates.first().connType)
         assertFalse(loaded.gates.first().capabilities.liveRelays)
@@ -236,7 +247,7 @@ class GatePickerViewModelTest {
             baseUrl = "$baseUrl/",
         )
 
-        val vm = GatePickerViewModel(api, storage, pollIntervalMs = 20L)
+        val vm = newViewModel(api, storage, 20L)
         val loaded = withTimeout(5_000) { vm.uiState.first { !it.loading } }
         assertEquals(GateConnTypes.NETWORK_TCP, loaded.gates.first().connType)
         assertTrue(loaded.gates.first().capabilities.liveRelays)
@@ -302,7 +313,7 @@ class GatePickerViewModelTest {
             baseUrl = "$baseUrl/",
         )
 
-        val vm = GatePickerViewModel(api, storage, pollIntervalMs = 20L)
+        val vm = newViewModel(api, storage, 20L)
         withTimeout(5_000) { vm.uiState.first { !it.loading } }
 
         vm.startAddGate(AddGateForm(connType = GateConnTypes.NETWORK_TCP, masterCode = "1234"))
@@ -377,7 +388,7 @@ class GatePickerViewModelTest {
             baseUrl = "$baseUrl/",
         )
 
-        val vm = GatePickerViewModel(api, storage, pollIntervalMs = 15L)
+        val vm = newViewModel(api, storage, 15L)
         withTimeout(5_000) { vm.uiState.first { !it.loading } }
 
         vm.startAddGate(
