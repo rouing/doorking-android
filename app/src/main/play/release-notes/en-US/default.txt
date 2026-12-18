@@ -1,3 +1,5 @@
-• Serial Bridge gate support: add and claim gate bridges with board-variant & hardware-key badges, multi-bridge switching, offline status, and send-safety guards.
-• Remote bridge management: diagnostics status, radio recovery, restart, one-time local sign-in grants, offline break-glass reveal, and GitHub Releases OTA update check & pull.
-• Local LAN bridge provisioning: Android 17 mDNS discovery & manual IP/hostname with Security 2 encrypted setup, plus coroutine cancellation fixes.
+• Bridge Admin: seven-tab sheet for status, logs, network, device settings, E220 radio & AT console, firmware, and audit.
+• Set up a new bridge over Bluetooth, then Save & Claim in one tap.
+• Update bridge firmware from GitHub in one tap, or locally over Bluetooth or your LAN.
+• Secure LAN sign-in with Security 2.
+• Approve console sign-ins from your phone via doorking://approve links.

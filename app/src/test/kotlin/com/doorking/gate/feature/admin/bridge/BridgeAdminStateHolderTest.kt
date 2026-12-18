@@ -1,0 +1,466 @@
+package com.doorking.gate.feature.admin.bridge
+
+import com.doorking.gate.core.network.ApiClientFactory
+import com.doorking.gate.core.network.AuthEventBus
+import com.doorking.gate.core.network.BridgeAdminLockRegistry
+import com.doorking.gate.core.network.BridgeConsoleAuthApproveRequest
+import com.doorking.gate.core.network.BridgeDeviceInfo
+import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.GithubBridgeOtaLatest
+import com.doorking.gate.core.network.GithubBridgeOtaVariant
+import com.doorking.gate.core.network.normalizeConsoleAuthCode
+import com.doorking.gate.fakes.FakeSessionStorage
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class BridgeAdminStateHolderTest {
+
+    private lateinit var server: MockWebServer
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    private fun createApi(): DoorkingApi {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"9".repeat(64)}")
+        return ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+    }
+
+    private fun jsonResponse(code: Int, body: String): MockResponse =
+        MockResponse()
+            .setResponseCode(code)
+            .addHeader("Content-Type", "application/json")
+            .setBody(body)
+
+    private fun sampleBridge(
+        id: String = "0011223344556677",
+        firmware: String = "1.20.0",
+        online: Boolean = true,
+    ) = BridgeDeviceInfo(
+        id = id,
+        name = "North Gate Bridge",
+        state = "assigned",
+        online = online,
+        serialReady = false,
+        boardVariant = "p4-wifi6",
+        chipRev = "1.0",
+        keySource = "nvs_sw",
+        firmware = firmware,
+        features = listOf("admin", "device_admin", "e220_config", "ota", "local_auth", "console_auth", "wifi", "ble"),
+        active = true,
+        displayId = "0011-2233-4455-6677",
+    )
+
+    @Test
+    fun oneClickSaveAndClaimConfiguresPollsPendingAndRegistersBridge() = runBlocking {
+        val pendingCalls = AtomicInteger(0)
+        val registerBody = AtomicReference<String?>(null)
+        val progressUpdates = CopyOnWriteArrayList<String>()
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path ?: ""
+                return when {
+                    path == "/api/gates/2145550100/bridges/pending/0011223344556677" -> {
+                        val call = pendingCalls.incrementAndGet()
+                        val ready = call >= 3
+                        jsonResponse(
+                            200,
+                            """{"deviceId":"0011223344556677","ready":$ready,"alreadyRegistered":false,"boardVariant":"p4-wifi6","firmware":"1.20.1"}""",
+                        )
+                    }
+                    path == "/api/gates/2145550100/bridges" && request.method == "POST" -> {
+                        registerBody.set(request.body.readUtf8())
+                        jsonResponse(
+                            200,
+                            """{"bridge":{"id":"0011223344556677","name":"Main Bridge","state":"assigned","online":true,"boardVariant":"p4-wifi6","firmware":"1.20.1","active":true,"displayId":"0011-2233-4455-6677"}}""",
+                        )
+                    }
+                    else -> jsonResponse(404, """{"error":"not found"}""")
+                }
+            }
+        }
+
+        val api = createApi()
+        val controller = BridgeSaveAndClaimController(
+            api = api,
+            pollIntervalMs = 10L,
+            postConfigureMaxWaitMs = 500L,
+            alreadyConfiguredMaxWaitMs = 200L,
+        )
+        var configured = false
+        val result = controller.saveAndClaim(
+            gatePhone = "2145550100",
+            deviceId = "0011223344556677",
+            name = "Main Bridge",
+            claimCode = "ab12cd34",
+            assign = true,
+            needsConfigure = true,
+            onConfigure = { configured = true },
+            onProgressText = { progressUpdates.add(it) },
+        )
+
+        assertTrue(configured)
+        assertTrue(result is SaveAndClaimResult.Claimed)
+        val claimed = result as SaveAndClaimResult.Claimed
+        assertEquals("0011223344556677", claimed.bridge.id)
+        assertTrue(claimed.assigned)
+        assertEquals(3, pendingCalls.get())
+        assertTrue(progressUpdates.any { it.contains("Waiting for bridge to connect to server") })
+
+        val reqJson = ApiClientFactory.json.parseToJsonElement(registerBody.get()!!).jsonObject
+        assertEquals("0011223344556677", reqJson["deviceId"]?.jsonPrimitive?.content)
+        assertEquals("Main Bridge", reqJson["name"]?.jsonPrimitive?.content)
+        assertEquals("AB12-CD34", reqJson["claimCode"]?.jsonPrimitive?.content)
+        assertEquals(true, reqJson["assign"]?.jsonPrimitive?.boolean)
+    }
+
+    @Test
+    fun oneClickSaveAndClaimStopsOnAlreadyRegistered() = runBlocking {
+        val registerCalled = AtomicBoolean(false)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path ?: ""
+                return when {
+                    path == "/api/gates/2145550100/bridges/pending/0011223344556677" ->
+                        jsonResponse(200, """{"deviceId":"0011223344556677","ready":false,"alreadyRegistered":true}""")
+                    path == "/api/gates/2145550100/bridges" && request.method == "POST" -> {
+                        registerCalled.set(true)
+                        jsonResponse(200, """{"bridge":null}""")
+                    }
+                    else -> jsonResponse(404, """{"error":"not found"}""")
+                }
+            }
+        }
+
+        val controller = BridgeSaveAndClaimController(createApi(), pollIntervalMs = 10L)
+        val result = controller.saveAndClaim(
+            gatePhone = "2145550100",
+            deviceId = "0011223344556677",
+            name = "Main Bridge",
+            claimCode = "AB12-CD34",
+            assign = false,
+            needsConfigure = false,
+            onConfigure = {},
+        )
+
+        assertEquals(SaveAndClaimResult.AlreadyRegistered, result)
+        assertFalse(registerCalled.get())
+    }
+
+    @Test
+    fun oneClickGithubOtaImportsStartsAndPollsReconnectUntilNewVersionOnline() = runBlocking {
+        val otaStatusCalls = AtomicInteger(0)
+        val listBridgeCalls = AtomicInteger(0)
+        val importCalls = AtomicInteger(0)
+        val startBody = AtomicReference<String?>(null)
+        val statusSynced = AtomicReference<Pair<Boolean, String>?>(null)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path ?: ""
+                return when {
+                    path == "/api/bridge/ota-releases/github-import" && request.method == "POST" -> {
+                        importCalls.incrementAndGet()
+                        jsonResponse(
+                            200,
+                            """{"repo":"rouing/DKS-RS232-USB-BRIDGE","tag":"v1.20.1","version":"1.20.1","imported":[{"id":"rel-1201","version":"1.20.1","boardVariant":"p4-wifi6","sha256":"abc","sizeBytes":1024000}],"skipped":[]}""",
+                        )
+                    }
+                    path == "/api/gates/2145550100/bridges/0011223344556677/ota/start" && request.method == "POST" -> {
+                        startBody.set(request.body.readUtf8())
+                        jsonResponse(
+                            200,
+                            """{"releaseId":"rel-1201","version":"1.20.1","boardVariant":"p4-wifi6","status":"starting"}""",
+                        )
+                    }
+                    path == "/api/gates/2145550100/bridges/0011223344556677/ota/status" -> {
+                        val n = otaStatusCalls.incrementAndGet()
+                        val state = if (n < 2) "downloading" else "succeeded"
+                        val pct = if (n < 2) 50 else 100
+                        jsonResponse(
+                            200,
+                            """{"ota":{"deviceId":"0011223344556677","state":"$state","releaseId":"rel-1201","version":"1.20.1","boardVariant":"p4-wifi6","bytes":512000,"total":1024000,"percent":$pct,"restarting":true}}""",
+                        )
+                    }
+                    path == "/api/gates/2145550100/bridges" && request.method == "GET" -> {
+                        val n = listBridgeCalls.incrementAndGet()
+                        val online = n >= 2
+                        val fw = if (n >= 2) "1.20.1" else "1.20.0"
+                        jsonResponse(
+                            200,
+                            """{"bridges":[{"id":"0011223344556677","name":"North Gate Bridge","state":"assigned","online":$online,"serialReady":true,"boardVariant":"p4-wifi6","firmware":"$fw","active":true,"displayId":"0011-2233-4455-6677"}]}""",
+                        )
+                    }
+                    path == "/api/gates/2145550100/bridges/0011223344556677/status" -> {
+                        jsonResponse(
+                            200,
+                            """{"firmware":"1.20.1","idf":"v6.1.1","boardVariant":"p4-wifi6","chipRev":"1.0","keySource":"nvs_sw","features":["admin","ota"],"uptimeS":12,"resetReason":"SW_RESET","serial":{"ready":true,"baud":19200,"rxBytes":10,"txBytes":20,"dropped":0,"usbVid":"10c4","usbPid":"ea60"},"radio":{"state":"ok","profileVerified":true},"config":{"configured":true,"linked":true,"lastChange":"none"}}""",
+                        )
+                    }
+                    else -> jsonResponse(404, """{"error":"not found: $path"}""")
+                }
+            }
+        }
+
+        val api = createApi()
+        val locks = BridgeAdminLockRegistry()
+        val bridge = sampleBridge(firmware = "1.20.0")
+        val latest = GithubBridgeOtaLatest(
+            repo = "rouing/DKS-RS232-USB-BRIDGE",
+            tag = "v1.20.1",
+            version = "1.20.1",
+            variants = listOf(
+                GithubBridgeOtaVariant(
+                    boardVariant = "p4-wifi6",
+                    version = "1.20.1",
+                    filename = "bridge-p4-wifi6.bin",
+                    size = 1024000L,
+                    sha256 = "abc",
+                    alreadyImported = false,
+                ),
+            ),
+        )
+
+        val started = startOneClickGithubOta(
+            gatePhone = "2145550100",
+            bridge = bridge,
+            variant = latest.variants.first(),
+            latest = latest,
+            api = api,
+            lockRegistry = locks,
+        )
+        assertEquals("rel-1201", started.releaseId)
+        assertEquals("1.20.1", started.targetVersion)
+        assertEquals(1, importCalls.get())
+        assertTrue(startBody.get()!!.contains("rel-1201"))
+
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val holder = BridgeAdminStateHolder(
+            gatePhone = "2145550100",
+            initialBridge = bridge,
+            api = api,
+            lockRegistry = locks,
+            scope = scope,
+            initialTab = BridgeAdminTab.OTA,
+            initialOtaTargetVersion = started.targetVersion,
+            onStatusSynced = { ready, fw -> statusSynced.set(ready to fw) },
+            pollOtaDelayMs = 15L,
+            pollReconnectDelayMs = 15L,
+        )
+
+        try {
+            holder.startOtaPolling()
+            withTimeout(2_000L) {
+                while (holder.state.value.waitingForOtaVersion != null || statusSynced.get() == null) {
+                    delay(15L)
+                }
+            }
+            assertEquals("1.20.1", holder.state.value.bridge.firmware)
+            assertEquals(true to "1.20.1", statusSynced.get())
+            assertTrue(holder.state.value.feedback?.text?.contains("1.20.1") == true)
+            assertTrue(listBridgeCalls.get() in 2..BridgeAdminStateHolder.MAX_RECONNECT_POLLS)
+        } finally {
+            holder.dispose()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun boundedTrialPollingStopsImmediatelyOnDispose() = runBlocking {
+        val trialPollCount = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path ?: ""
+                return when {
+                    path == "/api/gates/2145550100/bridges/0011223344556677/config" && request.method == "GET" ->
+                        jsonResponse(
+                            200,
+                            """{"hostname":"bridge-old","netMode":"dhcp","ip":"","mask":"","gw":"","dns":"","serverUrl":"wss://gate.example.test/api/bridge/v1","configured":true}""",
+                        )
+                    path == "/api/gates/2145550100/bridges/0011223344556677/config" && request.method == "PUT" ->
+                        jsonResponse(200, """{"ok":true,"trialId":"trial-1","trialSeconds":300,"restarting":true}""")
+                    path == "/api/gates/2145550100/bridges/0011223344556677/config/trial" -> {
+                        trialPollCount.incrementAndGet()
+                        jsonResponse(200, """{"status":"pending","trialId":"trial-1","trialSeconds":300,"remainingS":280}""")
+                    }
+                    else -> jsonResponse(404, """{"error":"not found"}""")
+                }
+            }
+        }
+
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val holder = BridgeAdminStateHolder(
+            gatePhone = "2145550100",
+            initialBridge = sampleBridge(),
+            api = createApi(),
+            lockRegistry = BridgeAdminLockRegistry(),
+            scope = scope,
+            pollTrialDelayMs = 20L,
+        )
+
+        try {
+            holder.loadConfig()
+            holder.updateConfigDraft { it.copy(hostname = "bridge-new") }
+            val saved = holder.saveConfig()
+            assertTrue(saved)
+            assertEquals("pending", holder.state.value.trial?.status)
+
+            withTimeout(1_000L) {
+                while (trialPollCount.get() < 2) {
+                    delay(10L)
+                }
+            }
+            holder.dispose()
+            val countAtDispose = trialPollCount.get()
+            delay(100L)
+            assertEquals(countAtDispose, trialPollCount.get())
+        } finally {
+            holder.dispose()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun consoleApproveNormalizesCodeLooksUpAndSubmitsUnlinkedClaimApproval() = runBlocking {
+        val approveBody = AtomicReference<String?>(null)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path ?: ""
+                return when {
+                    path == "/api/bridge/console-auth/ABCD-EFGH" && request.method == "GET" ->
+                        jsonResponse(
+                            200,
+                            """{"code":"ABCD-EFGH","deviceId":"0011223344556677","deviceName":null,"boardVariant":"p4-eth","linked":false,"gatePhone":null,"status":"pending","expiresAt":"2026-12-16T12:00:00Z"}""",
+                        )
+                    path == "/api/bridge/console-auth/ABCD-EFGH/approve" && request.method == "POST" -> {
+                        approveBody.set(request.body.readUtf8())
+                        jsonResponse(200, """{"status":"approved","claimed":true,"gatesSent":2}""")
+                    }
+                    else -> jsonResponse(404, """{"error":"not found"}""")
+                }
+            }
+        }
+
+        val normalized = normalizeConsoleAuthCode("abcdefgh")
+        assertEquals("ABCD-EFGH", normalized)
+        assertNull(normalizeConsoleAuthCode("bad!"))
+
+        val api = createApi()
+        val info = api.getBridgeConsoleAuth(normalized!!)
+        assertEquals("0011223344556677", info.deviceId)
+        assertFalse(info.linked)
+
+        val reply = api.approveBridgeConsoleAuth(
+            normalized,
+            BridgeConsoleAuthApproveRequest(approve = true, gatePhone = "2145550100", name = "Main Gate Bridge"),
+        )
+        assertEquals("approved", reply.status)
+        assertEquals(true, reply.claimed)
+        assertEquals(2, reply.gatesSent)
+
+        val sent = ApiClientFactory.json.parseToJsonElement(approveBody.get()!!).jsonObject
+        assertEquals(true, sent["approve"]?.jsonPrimitive?.boolean)
+        assertEquals("2145550100", sent["gatePhone"]?.jsonPrimitive?.content)
+        assertEquals("Main Gate Bridge", sent["name"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun serverOnlyOtaStatusPollingDoesNotStarveWhileBridgeWsLockIsHeld() = runBlocking {
+        val otaPolled = CompletableDeferred<Unit>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path ?: ""
+                return when {
+                    path == "/api/gates/2145550100/bridges/0011223344556677/ota/status" -> {
+                        otaPolled.complete(Unit)
+                        jsonResponse(
+                            200,
+                            """{"ota":{"deviceId":"0011223344556677","state":"downloading","releaseId":"rel-1","version":"1.20.1","boardVariant":"p4-wifi6","bytes":100,"total":200,"percent":50,"restarting":false}}""",
+                        )
+                    }
+                    path == "/api/admin/bridge-ota/releases?boardVariant=p4-wifi6" ->
+                        jsonResponse(200, """{"releases":[]}""")
+                    path == "/api/bridge/ota-releases/github-latest" ->
+                        jsonResponse(200, """{"repo":"rouing/DKS-RS232-USB-BRIDGE","tag":"v1.20.1","version":"1.20.1","variants":[]}""")
+                    else -> jsonResponse(404, """{"error":"not found"}""")
+                }
+            }
+        }
+
+        val locks = BridgeAdminLockRegistry()
+        val bridge = sampleBridge()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val holder = BridgeAdminStateHolder(
+            gatePhone = "2145550100",
+            initialBridge = bridge,
+            api = createApi(),
+            lockRegistry = locks,
+            scope = scope,
+            pollOtaDelayMs = 15L,
+        )
+
+        val holdGate = CompletableDeferred<Unit>()
+        val lockAcquired = CompletableDeferred<Unit>()
+        val wsJob = scope.launch {
+            locks.withLock(bridge.id) {
+                lockAcquired.complete(Unit)
+                holdGate.await()
+            }
+        }
+
+        try {
+            lockAcquired.await()
+            assertTrue(locks.mutexFor(bridge.id).isLocked)
+
+            // Server-only OTA load & polling must complete immediately even though bridge-WS mutex is held.
+            withTimeout(1_000L) {
+                holder.loadOtaData()
+                otaPolled.await()
+            }
+            assertNotNull(holder.state.value.otaStatus)
+            assertEquals("downloading", holder.state.value.otaStatus?.state)
+            assertEquals(50, holder.state.value.otaStatus?.percent)
+            assertTrue("WS lock should still be held", locks.mutexFor(bridge.id).isLocked)
+        } finally {
+            holdGate.complete(Unit)
+            wsJob.join()
+            holder.dispose()
+            scope.cancel()
+        }
+    }
+}

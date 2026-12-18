@@ -21,6 +21,7 @@ import com.doorking.gate.core.auth.UiStepUpCoordinator
 import com.doorking.gate.core.media.PdfShareHelper
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthEventBus
+import com.doorking.gate.core.network.BridgeAdminLockRegistry
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.DoorkingAuthInterceptor
 import com.doorking.gate.core.network.GateSseClient
@@ -83,6 +84,8 @@ class AppContainer(
     val socialLinkEvents = MutableSharedFlow<SocialLinkEvent>(replay = 1, extraBufferCapacity = 4)
     val inviteLinks = MutableSharedFlow<Uri>(replay = 1, extraBufferCapacity = 2)
     val configureLinks = MutableSharedFlow<Uri>(replay = 1, extraBufferCapacity = 2)
+    val consoleApproveLinks = MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 2)
+    val bridgeAdminLocks = BridgeAdminLockRegistry()
     val passkeyApprovalRequests = MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 4)
     val gateSyncEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val passkeyAuthenticator: PasskeyAuthenticator = AndroidPasskeyManager()

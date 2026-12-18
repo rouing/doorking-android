@@ -1,9 +1,54 @@
 package com.doorking.gate.core.network
 
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.nullable
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+
+/**
+ * Deserializes a JSON string or numeric primitive into a nullable [String].
+ * Rejects booleans, objects, and arrays.
+ */
+@OptIn(ExperimentalSerializationApi::class)
+object FlexibleStringSerializer : KSerializer<String?> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("FlexibleString", PrimitiveKind.STRING).nullable
+
+    override fun deserialize(decoder: Decoder): String? {
+        if (decoder is JsonDecoder) {
+            val element = decoder.decodeJsonElement()
+            if (element is JsonNull) return null
+            val prim = element as? JsonPrimitive
+                ?: throw SerializationException("Expected string or numeric primitive, got $element")
+            if (!prim.isString && prim.booleanOrNull != null) {
+                throw SerializationException("Expected string or numeric primitive, got boolean")
+            }
+            return prim.content
+        }
+        return if (decoder.decodeNotNullMark()) {
+            decoder.decodeString()
+        } else {
+            decoder.decodeNull()
+            null
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: String?) {
+        if (value == null) encoder.encodeNull() else encoder.encodeString(value)
+    }
+}
 
 @Serializable
 data class ApiErrorResponse(
@@ -2137,6 +2182,10 @@ data class BridgeAdminSerial(
     val rxBytes: Long = 0,
     val txBytes: Long = 0,
     val dropped: Long = 0,
+    @Serializable(with = FlexibleStringSerializer::class)
+    val usbVid: String? = null,
+    @Serializable(with = FlexibleStringSerializer::class)
+    val usbPid: String? = null,
 )
 
 @Serializable
@@ -2151,6 +2200,13 @@ data class BridgeAdminConfigState(
     val configured: Boolean = false,
     val linked: Boolean = false,
     val lastChange: String = "none",
+)
+
+@Serializable
+data class BridgeClockStatus(
+    val floorSet: Boolean = false,
+    @Serializable(with = FlexibleStringSerializer::class)
+    val lastServerTimeAt: String? = null,
 )
 
 @Serializable
@@ -2173,6 +2229,15 @@ data class BridgeAdminStatus(
     val serial: BridgeAdminSerial = BridgeAdminSerial(),
     val radio: BridgeAdminRadio = BridgeAdminRadio(),
     val config: BridgeAdminConfigState = BridgeAdminConfigState(),
+    val bleActive: Boolean? = null,
+    val clock: BridgeClockStatus? = null,
+)
+
+@Serializable
+data class BridgeAtCommandResult(
+    val command: String = "",
+    val reply: String = "",
+    val ok: Boolean = false,
 )
 
 @Serializable
@@ -2180,6 +2245,324 @@ data class BridgeAtResult(
     val ok: Boolean = false,
     val radio: String? = null,
     val exitConfirmed: Boolean = false,
+    val results: List<BridgeAtCommandResult> = emptyList(),
+)
+
+@Serializable
+data class PendingBridgeStatus(
+    val deviceId: String = "",
+    val ready: Boolean = false,
+    val alreadyRegistered: Boolean? = null,
+    val boardVariant: String? = null,
+    val firmware: String? = null,
+)
+
+@Serializable
+data class BridgeAdminConfig(
+    val hostname: String = "",
+    val netMode: String = "dhcp",
+    val ip: String = "",
+    val mask: String = "",
+    val gw: String = "",
+    val dns: String = "",
+    val serverUrl: String = "",
+    val configured: Boolean = false,
+    val wifiSsid: String? = null,
+    val wifiPassSet: Boolean? = null,
+    val mdnsEnabled: Boolean? = null,
+    val mdnsHostname: String? = null,
+    val dnsPrimary: String? = null,
+    val dnsBackup: String? = null,
+    val ethPhyMode: Int? = null,
+    val watchdogEnabled: Boolean? = null,
+    val watchdogTimeoutS: Int? = null,
+    val ntpEnabled: Boolean? = null,
+    val ntpServer: String? = null,
+    val timezone: String? = null,
+    val syslogEnabled: Boolean? = null,
+    val syslogHost: String? = null,
+    val syslogPort: Int? = null,
+)
+
+@Serializable
+data class BridgeAdminConfigUpdate(
+    val hostname: String? = null,
+    val netMode: String? = null,
+    val ip: String? = null,
+    val mask: String? = null,
+    val gw: String? = null,
+    val dns: String? = null,
+    val serverUrl: String? = null,
+    val mdnsEnabled: Boolean? = null,
+    val mdnsHostname: String? = null,
+    val dnsPrimary: String? = null,
+    val dnsBackup: String? = null,
+    val ethPhyMode: Int? = null,
+    val watchdogEnabled: Boolean? = null,
+    val watchdogTimeoutS: Int? = null,
+    val ntpEnabled: Boolean? = null,
+    val ntpServer: String? = null,
+    val timezone: String? = null,
+    val syslogEnabled: Boolean? = null,
+    val syslogHost: String? = null,
+    val syslogPort: Int? = null,
+)
+
+@Serializable
+data class BridgeConfigSetReply(
+    val ok: Boolean = true,
+    val trialId: String? = null,
+    val trialSeconds: Int = 0,
+    val restarting: Boolean = false,
+)
+
+@Serializable
+data class BridgeConfigTrialStatus(
+    val status: String = "none",
+    val trialId: String? = null,
+    val trialSeconds: Int? = null,
+    val remainingS: Int? = null,
+    val startedAt: String? = null,
+    val finishedAt: String? = null,
+    val error: String? = null,
+)
+
+@Serializable
+data class BridgeLogsPage(
+    val lines: List<String> = emptyList(),
+    val next: Long = 0,
+    val lost: Boolean = false,
+)
+
+@Serializable
+data class BridgeRadioSettings(
+    val sf: Int? = null,
+    val bw: Int? = null,
+    val cr: Int? = null,
+    val pwr: Int? = null,
+    val netId: Int? = null,
+    val txCh: Int? = null,
+    val rxCh: Int? = null,
+    val addr: Int? = null,
+    val lbt: Int? = null,
+    val key: Int? = null,
+)
+
+@Serializable
+data class BridgeRadioInfo(
+    val readSupported: Boolean = false,
+    val radio: String? = null,
+    val cached: BridgeRadioSettings? = null,
+    val cachedAt: String? = null,
+    val cachedSource: String? = null,
+    val live: BridgeRadioSettings? = null,
+)
+
+@Serializable
+data class BridgeRadioUpdateRequest(
+    val sf: Int? = null,
+    val bw: Int? = null,
+    val cr: Int? = null,
+    val pwr: Int? = null,
+    val netId: Int? = null,
+    val txCh: Int? = null,
+    val rxCh: Int? = null,
+    val addr: Int? = null,
+    val lbt: Int? = null,
+    val key: Int? = null,
+    val farUnitAcknowledged: Boolean = true,
+)
+
+@Serializable
+data class BridgeRadioAtRequest(
+    val commands: List<String>,
+    val farUnitAcknowledged: Boolean = true,
+)
+
+@Serializable
+data class BridgeE220Config(
+    val address: Int = 0,
+    val baudIdx: Int = 0,
+    val parityIdx: Int = 0,
+    val airRateIdx: Int = 0,
+    val packetSizeIdx: Int = 0,
+    val channelRssi: Boolean = false,
+    val powerIdx: Int = 0,
+    val channel: Int = 0,
+    val rssiByte: Boolean = false,
+    val fixedMode: Boolean = false,
+    val lbt: Boolean = false,
+    val worTx: Boolean = false,
+    val worCycleIdx: Int = 0,
+    val keySet: Boolean = false,
+    val verMajor: Int = 0,
+    val verMinor: Int = 0,
+    val bandCode: Int = 0,
+    val capDbm: Int = 0,
+    val fwCode: String = "",
+    val devType: String = "",
+    val freqKhz: Int = 0,
+)
+
+@Serializable
+data class BridgeE220Reply(
+    val e220: BridgeE220Config,
+)
+
+@Serializable
+data class BridgeE220WriteRequest(
+    val address: Int,
+    val baudIdx: Int,
+    val parityIdx: Int,
+    val airRateIdx: Int,
+    val packetSizeIdx: Int,
+    val channelRssi: Boolean,
+    val powerIdx: Int,
+    val channel: Int,
+    val rssiByte: Boolean,
+    val fixedMode: Boolean,
+    val lbt: Boolean,
+    val worTx: Boolean,
+    val worCycleIdx: Int,
+    val key: Int? = null,
+)
+
+@Serializable
+data class BridgeBleSetRequest(
+    val enabled: Boolean,
+)
+
+@Serializable
+data class BridgeBleState(
+    val enabled: Boolean = false,
+)
+
+@Serializable
+data class BridgeBleSetReply(
+    val ble: BridgeBleState? = null,
+    val bleActive: Boolean? = null,
+)
+
+@Serializable
+data class BridgeRtcInfo(
+    val epoch: Long = 0L,
+    val iso: String = "",
+    val sntpSynced: Boolean = false,
+    val timezone: String = "",
+)
+
+@Serializable
+data class BridgeRtcReply(
+    val rtc: BridgeRtcInfo,
+)
+
+@Serializable
+data class BridgeRtcSetRequest(
+    val epoch: Long,
+)
+
+@Serializable
+data class BridgeLogLevelRequest(
+    val tag: String,
+    val level: String,
+)
+
+@Serializable
+data class BridgeLogLevelInfo(
+    val tag: String = "",
+    val level: String = "info",
+)
+
+@Serializable
+data class BridgeLogLevelReply(
+    val loglevel: BridgeLogLevelInfo,
+)
+
+@Serializable
+data class BridgeCoredumpSummary(
+    val present: Boolean = false,
+    val totalBytes: Long = 0L,
+    val summary: BridgeCrashInfo? = null,
+)
+
+@Serializable
+data class BridgeCoredumpReply(
+    val coredump: BridgeCoredumpSummary,
+)
+
+@Serializable
+data class BridgeCoredumpEraseReply(
+    val erased: Boolean = false,
+)
+
+@Serializable
+data class BridgeAuditEvent(
+    val id: Long,
+    val deviceId: String,
+    val gatePhone: String? = null,
+    val actor: String? = null,
+    val action: String,
+    val detail: JsonElement? = null,
+    val createdAt: String,
+)
+
+@Serializable
+data class BridgeAuditPage(
+    val entries: List<BridgeAuditEvent> = emptyList(),
+    val nextBefore: Long? = null,
+)
+
+data class BridgeAppBinaryDownload(
+    val bytes: ByteArray,
+    val version: String,
+    val boardVariant: String,
+    val sha256: String,
+    val filename: String,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is BridgeAppBinaryDownload) return false
+        return bytes.contentEquals(other.bytes) &&
+            version == other.version &&
+            boardVariant == other.boardVariant &&
+            sha256 == other.sha256 &&
+            filename == other.filename
+    }
+
+    override fun hashCode(): Int {
+        var result = bytes.contentHashCode()
+        result = 31 * result + version.hashCode()
+        result = 31 * result + boardVariant.hashCode()
+        result = 31 * result + sha256.hashCode()
+        result = 31 * result + filename.hashCode()
+        return result
+    }
+}
+
+@Serializable
+data class BridgeConsoleAuthInfo(
+    val code: String = "",
+    val deviceId: String = "",
+    val deviceName: String? = null,
+    val boardVariant: String? = null,
+    val linked: Boolean = false,
+    val gatePhone: String? = null,
+    val status: String = "pending",
+    val expiresAt: String = "",
+)
+
+@Serializable
+data class BridgeConsoleAuthApproveRequest(
+    val approve: Boolean,
+    val gatePhone: String? = null,
+    val name: String? = null,
+)
+
+@Serializable
+data class BridgeConsoleAuthApproveReply(
+    val status: String = "",
+    val claimed: Boolean? = null,
+    val gatesSent: Int = 0,
 )
 
 @Serializable

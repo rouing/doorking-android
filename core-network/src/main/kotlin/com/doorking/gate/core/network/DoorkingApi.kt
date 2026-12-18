@@ -12,6 +12,7 @@ import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.Streaming
 import retrofit2.http.Url
 
 /**
@@ -785,4 +786,151 @@ interface DoorkingApi {
 
     @POST("api/bridge/ota-releases/github-import")
     suspend fun importGithubBridgeOta(@Body body: GithubBridgeOtaImportRequest): GithubBridgeOtaImportResult
+
+    @GET("api/gates/{phone}/bridges/pending/{id}")
+    suspend fun getPendingBridgeStatus(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+    ): PendingBridgeStatus
+
+    @GET("api/gates/{phone}/bridges/{id}/config")
+    suspend fun getBridgeConfig(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+    ): BridgeAdminConfig
+
+    @PUT("api/gates/{phone}/bridges/{id}/config")
+    suspend fun updateBridgeConfig(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+        @Body body: BridgeAdminConfigUpdate,
+    ): BridgeConfigSetReply
+
+    @GET("api/gates/{phone}/bridges/{id}/config/trial")
+    suspend fun getBridgeConfigTrial(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+    ): BridgeConfigTrialStatus
+
+    @GET("api/gates/{phone}/bridges/{id}/logs")
+    suspend fun getBridgeLogs(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+        @Query("since") since: Long? = null,
+        @Query("max") max: Int? = null,
+    ): BridgeLogsPage
+
+    @GET("api/gates/{phone}/bridges/{id}/radio")
+    suspend fun getBridgeRadio(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+    ): BridgeRadioInfo
+
+    @PUT("api/gates/{phone}/bridges/{id}/radio")
+    suspend fun updateBridgeRadio(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+        @Body body: BridgeRadioUpdateRequest,
+    ): BridgeAtResult
+
+    @POST("api/gates/{phone}/bridges/{id}/radio/at")
+    suspend fun runBridgeRadioAt(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+        @Body body: BridgeRadioAtRequest,
+    ): BridgeAtResult
+
+    @GET("api/gates/{phone}/bridges/{id}/admin/e220")
+    suspend fun getBridgeE220(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+    ): BridgeE220Reply
+
+    @PUT("api/gates/{phone}/bridges/{id}/admin/e220")
+    suspend fun updateBridgeE220(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+        @Body body: BridgeE220WriteRequest,
+    ): BridgeE220Reply
+
+    @POST("api/gates/{phone}/bridges/{id}/admin/ble")
+    suspend fun setBridgeBle(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+        @Body body: BridgeBleSetRequest,
+    ): BridgeBleSetReply
+
+    @GET("api/gates/{phone}/bridges/{id}/admin/rtc")
+    suspend fun getBridgeRtc(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+    ): BridgeRtcReply
+
+    @PUT("api/gates/{phone}/bridges/{id}/admin/rtc")
+    suspend fun setBridgeRtc(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+        @Body body: BridgeRtcSetRequest,
+    ): BridgeRtcReply
+
+    @POST("api/gates/{phone}/bridges/{id}/admin/loglevel")
+    suspend fun setBridgeLogLevel(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+        @Body body: BridgeLogLevelRequest,
+    ): BridgeLogLevelReply
+
+    @GET("api/gates/{phone}/bridges/{id}/admin/coredump")
+    suspend fun getBridgeCoredumpSummary(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+        @Query("format") format: String = "json",
+    ): BridgeCoredumpReply
+
+    @Streaming
+    @GET("api/gates/{phone}/bridges/{id}/admin/coredump")
+    suspend fun downloadBridgeCoredump(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+    ): Response<ResponseBody>
+
+    @DELETE("api/gates/{phone}/bridges/{id}/admin/coredump")
+    suspend fun eraseBridgeCoredump(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+    ): BridgeCoredumpEraseReply
+
+    @GET("api/gates/{phone}/bridges/{id}/audit")
+    suspend fun getBridgeAudit(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+        @Query("limit") limit: Int? = null,
+        @Query("before") before: Long? = null,
+    ): BridgeAuditPage
+
+    @Streaming
+    @GET("api/gates/{phone}/bridges/github-ota/app-bin")
+    suspend fun downloadGithubBridgeAppBinary(
+        @Path("phone") phone: String,
+        @Query("variant") variant: String,
+        @Query("version") version: String? = null,
+    ): Response<ResponseBody>
+
+    @Streaming
+    @GET("api/gates/{phone}/bridges/ota/releases/{releaseId}/bin")
+    suspend fun downloadBridgeOtaReleaseBinary(
+        @Path("phone") phone: String,
+        @Path("releaseId") releaseId: String,
+    ): Response<ResponseBody>
+
+    @GET("api/bridge/console-auth/{code}")
+    suspend fun getBridgeConsoleAuth(
+        @Path("code") code: String,
+    ): BridgeConsoleAuthInfo
+
+    @POST("api/bridge/console-auth/{code}/approve")
+    suspend fun approveBridgeConsoleAuth(
+        @Path("code") code: String,
+        @Body body: BridgeConsoleAuthApproveRequest,
+    ): BridgeConsoleAuthApproveReply
 }

@@ -62,16 +62,20 @@ import com.doorking.gate.core.auth.BiometricKeyManager
 import com.doorking.gate.core.auth.BiometricUnlockManager
 import com.doorking.gate.core.auth.ThemeMode
 import com.doorking.gate.core.auth.shouldRequireBiometricUnlock
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.AuthEvent
+import com.doorking.gate.core.network.GateInfoDto
 import com.doorking.gate.core.network.PendingPasskeyApprovalDto
 import com.doorking.gate.core.network.RespondPasskeyApprovalRequest
+import com.doorking.gate.core.network.normalizeConsoleAuthCode
 import com.doorking.gate.core.push.DoorkingFirebaseMessagingService
 import com.doorking.gate.core.push.FirebaseHelper
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.theme.DoorkingTheme
 import com.doorking.gate.core.update.PlayInAppUpdateController
+import com.doorking.gate.feature.admin.bridge.BridgeConsoleApproveDialog
 import com.doorking.gate.navigation.DoorkingNavRoot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -117,6 +121,8 @@ class MainActivity : FragmentActivity() {
                     val isUnlocked by app.biometricUnlocked.collectAsStateWithLifecycle()
                     val scope = rememberCoroutineScope()
                     var pendingApprovals by remember { mutableStateOf<List<PendingPasskeyApprovalDto>>(emptyList()) }
+                    var pendingConsoleApproveCode by remember { mutableStateOf<String?>(null) }
+                    var consoleApproveGates by remember { mutableStateOf<List<GateInfoDto>>(emptyList()) }
                     var approvalToast by remember { mutableStateOf<String?>(null) }
                     var showCrashReportDialog by remember { mutableStateOf(false) }
 
@@ -213,6 +219,24 @@ class MainActivity : FragmentActivity() {
                                     container.passkeyApprovalRequests.resetReplayCache()
                                 }
                             }
+                            launch {
+                                container.consoleApproveLinks.collect { code ->
+                                    container.consoleApproveLinks.resetReplayCache()
+                                    val session = runCatchingNonFatal { container.api.getSession() }.getOrNull()
+                                    if (session == null || !session.loggedIn || session.mustChangePassword || session.isResidentOnly) {
+                                        if (session?.isResidentOnly == true) {
+                                            approvalToast = "Console sign-in approval requires a staff or admin account."
+                                        }
+                                        return@collect
+                                    }
+                                    consoleApproveGates = runCatchingNonFatal {
+                                        container.api.listGates().gates.filter {
+                                            !it.role.equals("resident", ignoreCase = true)
+                                        }
+                                    }.getOrDefault(emptyList())
+                                    pendingConsoleApproveCode = code
+                                }
+                            }
                             var firstTick = true
                             resumeTick.collect {
                                 if (firstTick) {
@@ -222,9 +246,10 @@ class MainActivity : FragmentActivity() {
                                 fetchPendingApprovals()
                             }
                         }
-                    } else if (pendingApprovals.isNotEmpty()) {
+                    } else if (pendingApprovals.isNotEmpty() || pendingConsoleApproveCode != null) {
                         LaunchedEffect(hasSession, locked) {
                             pendingApprovals = emptyList()
+                            pendingConsoleApproveCode = null
                         }
                     }
 
@@ -298,6 +323,16 @@ class MainActivity : FragmentActivity() {
                                         onDismissLocal = {
                                             pendingApprovals = pendingApprovals.filterNot { it.id == activeApproval.id }
                                         },
+                                    )
+                                }
+                                val consoleCode = pendingConsoleApproveCode
+                                if (consoleCode != null && hasSession) {
+                                    BridgeConsoleApproveDialog(
+                                        initialCode = consoleCode,
+                                        api = container.api,
+                                        availableGates = consoleApproveGates,
+                                        onDismiss = { pendingConsoleApproveCode = null },
+                                        onMessage = { approvalToast = it },
                                     )
                                 }
                                 if (showCrashReportDialog) {
@@ -495,6 +530,19 @@ class MainActivity : FragmentActivity() {
             val path = uri.path.orEmpty()
             if (path.isEmpty() || path == "/") {
                 app.container.configureLinks.tryEmit(uri)
+            }
+        } else if (uri.scheme == "doorking" && uri.host == "approve") {
+            val rawCode = uri.getQueryParameter("code")?.takeIf { it.isNotBlank() }
+                ?: uri.path?.trimStart('/')?.takeIf { it.isNotBlank() }
+            if (rawCode == null) {
+                runCatching { intent.data = null }
+                app.container.consoleApproveLinks.tryEmit("")
+            } else {
+                val normalized = normalizeConsoleAuthCode(rawCode)
+                if (normalized != null) {
+                    runCatching { intent.data = null }
+                    app.container.consoleApproveLinks.tryEmit(normalized)
+                }
             }
         }
     }
