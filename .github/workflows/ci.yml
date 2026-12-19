@@ -47,6 +47,20 @@ jobs:
       - name: Run ${{ matrix.task }}
         run: ./gradlew ${{ matrix.task }} --stacktrace
 
+      # Turns each failed test case into an annotation, so the cause shows on the run without opening the raw log.
+      - name: Annotate failing tests
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+          for path in glob.glob('**/build/test-results/**/*.xml', recursive=True):
+              for case in ET.parse(path).getroot().iter('testcase'):
+                  for failure in case.findall('failure') + case.findall('error'):
+                      message = ' '.join((failure.get('message') or '').split())[:500]
+                      print(f"::error title=Unit test failed::{case.get('classname')}.{case.get('name')}: {message}")
+          PY
+
   assemble:
     name: assemble debug (app, wear)
     runs-on: ubuntu-latest
