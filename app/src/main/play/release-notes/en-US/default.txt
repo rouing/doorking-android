@@ -1,5 +1,5 @@
-• Full Serial Bridge admin in the app: status, logs, network & device settings with automatic rollback on failed reconnects.
-• Waveshare & E220 radio settings plus a raw AT console.
-• One-tap GitHub firmware updates, or local updates over Bluetooth or Wi-Fi/LAN.
-• Set up new bridges over Bluetooth with Security 2 and 1-tap Save & Claim.
-• Approve bridge console sign-ins from doorking://approve links after confirming the code.
+• New: support for the DoorKing 1812 (Access Plus) board, chosen when you add a gate.
+• 100-slot directory with 50 device-only slots for cards, transmitters and codes.
+• Control up to 8 relays and edit board settings in the app.
+• Widgets, Quick Settings tiles, Android Auto and Wear OS understand 1812 gates.
+• Direct network connections are tap-to-act: relays refresh when you ask, never in the background.
