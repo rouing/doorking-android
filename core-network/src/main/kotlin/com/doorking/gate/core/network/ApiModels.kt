@@ -172,6 +172,62 @@ data class GateConfigDto(
     val interface1816: String = "N",
 )
 
+object GateSystemFamilies {
+    const val SERIES30 = "series30"
+    const val SERIES1812 = "series1812"
+
+    val SERIES30_ALLOWED_CONN_TYPES: List<String> = listOf(
+        GateConnTypes.DKS_CELLULAR,
+        GateConnTypes.DKS_DATA_IP,
+        GateConnTypes.DKS_VOIP,
+        GateConnTypes.IM_SERVER_MODEM,
+        GateConnTypes.NETWORK_TCP,
+        GateConnTypes.RS232,
+        GateConnTypes.SERIAL_BRIDGE,
+        GateConnTypes.LOCAL_SERIAL,
+    )
+
+    val SERIES1812_ALLOWED_CONN_TYPES: List<String> = listOf(
+        GateConnTypes.DKS_CELLULAR,
+        GateConnTypes.IM_SERVER_MODEM,
+        GateConnTypes.NETWORK_TCP,
+        GateConnTypes.RS232,
+        GateConnTypes.LOCAL_SERIAL,
+    )
+
+    // True when a family string represents a DoorKing 1812 system.
+    fun isSeries1812(family: String?): Boolean = family == SERIES1812
+
+    // Normalize an absent or unknown family string to Series-30 or Series-1812.
+    fun normalize(family: String?): String = if (isSeries1812(family)) SERIES1812 else SERIES30
+
+    // Allowed connection type IDs for the given system family.
+    fun allowedConnTypesFor(family: String?): List<String> =
+        if (isSeries1812(family)) SERIES1812_ALLOWED_CONN_TYPES else SERIES30_ALLOWED_CONN_TYPES
+}
+
+object RelayStateCodes {
+    const val RELEASED = "0"
+    const val HELD_OPEN = "1"
+    // Expansion relay communication error reported on 1812 relays 2..7.
+    const val UNKNOWN = "2"
+    const val UNKNOWN_LABEL = "Unknown (comm error)"
+}
+
+// True when a relay status code indicates an expansion communication error ("2").
+fun isUnknownRelay(code: String?): Boolean = code == RelayStateCodes.UNKNOWN
+
+// True for 1812 direct-TCP gates where background/periodic relay status refreshes are skipped.
+fun isManualRelayRefreshOnly(systemFamily: String?, connType: String?): Boolean =
+    GateSystemFamilies.isSeries1812(systemFamily) && connType == GateConnTypes.NETWORK_TCP
+
+@Serializable
+data class BoardInfoDto(
+    val boardId: Int,
+    val fwRev: Int,
+    val compatSuffix: String = "",
+)
+
 @Serializable
 data class GateInfoDto(
     val phoneNumber: String,
@@ -186,6 +242,8 @@ data class GateInfoDto(
     val logoSlug: String? = null,
     val customDomain: String? = null,
     val connType: String = GateConnTypes.DEFAULT,
+    val systemFamily: String = GateSystemFamilies.SERIES30,
+    val boardInfo: BoardInfoDto? = null,
     val capabilities: GateCapabilities = GateCapabilities(),
 ) {
     /** True when the server can initiate pulls, sends, and scheduled gate transfers. */
@@ -199,6 +257,26 @@ data class GateCapabilities(
     val fullImageSync: Boolean = false,
     val incrementalTransactions: Boolean = false,
     val serverInitiated: Boolean = true,
+    val systemFamily: String = GateSystemFamilies.SERIES30,
+    val maxRelays: Int = 19,
+    val builtInRelays: Int = 3,
+    val maxDirectorySlots: Int = 3000,
+    val imageSizeBytes: Int = 131072,
+    val writesEnabled: Boolean = true,
+    val supportsTracker: Boolean = true,
+    val supportsElevators: Boolean = true,
+    val supportsApb: Boolean = true,
+    val supportsAreaCodes: Boolean = true,
+    val supportsDirDigits: Boolean = true,
+    val supportsHiddenDirectory: Boolean = true,
+    val supportsFlashCodes: Boolean = false,
+    val supportsCallForward: Boolean = false,
+    val supportsDnd: Boolean = false,
+    val supportsBoardEmail: Boolean = false,
+    val supportsDeviceTypes: Boolean = false,
+    val supportsResidentTimeZones: Boolean = false,
+    val entryCodeDigits: Int = 4,
+    val allowedConnTypes: List<String> = GateSystemFamilies.SERIES30_ALLOWED_CONN_TYPES,
 )
 
 data class ConnTypeOption(
@@ -232,11 +310,14 @@ object GateConnTypes {
     const val DEFAULT = DKS_CELLULAR
 
     const val DEFAULT_NET_PORT = 1040
+    const val DEFAULT_NET_PORT_1812 = 1500
     val SERIAL_BAUDS: List<Int> = listOf(9600, 19200)
     const val DEFAULT_SERIAL_BAUD = 19200
 
     const val LIVE_RELAYS_UNAVAILABLE_MESSAGE =
         "Live relay control is not available for IM Server Modem connections."
+    const val RS232_LIVE_RELAYS_UNAVAILABLE_MESSAGE =
+        "Live relay control is not available for RS-232 Direct connections."
     const val LOCAL_SERIAL_LIVE_RELAYS_UNAVAILABLE_MESSAGE =
         "Server-side live relays are not available for Local RS-232 gates. Plug in via Web Serial from a desktop browser to test relays on-site."
     const val LOCAL_SERIAL_SYNC_BANNER =
@@ -249,6 +330,8 @@ object GateConnTypes {
         "Manage this gate's connection from the web app."
     const val FULL_IMAGE_SYNC_NOTE =
         "Full board image sync (131 KB) will be sent to this gate."
+    const val FULL_IMAGE_SYNC_NOTE_1812 =
+        "Full board image sync (6 KB) will be sent to this gate."
 
     private val FULL_IMAGE_CAPABILITIES = GateCapabilities(
         liveRelays = true,
@@ -315,24 +398,44 @@ object GateConnTypes {
     fun supportsServerInitiated(connType: String?, capabilities: GateCapabilities? = null): Boolean =
         (capabilities?.serverInitiated ?: true) && connType != LOCAL_SERIAL
 
-    fun liveRelaysUnavailableMessage(connType: String?): String =
-        if (connType == LOCAL_SERIAL) LOCAL_SERIAL_LIVE_RELAYS_UNAVAILABLE_MESSAGE else LIVE_RELAYS_UNAVAILABLE_MESSAGE
+    fun liveRelaysUnavailableMessage(connType: String?): String = when (connType) {
+        LOCAL_SERIAL -> LOCAL_SERIAL_LIVE_RELAYS_UNAVAILABLE_MESSAGE
+        RS232 -> RS232_LIVE_RELAYS_UNAVAILABLE_MESSAGE
+        else -> LIVE_RELAYS_UNAVAILABLE_MESSAGE
+    }
+
+    // Full board image sync banner text for the given system family (6 KB for 1812, 131 KB for Series-30).
+    fun fullImageSyncNoteFor(systemFamily: String?): String =
+        if (GateSystemFamilies.isSeries1812(systemFamily)) FULL_IMAGE_SYNC_NOTE_1812 else FULL_IMAGE_SYNC_NOTE
 
     /**
-     * Connection types offered in pickers: DKS Cloud types always, a direct type only when this server
-     * enables its transport (or it is the gate's current type), and Local RS-232 only when it is already
-     * the gate's current type (mobile cannot initiate Web Serial).
+     * Connection types offered in pickers: DKS Cloud types always (filtered to those allowed by
+     * [systemFamily]), a direct type only when this server enables its transport (or it is the gate's
+     * current type), and Local RS-232 only when it is already the gate's current type (mobile cannot
+     * initiate Web Serial).
      */
-    fun selectableOptions(transports: TransportsInfo?, current: String? = null): List<ConnTypeOption> =
-        options.filter { option ->
+    fun selectableOptions(
+        transports: TransportsInfo?,
+        current: String? = null,
+        systemFamily: String? = null,
+    ): List<ConnTypeOption> {
+        val allowed = if (GateSystemFamilies.isSeries1812(systemFamily)) {
+            GateSystemFamilies.SERIES1812_ALLOWED_CONN_TYPES
+        } else {
+            null
+        }
+        return options.filter { option ->
+            if (option.id == current) return@filter true
+            if (allowed != null && option.id !in allowed) return@filter false
             when (option.id) {
-                NETWORK_TCP -> transports?.networkEnabled == true || current == NETWORK_TCP
-                RS232 -> transports?.serialEnabled == true || current == RS232
-                SERIAL_BRIDGE -> transports?.bridgeEnabled == true || current == SERIAL_BRIDGE
-                LOCAL_SERIAL -> current == LOCAL_SERIAL
+                NETWORK_TCP -> transports?.networkEnabled == true
+                RS232 -> transports?.serialEnabled == true
+                SERIAL_BRIDGE -> transports?.bridgeEnabled == true
+                LOCAL_SERIAL -> false
                 else -> true
             }
         }
+    }
 
     /**
      * Option for [connType]. A null/blank type falls back to the default; an unknown type keeps its raw
@@ -353,6 +456,99 @@ object GateConnTypes {
     /** Same as above, but an unknown connection type never claims live relay support. */
     fun liveRelaysAvailable(connType: String?, capabilities: GateCapabilities?, status: PortalStatusReply?): Boolean =
         isKnown(connType) && liveRelaysAvailable(capabilities, status)
+}
+
+const val SERIES1812_RELAY_COUNT = 8
+const val SERIES30_MAX_RELAY_COUNT = 19
+const val SERIES1812_RELAY_NAME_MAX_LENGTH = 15
+const val SERIES30_RELAY_NAME_MAX_LENGTH = 24
+
+// Total relay count for the given system family (8 for 1812, 19 for Series-30).
+fun relayCountFor(systemFamily: String?): Int =
+    if (GateSystemFamilies.isSeries1812(systemFamily)) SERIES1812_RELAY_COUNT else SERIES30_MAX_RELAY_COUNT
+
+// Highest valid relay index for the given system family (7 for 1812, 18 for Series-30).
+fun maxRelayIndexFor(systemFamily: String?): Int = relayCountFor(systemFamily) - 1
+
+// Default direct TCP network port for a gate family (1500 for 1812, 1040 for Series-30).
+fun defaultNetPortFor(systemFamily: String?): Int =
+    if (GateSystemFamilies.isSeries1812(systemFamily)) GateConnTypes.DEFAULT_NET_PORT_1812 else GateConnTypes.DEFAULT_NET_PORT
+
+// Maximum editable relay name length for the given system family (15 for 1812, 24 for Series-30).
+fun relayNameMaxLength(systemFamily: String?): Int =
+    if (GateSystemFamilies.isSeries1812(systemFamily)) SERIES1812_RELAY_NAME_MAX_LENGTH else SERIES30_RELAY_NAME_MAX_LENGTH
+
+// Board setting key for an 1812 relay name (relay0Name..relay7Name).
+fun relayNameSettingKey(relay: Int): String = "relay${relay}Name"
+
+// Openable gate relays: 0..7 on 1812 (no tracker suppression), or Series-30 tracker-filtered relays.
+fun openableRelaysFor(prefs: GatePrefsDto?, systemFamily: String? = null): List<Int> {
+    if (GateSystemFamilies.isSeries1812(systemFamily)) return (0 until SERIES1812_RELAY_COUNT).toList()
+    val rawTracker = prefs?.tracker
+    val enabled = rawTracker?.enabled == true
+    val tracker1 = enabled && rawTracker?.tracker1 == true
+    val tracker2 = enabled && rawTracker?.tracker2 == true
+    val relays = mutableListOf(0, 1, 2)
+    if (tracker2) relays.addAll(3..10)
+    if (tracker1) relays.addAll(11..18)
+    return relays.filter { !(it == 2 && tracker2) && !(it == 1 && tracker1) }
+}
+
+// Top-level firmware compatibility warnings for an 1812 board.
+fun boardFirmwareNotices(boardInfo: BoardInfoDto?): List<String> {
+    if (boardInfo == null) return emptyList()
+    val fwRev = boardInfo.fwRev
+    val notices = mutableListOf<String>()
+    if (fwRev <= 5) {
+        notices.add("Firmware revision $fwRev: SMTP port is limited to 25.")
+    }
+    if (fwRev < 12) {
+        notices.add("Firmware revision $fwRev: speaker during dialing must stay on, and 192.168.* cellular email addresses require firmware 12 or newer.")
+    }
+    if (fwRev > 20) {
+        notices.add("Firmware revision $fwRev is above 20. Verify board compatibility before sending changes.")
+    }
+    return notices
+}
+
+// Combined firmware compatibility notice for an 1812 board, or null when none apply.
+fun boardFirmwareNotice(boardInfo: BoardInfoDto?): String? {
+    val notices = boardFirmwareNotices(boardInfo)
+    return if (notices.isEmpty()) null else notices.joinToString(" ")
+}
+
+// Per-setting firmware compatibility notice for an 1812 board, or null when compatible.
+fun settingFirmwareNotice(minFwRev: Int?, maxFwRev: Int?, boardInfo: BoardInfoDto?): String? {
+    if (boardInfo == null) return null
+    if (minFwRev != null && boardInfo.fwRev < minFwRev) {
+        return "Requires firmware $minFwRev or newer (board is on ${boardInfo.fwRev})."
+    }
+    if (maxFwRev != null && boardInfo.fwRev > maxFwRev) {
+        return "For firmware $maxFwRev or older (board is on ${boardInfo.fwRev})."
+    }
+    return null
+}
+
+// Trim and clamp an 1812 relay name to the board's 15-character limit; returns "" when cleared.
+fun normalize1812RelayName(raw: String?): String =
+    (raw ?: "").trim().take(SERIES1812_RELAY_NAME_MAX_LENGTH).trimEnd()
+
+// Build a PUT /settings patch containing only changed relay0Name..relay7Name keys ("" for cleared values).
+fun changedRelayNameSettings(
+    oldNames: Map<String, String>,
+    newNames: Map<String, String>,
+): Map<String, String> {
+    val patch = linkedMapOf<String, String>()
+    for (relay in 0 until SERIES1812_RELAY_COUNT) {
+        val key = relay.toString()
+        if (!newNames.containsKey(key)) continue
+        val prev = normalize1812RelayName(oldNames[key])
+        val next = normalize1812RelayName(newNames[key])
+        if (prev != next) {
+            patch[relayNameSettingKey(relay)] = next
+        }
+    }
+    return patch
 }
 
 @Serializable
@@ -573,6 +769,7 @@ data class AddGateRequest(
     val dksPassword: String? = null,
     val gateConfig: GateConfigDto = GateConfigDto(),
     val connType: String? = null,
+    val systemFamily: String? = null,
     val dksPhone: String? = null,
     val netHost: String? = null,
     val netPort: Int? = null,
@@ -607,6 +804,13 @@ data class ResidentRowDto(
     val portalEnabled: Boolean? = null,
     val portalInvited: Boolean? = null,
     val portalUsername: String? = null,
+    val slotIndex: Int? = null,
+    val dirCodeByte: Int? = null,
+    val deviceOnly: Boolean? = null,
+    val devType: String? = null,
+    val deviceNumber: String? = null,
+    val timeZones: List<Int>? = null,
+    val relayMode: String? = null,
 )
 
 @Serializable
@@ -634,6 +838,7 @@ data class ResidentsReply(
     val pulled: String = "",
     val saved: String = "",
     val grantAccessDigit: String? = null,
+    val systemFamily: String = GateSystemFamilies.SERIES30,
 )
 
 @Serializable
@@ -655,6 +860,7 @@ data class TransactionRowDto(
     val source: String? = null,
     val txKey: String? = null,
     val reported: Boolean? = null,
+    val emailSent: Boolean? = null,
 )
 
 @Serializable
@@ -748,6 +954,8 @@ data class PortalGateDto(
     val bannerDarkUrl: String? = null,
     val logoMode: String = "with_name",
     val connType: String = GateConnTypes.DEFAULT,
+    val systemFamily: String = GateSystemFamilies.SERIES30,
+    val boardInfo: BoardInfoDto? = null,
     val capabilities: GateCapabilities = GateCapabilities(),
 )
 
@@ -1212,6 +1420,8 @@ data class GateLoginDto(
     val dksUser: String = "",
     val dksPasswordSet: Boolean = false,
     val connType: String = GateConnTypes.DEFAULT,
+    val systemFamily: String = GateSystemFamilies.SERIES30,
+    val boardInfo: BoardInfoDto? = null,
     val capabilities: GateCapabilities = GateCapabilities(),
     val dksPhone: String? = null,
     val netHost: String? = null,
@@ -1444,6 +1654,8 @@ data class PortalRelayOptionDto(
 data class PortalGateRelaysDto(
     val phone: String = "",
     val siteName: String = "",
+    val systemFamily: String = GateSystemFamilies.SERIES30,
+    val connType: String = GateConnTypes.DEFAULT,
     val relays: List<PortalRelayOptionDto> = emptyList(),
 )
 
@@ -1555,6 +1767,12 @@ data class HistoryReply(
 )
 
 @Serializable
+data class GateSettingOptionDto(
+    val value: String,
+    val label: String,
+)
+
+@Serializable
 data class GateSettingRowDto(
     val key: String,
     val group: String,
@@ -1567,6 +1785,13 @@ data class GateSettingRowDto(
     val secret: Boolean = false,
     val note: String? = null,
     val maxLength: Int? = null,
+    val kind: String? = null,
+    val min: Int? = null,
+    val max: Int? = null,
+    val options: List<GateSettingOptionDto>? = null,
+    val minFwRev: Int? = null,
+    val maxFwRev: Int? = null,
+    val help: String? = null,
 )
 
 @Serializable
@@ -1574,6 +1799,7 @@ data class SettingsReply(
     val pulled: String = "",
     val saved: String = "",
     val fields: List<GateSettingRowDto> = emptyList(),
+    val boardInfo: BoardInfoDto? = null,
 )
 
 @Serializable

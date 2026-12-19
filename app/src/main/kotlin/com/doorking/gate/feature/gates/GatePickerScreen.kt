@@ -84,6 +84,9 @@ import com.doorking.gate.core.auth.ThemeMode
 import com.doorking.gate.core.network.GateConfigDto
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateInfoDto
+import com.doorking.gate.core.network.GateSystemFamilies
+import com.doorking.gate.core.network.defaultNetPortFor
+import com.doorking.gate.feature.admin.formatBoardSummary
 import com.doorking.gate.core.network.JobDto
 import com.doorking.gate.core.network.SessionResponse
 import com.doorking.gate.core.network.TransportsInfo
@@ -495,9 +498,20 @@ private fun GateRowCard(
                         ) {
                             StatusPill(text = formatUsPhone(gate.phoneNumber), tone = PillTone.Neutral)
                             StatusPill(text = rolePill.first, tone = rolePill.second)
+                            if (GateSystemFamilies.isSeries1812(gate.systemFamily)) {
+                                StatusPill(text = "1812", tone = PillTone.Primary)
+                            }
                             if (gate.connType != GateConnTypes.DEFAULT) {
                                 StatusPill(text = GateConnTypes.labelFor(gate.connType), tone = PillTone.Neutral)
                             }
+                        }
+                        val boardSummary = formatBoardSummary(gate.boardInfo)
+                        if (boardSummary != null) {
+                            Text(
+                                text = boardSummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                     if (opening) {
@@ -596,6 +610,7 @@ private fun AddGateSheetContent(
     var netPort by remember { mutableStateOf(GateConnTypes.DEFAULT_NET_PORT.toString()) }
     var serialDevice by remember { mutableStateOf("") }
     var serialBaud by remember { mutableIntStateOf(GateConnTypes.DEFAULT_SERIAL_BAUD) }
+    var systemFamily by remember { mutableStateOf(GateSystemFamilies.SERIES30) }
     var connType by remember { mutableStateOf(GateConnTypes.DEFAULT) }
     var bridgeDevice by remember { mutableStateOf("") }
     var bridgeClaimCode by remember { mutableStateOf("") }
@@ -606,8 +621,11 @@ private fun AddGateSheetContent(
     var modelNumber by remember { mutableStateOf(defaults.modelNumber.ifBlank { "1833/1835/1837/1838" }) }
     var antiPassBack by remember { mutableStateOf(defaults.antiPassBack.ifBlank { "N" }) }
     var interface1816 by remember { mutableStateOf(defaults.interface1816.ifBlank { "N" }) }
-    val connOptions = remember(transports) { GateConnTypes.selectableOptions(transports) }
+    val connOptions = remember(transports, systemFamily) {
+        GateConnTypes.selectableOptions(transports, systemFamily = systemFamily)
+    }
     val form = AddGateForm(
+        systemFamily = systemFamily,
         connType = connType,
         phoneNumber = phone,
         masterCode = masterCode,
@@ -651,9 +669,35 @@ private fun AddGateSheetContent(
         )
         if (error != null) ErrorBanner(error)
 
+        val series30Label = "Series-30 (1833/1835/1837/1838)"
+        val series1812Label = "DoorKing 1812 (Access Plus)"
+        CompactDropdown(
+            label = "System family",
+            value = if (form.isSeries1812) series1812Label else series30Label,
+            options = listOf(series30Label, series1812Label),
+            onSelect = { selectedLabel ->
+                val nextFamily = if (selectedLabel == series1812Label) {
+                    GateSystemFamilies.SERIES1812
+                } else {
+                    GateSystemFamilies.SERIES30
+                }
+                val updated = form.withSystemFamily(nextFamily, transports)
+                systemFamily = updated.systemFamily
+                connType = updated.connType
+                netPort = updated.netPort
+            },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
         ConnTypeDropdown(
             value = connType,
-            onSelect = { connType = it },
+            onSelect = { nextConn ->
+                if (nextConn == GateConnTypes.NETWORK_TCP && netPort.isBlank()) {
+                    netPort = defaultNetPortFor(systemFamily).toString()
+                }
+                connType = nextConn
+            },
             enabled = !busy,
             options = connOptions,
             modifier = Modifier.fillMaxWidth(),
@@ -763,46 +807,48 @@ private fun AddGateSheetContent(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            CompactDropdown(
-                label = "Memory",
-                value = memorySize,
-                options = MEMORY_SIZE_OPTIONS,
-                onSelect = { memorySize = it },
-                modifier = Modifier.weight(1f),
-            )
-            CompactDropdown(
-                label = "Area codes",
-                value = areaCodes,
-                options = AREA_CODE_OPTIONS,
-                onSelect = { areaCodes = it },
-                modifier = Modifier.weight(1.2f),
-            )
-        }
+        if (!form.isSeries1812) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CompactDropdown(
+                    label = "Memory",
+                    value = memorySize,
+                    options = MEMORY_SIZE_OPTIONS,
+                    onSelect = { memorySize = it },
+                    modifier = Modifier.weight(1f),
+                )
+                CompactDropdown(
+                    label = "Area codes",
+                    value = areaCodes,
+                    options = AREA_CODE_OPTIONS,
+                    onSelect = { areaCodes = it },
+                    modifier = Modifier.weight(1.2f),
+                )
+            }
 
-        CompactDropdown(
-            label = "Model",
-            value = modelNumber,
-            options = MODEL_NUMBER_OPTIONS,
-            onSelect = { modelNumber = it },
-            modifier = Modifier.fillMaxWidth(),
-        )
+            CompactDropdown(
+                label = "Model",
+                value = modelNumber,
+                options = MODEL_NUMBER_OPTIONS,
+                onSelect = { modelNumber = it },
+                modifier = Modifier.fillMaxWidth(),
+            )
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            CompactDropdown(
-                label = "Anti-passback",
-                value = antiPassBack,
-                options = YES_NO_OPTIONS,
-                onSelect = { antiPassBack = it },
-                modifier = Modifier.weight(1f),
-            )
-            CompactDropdown(
-                label = "Interface 1816/1820",
-                value = interface1816,
-                options = YES_NO_OPTIONS,
-                onSelect = { interface1816 = it },
-                modifier = Modifier.weight(1f),
-            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CompactDropdown(
+                    label = "Anti-passback",
+                    value = antiPassBack,
+                    options = YES_NO_OPTIONS,
+                    onSelect = { antiPassBack = it },
+                    modifier = Modifier.weight(1f),
+                )
+                CompactDropdown(
+                    label = "Interface 1816/1820",
+                    value = interface1816,
+                    options = YES_NO_OPTIONS,
+                    onSelect = { interface1816 = it },
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
 
         Row(

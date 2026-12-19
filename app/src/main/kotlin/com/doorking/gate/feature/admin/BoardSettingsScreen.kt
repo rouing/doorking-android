@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -71,11 +72,18 @@ import androidx.compose.ui.unit.dp
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ApiErrorResponse
+import com.doorking.gate.core.network.BoardInfoDto
 import com.doorking.gate.core.network.DeviceRangeDto
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GatePrefsDto
 import com.doorking.gate.core.network.GateSettingRowDto
+import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.GateTrackerDto
+import com.doorking.gate.core.network.SERIES1812_RELAY_COUNT
+import com.doorking.gate.core.network.boardFirmwareNotices
+import com.doorking.gate.core.network.openableRelaysFor
+import com.doorking.gate.core.network.relayNameMaxLength
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
@@ -351,16 +359,6 @@ private fun WeekdayToggleRow(
     }
 }
 
-fun openableRelayIndices(tracker: GateTrackerDto?): List<Int> {
-    val active = tracker?.takeIf { it.enabled }
-    val base = listOf(0, 1, 2).filter { r ->
-        !(r == 2 && active?.tracker2 == true) && !(r == 1 && active?.tracker1 == true)
-    }.toMutableList()
-    if (active?.tracker2 == true) base.addAll(3..10)
-    if (active?.tracker1 == true) base.addAll(11..18)
-    return base
-}
-
 fun relayDisplayName(relayLabels: Map<String, String>, relay: Int): String =
     relayLabels[relay.toString()]?.trim()?.takeIf { it.isNotEmpty() } ?: "Relay $relay"
 
@@ -377,22 +375,51 @@ fun BoardSettingsScreen(
     elevatorsEnabled: Boolean = false,
     serverUrl: String = "",
     okHttpClient: OkHttpClient? = null,
+    systemFamily: String = GateSystemFamilies.SERIES30,
+    capabilities: GateCapabilities = GateCapabilities(),
     onDraftChange: (SettingsDraftActions?) -> Unit,
     onMessage: (String) -> Unit = {},
     onSavedToWorkingCopy: () -> Unit,
     onReloadGate: () -> Unit = onSavedToWorkingCopy,
 ) {
-    val availableRelays = remember(tracker) { openableRelayIndices(tracker) }
-    val allNamedRelays = remember(availableRelays) { (BOARD_RELAYS_BASE + availableRelays).distinct().sorted() }
+    var boardInfo by remember(gatePhone) { mutableStateOf<BoardInfoDto?>(null) }
+    var fields by remember { mutableStateOf<List<GateSettingRowDto>>(emptyList()) }
+    val is1812 = GateSystemFamilies.isSeries1812(systemFamily) ||
+        GateSystemFamilies.isSeries1812(capabilities.systemFamily) ||
+        boardInfo != null
+    val effectiveFamily = if (is1812) GateSystemFamilies.SERIES1812 else GateSystemFamilies.SERIES30
+    val effectiveMaxRelays = if (is1812) {
+        capabilities.maxRelays.coerceAtMost(SERIES1812_RELAY_COUNT)
+    } else {
+        capabilities.maxRelays
+    }
+    val writesEnabled = !is1812 || capabilities.writesEnabled
+    val controlsReadOnly = readOnly
+    val relayMaxLen = relayNameMaxLength(effectiveFamily)
+    val availableRelays = remember(tracker, effectiveFamily, effectiveMaxRelays) {
+        openableRelaysFor(GatePrefsDto(tracker = tracker), effectiveFamily)
+            .filter { it < effectiveMaxRelays }
+    }
+    val allNamedRelays = remember(availableRelays, is1812, effectiveMaxRelays) {
+        if (is1812) (0 until effectiveMaxRelays).toList()
+        else (BOARD_RELAYS_BASE + availableRelays).distinct().sorted()
+    }
     var showElevators by remember(gatePhone, elevatorsEnabled) { mutableStateOf(elevatorsEnabled) }
     val visibleSections = remember(showElevators) {
         BoardSection.entries.filter { showElevators || (it != BoardSection.ElevatorRef && it != BoardSection.RelayElevator) }
     }
     var section by remember(initialSection) { mutableStateOf(initialSection) }
     val activeSection = if (section in visibleSections) section else visibleSections.first()
+    val groups1812 = remember(fields) {
+        val present = fields.map { it.group }.toSet()
+        val ordered = SERIES1812_SETTING_GROUPS.filter { it in present }
+        ordered + present.filter { it !in ordered }
+    }
+    var activeGroup1812 by remember(gatePhone) { mutableStateOf(SERIES1812_SETTING_GROUPS.first()) }
+    val resolvedGroup1812 = if (activeGroup1812 in groups1812) activeGroup1812 else groups1812.firstOrNull().orEmpty()
+    val fwNotices = remember(boardInfo) { boardFirmwareNotices(boardInfo) }
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
-    var fields by remember { mutableStateOf<List<GateSettingRowDto>>(emptyList()) }
     val edits = remember { mutableStateMapOf<String, String>() }
     val relayNameDrafts = remember(gatePhone) { mutableStateMapOf<Int, String>() }
     var savingRelayLabel by remember { mutableStateOf<Int?>(null) }
@@ -441,7 +468,7 @@ fun BoardSettingsScreen(
         if (initial) loading = true else refreshing = true
         error = null
         runCatchingNonFatal {
-            val loadedFields = api.getSettings(gatePhone).fields
+            val reply = api.getSettings(gatePhone)
             val elevFlag = checkElevatorsFeature()
             val loadedPrefs = try {
                 api.getPrefs(gatePhone)
@@ -450,10 +477,11 @@ fun BoardSettingsScreen(
             } catch (_: Exception) {
                 null
             }
-            Triple(loadedFields, elevFlag, loadedPrefs)
+            Triple(reply, elevFlag, loadedPrefs)
         }
-            .onSuccess { (loaded, elevFlag, loadedPrefs) ->
-                fields = loaded
+            .onSuccess { (reply, elevFlag, loadedPrefs) ->
+                fields = reply.fields
+                boardInfo = reply.boardInfo
                 if (elevFlag != null) {
                     showElevators = elevFlag
                 }
@@ -462,7 +490,7 @@ fun BoardSettingsScreen(
                     deviceStates.addAll(nonEmptyDeviceRanges(loadedPrefs.deviceAssociation))
                 }
                 if (!displayModeInitialized) {
-                    displayMode = detectInitialDisplayLayout(loaded)
+                    displayMode = detectInitialDisplayLayout(reply.fields)
                     displayModeInitialized = true
                 }
                 edits.clear()
@@ -480,30 +508,40 @@ fun BoardSettingsScreen(
 
     fun current(f: GateSettingRowDto): String = edits[f.key] ?: f.value
     fun edit(f: GateSettingRowDto, next: String) {
-        if (readOnly || !f.editable) return
-        if (next == f.value) edits.remove(f.key) else edits[f.key] = next
+        if (controlsReadOnly || !f.editable) return
+        if (shouldSubmitSecretEdit(f, next)) edits[f.key] = next else edits.remove(f.key)
     }
 
     val saveDraft: () -> Unit = {
-        if (edits.isNotEmpty()) {
-            val payload = edits.toMap()
-            error = null
-            scope.launch {
-                runCatchingNonFatal {
-                    val res = api.saveSettings(gatePhone, payload)
-                    if (!res.isSuccessful) {
-                        val raw = res.errorBody()?.string().orEmpty()
-                        val msg = runCatching { ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw).error }.getOrNull()
-                        error(msg ?: "Save failed (HTTP ${res.code()})")
+        val payload = stripMaskedSecretEdits(fields, edits.toMap())
+        if (payload.isNotEmpty() && !controlsReadOnly) {
+            val fieldByKey = fields.associateBy { it.key }
+            val firstError = payload.entries.firstNotNullOfOrNull { (key, value) ->
+                val row = fieldByKey[key] ?: return@firstNotNullOfOrNull null
+                val msg = validateSettingValue1812(row, value, effectiveMaxRelays)
+                if (msg != null) "${row.name}: $msg" else null
+            }
+            if (firstError != null) {
+                error = firstError
+            } else {
+                error = null
+                scope.launch {
+                    runCatchingNonFatal {
+                        val res = api.saveSettings(gatePhone, payload)
+                        if (!res.isSuccessful) {
+                            val raw = res.errorBody()?.string().orEmpty()
+                            val msg = runCatching { ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw).error }.getOrNull()
+                            error(msg ?: "Save failed (HTTP ${res.code()})")
+                        }
+                        res.body()
                     }
-                    res.body()
+                        .onSuccess { reply ->
+                            onMessage("Saved to working copy (blocks: ${reply?.changedBlocks?.joinToString(", ").orEmpty().ifBlank { "none" }}).")
+                            onSavedToWorkingCopy()
+                            load()
+                        }
+                        .onFailure { error = it.message ?: "Save failed" }
                 }
-                    .onSuccess { reply ->
-                        onMessage("Saved to working copy (blocks: ${reply?.changedBlocks?.joinToString(", ").orEmpty().ifBlank { "none" }}).")
-                        onSavedToWorkingCopy()
-                        load()
-                    }
-                    .onFailure { error = it.message ?: "Save failed" }
             }
         }
     }
@@ -517,8 +555,8 @@ fun BoardSettingsScreen(
     val unsavedCount by remember { computedStateOf { edits.size } }
     val latestSaveDraft by rememberUpdatedState(saveDraft)
     val latestDiscardDraft by rememberUpdatedState(discardDraft)
-    SideEffect(gatePhone, unsavedCount, readOnly) {
-        if (readOnly) {
+    SideEffect(gatePhone, unsavedCount, controlsReadOnly) {
+        if (controlsReadOnly) {
             onDraftChange(null)
         } else {
             onDraftChange(
@@ -614,6 +652,115 @@ fun BoardSettingsScreen(
 
     if (loading && fields.isEmpty()) {
         FullScreenLoading("Loading gate settings…")
+        return
+    }
+
+    if (is1812) {
+        val groupFields = remember(fields, resolvedGroup1812) {
+            fields.filter { it.group == resolvedGroup1812 }
+        }
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (groups1812.isNotEmpty()) {
+                SecondaryScrollableTabRow(
+                    selectedTabIndex = groups1812.indexOf(resolvedGroup1812).coerceAtLeast(0),
+                    edgePadding = 16.dp,
+                ) {
+                    groups1812.forEach { groupName ->
+                        Tab(
+                            selected = resolvedGroup1812 == groupName,
+                            onClick = { activeGroup1812 = groupName },
+                            text = { Text(groupName, maxLines = 1) },
+                        )
+                    }
+                }
+            }
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = { scope.launch { load(initial = false) } },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    item(key = "header1812", contentType = "header") {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = resolvedGroup1812.ifBlank { "Gate Settings" },
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                            val boardSummary = formatBoardSummary(boardInfo)
+                            if (boardSummary != null) {
+                                Text(
+                                    text = boardSummary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (unsavedCount > 0) {
+                                Text(
+                                    "$unsavedCount unsaved change(s) — tap Gate tab to Save or Discard.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+
+                    if (!writesEnabled) {
+                        item(key = "writes_disabled_1812", contentType = "info") {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = SERIES1812_WRITES_DISABLED_SETTINGS_NOTE,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    items(fwNotices, key = { "fw-$it" }, contentType = { "warning" }) { notice ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = notice,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            )
+                        }
+                    }
+
+                    if (error != null) {
+                        item(key = "err1812", contentType = "error") {
+                            ErrorBanner(error!!, onRetry = { scope.launch { load(initial = false) } })
+                        }
+                    }
+
+                    items(groupFields, key = { it.key }, contentType = { "schema_setting" }) { setting ->
+                        SchemaSettingFieldCard(
+                            setting = setting,
+                            value = current(setting),
+                            dirty = edits.containsKey(setting.key),
+                            readOnly = controlsReadOnly,
+                            boardInfo = boardInfo,
+                            maxRelays = effectiveMaxRelays,
+                            relayLabels = relayLabels,
+                            onValueChange = { next -> edit(setting, next) },
+                        )
+                    }
+                }
+            }
+        }
         return
     }
 
@@ -759,11 +906,11 @@ fun BoardSettingsScreen(
                                 ) {
                                     OutlinedTextField(
                                         value = draftLabel,
-                                        onValueChange = { relayNameDrafts[relay] = it.take(24) },
+                                        onValueChange = { relayNameDrafts[relay] = it.take(relayMaxLen) },
                                         label = { Text("Relay name") },
                                         placeholder = { Text("Relay $relay") },
                                         singleLine = true,
-                                        enabled = !readOnly && savingRelayLabel != relay,
+                                        enabled = !controlsReadOnly && savingRelayLabel != relay,
                                         modifier = Modifier.weight(1f),
                                     )
                                     if (!readOnly) {

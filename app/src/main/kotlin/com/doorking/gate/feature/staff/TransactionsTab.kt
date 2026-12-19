@@ -450,6 +450,12 @@ fun TransactionsTab(
                                     }
                                     StatusPill(text = "Relay · $formatted", tone = PillTone.Primary)
                                 }
+                                if (state.capabilities.supportsApb && row.apb.isNotBlank()) {
+                                    StatusPill(text = "APB · ${row.apb}", tone = PillTone.Neutral)
+                                }
+                                if (row.emailSent == true) {
+                                    StatusPill(text = "Email Sent", tone = PillTone.Primary)
+                                }
                             }
                         }
 

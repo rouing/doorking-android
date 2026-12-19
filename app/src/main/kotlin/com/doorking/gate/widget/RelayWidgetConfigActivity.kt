@@ -57,7 +57,10 @@ import com.doorking.gate.core.auth.ThemeMode
 import com.doorking.gate.core.auth.shouldRequireBiometricUnlock
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.GateConnTypes
+import com.doorking.gate.core.network.GateInfoDto
+import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.PortalGateRelaysDto
+import com.doorking.gate.core.network.relayCountFor
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
@@ -115,6 +118,7 @@ class RelayWidgetConfigActivity : FragmentActivity() {
             var saving by remember { mutableStateOf(false) }
             var error by remember { mutableStateOf<String?>(null) }
             var groups by remember { mutableStateOf<List<PortalGateRelaysDto>>(emptyList()) }
+            var gatesByPhone by remember { mutableStateOf<Map<String, GateInfoDto>>(emptyMap()) }
             var linkedUnits by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
             val scope = rememberCoroutineScope()
 
@@ -165,15 +169,26 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                     error = null
                     runCatching {
                         val me = app.container.api.getMe()
-                        val noLiveRelayPhones = runCatching { app.container.api.listGates().gates }
+                        val gates = runCatching { app.container.api.listGates().gates }
                             .onFailure { if (it is CancellationException) throw it }
                             .getOrDefault(emptyList())
+                        val gateMap = gates.associateBy { it.phoneNumber }
+                        val noLiveRelayPhones = gates
                             .filterNot { it.capabilities.liveRelays }
                             .mapTo(HashSet()) { it.phoneNumber }
-                        me to noLiveRelayPhones
+                        Triple(me, gateMap, noLiveRelayPhones)
                     }
-                        .onSuccess { (me, noLiveRelayPhones) ->
-                            groups = me.portalRelays.filterNot { it.phone in noLiveRelayPhones }
+                        .onSuccess { (me, gateMap, noLiveRelayPhones) ->
+                            gatesByPhone = gateMap
+                            groups = me.portalRelays
+                                .filterNot { it.phone in noLiveRelayPhones }
+                                .mapNotNull { group ->
+                                    val family = gateMap[group.phone]?.systemFamily ?: group.systemFamily
+                                    val validRelays = group.relays
+                                        .filter { isValidRelayForFamily(it.relay, family) }
+                                        .take(relayCountFor(family))
+                                    if (validRelays.isEmpty()) null else group.copy(relays = validRelays)
+                                }
                             linkedUnits = me.linkedUnits.associate { it.gatePhone to it.directoryCode }
                             if (groups.isEmpty()) {
                                 error = if (me.portalRelays.isNotEmpty()) {
@@ -258,6 +273,7 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                                                         scope.launch {
                                                             runCatching {
                                                                 withContext(NonCancellable) {
+                                                                    val gateInfo = gatesByPhone[group.phone]
                                                                     RelaySingleWidget.configureWidget(
                                                                         context = applicationContext,
                                                                         appWidgetId = appWidgetId,
@@ -266,6 +282,8 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                                                                         relay = opt.relay,
                                                                         relayName = label,
                                                                         unitCode = linkedUnits[group.phone],
+                                                                        systemFamily = gateInfo?.systemFamily ?: group.systemFamily,
+                                                                        connType = gateInfo?.connType ?: group.connType,
                                                                     )
                                                                 }
                                                             }.onSuccess {

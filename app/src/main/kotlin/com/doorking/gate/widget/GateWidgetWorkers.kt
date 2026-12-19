@@ -96,6 +96,102 @@ object GateWidgetUpdater {
         WorkManager.getInstance(context.applicationContext).cancelUniqueWork(WORK_COOLDOWN_SYNC)
     }
 
+    private const val COOLDOWN_DEADLINES_PREFS = "doorking_widget_cooldown_deadlines"
+
+    // Remembers the latest cooldown deadline mirrored onto a gate's widgets, so a late local reset never clears a newer buzz's cooldown.
+    fun recordCooldownDeadline(context: Context, gatePhone: String, cooldownUntilMs: Long) {
+        if (gatePhone.isBlank()) return
+        context.applicationContext.getSharedPreferences(COOLDOWN_DEADLINES_PREFS, Context.MODE_PRIVATE)
+            .edit().putLong(gatePhone, cooldownUntilMs.coerceAtLeast(0L)).apply()
+    }
+
+    internal fun recordedCooldownDeadline(context: Context, gatePhone: String): Long =
+        context.applicationContext.getSharedPreferences(COOLDOWN_DEADLINES_PREFS, Context.MODE_PRIVATE)
+            .getLong(gatePhone, 0L)
+
+    // Seconds a local reset must still wait because a newer buzz extended the cooldown; null when the recorded deadline has passed.
+    internal fun localResetWaitSeconds(recordedDeadlineMs: Long, nowMs: Long): Long? {
+        val remainingMs = recordedDeadlineMs - nowMs
+        return if (remainingMs > 0L) remainingMs / 1_000L + 1L else null
+    }
+
+    // Schedules a local-only cooldown reset for tap-to-act gates (no status network fetch); one slot per gate.
+    fun enqueueLocalCooldownReset(
+        context: Context,
+        phone: String,
+        delaySeconds: Long,
+    ) {
+        val req = OneTimeWorkRequestBuilder<ResetQuickWidgetCooldownWorker>()
+            .setInitialDelay(delaySeconds.coerceAtLeast(1L), TimeUnit.SECONDS)
+            .setInputData(workDataOf(DATA_PHONE to phone))
+            .build()
+        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+            "${WORK_COOLDOWN_SYNC}_local_$phone",
+            ExistingWorkPolicy.REPLACE,
+            req,
+        )
+    }
+
+    internal data class CooldownResetState(
+        val canBuzz: Boolean,
+        val statusText: String,
+        val statusTone: String,
+    )
+
+    // Computes local cooldown reset state for tap-to-act widgets when waiting or disabled.
+    internal fun computeTapToActCooldownReset(
+        canBuzz: Boolean,
+        statusText: String,
+        isBusy: Boolean,
+    ): CooldownResetState? {
+        if (isBusy) return null
+        if (canBuzz && !statusText.startsWith("Wait ", ignoreCase = true)) return null
+        return CooldownResetState(
+            canBuzz = true,
+            statusText = "Unknown",
+            statusTone = GateWidgetSnapshot.TONE_NEUTRAL,
+        )
+    }
+
+    // Rewrites matching tap-to-act quick widget cooldown state locally back to Unknown.
+    internal suspend fun resetTapToActQuickWidgetCooldown(
+        context: Context,
+        gatePhone: String,
+    ): Boolean {
+        if (gatePhone.isBlank()) return false
+        val widget = GateQuickWidget()
+        val ids = runCatching {
+            GlanceAppWidgetManager(context).getGlanceIds(GateQuickWidget::class.java)
+        }.onFailure { if (it is CancellationException) throw it }
+            .getOrDefault(emptyList())
+        var updatedAny = false
+        for (glanceId in ids) {
+            runCatching {
+                var updated = false
+                updateAppWidgetState(context, glanceId) { prefs ->
+                    if (prefs[GateQuickWidget.KEY_SIGNED_IN] != true) return@updateAppWidgetState
+                    if (prefs[GateQuickWidget.KEY_GATE_PHONE] != gatePhone) return@updateAppWidgetState
+                    val reset = computeTapToActCooldownReset(
+                        canBuzz = prefs[GateQuickWidget.KEY_CAN_BUZZ] != false,
+                        statusText = prefs[GateQuickWidget.KEY_STATUS_TEXT].orEmpty(),
+                        isBusy = prefs[GateQuickWidget.KEY_BUSY] == true,
+                    ) ?: return@updateAppWidgetState
+                    prefs[GateQuickWidget.KEY_CAN_BUZZ] = reset.canBuzz
+                    prefs[GateQuickWidget.KEY_STATUS_TEXT] = reset.statusText
+                    prefs[GateQuickWidget.KEY_STATUS_TONE] = reset.statusTone
+                    updated = true
+                }
+                if (updated) {
+                    widget.update(context, glanceId)
+                    updatedAny = true
+                }
+            }.onFailure { if (it is CancellationException) throw it }
+        }
+        // The 1x1 widgets for this gate mirror the cooldown too; clear them with the quick widget (still no network call).
+        RelaySingleWidget.syncCooldownForGate(context, gatePhone, 0L)
+        return updatedAny
+    }
+
     fun enqueueSync(
         context: Context,
         policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE,
@@ -197,6 +293,7 @@ object GateWidgetUpdater {
         } else {
             0
         }
+        if (cooldownUntilMs > nowMs) recordCooldownDeadline(context, gatePhone, cooldownUntilMs)
         for (glanceId in ids) {
             runCatching {
                 var updated = false
@@ -250,6 +347,9 @@ object GateWidgetUpdater {
                     prefs[GateQuickWidget.KEY_RELAYS_JSON] = relaysJson
                     prefs[GateQuickWidget.KEY_UNIT_CODE] = snapshot.unitCode.orEmpty()
                     prefs[GateQuickWidget.KEY_BUSY] = snapshot.busy
+                    prefs[GateQuickWidget.KEY_SYSTEM_FAMILY] = snapshot.systemFamily
+                    prefs[GateQuickWidget.KEY_CONN_TYPE] = snapshot.connType
+                    prefs[GateQuickWidget.KEY_TAP_TO_ACT_ONLY] = snapshot.tapToActOnly
                 }
                 // Explicit update required after updateAppWidgetState (per glance-appwidget-updates-and-memory).
                 widget.update(context, glanceId)
@@ -269,6 +369,8 @@ object GateWidgetUpdater {
                     relay = entry.relay,
                     relayName = entry.name,
                     unitCode = snapshot.unitCode,
+                    systemFamily = snapshot.systemFamily,
+                    connType = snapshot.connType,
                 )
             }
             if (tileConfigs.isNotEmpty()) {
@@ -411,6 +513,31 @@ object GateWidgetUpdater {
     internal const val DATA_COOLDOWN_FOLLOWUP = "cooldown_followup"
 }
 
+private data class CachedQuickWidgetMeta(
+    val gatePhone: String? = null,
+    val systemFamily: String? = null,
+    val connType: String? = null,
+)
+
+private suspend fun readCachedQuickWidgetMeta(context: Context): CachedQuickWidgetMeta {
+    val ids = runCatching {
+        GlanceAppWidgetManager(context).getGlanceIds(GateQuickWidget::class.java)
+    }.onFailure { if (it is CancellationException) throw it }
+        .getOrDefault(emptyList())
+    val firstId = ids.firstOrNull() ?: return CachedQuickWidgetMeta()
+    var gatePhone: String? = null
+    var family: String? = null
+    var connType: String? = null
+    runCatching {
+        updateAppWidgetState(context, firstId) { prefs ->
+            gatePhone = prefs[GateQuickWidget.KEY_GATE_PHONE]
+            family = prefs[GateQuickWidget.KEY_SYSTEM_FAMILY]
+            connType = prefs[GateQuickWidget.KEY_CONN_TYPE]
+        }
+    }.onFailure { if (it is CancellationException) throw it }
+    return CachedQuickWidgetMeta(gatePhone = gatePhone, systemFamily = family, connType = connType)
+}
+
 class SyncGateWidgetWorker(
     appContext: Context,
     params: WorkerParameters,
@@ -419,14 +546,23 @@ class SyncGateWidgetWorker(
         val app = applicationContext as? DoorkingApp ?: return Result.failure()
         if (app.startupCrash != null) return Result.failure()
         if (GateWidgetUpdater.shouldDeferSyncForBuzz()) return Result.success()
-        val snapshot = GateWidgetRepository.fetchSnapshot(app.container.sessionStorage, app.container.api)
+        val cachedMeta = readCachedQuickWidgetMeta(applicationContext)
+        val snapshot = GateWidgetRepository.fetchSnapshot(
+            sessionStorage = app.container.sessionStorage,
+            api = app.container.api,
+            knownGatePhone = cachedMeta.gatePhone,
+            knownSystemFamily = cachedMeta.systemFamily,
+            knownConnType = cachedMeta.connType,
+        )
         if (GateWidgetUpdater.shouldDeferSyncForBuzz()) return Result.success()
         GateWidgetUpdater.writeSnapshotToAll(
             applicationContext,
             if (snapshot.busy) snapshot else snapshot.copy(busy = false),
         )
         val isCooldownFollowup = inputData.getBoolean(GateWidgetUpdater.DATA_COOLDOWN_FOLLOWUP, false)
-        if (snapshot.cooldownSeconds > 0) {
+        if (snapshot.tapToActOnly) {
+            GateWidgetUpdater.cancelCooldownSync(applicationContext)
+        } else if (snapshot.cooldownSeconds > 0) {
             GateWidgetUpdater.enqueueSync(
                 applicationContext,
                 policy = if (isCooldownFollowup) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE,
@@ -581,7 +717,25 @@ class BuzzGateWidgetWorker(
                     tickNowMs = nowAfterConfirm,
                 )
                 refreshed = true
-                if (remaining > 0) {
+                var tapToActOnlyForGate = false
+                for (glanceId in finalIds) {
+                    runCatching {
+                        updateAppWidgetState(applicationContext, glanceId) { prefs ->
+                            if (prefs[GateQuickWidget.KEY_GATE_PHONE] == phone &&
+                                prefs[GateQuickWidget.KEY_TAP_TO_ACT_ONLY] == true
+                            ) {
+                                tapToActOnlyForGate = true
+                            }
+                        }
+                    }.onFailure { if (it is CancellationException) throw it }
+                }
+                if (remaining > 0 && tapToActOnlyForGate) {
+                    GateWidgetUpdater.enqueueLocalCooldownReset(
+                        applicationContext,
+                        phone = phone,
+                        delaySeconds = remaining + 1L,
+                    )
+                } else if (remaining > 0) {
                     GateWidgetUpdater.enqueueSync(
                         applicationContext,
                         policy = ExistingWorkPolicy.REPLACE,
@@ -595,10 +749,19 @@ class BuzzGateWidgetWorker(
                 // Legacy server or error path: refresh live cooldown/status from the server.
                 delay(3_000L)
                 GateWidgetUpdater.consumeDeferredSync()
-                val fresh = GateWidgetRepository.fetchSnapshot(app.container.sessionStorage, app.container.api)
+                val cachedMeta = readCachedQuickWidgetMeta(applicationContext)
+                val fresh = GateWidgetRepository.fetchSnapshot(
+                    sessionStorage = app.container.sessionStorage,
+                    api = app.container.api,
+                    knownGatePhone = cachedMeta.gatePhone,
+                    knownSystemFamily = cachedMeta.systemFamily,
+                    knownConnType = cachedMeta.connType,
+                )
                 GateWidgetUpdater.writeSnapshotToAll(applicationContext, fresh)
                 refreshed = true
-                if (fresh.cooldownSeconds > 0) {
+                if (fresh.tapToActOnly) {
+                    GateWidgetUpdater.cancelCooldownSync(applicationContext)
+                } else if (fresh.cooldownSeconds > 0) {
                     GateWidgetUpdater.enqueueSync(
                         applicationContext,
                         policy = ExistingWorkPolicy.REPLACE,
@@ -639,6 +802,28 @@ class BuzzGateWidgetWorker(
 
     private companion object {
         const val CONFIRM_DELAY_MS = 2_500L
+    }
+}
+
+// Local-only worker that clears cooldown on tap-to-act (1812 direct-TCP) quick widgets with no HTTP calls.
+class ResetQuickWidgetCooldownWorker(
+    appContext: Context,
+    params: WorkerParameters,
+) : CoroutineWorker(appContext, params) {
+    override suspend fun doWork(): Result {
+        val phone = inputData.getString(GateWidgetUpdater.DATA_PHONE).orEmpty()
+        if (phone.isBlank()) return Result.failure()
+        // A newer buzz may have extended the cooldown after this reset was scheduled: wait for it instead of clearing.
+        val waitSeconds = GateWidgetUpdater.localResetWaitSeconds(
+            GateWidgetUpdater.recordedCooldownDeadline(applicationContext, phone),
+            System.currentTimeMillis(),
+        )
+        if (waitSeconds != null) {
+            GateWidgetUpdater.enqueueLocalCooldownReset(applicationContext, phone, waitSeconds)
+            return Result.success()
+        }
+        GateWidgetUpdater.resetTapToActQuickWidgetCooldown(applicationContext, phone)
+        return Result.success()
     }
 }
 

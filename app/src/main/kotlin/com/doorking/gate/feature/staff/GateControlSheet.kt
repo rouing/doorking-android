@@ -59,15 +59,21 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.doorking.gate.core.network.GateConnTypes
+import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.JobDto
+import com.doorking.gate.core.network.RelayStateCodes
 import com.doorking.gate.core.network.SendPreviewDto
+import com.doorking.gate.core.network.normalize1812RelayName
+import com.doorking.gate.core.network.isUnknownRelay
+import com.doorking.gate.core.network.openableRelaysFor
+import com.doorking.gate.core.network.relayNameMaxLength
+import com.doorking.gate.feature.admin.SERIES1812_TCP_EMAIL_PAUSE_NOTE
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.theme.LocalDoorkingColors
 import com.doorking.gate.feature.admin.SettingsDraftActions
-import com.doorking.gate.feature.admin.openableRelayIndices
 
 @Composable
 fun GateControlSheetContent(
@@ -221,9 +227,10 @@ fun GateControlSheetContent(
         }
 
         if (!readOnly) {
+            val writesEnabled = state.capabilities.writesEnabled
             Button(
                 onClick = { onPreviewSend() },
-                enabled = serverInitiated && isAdmin && !running && hasEdits && !hasConflicts && !state.sendPreviewBusy,
+                enabled = serverInitiated && writesEnabled && isAdmin && !running && hasEdits && !hasConflicts && !state.sendPreviewBusy,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 if (state.sendPreviewBusy) {
@@ -234,7 +241,13 @@ fun GateControlSheetContent(
                     Text("Send to gate")
                 }
             }
-            if (!isAdmin) {
+            if (!writesEnabled) {
+                Text(
+                    text = WRITES_DISABLED_1812_NOTICE,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else if (!isAdmin) {
                 Text(
                     text = "Ask a gate admin to review and Send to gate.",
                     style = MaterialTheme.typography.bodySmall,
@@ -318,6 +331,8 @@ fun SendPreviewDialog(
     onConfirmSend: () -> Unit,
     onDismiss: () -> Unit,
     fullImageSync: Boolean = false,
+    writesEnabled: Boolean = true,
+    systemFamily: String = GateSystemFamilies.SERIES30,
 ) {
     val bridgeUnsafe = preview.bridgeUnsafeSection?.takeIf { it.isNotBlank() }
     AlertDialog(
@@ -328,6 +343,9 @@ fun SendPreviewDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (!writesEnabled) {
+                    ErrorBanner(WRITES_DISABLED_1812_NOTICE)
+                }
                 if (bridgeUnsafe != null) {
                     ErrorBanner(
                         "This change touches the $bridgeUnsafe section, which cannot be sent safely through the serial bridge. Send is disabled.",
@@ -335,7 +353,7 @@ fun SendPreviewDialog(
                 }
                 if (fullImageSync) {
                     Text(
-                        text = GateConnTypes.FULL_IMAGE_SYNC_NOTE,
+                        text = GateConnTypes.fullImageSyncNoteFor(systemFamily),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -373,7 +391,7 @@ fun SendPreviewDialog(
             }
         },
         confirmButton = {
-            Button(onClick = onConfirmSend, enabled = bridgeUnsafe == null) { Text("Send to gate") }
+            Button(onClick = onConfirmSend, enabled = writesEnabled && bridgeUnsafe == null) { Text("Send to gate") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
@@ -613,8 +631,13 @@ fun LiveRelaysSheetContent(
     var editingName by remember { mutableStateOf("") }
     val semantic = LocalDoorkingColors.current
     val haptic = LocalHapticFeedback.current
-    val shownRelays = remember(state.prefs.tracker) {
-        openableRelayIndices(state.prefs.tracker).ifEmpty { SHOWN_RELAYS }
+    val is1812 = state.isSeries1812
+    val maxRelayNameLen = remember(state.capabilities.systemFamily) {
+        relayNameMaxLength(state.capabilities.systemFamily)
+    }
+    val canRenameRelays = isAdmin && onRenameRelay != null
+    val shownRelays = remember(state.prefs.tracker, state.capabilities.systemFamily) {
+        openableRelaysFor(state.prefs, state.capabilities.systemFamily).ifEmpty { SHOWN_RELAYS }
     }
 
     Column(
@@ -634,6 +657,36 @@ fun LiveRelaysSheetContent(
                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                 Text(if (state.relaysBusy) "Checking…" else "Refresh")
+            }
+        }
+
+        if (state.isManualRelayRefreshOnly) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = SERIES1812_TCP_EMAIL_PAUSE_NOTE,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
+        }
+
+        if (is1812 && !state.capabilities.writesEnabled) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = WRITES_DISABLED_1812_NOTICE,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                )
             }
         }
 
@@ -682,7 +735,7 @@ fun LiveRelaysSheetContent(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(text = label, style = MaterialTheme.typography.titleMedium)
-                            if (isAdmin && onRenameRelay != null && !isEditingThis) {
+                            if (canRenameRelays && !isEditingThis) {
                                 IconButton(
                                     onClick = {
                                         editingRelay = relayNum
@@ -701,14 +754,11 @@ fun LiveRelaysSheetContent(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             StatusPill(
-                                text = when (relay?.code) {
-                                    "1" -> "Held Open"
-                                    "0" -> "Closed"
-                                    else -> "Unknown"
-                                },
+                                text = relayStateLabel(relay?.code),
                                 tone = when (relay?.code) {
-                                    "1" -> PillTone.Warning
-                                    "0" -> PillTone.Success
+                                    RelayStateCodes.HELD_OPEN -> PillTone.Warning
+                                    RelayStateCodes.RELEASED -> PillTone.Success
+                                    RelayStateCodes.UNKNOWN -> PillTone.Error
                                     else -> PillTone.Neutral
                                 },
                             )
@@ -719,7 +769,7 @@ fun LiveRelaysSheetContent(
                     }
                     if (isAdmin) {
                         Button(
-                            enabled = !state.relaysBusy && relay != null,
+                            enabled = !state.relaysBusy && relay != null && !(is1812 && isUnknownRelay(relay.code)),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (isOpen) MaterialTheme.colorScheme.primary else semantic.warning,
                                 contentColor = if (isOpen) MaterialTheme.colorScheme.onPrimary else semantic.onWarning,
@@ -739,7 +789,7 @@ fun LiveRelaysSheetContent(
                         }
                     }
                 }
-                if (isEditingThis && onRenameRelay != null) {
+                if (isEditingThis && canRenameRelays) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -747,7 +797,7 @@ fun LiveRelaysSheetContent(
                     ) {
                         OutlinedTextField(
                             value = editingName,
-                            onValueChange = { editingName = it.take(24) },
+                            onValueChange = { editingName = it.take(maxRelayNameLen) },
                             label = { Text("Relay name") },
                             placeholder = { Text("Relay $relayNum") },
                             singleLine = true,
@@ -756,7 +806,11 @@ fun LiveRelaysSheetContent(
                         TextButton(onClick = { editingRelay = null }) { Text("Cancel") }
                         Button(
                             onClick = {
-                                val next = editingName.trim().ifBlank { "Relay $relayNum" }
+                                val next = if (is1812) {
+                                    normalize1812RelayName(editingName)
+                                } else {
+                                    editingName.trim().ifBlank { "Relay $relayNum" }
+                                }
                                 editingRelay = null
                                 onRenameRelay(relayNum, next)
                             },

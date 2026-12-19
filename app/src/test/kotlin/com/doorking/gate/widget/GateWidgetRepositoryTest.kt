@@ -7,6 +7,8 @@ import androidx.work.ExistingWorkPolicy
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthEventBus
 import com.doorking.gate.core.network.DoorkingAuthInterceptor
+import com.doorking.gate.core.network.GateConnTypes
+import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.StepUpCoordinator
 import com.doorking.gate.fakes.FakeSessionStorage
 import com.doorking.gate.tile.GateRelayTileConfig
@@ -300,6 +302,8 @@ class GateWidgetRepositoryTest {
             relay = 2,
             relayName = "Walk Gate",
             unitCode = "101",
+            systemFamily = GateSystemFamilies.SERIES1812,
+            connType = GateConnTypes.NETWORK_TCP,
             createdAtMs = 1_700_000_000_000L,
         )
         val encoded = ApiClientFactory.json.encodeToString(original)
@@ -604,6 +608,44 @@ class GateWidgetRepositoryTest {
     }
 
     @Test
+    fun localResetWaitsForANewerBuzzAndClearsOnceTheDeadlinePassed() {
+        assertEquals(10L, GateWidgetUpdater.localResetWaitSeconds(recordedDeadlineMs = 20_000L, nowMs = 10_500L))
+        assertEquals(null, GateWidgetUpdater.localResetWaitSeconds(recordedDeadlineMs = 20_000L, nowMs = 20_000L))
+        assertEquals(null, GateWidgetUpdater.localResetWaitSeconds(recordedDeadlineMs = 0L, nowMs = 5L))
+    }
+
+    @Test
+    fun computeTapToActCooldownResetRestoresUnknownAndCanBuzz() {
+        val fromWait = GateWidgetUpdater.computeTapToActCooldownReset(
+            canBuzz = false,
+            statusText = "Wait 15s",
+            isBusy = false,
+        )
+        assertEquals(
+            GateWidgetUpdater.CooldownResetState(
+                canBuzz = true,
+                statusText = "Unknown",
+                statusTone = GateWidgetSnapshot.TONE_NEUTRAL,
+            ),
+            fromWait,
+        )
+
+        val whileBusy = GateWidgetUpdater.computeTapToActCooldownReset(
+            canBuzz = false,
+            statusText = "Wait 15s",
+            isBusy = true,
+        )
+        assertNull(whileBusy)
+
+        val alreadyIdle = GateWidgetUpdater.computeTapToActCooldownReset(
+            canBuzz = true,
+            statusText = "Unknown",
+            isBusy = false,
+        )
+        assertNull(alreadyIdle)
+    }
+
+    @Test
     fun decodeRelaysCachesParsedListAcrossRepeatedExactSizePasses() {
         val raw = """[{"relay":0,"name":"Main Gate"},{"relay":1,"name":"Walk Gate"}]"""
         val first = GateQuickWidget.decodeRelays(raw)
@@ -835,7 +877,12 @@ class GateWidgetRepositoryTest {
         val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"1".repeat(64)}")
         val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
 
-        val snap = GateWidgetRepository.fetchSnapshot(storage, api)
+        val snap = GateWidgetRepository.fetchSnapshot(
+            storage,
+            api,
+            knownGatePhone = "2145550100",
+            knownSystemFamily = "series30",
+        )
         assertTrue("getPortalMe and getPortalStatus must run concurrently", ranConcurrently.get())
         assertEquals(0L, bothInFlight.count)
         assertTrue(snap.signedIn)

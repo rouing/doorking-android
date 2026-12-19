@@ -8,9 +8,14 @@ import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BuzzRequest
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateConnTypes
+import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.PortalStatusReply
 import com.doorking.gate.core.network.ServerNotConfiguredException
 import com.doorking.gate.core.network.TransactionRowDto
+import com.doorking.gate.core.network.isUnknownRelay
+import com.doorking.gate.core.network.isManualRelayRefreshOnly
+import com.doorking.gate.core.network.maxRelayIndexFor
+import com.doorking.gate.core.network.relayCountFor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -44,7 +49,27 @@ data class WearGateSnapshot(
     val relays: List<WearRelayItem> = emptyList(),
     val updatedAtMs: Long = 0L,
     val relaysUnavailableReason: String = "",
+    val systemFamily: String = GateSystemFamilies.SERIES30,
+    val connType: String = GateConnTypes.DEFAULT,
+    val tapToActOnly: Boolean = false,
 )
+
+// Maps relay status code "2" (1812 expansion comm error) or state "2"/"Unknown" to "Unknown" for Wear display.
+fun mapWearRelayStateLabel(state: String?, code: String? = null): String {
+    val rawCode = code?.trim().orEmpty()
+    val rawState = state?.trim().orEmpty()
+    if (isUnknownRelay(rawCode) || isUnknownRelay(rawState)) return "Unknown"
+    if (rawState.equals("Unknown", ignoreCase = true)) return "Unknown"
+    return rawState
+}
+
+// Filters and caps Wear relay entries to the given gate system family's relay bounds (0..7 for 1812).
+fun filterWearRelaysForFamily(
+    relays: List<WearRelayItem>,
+    systemFamily: String?,
+): List<WearRelayItem> = relays
+    .filter { it.relay in 0..maxRelayIndexFor(systemFamily) }
+    .take(relayCountFor(systemFamily))
 
 data class WearActivityItem(
     val eventType: String,
@@ -133,10 +158,7 @@ class WearGateRepository(
         )
     }
 
-    /**
-     * Clears a stale cooldown in the cached snapshot once the timer expires so the widget
-     * transitions back to "Ready" even if the watch is temporarily offline.
-     */
+    // Clears a stale cooldown in the cached snapshot once the timer expires ("Unknown" for tap-to-act gates).
     fun clearCooldownIfMatching(gatePhone: String): Boolean {
         val existing = cache.read()
         if (!existing.linked) return false
@@ -146,7 +168,7 @@ class WearGateRepository(
         }
         cache.write(
             existing.copy(
-                statusText = "Ready",
+                statusText = if (existing.tapToActOnly) "Unknown" else "Ready",
                 cooldownSeconds = 0,
                 updatedAtMs = clockMs(),
             ),
@@ -207,14 +229,9 @@ class WearGateRepository(
 
             val fallbackGateName = selectedGate?.siteName?.ifBlank { gatePhone } ?: gatePhone
 
-            val (portalMe, portalStatus, portalActivity) = coroutineScope {
+            val (portalMe, portalActivity) = coroutineScope {
                 val meDef = async {
                     runCatching { api.getPortalMe(gatePhone) }
-                        .onFailure { if (it is CancellationException) throw it }
-                        .getOrNull()
-                }
-                val statusDef = async {
-                    runCatching { api.getPortalStatus(gatePhone) }
                         .onFailure { if (it is CancellationException) throw it }
                         .getOrNull()
                 }
@@ -223,32 +240,54 @@ class WearGateRepository(
                         .onFailure { if (it is CancellationException) throw it }
                         .getOrNull()
                 }
-                Triple(meDef.await(), statusDef.await(), activityDef.await())
+                meDef.await() to activityDef.await()
             }
 
             if (portalMe != null) {
+                val systemFamily = portalMe.gate.systemFamily
+                val connType = portalMe.gate.connType
+                val tapToActOnly = isManualRelayRefreshOnly(systemFamily, connType)
+                val portalStatus = if (tapToActOnly) {
+                    null
+                } else {
+                    runCatching { api.getPortalStatus(gatePhone) }
+                        .onFailure { if (it is CancellationException) throw it }
+                        .getOrNull()
+                }
                 val gateName = portalMe.gate.siteName.ifBlank { fallbackGateName }
                 val unitCode = portalMe.unit.directoryCode.ifBlank { null }
                 val unitLabel = formatUnitLabel(portalMe.unit.directoryCode, portalMe.unit.name)
                 val buzzUnavailable = !GateConnTypes.liveRelaysAvailable(portalMe.gate.capabilities, portalStatus)
                 val relays = if (portalMe.portal.buzzEnabled && !buzzUnavailable) {
-                    portalMe.portal.buzzRelayLabels.map { label ->
-                        WearRelayItem(
-                            gatePhone = gatePhone,
-                            relay = label.relay,
-                            name = label.name.ifBlank { "Gate ${label.relay + 1}" },
-                            unitCode = unitCode,
-                            isPortal = true,
-                        )
-                    }
+                    filterWearRelaysForFamily(
+                        portalMe.portal.buzzRelayLabels.map { label ->
+                            WearRelayItem(
+                                gatePhone = gatePhone,
+                                relay = label.relay,
+                                name = label.name.ifBlank { "Gate ${label.relay + 1}" },
+                                unitCode = unitCode,
+                                isPortal = true,
+                                stateLabel = if (tapToActOnly) "Unknown" else "",
+                            )
+                        },
+                        systemFamily,
+                    )
                 } else {
                     emptyList()
                 }
 
-                val resolvedStatus = resolvePortalStatus(
-                    requirePasskey = portalMe.portal.requirePasskeyForBuzz,
-                    status = portalStatus,
-                )
+                val resolvedStatus = if (tapToActOnly) {
+                    ResolvedStatus(
+                        statusText = if (portalMe.portal.requirePasskeyForBuzz) "Passkey on phone" else "Unknown",
+                        isBusy = false,
+                        cooldownSeconds = 0,
+                    )
+                } else {
+                    resolvePortalStatus(
+                        requirePasskey = portalMe.portal.requirePasskeyForBuzz,
+                        status = portalStatus,
+                    )
+                }
 
                 val snapshot = WearGateSnapshot(
                     linked = true,
@@ -263,6 +302,9 @@ class WearGateRepository(
                     relays = relays,
                     updatedAtMs = clockMs(),
                     relaysUnavailableReason = if (buzzUnavailable) GateConnTypes.BUZZ_UNAVAILABLE_MESSAGE else "",
+                    systemFamily = systemFamily,
+                    connType = connType,
+                    tapToActOnly = tapToActOnly,
                 )
                 cache.write(snapshot)
                 val activity = portalActivity?.rows.orEmpty().take(MAX_ACTIVITY_ITEMS).map { it.toWearActivity() }
@@ -272,10 +314,13 @@ class WearGateRepository(
             }
 
             // Staff-only fallback when the account has gate access without a resident portal unit.
+            val staffFamily = selectedGate?.systemFamily ?: GateSystemFamilies.SERIES30
+            val staffConnType = selectedGate?.connType ?: GateConnTypes.DEFAULT
+            val staffTapToActOnly = isManualRelayRefreshOnly(staffFamily, staffConnType)
             val liveRelays = selectedGate?.capabilities?.liveRelays != false
             val (relaysReply, dataReply) = coroutineScope {
                 val relaysDef = async {
-                    if (!liveRelays) return@async null
+                    if (!liveRelays || staffTapToActOnly) return@async null
                     runCatching { api.getRelays(gatePhone) }
                         .onFailure { if (it is CancellationException) throw it }
                         .getOrNull()
@@ -296,6 +341,50 @@ class WearGateRepository(
                     statusText = UNAVAILABLE_STATUS,
                     updatedAtMs = clockMs(),
                     relaysUnavailableReason = GateConnTypes.LIVE_RELAYS_UNAVAILABLE_MESSAGE,
+                    systemFamily = staffFamily,
+                    connType = staffConnType,
+                    tapToActOnly = staffTapToActOnly,
+                )
+                cache.write(snapshot)
+                val activity = dataReply?.transactions?.rows.orEmpty()
+                    .take(MAX_ACTIVITY_ITEMS)
+                    .map { it.toWearActivity() }
+                outcome = "ok"
+                perfTrace?.putMetric("items", activity.size.toLong())
+                return WearLoadResult.Loaded(snapshot = snapshot, activity = activity)
+            }
+
+            if (staffTapToActOnly) {
+                val prefs = runCatching { api.getPrefs(gatePhone) }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
+                val relayLabels = prefs?.relayLabels.orEmpty()
+                val relays = (0 until relayCountFor(staffFamily)).map { idx ->
+                    val label = relayLabels[idx.toString()]?.takeIf { it.isNotBlank() } ?: "Relay $idx"
+                    WearRelayItem(
+                        gatePhone = gatePhone,
+                        relay = idx,
+                        name = label,
+                        unitCode = null,
+                        isPortal = false,
+                        stateLabel = "Unknown",
+                    )
+                }
+                val snapshot = WearGateSnapshot(
+                    linked = true,
+                    gatePhone = gatePhone,
+                    gateName = fallbackGateName,
+                    statusText = "Unknown",
+                    isBusy = false,
+                    cooldownSeconds = 0,
+                    requirePasskeyForBuzz = false,
+                    unitLabel = "",
+                    entryCode = "",
+                    relays = relays,
+                    updatedAtMs = clockMs(),
+                    systemFamily = staffFamily,
+                    connType = staffConnType,
+                    tapToActOnly = true,
                 )
                 cache.write(snapshot)
                 val activity = dataReply?.transactions?.rows.orEmpty()
@@ -307,16 +396,19 @@ class WearGateRepository(
             }
 
             if (relaysReply != null) {
-                val relays = relaysReply.relays.map { r ->
-                    WearRelayItem(
-                        gatePhone = gatePhone,
-                        relay = r.relay,
-                        name = r.name.ifBlank { "Relay ${r.relay}" },
-                        unitCode = null,
-                        isPortal = false,
-                        stateLabel = r.state,
-                    )
-                }
+                val relays = filterWearRelaysForFamily(
+                    relaysReply.relays.map { r ->
+                        WearRelayItem(
+                            gatePhone = gatePhone,
+                            relay = r.relay,
+                            name = r.name.ifBlank { "Relay ${r.relay}" },
+                            unitCode = null,
+                            isPortal = false,
+                            stateLabel = mapWearRelayStateLabel(state = r.state, code = r.code),
+                        )
+                    },
+                    staffFamily,
+                )
                 val snapshot = WearGateSnapshot(
                     linked = true,
                     gatePhone = gatePhone,
@@ -329,6 +421,9 @@ class WearGateRepository(
                     entryCode = "",
                     relays = relays,
                     updatedAtMs = clockMs(),
+                    systemFamily = staffFamily,
+                    connType = staffConnType,
+                    tapToActOnly = false,
                 )
                 cache.write(snapshot)
                 val activity = dataReply?.transactions?.rows.orEmpty()
@@ -420,8 +515,7 @@ class WearGateRepository(
             } else {
                 runCatching {
                     val body = buildJsonObject {
-                        put("relay", JsonPrimitive(relay))
-                        put("action", JsonPrimitive("open"))
+                        put(relay.toString(), JsonPrimitive(true))
                     }
                     val res = api.setRelays(gatePhone, body)
                     if (!res.isSuccessful) {

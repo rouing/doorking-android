@@ -12,8 +12,11 @@ import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateConfigDto
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateInfoDto
+import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.JobDto
 import com.doorking.gate.core.network.OpenGateRequest
+import com.doorking.gate.core.network.TransportsInfo
+import com.doorking.gate.core.network.defaultNetPortFor
 import com.doorking.gate.core.network.formatClaimCode
 import com.doorking.gate.core.network.normalizeBridgeDeviceId
 import com.doorking.gate.core.push.FirebaseHelper
@@ -45,6 +48,7 @@ data class GatePickerUiState(
  * the gate phone optional (the server then assigns a gate key).
  */
 data class AddGateForm(
+    val systemFamily: String = GateSystemFamilies.SERIES30,
     val connType: String = GateConnTypes.DEFAULT,
     val phoneNumber: String = "",
     val masterCode: String = "",
@@ -52,7 +56,7 @@ data class AddGateForm(
     val dksPassword: String = "",
     val dksPhone: String = "",
     val netHost: String = "",
-    val netPort: String = GateConnTypes.DEFAULT_NET_PORT.toString(),
+    val netPort: String = defaultNetPortFor(systemFamily).toString(),
     val serialDevice: String = "",
     val serialBaud: Int = GateConnTypes.DEFAULT_SERIAL_BAUD,
     /** `serial_bridge` only: the 16-hex-character device ID printed on the bridge (dashes/spaces allowed). */
@@ -63,13 +67,41 @@ data class AddGateForm(
     val bridgeName: String = "",
     val gateConfig: GateConfigDto = GateConfigDto(),
 ) {
+    val isSeries1812: Boolean get() = GateSystemFamilies.isSeries1812(systemFamily)
+
     val isDirect: Boolean get() = GateConnTypes.isDirect(connType)
 
     val phoneRequired: Boolean get() = !isDirect && dksPhone.isBlank()
 
+    // Switch system family, keeping netPort defaulted and resetting disallowed connection types.
+    fun withSystemFamily(nextFamily: String, transports: TransportsInfo? = null): AddGateForm {
+        val normalized = GateSystemFamilies.normalize(nextFamily)
+        val prevDefaultPort = defaultNetPortFor(systemFamily).toString()
+        val nextDefaultPort = defaultNetPortFor(normalized).toString()
+        val nextPort = if (netPort.isBlank() || netPort.trim() == prevDefaultPort) nextDefaultPort else netPort
+        val allowed = GateSystemFamilies.allowedConnTypesFor(normalized)
+        val nextConn = if (connType in allowed) {
+            connType
+        } else {
+            GateConnTypes.selectableOptions(transports, systemFamily = normalized)
+                .firstOrNull()
+                ?.id
+                ?: allowed.firstOrNull()
+                ?: GateConnTypes.DEFAULT
+        }
+        return copy(
+            systemFamily = normalized,
+            connType = nextConn,
+            netPort = nextPort,
+        )
+    }
+
     fun validationError(): String? {
         val code = masterCode.trim()
+        val allowedConnTypes = GateSystemFamilies.allowedConnTypesFor(systemFamily)
         return when {
+            connType !in allowedConnTypes ->
+                "${GateConnTypes.labelFor(connType)} is not supported for DoorKing 1812 gates."
             code.length != 4 || !code.all(Char::isDigit) -> "Enter the 4-digit master code."
             phoneRequired && phoneNumber.isBlank() -> "Enter the gate phone number."
             connType == GateConnTypes.NETWORK_TCP && netHost.isBlank() -> "Enter the gate's network host or IP address."
@@ -93,6 +125,7 @@ data class AddGateForm(
             masterCode = masterCode.trim(),
             gateConfig = gateConfig,
             connType = connType,
+            systemFamily = if (isSeries1812) GateSystemFamilies.SERIES1812 else null,
         )
         return when (connType) {
             GateConnTypes.NETWORK_TCP -> base.copy(netHost = netHost.trim(), netPort = parsedNetPort())

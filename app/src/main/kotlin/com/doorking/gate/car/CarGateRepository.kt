@@ -3,11 +3,16 @@ package com.doorking.gate.car
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ApiErrorResponse
+import com.doorking.gate.core.network.BoardInfoDto
 import com.doorking.gate.core.network.BuzzRequest
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateConnTypes
+import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.PortalStatusReply
 import com.doorking.gate.core.network.ServerNotConfiguredException
+import com.doorking.gate.core.network.isManualRelayRefreshOnly
+import com.doorking.gate.core.network.relayCountFor
+import com.doorking.gate.widget.isValidRelayForFamily
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -27,6 +32,10 @@ data class CarRelayTile(
     val isBusy: Boolean = false,
     val cooldownSeconds: Int = 0,
     val liveRelaysUnavailable: Boolean = false,
+    val systemFamily: String = GateSystemFamilies.SERIES30,
+    val connType: String = GateConnTypes.DEFAULT,
+    val boardInfo: BoardInfoDto? = null,
+    val tapToActOnly: Boolean = false,
 )
 
 sealed interface CarGateUiState {
@@ -107,21 +116,19 @@ object CarGateRepository {
         val perGateResults = coroutineScope {
             candidatePhones.map { phone ->
                 async {
-                    val (portalMe, status) = coroutineScope {
-                        val meDeferred = async {
-                            runCatching { api.getPortalMe(phone) }
-                                .onFailure { if (it is CancellationException) throw it }
-                                .getOrNull()
-                        }
-                        val statusDeferred = async {
-                            runCatching { api.getPortalStatus(phone) }
-                                .onFailure { if (it is CancellationException) throw it }
-                                .getOrNull()
-                        }
-                        meDeferred.await() to statusDeferred.await()
-                    }
-                    if (portalMe == null) {
-                        return@async null
+                    val portalMe = runCatching { api.getPortalMe(phone) }
+                        .onFailure { if (it is CancellationException) throw it }
+                        .getOrNull()
+                        ?: return@async null
+                    val systemFamily = portalMe.gate.systemFamily
+                    val connType = portalMe.gate.connType
+                    val tapToActOnly = isManualRelayRefreshOnly(systemFamily, connType)
+                    val status = if (tapToActOnly) {
+                        null
+                    } else {
+                        runCatching { api.getPortalStatus(phone) }
+                            .onFailure { if (it is CancellationException) throw it }
+                            .getOrNull()
                     }
                     if (!GateConnTypes.liveRelaysAvailable(portalMe.gate.capabilities, status)) {
                         liveRelaysBlocked.set(true)
@@ -130,9 +137,25 @@ object CarGateRepository {
                     if (!portalMe.portal.buzzEnabled || portalMe.portal.buzzRelayLabels.isEmpty()) {
                         return@async null
                     }
+                    val validLabels = portalMe.portal.buzzRelayLabels
+                        .filter { isValidRelayForFamily(it.relay, systemFamily) }
+                        .take(relayCountFor(systemFamily))
+                    if (validLabels.isEmpty()) {
+                        return@async null
+                    }
                     val gateName = portalMe.gate.siteName.ifBlank { phone }
-                    val resolved = resolveTileStatus(portalMe.portal.requirePasskeyForBuzz, status)
-                    val gateTiles = portalMe.portal.buzzRelayLabels.map { relay ->
+                    val resolved = if (tapToActOnly) {
+                        TileStatus(
+                            statusText = if (portalMe.portal.requirePasskeyForBuzz) "Passkey on phone" else "Unknown",
+                            canBuzz = !portalMe.portal.requirePasskeyForBuzz,
+                            isBusy = false,
+                            cooldownSeconds = 0,
+                            liveRelaysUnavailable = false,
+                        )
+                    } else {
+                        resolveTileStatus(portalMe.portal.requirePasskeyForBuzz, status)
+                    }
+                    val gateTiles = validLabels.map { relay ->
                         CarRelayTile(
                             key = "$phone:${relay.relay}",
                             gatePhone = phone,
@@ -146,6 +169,10 @@ object CarGateRepository {
                             isBusy = resolved.isBusy,
                             cooldownSeconds = resolved.cooldownSeconds,
                             liveRelaysUnavailable = resolved.liveRelaysUnavailable,
+                            systemFamily = systemFamily,
+                            connType = connType,
+                            boardInfo = portalMe.gate.boardInfo,
+                            tapToActOnly = tapToActOnly,
                         )
                     }
                     gateName to gateTiles
@@ -187,13 +214,19 @@ object CarGateRepository {
         api: DoorkingApi,
         current: CarGateUiState.Ready,
     ): CarGateUiState.Ready {
-        val phones = current.relays.map { it.gatePhone }.distinct().filter { it.isNotBlank() }
+        val phones = current.relays
+            .filterNot { it.tapToActOnly }
+            .map { it.gatePhone }
+            .distinct()
+            .filter { it.isNotBlank() }
+        if (phones.isEmpty()) return current
         val statusByPhone: Map<String, PortalStatusReply?> = coroutineScope {
             phones.map { phone ->
                 async { phone to runCatching { api.getPortalStatus(phone) }.getOrNull() }
             }.awaitAll().toMap()
         }
         val updatedRelays = current.relays.map { tile ->
+            if (tile.tapToActOnly) return@map tile
             val status = statusByPhone[tile.gatePhone] ?: return@map tile
             val resolved = resolveTileStatus(tile.requirePasskey, status)
             tile.copy(

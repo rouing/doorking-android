@@ -18,6 +18,7 @@ import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateEventStream
 import com.doorking.gate.core.network.GatePrefsDto
 import com.doorking.gate.core.network.GateStreamEvent
+import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.InstructionsPdfRequest
 import com.doorking.gate.core.network.JobDto
 import com.doorking.gate.core.network.PullRequest
@@ -33,6 +34,9 @@ import com.doorking.gate.core.network.SnapshotRunDto
 import com.doorking.gate.core.network.SnapshotRunRequest
 import com.doorking.gate.core.network.SseHttpException
 import com.doorking.gate.core.network.TransactionRowDto
+import com.doorking.gate.core.network.changedRelayNameSettings
+import com.doorking.gate.core.network.normalize1812RelayName
+import com.doorking.gate.core.network.isManualRelayRefreshOnly
 import com.doorking.gate.core.push.FirebaseHelper
 import com.doorking.gate.core.push.PerfTraceHandle
 import kotlinx.coroutines.CancellationException
@@ -91,6 +95,12 @@ data class StaffGateUiState(
 
     val supportsLiveRelays: Boolean
         get() = capabilities.liveRelays && connType != GateConnTypes.LOCAL_SERIAL
+
+    val isSeries1812: Boolean
+        get() = GateSystemFamilies.isSeries1812(capabilities.systemFamily)
+
+    val isManualRelayRefreshOnly: Boolean
+        get() = isManualRelayRefreshOnly(capabilities.systemFamily, connType)
 }
 
 class StaffGateViewModel(
@@ -365,6 +375,10 @@ class StaffGateViewModel(
             _uiState.value = _uiState.value.copy(error = GateConnTypes.LOCAL_SERIAL_SYNC_BANNER, sendPreview = null)
             return
         }
+        if (!_uiState.value.capabilities.writesEnabled) {
+            _uiState.value = _uiState.value.copy(error = WRITES_DISABLED_1812_NOTICE, sendPreview = null)
+            return
+        }
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(error = null, sendPreview = null)
             runCatchingNonFatal { api.startSend(gatePhone) }
@@ -501,6 +515,46 @@ class StaffGateViewModel(
     }
 
     fun updateRelayLabel(relay: Int, label: String) {
+        val snapshot = _uiState.value
+        if (snapshot.isSeries1812) {
+            val normalized = normalize1812RelayName(label)
+            val patch = changedRelayNameSettings(
+                oldNames = snapshot.prefs.relayLabels,
+                newNames = mapOf(relay.toString() to normalized),
+            )
+            if (patch.isEmpty()) return
+            viewModelScope.launch {
+                _uiState.value = _uiState.value.copy(error = null)
+                runCatchingNonFatal {
+                    val res = api.saveSettings(gatePhone, patch)
+                    if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not rename relay"))
+                    runCatchingNonFatal { api.getPrefs(gatePhone) }.getOrNull()
+                }
+                    .onSuccess { reloadedPrefs ->
+                        val fallbackLabels = if (normalized.isEmpty()) {
+                            _uiState.value.prefs.relayLabels - relay.toString()
+                        } else {
+                            _uiState.value.prefs.relayLabels + (relay.toString() to normalized)
+                        }
+                        val nextPrefs = reloadedPrefs ?: _uiState.value.prefs.copy(relayLabels = fallbackLabels)
+                        val banner = if (normalized.isEmpty()) {
+                            "Relay $relay name cleared."
+                        } else {
+                            "Relay $relay renamed to $normalized."
+                        }
+                        _uiState.value = _uiState.value.copy(
+                            prefs = nextPrefs,
+                            bannerMessage = banner,
+                        )
+                    }
+                    .onFailure { err ->
+                        _uiState.value = _uiState.value.copy(
+                            error = err.message ?: "Could not rename relay",
+                        )
+                    }
+            }
+            return
+        }
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(error = null)
             val normalized = label.trim().take(24).ifBlank { "Relay $relay" }
@@ -647,32 +701,80 @@ class StaffGateViewModel(
         cards: List<String>? = null,
         portalEnabled: Boolean? = null,
         portalEmail: String? = null,
+        deviceOnly: Boolean? = null,
+        devType: String? = null,
+        deviceNumber: String? = null,
+        timeZones: List<Int>? = null,
+        relayMode: String? = null,
         onSaved: () -> Unit,
     ) {
+        val currentState = _uiState.value
+        val is1812 = currentState.isSeries1812
+        val caps = currentState.capabilities
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(editBusy = true, error = null)
+            val effectiveDeviceOnly = deviceOnly ?: (existing?.deviceOnly == true)
             val payload = buildJsonObject {
                 if (existing == null && directoryCode.isNotBlank()) put("directoryCode", JsonPrimitive(directoryCode.trim()))
                 put("name", JsonPrimitive(name.trim()))
-                if (existing == null) put("type", JsonPrimitive(if (isVendor) "Vendor" else "Resident"))
-                if (!isVendor) {
-                    put("areaCode", JsonPrimitive(areaCode.filter(Char::isDigit)))
-                    put("phone", JsonPrimitive(phone.trim()))
-                    if (hidden != null) put("hidden", JsonPrimitive(hidden))
-                    val trimmedEmail = portalEmail?.trim()
-                    if (trimmedEmail != null && (trimmedEmail.isNotEmpty() || !existing?.email.isNullOrBlank())) {
-                        put("email", JsonPrimitive(trimmedEmail))
+                if (is1812) {
+                    if (existing == null) {
+                        put("type", JsonPrimitive(if (effectiveDeviceOnly) "Device" else "Resident"))
                     }
-                    if (portalEnabled != null && (portalEnabled || existing?.portalEnabled == true)) {
-                        put("portalEnabled", JsonPrimitive(portalEnabled && !trimmedEmail.isNullOrEmpty()))
+                    put("deviceOnly", JsonPrimitive(effectiveDeviceOnly))
+                    if (!effectiveDeviceOnly) {
+                        put("phone", JsonPrimitive(phone.trim()))
                     }
-                }
-                put("entryCode", JsonPrimitive(entryCode.filter(Char::isDigit)))
-                if (securityLevel != null) {
-                    put("securityLevel", JsonPrimitive(securityLevel.coerceIn(0, 30)))
-                }
-                if (cards != null) {
-                    put("cards", JsonArray(cards.map { JsonPrimitive(it.trim()) }))
+                    val trimmedDevType = devType?.trim().orEmpty()
+                    val trimmedDevNum = deviceNumber?.trim().orEmpty()
+                    if (trimmedDevType.isNotEmpty() && trimmedDevNum.isNotEmpty()) {
+                        val formatted = formatDeviceNumber1812(trimmedDevType, trimmedDevNum, caps.entryCodeDigits)
+                        put("devType", JsonPrimitive(trimmedDevType))
+                        put("deviceNumber", JsonPrimitive(formatted))
+                        if (trimmedDevType == "access_code") put("entryCode", JsonPrimitive(formatted))
+                        if (trimmedDevType == "card") put("cards", JsonArray(listOf(JsonPrimitive(formatted))))
+                    } else {
+                        put("devType", JsonPrimitive(""))
+                        put("deviceNumber", JsonPrimitive(""))
+                    }
+                    if (timeZones != null) {
+                        put("timeZones", JsonArray(timeZones.map { JsonPrimitive(it) }))
+                    }
+                    if (!relayMode.isNullOrBlank()) {
+                        put("relayMode", JsonPrimitive(relayMode))
+                    }
+                    if (!effectiveDeviceOnly) {
+                        val trimmedEmail = portalEmail?.trim()
+                        if (trimmedEmail != null && (trimmedEmail.isNotEmpty() || !existing?.email.isNullOrBlank())) {
+                            put("email", JsonPrimitive(trimmedEmail))
+                        }
+                        if (portalEnabled != null && (portalEnabled || existing?.portalEnabled == true)) {
+                            put("portalEnabled", JsonPrimitive(portalEnabled && !trimmedEmail.isNullOrEmpty()))
+                        }
+                    }
+                } else {
+                    if (existing == null) put("type", JsonPrimitive(if (isVendor) "Vendor" else "Resident"))
+                    if (!isVendor) {
+                        if (caps.supportsAreaCodes) {
+                            put("areaCode", JsonPrimitive(areaCode.filter(Char::isDigit)))
+                        }
+                        put("phone", JsonPrimitive(phone.trim()))
+                        if (caps.supportsHiddenDirectory && hidden != null) put("hidden", JsonPrimitive(hidden))
+                        val trimmedEmail = portalEmail?.trim()
+                        if (trimmedEmail != null && (trimmedEmail.isNotEmpty() || !existing?.email.isNullOrBlank())) {
+                            put("email", JsonPrimitive(trimmedEmail))
+                        }
+                        if (portalEnabled != null && (portalEnabled || existing?.portalEnabled == true)) {
+                            put("portalEnabled", JsonPrimitive(portalEnabled && !trimmedEmail.isNullOrEmpty()))
+                        }
+                    }
+                    put("entryCode", JsonPrimitive(entryCode.filter(Char::isDigit)))
+                    if (securityLevel != null) {
+                        put("securityLevel", JsonPrimitive(securityLevel.coerceIn(0, 30)))
+                    }
+                    if (cards != null) {
+                        put("cards", JsonArray(cards.map { JsonPrimitive(it.trim()) }))
+                    }
                 }
             }
             runCatchingNonFatal {
@@ -1000,8 +1102,9 @@ class StaffGateViewModel(
         private val TRACE_COOKIE = AtomicInteger(0)
         private val RNG = SecureRandom()
 
-        /** Generates a non-weak, non-colliding 4-digit entry code (mirrors `generateSafeEntryCode` in `src/shared.ts`). */
-        fun generateSafeEntryCode(existingCodes: Collection<String>): String {
+        /** Generates a non-weak, non-colliding entry code (4 digits on Series-30, or `digits` on 1812). */
+        fun generateSafeEntryCode(existingCodes: Collection<String>, digits: Int = 4): String {
+            if (digits != 4) return generateEntryCode1812(existingCodes, digits)
             val taken = existingCodes.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
             repeat(500) {
                 val code = RNG.nextInt(10_000).toString().padStart(4, '0')

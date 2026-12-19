@@ -10,6 +10,8 @@ import com.doorking.gate.core.auth.normalizeServerUrl
 import com.doorking.gate.core.auth.serverOriginOf
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthEventBus
+import com.doorking.gate.core.network.GateConnTypes
+import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.wear.ui.WearGateViewModel
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
@@ -355,6 +357,28 @@ class WearGateRepositoryTest {
         assertTrue(repo.clearCooldownIfMatching("2145550100"))
         assertEquals(0, cache.read().cooldownSeconds)
         assertEquals("Ready", cache.read().statusText)
+    }
+
+    @Test
+    fun clearCooldownIfMatchingRestoresUnknownForTapToActGate() = runTest {
+        val cache = InMemoryWearSnapshotCache()
+        cache.write(
+            WearGateSnapshot(
+                linked = true,
+                gatePhone = "2145550100",
+                gateName = "Oakridge 1812",
+                statusText = "Wait 15s",
+                cooldownSeconds = 15,
+                systemFamily = GateSystemFamilies.SERIES1812,
+                connType = GateConnTypes.NETWORK_TCP,
+                tapToActOnly = true,
+            ),
+        )
+        val (repo, _, _) = newRepo(token = null, cache = cache)
+
+        assertTrue(repo.clearCooldownIfMatching("2145550100"))
+        assertEquals(0, cache.read().cooldownSeconds)
+        assertEquals("Unknown", cache.read().statusText)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

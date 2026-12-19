@@ -249,4 +249,282 @@ class ApiModelsTest {
         assertEquals(true, approveReply.claimed)
         assertEquals(2, approveReply.gatesSent)
     }
+
+    @Test
+    fun gateDtosDefaultToSeries30WhenNewFieldsAbsent() {
+        val gate = json.decodeFromString<GateInfoDto>("""{"phoneNumber":"5550100"}""")
+        assertEquals(GateSystemFamilies.SERIES30, gate.systemFamily)
+        assertNull(gate.boardInfo)
+        assertEquals(19, gate.capabilities.maxRelays)
+        assertEquals(3, gate.capabilities.builtInRelays)
+        assertEquals(3000, gate.capabilities.maxDirectorySlots)
+        assertEquals(131072, gate.capabilities.imageSizeBytes)
+        assertTrue(gate.capabilities.writesEnabled)
+        assertTrue(gate.capabilities.supportsTracker)
+        assertTrue(gate.capabilities.supportsElevators)
+        assertTrue(gate.capabilities.supportsApb)
+        assertTrue(gate.capabilities.supportsAreaCodes)
+        assertTrue(gate.capabilities.supportsDirDigits)
+        assertTrue(gate.capabilities.supportsHiddenDirectory)
+        assertFalse(gate.capabilities.supportsFlashCodes)
+        assertFalse(gate.capabilities.supportsCallForward)
+        assertFalse(gate.capabilities.supportsDnd)
+        assertFalse(gate.capabilities.supportsBoardEmail)
+        assertFalse(gate.capabilities.supportsDeviceTypes)
+        assertFalse(gate.capabilities.supportsResidentTimeZones)
+        assertEquals(4, gate.capabilities.entryCodeDigits)
+        assertEquals(GateSystemFamilies.SERIES30_ALLOWED_CONN_TYPES, gate.capabilities.allowedConnTypes)
+
+        val portalGate = json.decodeFromString<PortalGateDto>("""{"phoneNumber":"5550100"}""")
+        assertEquals(GateSystemFamilies.SERIES30, portalGate.systemFamily)
+        assertNull(portalGate.boardInfo)
+
+        val login = json.decodeFromString<GateLoginDto>("""{"dksUser":"demo"}""")
+        assertEquals(GateSystemFamilies.SERIES30, login.systemFamily)
+        assertNull(login.boardInfo)
+
+        val residents = json.decodeFromString<ResidentsReply>("""{"rows":[{"directoryCode":"001"}]}""")
+        assertEquals(GateSystemFamilies.SERIES30, residents.systemFamily)
+        assertNull(residents.rows.first().slotIndex)
+        assertNull(residents.rows.first().deviceOnly)
+        assertNull(residents.rows.first().devType)
+        assertNull(residents.rows.first().deviceNumber)
+        assertNull(residents.rows.first().timeZones)
+        assertNull(residents.rows.first().relayMode)
+
+        val tx = json.decodeFromString<TransactionRowDto>("""{"ts":1700000000}""")
+        assertNull(tx.emailSent)
+    }
+
+    @Test
+    fun gateDtosDecode1812FieldsAndAddGateOmitsDefaultFamily() {
+        val gate = json.decodeFromString<GateInfoDto>(
+            """
+            {
+              "phoneNumber": "5550199",
+              "connType": "network_tcp",
+              "systemFamily": "series1812",
+              "boardInfo": { "boardId": 1974, "fwRev": 11, "compatSuffix": "A1" },
+              "capabilities": {
+                "liveRelays": true,
+                "fullImageSync": true,
+                "incrementalTransactions": false,
+                "serverInitiated": true,
+                "systemFamily": "series1812",
+                "maxRelays": 8,
+                "builtInRelays": 2,
+                "maxDirectorySlots": 100,
+                "imageSizeBytes": 6144,
+                "writesEnabled": false,
+                "supportsTracker": false,
+                "supportsElevators": false,
+                "supportsApb": false,
+                "supportsAreaCodes": false,
+                "supportsDirDigits": false,
+                "supportsHiddenDirectory": false,
+                "supportsFlashCodes": true,
+                "supportsCallForward": true,
+                "supportsDnd": true,
+                "supportsBoardEmail": true,
+                "supportsDeviceTypes": true,
+                "supportsResidentTimeZones": true,
+                "entryCodeDigits": 5,
+                "allowedConnTypes": ["dks_cellular", "im_server_modem", "network_tcp", "rs232", "local_serial"]
+              }
+            }
+            """.trimIndent(),
+        )
+        assertEquals(GateSystemFamilies.SERIES1812, gate.systemFamily)
+        assertEquals(BoardInfoDto(1974, 11, "A1"), gate.boardInfo)
+        assertEquals(8, gate.capabilities.maxRelays)
+        assertEquals(2, gate.capabilities.builtInRelays)
+        assertEquals(100, gate.capabilities.maxDirectorySlots)
+        assertEquals(6144, gate.capabilities.imageSizeBytes)
+        assertFalse(gate.capabilities.writesEnabled)
+        assertFalse(gate.capabilities.supportsHiddenDirectory)
+        assertTrue(gate.capabilities.supportsFlashCodes)
+        assertTrue(gate.capabilities.supportsDeviceTypes)
+        assertEquals(5, gate.capabilities.entryCodeDigits)
+
+        val residents = json.decodeFromString<ResidentsReply>(
+            """
+            {
+              "systemFamily": "series1812",
+              "rows": [
+                {
+                  "directoryCode": "dev-51",
+                  "slotIndex": 50,
+                  "dirCodeByte": 255,
+                  "deviceOnly": true,
+                  "devType": "access_code",
+                  "deviceNumber": "00042",
+                  "timeZones": [1, 2],
+                  "relayMode": "hold"
+                }
+              ]
+            }
+            """.trimIndent(),
+        )
+        assertEquals(GateSystemFamilies.SERIES1812, residents.systemFamily)
+        val row = residents.rows.single()
+        assertEquals(50, row.slotIndex)
+        assertEquals(255, row.dirCodeByte)
+        assertEquals(true, row.deviceOnly)
+        assertEquals("access_code", row.devType)
+        assertEquals("00042", row.deviceNumber)
+        assertEquals(listOf(1, 2), row.timeZones)
+        assertEquals("hold", row.relayMode)
+
+        val tx = json.decodeFromString<TransactionRowDto>("""{"ts":1700000000,"emailSent":true}""")
+        assertEquals(true, tx.emailSent)
+
+        val defaultReq = json.encodeToString(AddGateRequest(masterCode = "1234"))
+        assertFalse(defaultReq.contains("systemFamily"))
+
+        val req1812 = json.encodeToString(AddGateRequest(masterCode = "1234", systemFamily = GateSystemFamilies.SERIES1812))
+        assertTrue(req1812.contains("\"systemFamily\":\"series1812\""))
+    }
+
+    @Test
+    fun settingsReplyDecodesBoardInfoAndOptionalRowMetadata() {
+        val reply = json.decodeFromString<SettingsReply>(
+            """
+            {
+              "pulled": "2026-12-19T12:00:00Z",
+              "saved": "",
+              "boardInfo": { "boardId": 1971, "fwRev": 15, "compatSuffix": "" },
+              "fields": [
+                {
+                  "key": "relay0Name",
+                  "group": "Relays",
+                  "name": "Relay 0 Name",
+                  "offset": 272,
+                  "size": 15,
+                  "value": "Main Gate",
+                  "gate": "Main Gate",
+                  "editable": true,
+                  "maxLength": 15
+                },
+                {
+                  "key": "callForwardMode",
+                  "group": "Call Forward",
+                  "name": "Mode",
+                  "offset": 1369,
+                  "size": 1,
+                  "value": "1",
+                  "gate": "0",
+                  "editable": true,
+                  "kind": "enum",
+                  "min": 0,
+                  "max": 2,
+                  "options": [
+                    { "value": "0", "label": "Off" },
+                    { "value": "1", "label": "Always" }
+                  ],
+                  "minFwRev": 12,
+                  "maxFwRev": 20,
+                  "help": "Forward incoming calls."
+                }
+              ]
+            }
+            """.trimIndent(),
+        )
+        assertEquals(BoardInfoDto(1971, 15, ""), reply.boardInfo)
+        assertEquals(2, reply.fields.size)
+        assertNull(reply.fields[0].kind)
+        assertNull(reply.fields[0].options)
+        assertEquals("enum", reply.fields[1].kind)
+        assertEquals(0, reply.fields[1].min)
+        assertEquals(2, reply.fields[1].max)
+        assertEquals(listOf(GateSettingOptionDto("0", "Off"), GateSettingOptionDto("1", "Always")), reply.fields[1].options)
+        assertEquals(12, reply.fields[1].minFwRev)
+        assertEquals(20, reply.fields[1].maxFwRev)
+        assertEquals("Forward incoming calls.", reply.fields[1].help)
+    }
+
+    @Test
+    fun selectableOptionsAndMessagesRespectSystemFamily() {
+        val allTransports = TransportsInfo(networkEnabled = true, serialEnabled = true, bridgeEnabled = true)
+        val ids1812 = GateConnTypes.selectableOptions(allTransports, systemFamily = GateSystemFamilies.SERIES1812).map { it.id }
+        assertEquals(
+            listOf(
+                GateConnTypes.DKS_CELLULAR,
+                GateConnTypes.IM_SERVER_MODEM,
+                GateConnTypes.NETWORK_TCP,
+                GateConnTypes.RS232,
+            ),
+            ids1812,
+        )
+
+        val idsWithCurrent = GateConnTypes.selectableOptions(
+            allTransports,
+            current = GateConnTypes.LOCAL_SERIAL,
+            systemFamily = GateSystemFamilies.SERIES1812,
+        ).map { it.id }
+        assertTrue(idsWithCurrent.contains(GateConnTypes.LOCAL_SERIAL))
+
+        assertEquals(
+            GateConnTypes.RS232_LIVE_RELAYS_UNAVAILABLE_MESSAGE,
+            GateConnTypes.liveRelaysUnavailableMessage(GateConnTypes.RS232),
+        )
+        assertEquals(
+            GateConnTypes.LIVE_RELAYS_UNAVAILABLE_MESSAGE,
+            GateConnTypes.liveRelaysUnavailableMessage(GateConnTypes.IM_SERVER_MODEM),
+        )
+        assertEquals(
+            GateConnTypes.FULL_IMAGE_SYNC_NOTE_1812,
+            GateConnTypes.fullImageSyncNoteFor(GateSystemFamilies.SERIES1812),
+        )
+        assertEquals(
+            GateConnTypes.FULL_IMAGE_SYNC_NOTE,
+            GateConnTypes.fullImageSyncNoteFor(GateSystemFamilies.SERIES30),
+        )
+    }
+
+    @Test
+    fun relayAndFirmwareHelpersMatchContract() {
+        val trackerBoth = GatePrefsDto(tracker = GateTrackerDto(enabled = true, tracker1 = true, tracker2 = true))
+        assertEquals((0..7).toList(), openableRelaysFor(trackerBoth, GateSystemFamilies.SERIES1812))
+        assertEquals(listOf(0) + (3..10).toList() + (11..18).toList(), openableRelaysFor(trackerBoth, GateSystemFamilies.SERIES30))
+        assertEquals(listOf(0, 1, 2), openableRelaysFor(null, null))
+
+        assertEquals(8, relayCountFor(GateSystemFamilies.SERIES1812))
+        assertEquals(7, maxRelayIndexFor(GateSystemFamilies.SERIES1812))
+        assertEquals(19, relayCountFor(GateSystemFamilies.SERIES30))
+        assertEquals(18, maxRelayIndexFor(GateSystemFamilies.SERIES30))
+        assertEquals(1500, defaultNetPortFor(GateSystemFamilies.SERIES1812))
+        assertEquals(1040, defaultNetPortFor(GateSystemFamilies.SERIES30))
+        assertEquals(15, relayNameMaxLength(GateSystemFamilies.SERIES1812))
+        assertEquals(24, relayNameMaxLength(GateSystemFamilies.SERIES30))
+        assertTrue(isUnknownRelay(RelayStateCodes.UNKNOWN))
+        assertFalse(isUnknownRelay(RelayStateCodes.RELEASED))
+
+        assertNull(boardFirmwareNotice(null))
+        assertNull(boardFirmwareNotice(BoardInfoDto(1971, 15, "")))
+        val fw5 = boardFirmwareNotice(BoardInfoDto(1971, 5, ""))!!
+        assertTrue(fw5.contains("SMTP port is limited to 25"))
+        assertTrue(fw5.contains("speaker during dialing must stay on"))
+        assertTrue(boardFirmwareNotice(BoardInfoDto(1971, 11, ""))!!.contains("firmware 12 or newer"))
+        assertTrue(boardFirmwareNotice(BoardInfoDto(1974, 21, ""))!!.contains("above 20"))
+        assertEquals(
+            "Requires firmware 12 or newer (board is on 11).",
+            settingFirmwareNotice(minFwRev = 12, maxFwRev = null, boardInfo = BoardInfoDto(1971, 11, "")),
+        )
+
+        val patch = changedRelayNameSettings(
+            oldNames = mapOf("0" to "Main Gate", "1" to "Side Gate", "2" to "Service"),
+            newNames = mapOf(
+                "0" to "  Main Gate  ",
+                "1" to "   ",
+                "2" to "Very Long Relay Name Here",
+            ),
+        )
+        assertEquals(
+            mapOf(
+                "relay1Name" to "",
+                "relay2Name" to "Very Long Relay",
+            ),
+            patch,
+        )
+    }
 }

@@ -269,6 +269,21 @@ fun StaffGateShell(
         if (sessionGate != null) vm.setGateCapabilities(sessionGate.connType, sessionGate.capabilities)
     }
 
+    // Keep 1812 gates off the hidden Vendors tab.
+    LaunchedEffect(state.isSeries1812, tab) {
+        if (state.isSeries1812 && tab == StaffTab.Vendors) {
+            tab = StaffTab.Residents
+            subScreen = null
+        }
+    }
+
+    val openLiveRelays: () -> Unit = {
+        showRelaysSheet = true
+        if (!state.isManualRelayRefreshOnly) {
+            vm.refreshRelays()
+        }
+    }
+
     LifecycleStartEffect(vm) {
         vm.setActive(true)
         onStopOrDispose {
@@ -285,6 +300,8 @@ fun StaffGateShell(
             },
             onDismiss = vm::dismissSendPreview,
             fullImageSync = state.capabilities.fullImageSync,
+            writesEnabled = state.capabilities.writesEnabled,
+            systemFamily = state.capabilities.systemFamily,
         )
     }
 
@@ -377,10 +394,7 @@ fun StaffGateShell(
                     vm.startPull(what)
                     showJobDialog = true
                 },
-                onOpenLiveRelays = {
-                    showRelaysSheet = true
-                    vm.refreshRelays()
-                },
+                onOpenLiveRelays = openLiveRelays,
                 onShowProgress = {
                     showJobDialog = true
                     vm.refreshJob()
@@ -420,11 +434,17 @@ fun StaffGateShell(
                     row.portalEnabled == true && row.portalUsername.equals(session?.user, ignoreCase = true)
                 } == true)
     }
-    val rowsForTab = remember(state.residentsReply?.rows, tab) {
+    val rowsForTab = remember(state.residentsReply?.rows, tab, state.capabilities.systemFamily) {
         if (tab == StaffTab.Residents || tab == StaffTab.Vendors) {
             val isVendor = tab == StaffTab.Vendors
-            state.residentsReply?.rows.orEmpty().filter {
-                isVisibleDirectoryRow(it) && it.type.equals("Vendor", ignoreCase = true) == isVendor
+            val is1812 = state.isSeries1812
+            state.residentsReply?.rows.orEmpty().filter { row ->
+                if (!isVisibleDirectoryRow(row)) return@filter false
+                if (is1812 && !isVendor) {
+                    !row.type.equals("Vendor", ignoreCase = true)
+                } else {
+                    row.type.equals("Vendor", ignoreCase = true) == isVendor
+                }
             }
         } else {
             emptyList()
@@ -557,13 +577,15 @@ fun StaffGateShell(
                     icon = { Icon(if (resSel) Icons.Rounded.People else Icons.Outlined.People, contentDescription = null) },
                     label = { Text("Residents") },
                 )
-                val venSel = subScreen == null && tab == StaffTab.Vendors
-                NavigationBarItem(
-                    selected = venSel,
-                    onClick = { navigateTo(StaffTab.Vendors) },
-                    icon = { Icon(if (venSel) Icons.Rounded.Work else Icons.Outlined.WorkOutline, contentDescription = null) },
-                    label = { Text("Vendors") },
-                )
+                if (!state.isSeries1812) {
+                    val venSel = subScreen == null && tab == StaffTab.Vendors
+                    NavigationBarItem(
+                        selected = venSel,
+                        onClick = { navigateTo(StaffTab.Vendors) },
+                        icon = { Icon(if (venSel) Icons.Rounded.Work else Icons.Outlined.WorkOutline, contentDescription = null) },
+                        label = { Text("Vendors") },
+                    )
+                }
                 val txSel = subScreen == null && tab == StaffTab.Transactions
                 NavigationBarItem(
                     selected = txSel,
@@ -627,6 +649,9 @@ fun StaffGateShell(
                         api = container.api,
                         isAdmin = isAdmin,
                         supportsServerInitiated = state.supportsServerInitiated,
+                        systemFamily = sessionGate?.systemFamily ?: state.capabilities.systemFamily,
+                        connType = sessionGate?.connType ?: state.connType,
+                        capabilities = sessionGate?.capabilities ?: state.capabilities,
                         onMessage = ::showMessage,
                     )
                     is MoreSubScreen.Board -> BoardSettingsScreen(
@@ -639,6 +664,8 @@ fun StaffGateShell(
                         prefs = state.prefs,
                         serverUrl = vm.serverUrl(),
                         okHttpClient = container.okHttpClient,
+                        systemFamily = sessionGate?.systemFamily ?: state.capabilities.systemFamily,
+                        capabilities = sessionGate?.capabilities ?: state.capabilities,
                         onDraftChange = { draftActions = it },
                         onMessage = ::showMessage,
                         onSavedToWorkingCopy = { vm.loadAll(initial = false) },
@@ -741,6 +768,11 @@ fun StaffGateShell(
                             cards = input.cards,
                             portalEnabled = input.portalEnabled,
                             portalEmail = input.portalEmail,
+                            deviceOnly = input.deviceOnly,
+                            devType = input.devType,
+                            deviceNumber = input.deviceNumber,
+                            timeZones = input.timeZones,
+                            relayMode = input.relayMode,
                             onSaved = onDone,
                         )
                     },
@@ -775,10 +807,7 @@ fun StaffGateShell(
                         session = session,
                         liveRelaysAvailable = state.capabilities.liveRelays,
                         onNavigate = { target -> navigateTo(StaffTab.More, target) },
-                        onOpenLiveRelays = {
-                            showRelaysSheet = true
-                            vm.refreshRelays()
-                        },
+                        onOpenLiveRelays = openLiveRelays,
                         onSwitchGate = onSwitchGate,
                         onOpenResidentPortal = if (hasOwnPortalUnit) onOpenResidentPortal else null,
                     )

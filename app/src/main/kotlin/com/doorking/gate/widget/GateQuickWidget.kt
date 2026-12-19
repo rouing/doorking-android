@@ -55,6 +55,8 @@ import androidx.glance.text.TextStyle
 import com.doorking.gate.MainActivity
 import com.doorking.gate.R
 import com.doorking.gate.core.network.ApiClientFactory
+import com.doorking.gate.core.network.GateConnTypes
+import com.doorking.gate.core.network.GateSystemFamilies
 
 /**
  * Material 3 Jetpack Glance home-screen widget for 1-tap "Buzz Me In" and live gate status.
@@ -120,6 +122,9 @@ class GateQuickWidget : GlanceAppWidget() {
         val KEY_RELAYS_JSON = stringPreferencesKey("relays_json")
         val KEY_UNIT_CODE = stringPreferencesKey("unit_code")
         val KEY_BUSY = booleanPreferencesKey("busy")
+        val KEY_SYSTEM_FAMILY = stringPreferencesKey("system_family")
+        val KEY_CONN_TYPE = stringPreferencesKey("conn_type")
+        val KEY_TAP_TO_ACT_ONLY = booleanPreferencesKey("tap_to_act_only")
 
         @Volatile
         private var cachedRelays: Pair<String, List<WidgetRelayEntry>>? = null
@@ -169,6 +174,9 @@ class GateQuickWidget : GlanceAppWidget() {
                 relays = decodedRelays,
                 unitCode = prefs[KEY_UNIT_CODE]?.ifBlank { null },
                 busy = prefs[KEY_BUSY] ?: false,
+                systemFamily = prefs[KEY_SYSTEM_FAMILY] ?: GateSystemFamilies.SERIES30,
+                connType = prefs[KEY_CONN_TYPE] ?: GateConnTypes.DEFAULT,
+                tapToActOnly = prefs[KEY_TAP_TO_ACT_ONLY] ?: false,
             )
         }
     }

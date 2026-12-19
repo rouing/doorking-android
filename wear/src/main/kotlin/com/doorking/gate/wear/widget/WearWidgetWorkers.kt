@@ -11,6 +11,7 @@ import androidx.work.workDataOf
 import com.doorking.gate.wear.WearBuzzResult
 import com.doorking.gate.wear.WearDoorkingApp
 import com.doorking.gate.wear.WearFirebaseHelper
+import com.doorking.gate.core.network.isManualRelayRefreshOnly
 import com.doorking.gate.wear.WearLoadResult
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -139,6 +140,16 @@ class WearWidgetCooldownResetWorker(
         val app = applicationContext as? WearDoorkingApp ?: return Result.failure()
         val gatePhone = inputData.getString(WearWidgetUpdater.DATA_GATE_PHONE).orEmpty()
 
+        val cached = app.repository.readCachedSnapshot()
+        if (cached.tapToActOnly || isManualRelayRefreshOnly(cached.systemFamily, cached.connType)) {
+            withContext(Dispatchers.IO) {
+                app.repository.clearCooldownIfMatching(gatePhone)
+            }
+            runCatching {
+                DoorkingWearWidget().triggerUpdateAll(applicationContext)
+            }
+            return Result.success()
+        }
         return try {
             val loaded = withContext(Dispatchers.IO) {
                 val res = runCatching { app.repository.loadGateData() }
@@ -152,7 +163,10 @@ class WearWidgetCooldownResetWorker(
             runCatching {
                 DoorkingWearWidget().triggerUpdateAll(applicationContext)
             }
-            if (loaded is WearLoadResult.Loaded && loaded.snapshot.cooldownSeconds > 0) {
+            if (loaded is WearLoadResult.Loaded &&
+                !loaded.snapshot.tapToActOnly &&
+                loaded.snapshot.cooldownSeconds > 0
+            ) {
                 WearWidgetUpdater.enqueueCooldownReset(
                     context = applicationContext,
                     gatePhone = loaded.snapshot.gatePhone,

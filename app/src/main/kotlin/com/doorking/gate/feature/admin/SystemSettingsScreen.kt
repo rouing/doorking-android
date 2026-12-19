@@ -111,6 +111,10 @@ import com.doorking.gate.core.network.GateEmailTestReply
 import com.doorking.gate.core.network.GateLoginDto
 import com.doorking.gate.core.network.GateLoginUpdateRequest
 import com.doorking.gate.core.network.GatePrefsDto
+import com.doorking.gate.core.network.GateSystemFamilies
+import com.doorking.gate.core.network.defaultNetPortFor
+import com.doorking.gate.core.network.boardFirmwareNotices
+import com.doorking.gate.core.network.openableRelaysFor
 import com.doorking.gate.core.network.GateSmtpWriteRequest
 import com.doorking.gate.core.network.GateSsoApplyAllRequest
 import com.doorking.gate.core.network.GateSsoListReply
@@ -880,9 +884,13 @@ fun SystemSettingsScreen(
 
     var hasLoadedOnce by remember(gatePhone) { mutableStateOf(false) }
 
+    val effectiveFamily = login?.systemFamily ?: GateSystemFamilies.SERIES30
+    val effectiveCaps = login?.capabilities ?: GateCapabilities()
     val pendingRequests = remember(requests) { requests.filter { it.status == "pending" } }
     val openReports = remember(reports) { reports.filter { it.status == "open" } }
-    val gateRelays = remember(prefs.tracker) { openableRelayIndices(prefs.tracker) }
+    val gateRelays = remember(prefs, effectiveFamily, effectiveCaps.maxRelays) {
+        openableRelaysFor(prefs, effectiveFamily).filter { it < effectiveCaps.maxRelays }
+    }
 
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -1630,20 +1638,22 @@ fun SystemSettingsScreen(
                                     onCheckedChange = { savePortalPatch(nextAutoSendReroll = it) },
                                 )
                             }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "Auto-send on directory visibility change",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Switch(
-                                    checked = autoSendVisibility,
-                                    onCheckedChange = { savePortalPatch(nextAutoSendVisibility = it) },
-                                )
+                            if (effectiveCaps.supportsHiddenDirectory) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "Auto-send on directory visibility change",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Switch(
+                                        checked = autoSendVisibility,
+                                        onCheckedChange = { savePortalPatch(nextAutoSendVisibility = it) },
+                                    )
+                                }
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -2049,7 +2059,7 @@ internal data class GateConnectionForm(
             dksPasswordSaved = login?.dksPasswordSet == true,
             dksPhone = login?.dksPhone.orEmpty(),
             netHost = login?.netHost.orEmpty(),
-            netPort = (login?.netPort ?: GateConnTypes.DEFAULT_NET_PORT).toString(),
+            netPort = (login?.netPort ?: defaultNetPortFor(login?.systemFamily)).toString(),
             serialDevice = login?.serialDevice.orEmpty(),
             serialBaud = login?.serialBaud ?: GateConnTypes.DEFAULT_SERIAL_BAUD,
             serialBaudSaved = login?.serialBaud,
@@ -2116,10 +2126,46 @@ private fun GateLoginSectionContent(
     var busy by remember(gatePhone) { mutableStateOf(false) }
     var checking by remember(gatePhone) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val connOptions = remember(transports, login?.connType) {
-        GateConnTypes.selectableOptions(transports, current = login?.connType)
+    val effectiveFamily = login?.systemFamily ?: GateSystemFamilies.SERIES30
+    val is1812 = GateSystemFamilies.isSeries1812(effectiveFamily)
+    val boardSummary = formatBoardSummary(login?.boardInfo)
+    val fwNotices = remember(login?.boardInfo) { boardFirmwareNotices(login?.boardInfo) }
+    val connOptions = remember(transports, login?.connType, effectiveFamily) {
+        GateConnTypes.selectableOptions(transports, current = login?.connType, systemFamily = effectiveFamily)
     }
     val savedLabel = if (form.isDirect || form.isClient) "Gate connection updated." else "Gate login updated."
+
+    if (login != null) {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = if (is1812) "System family: DoorKing 1812" else "System family: Series-30",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                if (boardSummary != null) {
+                    Text(
+                        text = boardSummary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                fwNotices.forEach { notice ->
+                    Text(
+                        text = notice,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                    )
+                }
+            }
+        }
+    }
 
     // UD-B10: a connection type this app does not know is shown read-only so it is never overwritten.
     if (login != null && !GateConnTypes.isKnown(login.connType)) {

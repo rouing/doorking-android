@@ -59,6 +59,9 @@ import com.doorking.gate.DoorkingApp
 import com.doorking.gate.MainActivity
 import com.doorking.gate.R
 import com.doorking.gate.core.network.ApiClientFactory
+import com.doorking.gate.core.network.GateConnTypes
+import com.doorking.gate.core.network.GateSystemFamilies
+import com.doorking.gate.core.network.isManualRelayRefreshOnly
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -168,6 +171,9 @@ class RelaySingleWidget : GlanceAppWidget() {
         val KEY_OPENED = booleanPreferencesKey("single_opened")
         val KEY_COOLDOWN_UNTIL_MS = longPreferencesKey("single_cooldown_until_ms")
         val KEY_COOLDOWN_TICK_MS = longPreferencesKey("single_cooldown_tick_ms")
+        val KEY_SYSTEM_FAMILY = stringPreferencesKey("single_system_family")
+        val KEY_CONN_TYPE = stringPreferencesKey("single_conn_type")
+        val KEY_TAP_TO_ACT_ONLY = booleanPreferencesKey("single_tap_to_act_only")
         internal const val STALE_BUSY_MS = 60_000L
 
         internal fun isEffectivelyBusy(busy: Boolean, busySinceMs: Long, nowMs: Long): Boolean =
@@ -181,7 +187,10 @@ class RelaySingleWidget : GlanceAppWidget() {
             relay: Int,
             relayName: String,
             unitCode: String?,
+            systemFamily: String = GateSystemFamilies.SERIES30,
+            connType: String = GateConnTypes.DEFAULT,
         ) {
+            val tapToActOnly = isManualRelayRefreshOnly(systemFamily, connType)
             val manager = GlanceAppWidgetManager(context)
             val glanceId = manager.getGlanceIdBy(appWidgetId)
             updateAppWidgetState(context, glanceId) { prefs ->
@@ -197,6 +206,9 @@ class RelaySingleWidget : GlanceAppWidget() {
                 prefs[KEY_IS_ERROR] = false
                 prefs[KEY_COOLDOWN_UNTIL_MS] = 0L
                 prefs[KEY_COOLDOWN_TICK_MS] = 0L
+                prefs[KEY_SYSTEM_FAMILY] = systemFamily
+                prefs[KEY_CONN_TYPE] = connType
+                prefs[KEY_TAP_TO_ACT_ONLY] = tapToActOnly
             }
             RelaySingleWidget().update(context, glanceId)
         }
@@ -210,6 +222,7 @@ class RelaySingleWidget : GlanceAppWidget() {
             excludeAppWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID,
         ) {
             if (gatePhone.isBlank()) return
+            if (cooldownUntilMs > tickNowMs) GateWidgetUpdater.recordCooldownDeadline(context, gatePhone, cooldownUntilMs)
             val widget = RelaySingleWidget()
             val manager = GlanceAppWidgetManager(context)
             val ids = runCatching {
@@ -299,6 +312,9 @@ class RelaySingleWidget : GlanceAppWidget() {
                         prefs.remove(KEY_RELAY)
                         prefs.remove(KEY_RELAY_NAME)
                         prefs.remove(KEY_UNIT_CODE)
+                        prefs.remove(KEY_SYSTEM_FAMILY)
+                        prefs.remove(KEY_CONN_TYPE)
+                        prefs.remove(KEY_TAP_TO_ACT_ONLY)
                         prefs[KEY_BUSY] = false
                         prefs[KEY_BUSY_SINCE_MS] = 0L
                         prefs[KEY_OPENED] = false
@@ -568,12 +584,24 @@ class BuzzSingleRelayWorker(
         var activeCooldownUntilMs = 0L
         var signedOut = false
 
+        var tapToActOnly = false
         try {
             if (app.container.sessionStorage.awaitLoaded().sessionToken.isNullOrBlank()) {
                 signedOut = true
                 RelaySingleWidget.clearAll(applicationContext)
                 return Result.failure()
             }
+
+            runCatching {
+                val glanceId = manager.getGlanceIdBy(appWidgetId)
+                updateAppWidgetState(applicationContext, glanceId) { prefs ->
+                    tapToActOnly = prefs[RelaySingleWidget.KEY_TAP_TO_ACT_ONLY] == true ||
+                        isManualRelayRefreshOnly(
+                            prefs[RelaySingleWidget.KEY_SYSTEM_FAMILY],
+                            prefs[RelaySingleWidget.KEY_CONN_TYPE],
+                        )
+                }
+            }.onFailure { if (it is CancellationException) throw it }
 
             val outcome = GateWidgetRepository.buzz(
                 api = app.container.api,
@@ -619,12 +647,18 @@ class BuzzSingleRelayWorker(
                     )
 
                     if (cooldownSeconds > 0) {
-                        GateWidgetUpdater.enqueueSync(
-                            applicationContext,
-                            policy = ExistingWorkPolicy.REPLACE,
-                            delaySeconds = (cooldownSeconds + 1).coerceAtLeast(2).toLong(),
-                            uniqueName = GateWidgetUpdater.WORK_COOLDOWN_SYNC,
-                        )
+                        val resetDelaySeconds = (cooldownSeconds + 1).coerceAtLeast(2).toLong()
+                        if (tapToActOnly) {
+                            // Local-only reset: a direct-TCP gate must not be polled for status.
+                            GateWidgetUpdater.enqueueLocalCooldownReset(applicationContext, phone = phone, delaySeconds = resetDelaySeconds)
+                        } else {
+                            GateWidgetUpdater.enqueueSync(
+                                applicationContext,
+                                policy = ExistingWorkPolicy.REPLACE,
+                                delaySeconds = resetDelaySeconds,
+                                uniqueName = GateWidgetUpdater.WORK_COOLDOWN_SYNC,
+                            )
+                        }
                     }
 
                     delay(OPENED_CONFIRM_MS)
@@ -697,7 +731,7 @@ class BuzzSingleRelayWorker(
                         }
                         widget.update(applicationContext, postBuzzId)
                     }.onFailure { if (it is CancellationException) throw it }
-                    if (outcome.outcomeCode == "busy") {
+                    if (outcome.outcomeCode == "busy" && !tapToActOnly) {
                         GateWidgetUpdater.enqueueSync(applicationContext, ExistingWorkPolicy.KEEP)
                     }
                     delay(ERROR_DISPLAY_MS)
@@ -805,6 +839,8 @@ internal data class PendingPinConfig(
     val relay: Int,
     val relayName: String,
     val unitCode: String? = null,
+    val systemFamily: String = GateSystemFamilies.SERIES30,
+    val connType: String = GateConnTypes.DEFAULT,
     val createdAtMs: Long = System.currentTimeMillis(),
 )
 
@@ -823,6 +859,8 @@ object RelayWidgetPinHelper {
         relay: Int,
         relayName: String,
         unitCode: String?,
+        systemFamily: String = GateSystemFamilies.SERIES30,
+        connType: String = GateConnTypes.DEFAULT,
     ): Boolean {
         val token = UUID.randomUUID().toString()
         val config = PendingPinConfig(
@@ -831,6 +869,8 @@ object RelayWidgetPinHelper {
             relay = relay,
             relayName = relayName,
             unitCode = unitCode?.ifBlank { null },
+            systemFamily = systemFamily,
+            connType = connType,
         )
         val manager = withContext(Dispatchers.IO) {
             val mgr = runCatching { AppWidgetManager.getInstance(context) }
@@ -964,6 +1004,8 @@ class RelayWidgetPinCallbackReceiver : BroadcastReceiver() {
                             relay = config.relay,
                             relayName = config.relayName.ifBlank { "Relay ${config.relay}" },
                             unitCode = config.unitCode?.ifBlank { null },
+                            systemFamily = config.systemFamily,
+                            connType = config.connType,
                         )
                     }
                 }.onFailure { if (it is CancellationException) throw it }

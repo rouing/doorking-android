@@ -48,6 +48,7 @@ import androidx.wear.compose.material3.confirmationDialogCurvedText
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
 import com.doorking.gate.wear.WearRelayItem
+import com.doorking.gate.wear.mapWearRelayStateLabel
 import kotlinx.coroutines.flow.StateFlow
 
 @Composable
@@ -372,12 +373,13 @@ private fun WearRelayBuzzButton(
     val cooldownState by cooldownStateFlow.collectAsStateWithLifecycle()
     val isBuzzing = buzzingRelay == relayItem.relay
     val canBuzzNow = !isBusy && !requirePasskeyForBuzz && cooldownState.cooldownSeconds <= 0
+    val mappedState = mapWearRelayStateLabel(relayItem.stateLabel)
     val secondary = when {
         isBuzzing -> "Opening…"
         requirePasskeyForBuzz -> "Confirm on phone"
         isBusy -> fallbackStatusText
         cooldownState.cooldownSeconds > 0 -> "Wait ${cooldownState.cooldownSeconds}s"
-        relayItem.stateLabel.isNotBlank() -> relayItem.stateLabel
+        mappedState.isNotBlank() -> mappedState
         else -> "Tap to open"
     }
     Button(

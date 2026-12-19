@@ -14,6 +14,10 @@ import com.doorking.gate.R
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BuzzRequest
+import com.doorking.gate.core.network.GateConnTypes
+import com.doorking.gate.core.network.GateSystemFamilies
+import com.doorking.gate.core.network.isManualRelayRefreshOnly
+import com.doorking.gate.widget.isValidRelayForFamily
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +37,8 @@ data class GateRelayTileConfig(
     val relay: Int,
     val relayName: String,
     val unitCode: String? = null,
+    val systemFamily: String = GateSystemFamilies.SERIES30,
+    val connType: String = GateConnTypes.DEFAULT,
 )
 
 /**
@@ -81,7 +87,9 @@ object GateRelayTileManager {
         relays: List<GateRelayTileConfig>,
         allowClear: Boolean = false,
     ): TileSyncPlan? {
-        val clamped = relays.take(MAX_SLOTS)
+        val clamped = relays
+            .filter { isValidRelayForFamily(it.relay, it.systemFamily) }
+            .take(MAX_SLOTS)
         if (clamped.isEmpty() && !allowClear) return null
         val enabledBySlot = List(MAX_SLOTS) { index ->
             // Slot 0 stays enabled so Android SystemUI never hides/orphans an added tile across updates or sign-out.
@@ -261,7 +269,12 @@ abstract class BaseGateRelayTileService(private val slotIndex: Int) : TileServic
                     tile.subtitle = "Unlock to open"
                 } else {
                     tile.label = cfg.relayName.ifBlank { "Relay ${cfg.relay}" }
-                    tile.subtitle = cfg.gateName.ifBlank { "Tap to open" }
+                    val tapToActOnly = isManualRelayRefreshOnly(cfg.systemFamily, cfg.connType)
+                    tile.subtitle = if (tapToActOnly) {
+                        "Unknown"
+                    } else {
+                        cfg.gateName.ifBlank { "Tap to open" }
+                    }
                 }
                 tile.icon = Icon.createWithResource(this@BaseGateRelayTileService, R.drawable.ic_widget_lock)
                 tile.state = Tile.STATE_INACTIVE
@@ -376,7 +389,11 @@ abstract class BaseGateRelayTileService(private val slotIndex: Int) : TileServic
                 withContext(Dispatchers.Main) {
                     qsTile?.let { t ->
                         t.state = Tile.STATE_INACTIVE
-                        t.subtitle = cfg.gateName.ifBlank { "Tap to open" }
+                        t.subtitle = if (isManualRelayRefreshOnly(cfg.systemFamily, cfg.connType)) {
+                            "Unknown"
+                        } else {
+                            cfg.gateName.ifBlank { "Tap to open" }
+                        }
                         t.updateTile()
                     }
                 }

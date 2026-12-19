@@ -6,7 +6,11 @@ import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BuzzRequest
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateConnTypes
+import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.ServerNotConfiguredException
+import com.doorking.gate.core.network.maxRelayIndexFor
+import com.doorking.gate.core.network.relayCountFor
+import com.doorking.gate.core.network.isManualRelayRefreshOnly
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -33,6 +37,9 @@ data class GateWidgetSnapshot(
     val busy: Boolean = false,
     val cooldownSeconds: Int = 0,
     val liveRelaysUnavailable: Boolean = false,
+    val systemFamily: String = GateSystemFamilies.SERIES30,
+    val connType: String = GateConnTypes.DEFAULT,
+    val tapToActOnly: Boolean = false,
 ) {
     companion object {
         const val TONE_NEUTRAL = "neutral"
@@ -57,11 +64,26 @@ sealed interface WidgetBuzzOutcome {
 /**
  * Pure network/state resolver used by Glance `CoroutineWorker`s and tested directly against `MockWebServer`.
  */
+// True when a relay index falls within the valid range for the given gate system family.
+fun isValidRelayForFamily(relay: Int, systemFamily: String?): Boolean =
+    relay in 0..maxRelayIndexFor(systemFamily)
+
+// Filters and caps widget relay entries to the given gate system family's relay bounds (0..7 for 1812).
+fun filterWidgetRelaysForFamily(
+    relays: List<WidgetRelayEntry>,
+    systemFamily: String?,
+): List<WidgetRelayEntry> = relays
+    .filter { isValidRelayForFamily(it.relay, systemFamily) }
+    .take(relayCountFor(systemFamily))
+
 object GateWidgetRepository {
 
     suspend fun fetchSnapshot(
         sessionStorage: SessionStorage,
         api: DoorkingApi,
+        knownGatePhone: String? = null,
+        knownSystemFamily: String? = null,
+        knownConnType: String? = null,
     ): GateWidgetSnapshot {
         val stored = sessionStorage.awaitLoaded()
         if (stored.sessionToken.isNullOrBlank() || stored.serverUrl.isBlank()) {
@@ -102,8 +124,15 @@ object GateWidgetRepository {
             )
         }
 
-        val (portalMe, status) = if (session.isResidentOnly || session.hasPortalUnit) {
-            coroutineScope {
+        val canFetchPortal = session.isResidentOnly || session.hasPortalUnit
+        val familyKnownForPhone = knownSystemFamily != null &&
+            !knownGatePhone.isNullOrBlank() &&
+            knownGatePhone == phone
+        val knownNon1812Tcp = familyKnownForPhone &&
+            !isManualRelayRefreshOnly(knownSystemFamily, knownConnType)
+        val (portalMe, prefetchedStatus) = when {
+            !canFetchPortal -> null to null
+            knownNon1812Tcp -> coroutineScope {
                 val meDeferred = async {
                     runCatching { api.getPortalMe(phone) }
                         .onFailure { if (it is CancellationException) throw it }
@@ -116,8 +145,22 @@ object GateWidgetRepository {
                 }
                 meDeferred.await() to statusDeferred.await()
             }
-        } else {
-            null to null
+            else -> {
+                val me = runCatching { api.getPortalMe(phone) }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull()
+                me to null
+            }
+        }
+        val systemFamily = portalMe?.gate?.systemFamily ?: GateSystemFamilies.SERIES30
+        val connType = portalMe?.gate?.connType ?: GateConnTypes.DEFAULT
+        val tapToActOnly = portalMe != null && isManualRelayRefreshOnly(systemFamily, connType)
+        val status = when {
+            portalMe == null || tapToActOnly -> null
+            prefetchedStatus != null || knownNon1812Tcp -> prefetchedStatus
+            else -> runCatching { api.getPortalStatus(phone) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
         }
 
         if (
@@ -134,42 +177,52 @@ object GateWidgetRepository {
                 canBuzz = false,
                 unitCode = portalMe.unit.directoryCode,
                 liveRelaysUnavailable = true,
+                systemFamily = systemFamily,
+                connType = connType,
+                tapToActOnly = tapToActOnly,
             )
         }
 
         if (portalMe != null && portalMe.portal.buzzEnabled && portalMe.portal.buzzRelayLabels.isNotEmpty()) {
-            val relayEntries = portalMe.portal.buzzRelayLabels.map {
+            val rawRelayEntries = portalMe.portal.buzzRelayLabels.map {
                 WidgetRelayEntry(
                     relay = it.relay,
                     name = it.name.ifBlank { "Relay ${it.relay}" },
                 )
             }
-            val primaryRelay = relayEntries.first()
-            val cooldownSeconds = (status?.cooldownSeconds ?: 0).coerceAtLeast(0)
-            val (statusText, statusTone) = when {
-                status != null && !status.available -> {
-                    val pct = status.percent?.let { " $it%" } ?: ""
-                    "Busy$pct" to GateWidgetSnapshot.TONE_WARNING
+            val relayEntries = filterWidgetRelaysForFamily(rawRelayEntries, systemFamily)
+            if (relayEntries.isNotEmpty()) {
+                val primaryRelay = relayEntries.first()
+                val cooldownSeconds = if (tapToActOnly) 0 else (status?.cooldownSeconds ?: 0).coerceAtLeast(0)
+                val (statusText, statusTone) = when {
+                    tapToActOnly -> "Unknown" to GateWidgetSnapshot.TONE_NEUTRAL
+                    status != null && !status.available -> {
+                        val pct = status.percent?.let { " $it%" } ?: ""
+                        "Busy$pct" to GateWidgetSnapshot.TONE_WARNING
+                    }
+                    cooldownSeconds > 0 -> {
+                        "Wait ${cooldownSeconds}s" to GateWidgetSnapshot.TONE_NEUTRAL
+                    }
+                    else -> "Ready" to GateWidgetSnapshot.TONE_SUCCESS
                 }
-                cooldownSeconds > 0 -> {
-                    "Wait ${cooldownSeconds}s" to GateWidgetSnapshot.TONE_NEUTRAL
-                }
-                else -> "Ready" to GateWidgetSnapshot.TONE_SUCCESS
+                return GateWidgetSnapshot(
+                    signedIn = true,
+                    gatePhone = phone,
+                    gateName = portalMe.gate.siteName.ifBlank { phone },
+                    subtitle = "Unit ${portalMe.unit.directoryCode} · ${portalMe.unit.name}",
+                    statusText = statusText,
+                    statusTone = statusTone,
+                    canBuzz = tapToActOnly || (status?.available != false && cooldownSeconds == 0),
+                    buzzRelay = primaryRelay.relay,
+                    buzzRelayName = primaryRelay.name,
+                    relays = relayEntries,
+                    unitCode = portalMe.unit.directoryCode,
+                    cooldownSeconds = cooldownSeconds,
+                    systemFamily = systemFamily,
+                    connType = connType,
+                    tapToActOnly = tapToActOnly,
+                )
             }
-            return GateWidgetSnapshot(
-                signedIn = true,
-                gatePhone = phone,
-                gateName = portalMe.gate.siteName.ifBlank { phone },
-                subtitle = "Unit ${portalMe.unit.directoryCode} · ${portalMe.unit.name}",
-                statusText = statusText,
-                statusTone = statusTone,
-                canBuzz = status?.available != false && cooldownSeconds == 0,
-                buzzRelay = primaryRelay.relay,
-                buzzRelayName = primaryRelay.name,
-                relays = relayEntries,
-                unitCode = portalMe.unit.directoryCode,
-                cooldownSeconds = cooldownSeconds,
-            )
         }
 
         val gateTitle = session.gate?.siteName?.ifBlank { phone } ?: phone

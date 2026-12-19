@@ -371,12 +371,13 @@ internal fun PortalGateTab(
     val me = state.me
     var confirmReroll by remember { mutableStateOf(false) }
 
+    val entryCodeDigits = me?.gate?.capabilities?.entryCodeDigits ?: 4
     if (confirmReroll) {
         AlertDialog(
             onDismissRequest = { confirmReroll = false },
             title = { Text("Generate a new gate code?") },
             text = {
-                Text("This replaces your 4-digit entry code with a new random code. Changes sync to the physical gate on the next scheduled send (or immediately if auto-send is enabled).")
+                Text("This replaces your $entryCodeDigits-digit entry code with a new random code. Changes sync to the physical gate on the next scheduled send (or immediately if auto-send is enabled).")
             },
             confirmButton = {
                 Button(onClick = { confirmReroll = false; onReroll() }) { Text("Generate new code") }
@@ -427,10 +428,12 @@ internal fun PortalGateTab(
                 )
             }
         }
-        if (me.portal.buzzEnabled && me.portal.buzzRelayLabels.isNotEmpty() && liveRelaysAvailable) {
+        val maxRelays = me.gate.capabilities.maxRelays
+        val visibleBuzzRelays = me.portal.buzzRelayLabels.filter { it.relay in 0 until maxRelays }
+        if (me.portal.buzzEnabled && visibleBuzzRelays.isNotEmpty() && liveRelaysAvailable) {
             item(key = "buzz_section", contentType = "buzz_section") {
                 PortalBuzzSection(
-                    relays = me.portal.buzzRelayLabels,
+                    relays = visibleBuzzRelays,
                     buzzingRelay = state.buzzingRelay,
                     statusFlow = statusFlow,
                     fallbackStatus = state.status,
@@ -452,34 +455,37 @@ internal fun PortalGateTab(
                 EntryCodeRow(
                     unitCode = me.unit.directoryCode,
                     entryCode = me.unit.entryCode,
+                    entryCodeDigits = entryCodeDigits,
                     onCopyCode = onCopyCode,
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Hide from directory",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            text = if (me.unit.hidden) {
-                                "Your name is hidden on the gate call-box."
-                            } else {
-                                "Visitors can find your name on the gate call-box."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                if (me.gate.capabilities.supportsHiddenDirectory) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Hide from directory",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Text(
+                                text = if (me.unit.hidden) {
+                                    "Your name is hidden on the gate call-box."
+                                } else {
+                                    "Visitors can find your name on the gate call-box."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = me.unit.hidden,
+                            enabled = !state.visibilityBusy,
+                            onCheckedChange = onSetDirectoryHidden,
                         )
                     }
-                    Switch(
-                        checked = me.unit.hidden,
-                        enabled = !state.visibilityBusy,
-                        onCheckedChange = onSetDirectoryHidden,
-                    )
                 }
 
                 if (me.portal.maxRerollsPerDay > 0) {
@@ -625,6 +631,7 @@ private fun PortalBuzzSection(
 private fun EntryCodeRow(
     unitCode: String,
     entryCode: String,
+    entryCodeDigits: Int = 4,
     onCopyCode: (String) -> Unit,
 ) {
     var revealCode by remember(unitCode) { mutableStateOf(false) }
@@ -643,7 +650,7 @@ private fun EntryCodeRow(
             val display = when {
                 entryCode.isBlank() -> "None assigned"
                 revealCode -> "#$entryCode"
-                else -> "#••••"
+                else -> "#${"•".repeat(entryCodeDigits.coerceAtLeast(1))}"
             }
             Text(
                 text = display,

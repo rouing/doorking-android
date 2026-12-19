@@ -48,7 +48,9 @@ import androidx.compose.ui.unit.dp
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConnTypes
+import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.ScheduleDto
 import com.doorking.gate.core.network.ScheduleInputDto
 import com.doorking.gate.core.ui.components.BubbleCard
@@ -77,8 +79,14 @@ fun SchedulesScreen(
     api: DoorkingApi,
     isAdmin: Boolean,
     supportsServerInitiated: Boolean = true,
+    systemFamily: String = GateSystemFamilies.SERIES30,
+    connType: String = GateConnTypes.DEFAULT,
+    capabilities: GateCapabilities = GateCapabilities(),
     onMessage: (String) -> Unit = {},
 ) {
+    val is1812 = GateSystemFamilies.isSeries1812(systemFamily) ||
+        GateSystemFamilies.isSeries1812(capabilities.systemFamily)
+    val writesEnabled = capabilities.writesEnabled
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
     var schedules by remember { mutableStateOf<List<ScheduleDto>>(emptyList()) }
@@ -137,6 +145,7 @@ fun SchedulesScreen(
             ScheduleEditorSheet(
                 existing = editing,
                 supportsServerInitiated = supportsServerInitiated,
+                writesEnabled = writesEnabled,
                 onSave = { input ->
                     val target = editing
                     showCreate = false
@@ -190,6 +199,40 @@ fun SchedulesScreen(
                     ) {
                         Text(
                             text = GateConnTypes.LOCAL_SERIAL_SCHEDULES_NOTE,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
+                    }
+                }
+            }
+
+            if (is1812 && connType == GateConnTypes.NETWORK_TCP) {
+                item(key = "series1812_tcp_note", contentType = "info") {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = SERIES1812_SCHEDULE_TCP_NOTE,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
+                    }
+                }
+            }
+
+            if (supportsServerInitiated && !writesEnabled) {
+                item(key = "writes_disabled_note", contentType = "info") {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = SERIES1812_WRITES_DISABLED_SCHEDULES_NOTE,
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         )
@@ -277,6 +320,7 @@ fun SchedulesScreen(
 private fun ScheduleEditorSheet(
     existing: ScheduleDto?,
     supportsServerInitiated: Boolean = true,
+    writesEnabled: Boolean = true,
     onSave: (ScheduleInputDto) -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -286,12 +330,13 @@ private fun ScheduleEditorSheet(
     var time by remember(existing) { mutableStateOf(existing?.time ?: "02:00") }
     var enabled by remember(existing) { mutableStateOf(existing?.enabled ?: true) }
     var days by remember(existing) { mutableStateOf((existing?.days ?: listOf(0, 1, 2, 3, 4, 5, 6)).toSet()) }
-    var actions by remember(existing, supportsServerInitiated) {
-        val initial = if (supportsServerInitiated) {
+    var actions by remember(existing, supportsServerInitiated, writesEnabled) {
+        val raw = if (supportsServerInitiated) {
             existing?.actions ?: listOf("transactions")
         } else {
             listOf("snapshots")
         }
+        val initial = if (writesEnabled) raw else raw.filterNot { it == "send" }
         mutableStateOf(initial.toSet())
     }
 
@@ -343,12 +388,25 @@ private fun ScheduleEditorSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        if (supportsServerInitiated && !writesEnabled) {
+            Text(
+                text = SERIES1812_WRITES_DISABLED_SCHEDULES_NOTE,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             allowedOptions.forEach { (id, label) ->
-                val active = id in actions
+                val disabled = id == "send" && !writesEnabled
+                val active = !disabled && id in actions
                 FilterChip(
                     selected = active,
-                    onClick = { actions = if (active) actions - id else actions + id },
+                    enabled = !disabled,
+                    onClick = {
+                        if (!disabled) {
+                            actions = if (active) actions - id else actions + id
+                        }
+                    },
                     label = { Text(label) },
                 )
             }

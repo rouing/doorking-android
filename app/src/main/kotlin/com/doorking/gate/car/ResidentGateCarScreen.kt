@@ -197,6 +197,9 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
                     }
 
                     is CarGateUiState.Ready -> {
+                        if (cur.relays.all { it.tapToActOnly }) {
+                            return@launch
+                        }
                         val hasBusy = cur.buzzingKey != null || cur.relays.any { it.isBusy }
                         val hasCooldown = !hasBusy && cur.relays.any { it.cooldownSeconds > 0 }
                         when {
@@ -268,9 +271,10 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
                 val cur = uiState
                 when (cur) {
                     is CarGateUiState.Ready -> {
-                        if (cur.buzzingKey == null &&
-                            (gatePhone.isBlank() || cur.relays.any { it.gatePhone == gatePhone })
-                        ) {
+                        val hasPollableMatch = cur.relays.any { tile ->
+                            !tile.tapToActOnly && (gatePhone.isBlank() || tile.gatePhone == gatePhone)
+                        }
+                        if (cur.buzzingKey == null && hasPollableMatch) {
                             refreshStatusesAndApply(cur)
                         }
                     }
@@ -404,6 +408,9 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
                 )
                 invalidate()
                 startPolling()
+            } else if (tile.tapToActOnly) {
+                uiState = current.copy(buzzingKey = null)
+                invalidate()
             } else {
                 val refreshed = withContext(Dispatchers.IO) {
                     CarGateRepository.refreshStatusesOnly(

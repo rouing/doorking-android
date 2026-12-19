@@ -1,0 +1,347 @@
+package com.doorking.gate.feature.admin
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.doorking.gate.core.network.BoardInfoDto
+import com.doorking.gate.core.network.GateSettingOptionDto
+import com.doorking.gate.core.network.GateSettingRowDto
+import com.doorking.gate.core.network.SERIES1812_RELAY_COUNT
+import com.doorking.gate.core.network.settingFirmwareNotice
+import com.doorking.gate.core.ui.components.BubbleCard
+import com.doorking.gate.core.ui.components.PillTone
+import com.doorking.gate.core.ui.components.StatusPill
+import com.doorking.gate.core.ui.components.TimePickerField
+
+// Render a single schema-driven 1812 setting row keyed on GateSettingRowDto.kind.
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun SchemaSettingFieldCard(
+    setting: GateSettingRowDto,
+    value: String,
+    dirty: Boolean,
+    readOnly: Boolean,
+    boardInfo: BoardInfoDto? = null,
+    maxRelays: Int = SERIES1812_RELAY_COUNT,
+    relayLabels: Map<String, String> = emptyMap(),
+    onValueChange: (String) -> Unit,
+) {
+    val disabled = readOnly || !setting.editable
+    val fwNotice = settingFirmwareNotice(setting.minFwRev, setting.maxFwRev, boardInfo)
+    val validationError = remember(setting, value, maxRelays) {
+        if (disabled) null else validateSettingValue1812(setting, value, maxRelays)
+    }
+
+    BubbleCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(setting.name, style = MaterialTheme.typography.titleSmall)
+                val helpText = setting.help?.takeIf { it.isNotBlank() } ?: setting.note?.takeIf { it.isNotBlank() }
+                if (helpText != null) {
+                    Text(
+                        text = helpText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            when {
+                !setting.editable -> StatusPill("Read-only", tone = PillTone.Neutral)
+                dirty -> StatusPill("Unsaved", tone = PillTone.Primary)
+                setting.value != setting.gate -> StatusPill("Not sent", tone = PillTone.Success)
+            }
+        }
+
+        if (fwNotice != null) {
+            Text(
+                text = fwNotice,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.tertiary,
+            )
+        }
+
+        when (setting.kind) {
+            "bool" -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (parseBool1812(value)) "Yes" else "No",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Switch(
+                        checked = parseBool1812(value),
+                        enabled = !disabled,
+                        onCheckedChange = { onValueChange(formatBool1812(it)) },
+                    )
+                }
+            }
+            "number" -> {
+                val rangeHint = buildString {
+                    val min = setting.min
+                    val max = setting.max
+                    if (min != null && max != null) append("Range: $min–$max")
+                    else if (min != null) append("Min: $min")
+                    else if (max != null) append("Max: $max")
+                }
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { raw ->
+                        val cleaned = raw.filter { it.isDigit() || it == '-' }
+                        onValueChange(cleaned)
+                    },
+                    enabled = !disabled,
+                    singleLine = true,
+                    isError = validationError != null,
+                    supportingText = {
+                        val msg = validationError ?: rangeHint.ifBlank { null }
+                        if (msg != null) Text(msg)
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            "enum" -> {
+                SchemaOptionDropdown(
+                    options = setting.options.orEmpty(),
+                    value = value,
+                    enabled = !disabled,
+                    isError = validationError != null,
+                    supportingText = validationError,
+                    onSelect = onValueChange,
+                )
+            }
+            "timeRange" -> {
+                val parsed = parseTimeRange1812(value)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TimePickerField(
+                        label = "Start",
+                        value = parsed.start,
+                        onValueChange = { nextStart ->
+                            onValueChange(formatTimeRange1812(nextStart, parsed.end))
+                        },
+                        enabled = !disabled,
+                        allowClear = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TimePickerField(
+                        label = "End",
+                        value = parsed.end,
+                        onValueChange = { nextEnd ->
+                            onValueChange(formatTimeRange1812(parsed.start, nextEnd))
+                        },
+                        enabled = !disabled,
+                        allowClear = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (validationError != null) {
+                    Text(
+                        text = validationError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            "dayMask" -> {
+                val days = parseDayMask1812(value)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    DAY_MASK_NAMES_1812.forEachIndexed { index, name ->
+                        FilterChip(
+                            selected = days[index],
+                            enabled = !disabled,
+                            onClick = { onValueChange(toggleDayMask1812(value, index)) },
+                            label = { Text(name.take(3)) },
+                        )
+                    }
+                }
+                if (validationError != null) {
+                    Text(
+                        text = validationError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            "relayMask" -> {
+                val activeRelays = parseRelayMask1812(value, maxRelays)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    for (relay in 0 until maxRelays) {
+                        FilterChip(
+                            selected = relay in activeRelays,
+                            enabled = !disabled,
+                            onClick = { onValueChange(toggleRelayMask1812(value, relay, maxRelays)) },
+                            label = { Text(relayDisplayName(relayLabels, relay)) },
+                        )
+                    }
+                }
+                if (validationError != null) {
+                    Text(
+                        text = validationError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            "date" -> {
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { onValueChange(it.take(5)) },
+                    placeholder = { Text("MM-DD") },
+                    enabled = !disabled,
+                    singleLine = true,
+                    isError = validationError != null,
+                    supportingText = { if (validationError != null) Text(validationError) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            "device" -> {
+                val parsed = parseDevice1812(value)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SchemaOptionDropdown(
+                        options = DEV_TYPE_OPTIONS_WITH_NONE_1812,
+                        value = parsed.devType,
+                        enabled = !disabled,
+                        isError = false,
+                        supportingText = null,
+                        placeholder = "Device type",
+                        onSelect = { nextType ->
+                            onValueChange(applyDeviceTypeSelection1812(nextType, parsed.deviceNumber))
+                        },
+                    )
+                    OutlinedTextField(
+                        value = parsed.deviceNumber,
+                        onValueChange = { raw ->
+                            val digits = raw.filter(Char::isDigit)
+                            onValueChange(formatDevice1812(parsed.devType, digits))
+                        },
+                        label = { Text("Device number") },
+                        enabled = !disabled && parsed.devType.isNotBlank(),
+                        singleLine = true,
+                        isError = validationError != null,
+                        supportingText = { if (validationError != null) Text(validationError) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+            else -> {
+                val limit = setting.maxLength
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { raw ->
+                        val next = if (limit != null) raw.take(limit) else raw
+                        onValueChange(next)
+                    },
+                    enabled = !disabled,
+                    singleLine = true,
+                    isError = validationError != null,
+                    visualTransformation = if (setting.secret) {
+                        PasswordVisualTransformation(SETTING_MASK_CHAR)
+                    } else {
+                        androidx.compose.ui.text.input.VisualTransformation.None
+                    },
+                    supportingText = {
+                        val hint = when {
+                            validationError != null -> validationError
+                            setting.secret -> "Leave masked to keep the current value."
+                            limit != null -> "${value.length} / $limit"
+                            else -> null
+                        }
+                        if (hint != null) Text(hint)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SchemaOptionDropdown(
+    options: List<GateSettingOptionDto>,
+    value: String,
+    enabled: Boolean,
+    isError: Boolean,
+    supportingText: String?,
+    placeholder: String? = null,
+    onSelect: (String) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val selectedLabel = options.firstOrNull { it.value == value }?.label ?: value
+    ExposedDropdownMenuBox(
+        expanded = expanded && enabled,
+        onExpandedChange = { if (enabled) expanded = !expanded },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        OutlinedTextField(
+            value = selectedLabel,
+            onValueChange = {},
+            readOnly = true,
+            enabled = enabled,
+            singleLine = true,
+            isError = isError,
+            placeholder = if (placeholder != null) ({ Text(placeholder) }) else null,
+            supportingText = if (supportingText != null) ({ Text(supportingText) }) else null,
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && enabled) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+        )
+        ExposedDropdownMenu(
+            expanded = expanded && enabled,
+            onDismissRequest = { expanded = false },
+        ) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option.label) },
+                    onClick = {
+                        onSelect(option.value)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}

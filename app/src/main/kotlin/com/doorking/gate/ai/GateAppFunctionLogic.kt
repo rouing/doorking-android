@@ -14,6 +14,8 @@ import com.doorking.gate.car.CarRelayTile
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateConnTypes
+import com.doorking.gate.core.network.GateSystemFamilies
+import com.doorking.gate.core.network.maxRelayIndexFor
 
 /** An authorized gate entrance relay available to the signed-in user. */
 @AppFunctionSerializable(isDescribedByKDoc = true)
@@ -28,6 +30,12 @@ data class OpenableGateRelay(
     val canOpen: Boolean,
     /** True when the gate requires interactive passkey confirmation in the app before opening. */
     val requiresPasskeyConfirmation: Boolean,
+    /** Board system family, such as series30 or series1812. */
+    val systemFamily: String? = null,
+    /** Optional detected board ID from the gate controller handshake. */
+    val boardId: Int? = null,
+    /** Optional detected firmware revision from the gate controller handshake. */
+    val boardFwRev: Int? = null,
 )
 
 /** Availability and cooldown status of a single gate. */
@@ -41,6 +49,12 @@ data class GateStatusInfo(
     val statusMessage: String,
     /** Remaining cooldown seconds before the next opening is allowed, or 0 when ready. */
     val cooldownSeconds: Int,
+    /** Board system family, such as series30 or series1812. */
+    val systemFamily: String? = null,
+    /** Optional detected board ID from the gate controller handshake. */
+    val boardId: Int? = null,
+    /** Optional detected firmware revision from the gate controller handshake. */
+    val boardFwRev: Int? = null,
 )
 
 /** Outcome of an attempt to momentarily open a gate entrance relay. */
@@ -106,6 +120,16 @@ object GateAppFunctionLogic {
         }
     }
 
+    // Throws InvalidArgument when a relay index falls outside the valid range for the given gate family.
+    fun validateRelayIndexForFamily(relay: Int, systemFamily: String?) {
+        val maxIndex = maxRelayIndexFor(systemFamily)
+        if (relay !in 0..maxIndex) {
+            throw GateAppFunctionException.InvalidArgument(
+                "Relay $relay is out of range for ${GateSystemFamilies.normalize(systemFamily)} (allowed 0..$maxIndex).",
+            )
+        }
+    }
+
     fun toOpenableRelays(tiles: List<CarRelayTile>): List<OpenableGateRelay> =
         tiles.map { tile ->
             OpenableGateRelay(
@@ -114,6 +138,9 @@ object GateAppFunctionLogic {
                 status = tile.statusText,
                 canOpen = tile.canBuzz,
                 requiresPasskeyConfirmation = tile.requirePasskey,
+                systemFamily = tile.systemFamily,
+                boardId = tile.boardInfo?.boardId,
+                boardFwRev = tile.boardInfo?.fwRev,
             )
         }
 
@@ -138,6 +165,9 @@ object GateAppFunctionLogic {
             available = first.canBuzz,
             statusMessage = if (first.canBuzz) "Ready" else first.statusText,
             cooldownSeconds = first.cooldownSeconds,
+            systemFamily = first.systemFamily,
+            boardId = first.boardInfo?.boardId,
+            boardFwRev = first.boardInfo?.fwRev,
         )
     }
 
@@ -216,6 +246,7 @@ object GateAppFunctionLogic {
                 openAppIntent = openAppIntentProvider(),
             )
         }
+        validateRelayIndexForFamily(tile.relay, tile.systemFamily)
         if (tile.liveRelaysUnavailable) {
             throw GateAppFunctionException.InvalidArgument(GateConnTypes.BUZZ_UNAVAILABLE_MESSAGE)
         }

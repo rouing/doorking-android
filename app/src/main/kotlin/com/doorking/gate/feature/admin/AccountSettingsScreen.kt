@@ -282,6 +282,8 @@ fun AccountSettingsScreen(
                             relay = opt.relay,
                             relayName = opt.name.ifBlank { "Relay ${opt.relay}" },
                             unitCode = unitCode,
+                            systemFamily = group.systemFamily,
+                            connType = group.connType,
                         ),
                     )
                 }
@@ -1091,6 +1093,8 @@ fun AccountSettingsScreen(
                                                         relay = opt.relay,
                                                         relayName = relayLabel,
                                                         unitCode = unitCode,
+                                                        systemFamily = group.systemFamily,
+                                                        connType = group.connType,
                                                     )
                                                     if (!ok) onMessage("Add the 1×1 Relay widget from your home screen widget picker.")
                                                 }

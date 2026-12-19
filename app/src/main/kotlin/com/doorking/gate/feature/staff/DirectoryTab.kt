@@ -96,6 +96,7 @@ import coil3.size.Precision
 import com.doorking.gate.core.media.MediaItemEntry
 import com.doorking.gate.core.media.MediaViewerDialog
 import com.doorking.gate.core.network.DeviceRangeDto
+import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.ResidentRowDto
 import com.doorking.gate.core.network.TransactionRowDto
 import com.doorking.gate.core.ui.components.AccessCredentialsSection
@@ -124,6 +125,8 @@ fun isVisibleDirectoryRow(row: ResidentRowDto): Boolean {
         row.phone.isNotBlank() ||
         row.entryCode.isNotBlank() ||
         row.cards.isNotEmpty() ||
+        !row.devType.isNullOrBlank() ||
+        !row.deviceNumber.isNullOrBlank() ||
         !row.note.isNullOrBlank()
 }
 
@@ -182,6 +185,11 @@ data class ResidentSaveInput(
     val cards: List<String>? = null,
     val portalEnabled: Boolean? = null,
     val portalEmail: String? = null,
+    val deviceOnly: Boolean? = null,
+    val devType: String? = null,
+    val deviceNumber: String? = null,
+    val timeZones: List<Int>? = null,
+    val relayMode: String? = null,
 )
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -291,7 +299,7 @@ fun DirectoryTab(
         }
     }
 
-    if (showBulkLevelDialog && onBulkAction != null && selectedCodes.isNotEmpty()) {
+    if (showBulkLevelDialog && !state.isSeries1812 && onBulkAction != null && selectedCodes.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { showBulkLevelDialog = false },
             title = { Text("Set security level (${selectedCodes.size} selected)") },
@@ -406,45 +414,89 @@ fun DirectoryTab(
             },
             sheetState = sheetState,
         ) {
-            ResidentEditorSheet(
-                existing = editingTarget,
-                isVendor = isVendor,
-                existingEntryCodes = existingEntryCodes,
-                devices = devices,
-                busy = state.editBusy,
-                error = state.error,
-                onSave = { code, name, area, phone, entryCode, note, secLevel, hidden, cards, portalEnabled, portalEmail ->
-                    val onDone = {
+            val empty1812Slots = remember(state.isSeries1812, allRows) {
+                if (!state.isSeries1812) {
+                    emptyList()
+                } else {
+                    val used = allRows.filterNot(::isEmptySlot1812Row).map { it.directoryCode.trim().lowercase() }.toSet()
+                    (0 until RESIDENT_SLOT_COUNT_1812).map(::slotKey1812).filter { it.lowercase() !in used }
+                }
+            }
+            if (state.isSeries1812) {
+                Resident1812EditorSheet(
+                    existing = editingTarget,
+                    emptySlots = empty1812Slots,
+                    existingEntryCodes = existingEntryCodes,
+                    capabilities = state.capabilities,
+                    busy = state.editBusy,
+                    error = state.error,
+                    onSave = { input ->
+                        val onDone = {
+                            onRequestEdit(null)
+                            onDismissAdd()
+                        }
+                        if (onSaveDetailed != null) {
+                            onSaveDetailed(input, onDone)
+                        } else {
+                            onSave(
+                                input.existing,
+                                input.directoryCode,
+                                input.name,
+                                input.areaCode,
+                                input.phone,
+                                input.entryCode,
+                                input.note,
+                                onDone,
+                            )
+                        }
+                    },
+                    onCancel = {
                         onRequestEdit(null)
                         onDismissAdd()
-                    }
-                    if (onSaveDetailed != null) {
-                        onSaveDetailed(
-                            ResidentSaveInput(
-                                existing = editingTarget,
-                                directoryCode = code,
-                                name = name,
-                                areaCode = area,
-                                phone = phone,
-                                entryCode = entryCode,
-                                note = note,
-                                securityLevel = secLevel,
-                                hidden = hidden,
-                                cards = cards,
-                                portalEnabled = portalEnabled,
-                                portalEmail = portalEmail,
-                            ),
-                            onDone,
-                        )
-                    } else {
-                        onSave(editingTarget, code, name, area, phone, entryCode, note, onDone)
-                    }
-                },
-                onCancel = {
-                    onRequestEdit(null)
-                    onDismissAdd()
-                },
-            )
+                    },
+                )
+            } else {
+                ResidentEditorSheet(
+                    existing = editingTarget,
+                    isVendor = isVendor,
+                    existingEntryCodes = existingEntryCodes,
+                    devices = devices,
+                    busy = state.editBusy,
+                    error = state.error,
+                    capabilities = state.capabilities,
+                    onSave = { code, name, area, phone, entryCode, note, secLevel, hidden, cards, portalEnabled, portalEmail ->
+                        val onDone = {
+                            onRequestEdit(null)
+                            onDismissAdd()
+                        }
+                        if (onSaveDetailed != null) {
+                            onSaveDetailed(
+                                ResidentSaveInput(
+                                    existing = editingTarget,
+                                    directoryCode = code,
+                                    name = name,
+                                    areaCode = area,
+                                    phone = phone,
+                                    entryCode = entryCode,
+                                    note = note,
+                                    securityLevel = secLevel,
+                                    hidden = hidden,
+                                    cards = cards,
+                                    portalEnabled = portalEnabled,
+                                    portalEmail = portalEmail,
+                                ),
+                                onDone,
+                            )
+                        } else {
+                            onSave(editingTarget, code, name, area, phone, entryCode, note, onDone)
+                        }
+                    },
+                    onCancel = {
+                        onRequestEdit(null)
+                        onDismissAdd()
+                    },
+                )
+            }
         }
     }
 
@@ -470,11 +522,13 @@ fun DirectoryTab(
                         style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.weight(1f),
                     )
-                    FilledTonalButton(
-                        enabled = !state.editBusy,
-                        onClick = { showBulkLevelDialog = true },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    ) { Text("Set level") }
+                    if (!state.isSeries1812) {
+                        FilledTonalButton(
+                            enabled = !state.editBusy,
+                            onClick = { showBulkLevelDialog = true },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        ) { Text("Set level") }
+                    }
                     Button(
                         enabled = !state.editBusy,
                         colors = ButtonDefaults.buttonColors(
@@ -687,10 +741,31 @@ fun DirectoryTab(
                                     tone = if (secLvl == 0) PillTone.Error else PillTone.Neutral,
                                 )
                             }
+                            if (state.isSeries1812) {
+                                if (row.deviceOnly == true || isDeviceOnlySlot1812(row.directoryCode)) {
+                                    StatusPill(text = "Device-only", tone = PillTone.Neutral)
+                                }
+                                if (!row.devType.isNullOrBlank() && !row.deviceNumber.isNullOrBlank()) {
+                                    val devLabel = DEV_TYPE_LABELS_1812[row.devType] ?: row.devType
+                                    StatusPill(text = "$devLabel #${row.deviceNumber}", tone = PillTone.Primary)
+                                }
+                                if (!row.timeZones.isNullOrEmpty()) {
+                                    StatusPill(
+                                        text = row.timeZones!!.sorted().joinToString(" ") { "T$it" },
+                                        tone = PillTone.Neutral,
+                                    )
+                                }
+                                if (row.relayMode == "hold") {
+                                    StatusPill(text = "Hold", tone = PillTone.Warning)
+                                }
+                                if (hasDirCodeAnomaly1812(row)) {
+                                    StatusPill(text = "DirCode mismatch", tone = PillTone.Error)
+                                }
+                            }
                             if (row.portalEnabled == true) {
                                 StatusPill(text = if (row.portalInvited == true) "Portal invited" else "Portal", tone = PillTone.Success)
                             }
-                            if (row.hidden) {
+                            if (state.capabilities.supportsHiddenDirectory && row.hidden) {
                                 StatusPill(text = "Hidden", tone = PillTone.Warning)
                             }
                         }
@@ -1033,6 +1108,7 @@ private fun ResidentEditorSheet(
     devices: List<DeviceRangeDto>,
     busy: Boolean,
     error: String? = null,
+    capabilities: GateCapabilities = GateCapabilities(),
     onSave: (
         directoryCode: String,
         name: String,
@@ -1122,14 +1198,16 @@ private fun ResidentEditorSheet(
         )
         if (!isVendor) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = areaCode,
-                    onValueChange = { areaCode = it.filter(Char::isDigit).take(4) },
-                    label = { Text("Area") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(0.9f),
-                )
+                if (capabilities.supportsAreaCodes) {
+                    OutlinedTextField(
+                        value = areaCode,
+                        onValueChange = { areaCode = it.filter(Char::isDigit).take(4) },
+                        label = { Text("Area") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(0.9f),
+                    )
+                }
                 OutlinedTextField(
                     value = phone,
                     onValueChange = { phone = it.filter { ch -> ch.isDigit() || ch == '-' }.take(8) },
@@ -1140,6 +1218,7 @@ private fun ResidentEditorSheet(
                 )
             }
         }
+        val entryDigits = capabilities.entryCodeDigits.coerceAtLeast(1)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1147,14 +1226,14 @@ private fun ResidentEditorSheet(
         ) {
             OutlinedTextField(
                 value = entryCode,
-                onValueChange = { entryCode = it.filter(Char::isDigit).take(4) },
-                label = { Text("Entry code (4 digits)") },
+                onValueChange = { entryCode = it.filter(Char::isDigit).take(entryDigits) },
+                label = { Text("Entry code ($entryDigits digits)") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.weight(1f),
             )
             FilledTonalButton(
-                onClick = { entryCode = StaffGateViewModel.generateSafeEntryCode(existingEntryCodes) },
+                onClick = { entryCode = StaffGateViewModel.generateSafeEntryCode(existingEntryCodes, entryDigits) },
             ) {
                 Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(ButtonDefaults.IconSpacing))
@@ -1193,7 +1272,7 @@ private fun ResidentEditorSheet(
             }
         }
 
-        if (!isVendor) {
+        if (!isVendor && capabilities.supportsHiddenDirectory) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
