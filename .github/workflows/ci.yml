@@ -59,7 +59,19 @@ jobs:
                   for failure in case.findall('failure') + case.findall('error'):
                       message = ' '.join((failure.get('message') or '').split())[:500]
                       print(f"::error title=Unit test failed::{case.get('classname')}.{case.get('name')}: {message}")
+                      # A leaked-coroutine failure carries its real cause only in the stack trace.
+                      print('\n'.join((failure.text or '').splitlines()[:40]))
           PY
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports-${{ strategy.job-index }}
+          path: |
+            **/build/test-results/**/*.xml
+            **/build/reports/tests/**
+          retention-days: 7
 
   assemble:
     name: assemble debug (app, wear)
