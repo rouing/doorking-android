@@ -26,6 +26,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -555,48 +557,73 @@ internal fun GateCustomDomainSectionContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
-                    if (expected.cnameTarget.isNotBlank()) {
-                        CopyableDnsRow(
-                            label = if (normalizedSaved.isNotEmpty()) "CNAME target (for $normalizedSaved)" else "CNAME target",
-                            value = expected.cnameTarget,
-                            onCopy = { copyDnsValue("CNAME target", expected.cnameTarget, "CNAME target copied.") },
-                        )
-                    }
-
-                    cleanedATargets.forEach { targetIp ->
-                        val recordKind = if (':' in targetIp) "AAAA target" else "A target"
-                        CopyableDnsRow(
-                            label = if (normalizedSaved.isNotEmpty()) "$recordKind (for $normalizedSaved)" else recordKind,
-                            value = targetIp,
-                            onCopy = { copyDnsValue(recordKind, targetIp, "$recordKind copied.") },
-                        )
-                    }
-
-                    if (expected.requireTxt) {
-                        val txtName = expected.txtName?.takeIf { it.isNotBlank() }
-                        val txtValue = expected.txtValue?.takeIf { it.isNotBlank() }
-                        if (txtName != null || txtValue != null) {
-                            if (txtName != null) {
-                                CopyableDnsRow(
-                                    label = "TXT record host (_doorking-verify)",
-                                    value = txtName,
-                                    onCopy = { copyDnsValue("TXT record host", txtName, "TXT host copied.") },
-                                )
-                            }
-                            if (txtValue != null) {
-                                CopyableDnsRow(
-                                    label = "TXT record value",
-                                    value = txtValue,
-                                    onCopy = { copyDnsValue("TXT record value", txtValue, "TXT value copied.") },
-                                )
-                            }
-                        } else {
-                            Text(
-                                text = "Save a hostname above to generate your _doorking-verify TXT ownership record.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    val dnsRows = buildList {
+                        if (expected.cnameTarget.isNotBlank()) {
+                            add(
+                                Triple(
+                                    if (normalizedSaved.isNotEmpty()) "CNAME target (for $normalizedSaved)" else "CNAME target",
+                                    expected.cnameTarget,
+                                    "CNAME target" to "CNAME target copied.",
+                                ),
                             )
                         }
+                        cleanedATargets.forEach { targetIp ->
+                            val recordKind = if (':' in targetIp) "AAAA target" else "A target"
+                            add(
+                                Triple(
+                                    if (normalizedSaved.isNotEmpty()) "$recordKind (for $normalizedSaved)" else recordKind,
+                                    targetIp,
+                                    recordKind to "$recordKind copied.",
+                                ),
+                            )
+                        }
+                        if (expected.requireTxt) {
+                            expected.txtName?.takeIf { it.isNotBlank() }?.let { txtName ->
+                                add(
+                                    Triple(
+                                        "TXT record host (_doorking-verify)",
+                                        txtName,
+                                        "TXT record host" to "TXT host copied.",
+                                    ),
+                                )
+                            }
+                            expected.txtValue?.takeIf { it.isNotBlank() }?.let { txtValue ->
+                                add(
+                                    Triple(
+                                        "TXT record value",
+                                        txtValue,
+                                        "TXT record value" to "TXT value copied.",
+                                    ),
+                                )
+                            }
+                        }
+                    }
+
+                    if (dnsRows.isNotEmpty()) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            dnsRows.forEachIndexed { index, (label, value, copyMeta) ->
+                                if (index > 0) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                }
+                                CopyableDnsRow(
+                                    label = label,
+                                    value = value,
+                                    onCopy = { copyDnsValue(copyMeta.first, value, copyMeta.second) },
+                                )
+                            }
+                        }
+                    }
+
+                    if (
+                        expected.requireTxt &&
+                        expected.txtName.isNullOrBlank() &&
+                        expected.txtValue.isNullOrBlank()
+                    ) {
+                        Text(
+                            text = "Save a hostname above to generate your _doorking-verify TXT ownership record.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
 
                     Text(
@@ -622,42 +649,36 @@ private fun CopyableDnsRow(
     value: String,
     onCopy: () -> Unit,
 ) {
-    Surface(
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onCopy),
+            .clip(MaterialTheme.shapes.small)
+            .clickable(onClick = onCopy)
+            .padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                )
-            }
-            IconButton(onClick = onCopy) {
-                Icon(
-                    imageVector = Icons.Rounded.ContentCopy,
-                    contentDescription = "Copy $label",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            )
+        }
+        IconButton(onClick = onCopy) {
+            Icon(
+                imageVector = Icons.Rounded.ContentCopy,
+                contentDescription = "Copy $label",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }

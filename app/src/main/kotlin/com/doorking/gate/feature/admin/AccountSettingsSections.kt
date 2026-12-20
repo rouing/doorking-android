@@ -100,7 +100,7 @@ internal fun PasskeyApprovalCodeCard(
         "Code expired"
     }
 
-    BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+    BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,

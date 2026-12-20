@@ -326,7 +326,7 @@ fun HistoryScreen(
                     ) { pull ->
                         val pulledAtText = remember(pull.pulledAt) { formatLocalDateTime(pull.pulledAt) }
                         BubbleCard(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier.padding(start = 8.dp),
                         ) {
                             FlowRow(
@@ -373,7 +373,7 @@ fun HistoryScreen(
                     if (recentAudit.isEmpty()) {
                         item(key = "login-audit-empty", contentType = "empty") {
                             BubbleCard(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
                                 modifier = Modifier.padding(start = 8.dp),
                             ) {
                                 Text(
@@ -396,7 +396,7 @@ fun HistoryScreen(
                             }
                             val createdAtText = remember(e.createdAt) { formatLocalDateTime(e.createdAt) }
                             BubbleCard(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
                                 modifier = Modifier.padding(start = 8.dp),
                             ) {
                                 Row(
@@ -465,7 +465,7 @@ fun HistoryScreen(
                         emailsLoading && !emailsLoaded -> {
                             item(key = "email-log-loading", contentType = "loading") {
                                 BubbleCard(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
                                     modifier = Modifier.padding(start = 8.dp),
                                 ) {
                                     Box(
@@ -491,7 +491,7 @@ fun HistoryScreen(
                         gateEmails.isEmpty() -> {
                             item(key = "email-log-empty", contentType = "empty") {
                                 BubbleCard(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
                                     modifier = Modifier.padding(start = 8.dp),
                                 ) {
                                     Text(
@@ -523,7 +523,7 @@ fun HistoryScreen(
                                         ?: email.kind.replaceFirstChar(Char::uppercase)
                                 }
                                 BubbleCard(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
                                     modifier = Modifier.padding(start = 8.dp),
                                 ) {
                                     Row(
@@ -680,7 +680,7 @@ private fun HistorySectionHeader(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Row(
             modifier = Modifier

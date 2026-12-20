@@ -72,6 +72,7 @@ Each gate has a `systemFamily`: `series30` (the default, used by every existing 
 - **Origin-Bound Encrypted Sessions** — Long-lived mobile bearer tokens are encrypted at rest with AES-256-GCM in Android Keystore (`KeystoreTokenCipher` + `EncryptedSessionStore`), origin-bound in `DoorkingAuthInterceptor` (sent only when scheme, host, and port match the configured server), and excluded from cloud backups and device transfers (`allowBackup="false"` + `@xml/data_extraction_rules`).
 - **User Settings & Strictly Opt-In Telemetry (`AccountSettingsScreen`)** — Manage theme (System / Light / Dark), visible gate relays, Email & Push notification categories (`alertPrefs`), push devices, **Device approval code**, Fingerprint unlock & step-up keys (`GET/DELETE /api/me/biometric-keys`), **Connected AI Clients**, **SSO identities**, **Linked Social Accounts** (`GET /api/me/social`, `POST /api/me/social/start`, `DELETE /api/me/social/:provider/:subject`), Passkeys, and Password. Firebase Crashlytics, Performance Monitoring (`FirebasePerfInterceptor` / `WearPerfInterceptor`), and zero-PII Analytics (`FirebaseHelper` & `WearFirebaseHelper`) are **disabled by default** in `AndroidManifest.xml`, disabled in debug builds, and synced to paired Wear OS watches with durable opt-out wiping.
 - **Real-Time SSE, Silent Sync & Startup Optimization** — Foreground Server-Sent Events (`GateSseClient` for `/api/gates/:phone/events` and `/api/portal/gates/:phone/events`) stream live `"Waiting… %"` job progress and relay changes with immediate `ON_STOP` cancellation; structured-concurrency `runCatchingNonFatal` helpers preserve `CancellationException` propagation across ViewModels and composables; collapsed normal-priority silent FCM `gate_sync` pushes keep widgets, tiles, and Android Auto fresh; AGP 9.5 Baseline & Startup Profiles (`baseline-prof.txt` + `startup-prof.txt`) enable R8 DEX layout optimization.
+- **Material 3 Theme & Contrast** — Keeps Material You dynamic color (`dynamicColor = true` in `DoorkingTheme`) with cool-blue fallback schemes when dynamic color is off, uses WCAG 2.1 AA light-mode semantic colors for success (`#146E3A`) and warning (`#8C4F00`) matching `web-ui`, and flattens nested Material 3 card surfaces.
 
 ## Architecture Overview
 
@@ -171,7 +172,7 @@ For Android Credential Manager passkeys and verified App Links, configure your `
 | Repository | Description |
 | :--- | :--- |
 | [**`rouing/doorking-api`**](https://github.com/rouing/doorking-api) | Headless Node.js / Fastify REST API, DKS Cloud sync engine, Dahua P2P camera capture, and PostgreSQL backend |
-| [**`rouing/doorking-webui`**](https://github.com/rouing/doorking-webui) | Standalone React 19 + Material UI Progressive Web App for administrators and the Resident Self-Service Portal |
+| [**`rouing/doorking-webui`**](https://github.com/rouing/doorking-webui) | Standalone React 19 + Material 3 Expressive Progressive Web App for administrators and the Resident Self-Service Portal |
 | [**`rouing/doorking-mcp`**](https://github.com/rouing/doorking-mcp) | Model Context Protocol (MCP) server for AI assistants (`stdio` and Streamable HTTP with OAuth 2.1 + PKCE) |
 | [**`rouing/doorking-android`**](https://github.com/rouing/doorking-android) | Native Android & Wear OS app (Jetpack Compose Material 3, Glance widgets, Quick Settings tiles, Android Auto, AppFunctions) |
 | [**`rouing/doorking-win`**](https://github.com/rouing/doorking-win) | Native Windows 11 desktop client (WinUI 3 / Windows App SDK 2.7 / .NET 10 for ARM64 & x64) |
@@ -190,4 +191,4 @@ Doorking Gate is an independent open-source project and is not affiliated with, 
 
 MIT — see [LICENSE](LICENSE) for details.
 
-*Last reviewed: 2026-12-19*
+*Last reviewed: 2026-12-20*

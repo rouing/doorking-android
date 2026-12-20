@@ -30,7 +30,7 @@ data class DoorkingSemanticColors(
     val onWarningContainer: Color,
 )
 
-private val LightSemanticColors = DoorkingSemanticColors(
+internal val LightSemanticColors = DoorkingSemanticColors(
     success = SuccessLight,
     onSuccess = OnSuccessLight,
     successContainer = SuccessContainerLight,
@@ -41,7 +41,7 @@ private val LightSemanticColors = DoorkingSemanticColors(
     onWarningContainer = OnWarningContainerLight,
 )
 
-private val DarkSemanticColors = DoorkingSemanticColors(
+internal val DarkSemanticColors = DoorkingSemanticColors(
     success = SuccessDark,
     onSuccess = OnSuccessDark,
     successContainer = SuccessContainerDark,
@@ -55,11 +55,12 @@ private val DarkSemanticColors = DoorkingSemanticColors(
 val LocalDoorkingColors = staticCompositionLocalOf { LightSemanticColors }
 
 // Full cool-neutral Material 3 fallback schemes (eliminates default M3 lavender tint when dynamicColor is off).
-private val BrandLightScheme = lightColorScheme(
+internal val BrandLightScheme = lightColorScheme(
     primary = BrandBlueLight,
     onPrimary = OnBrandBlueLight,
     primaryContainer = BrandBlueContainerLight,
     onPrimaryContainer = OnBrandBlueContainerLight,
+    inversePrimary = BrandBlueDark,
     secondary = BrandSecondaryLight,
     onSecondary = OnBrandSecondaryLight,
     secondaryContainer = BrandSecondaryContainerLight,
@@ -74,20 +75,29 @@ private val BrandLightScheme = lightColorScheme(
     onSurface = Color(0xFF181C20),
     surfaceVariant = Color(0xFFDEE3EB),
     onSurfaceVariant = Color(0xFF42474E),
+    surfaceDim = Color(0xFFD7DAE0),
+    surfaceBright = Color(0xFFF7F9FC),
     surfaceContainerLowest = Color(0xFFFFFFFF),
     surfaceContainerLow = Color(0xFFF1F4F9),
     surfaceContainer = Color(0xFFEBEEF3),
     surfaceContainerHigh = Color(0xFFE6E8EE),
     surfaceContainerHighest = Color(0xFFE0E2E8),
+    inverseSurface = Color(0xFF2D3135),
+    inverseOnSurface = Color(0xFFEFF1F6),
+    error = ErrorLight,
+    onError = OnErrorLight,
+    errorContainer = ErrorContainerLight,
+    onErrorContainer = OnErrorContainerLight,
     outline = Color(0xFF72777F),
     outlineVariant = Color(0xFFC2C7CF),
 )
 
-private val BrandDarkScheme = darkColorScheme(
+internal val BrandDarkScheme = darkColorScheme(
     primary = BrandBlueDark,
     onPrimary = OnBrandBlueDark,
     primaryContainer = BrandBlueContainerDark,
     onPrimaryContainer = OnBrandBlueContainerDark,
+    inversePrimary = BrandBlueLight,
     secondary = BrandSecondaryDark,
     onSecondary = OnBrandSecondaryDark,
     secondaryContainer = BrandSecondaryContainerDark,
@@ -102,12 +112,20 @@ private val BrandDarkScheme = darkColorScheme(
     onSurface = Color(0xFFE0E2E8),
     surfaceVariant = Color(0xFF42474E),
     onSurfaceVariant = Color(0xFFC2C7CF),
+    surfaceDim = Color(0xFF101418),
+    surfaceBright = Color(0xFF363A3F),
     surfaceContainerLowest = Color(0xFF0B0E12),
     surfaceContainerLow = Color(0xFF181C20),
     surfaceContainer = Color(0xFF1C2024),
     surfaceContainerHigh = Color(0xFF262A2F),
     surfaceContainerHighest = Color(0xFF31353A),
-    outline = Color(0xFF8C9199),
+    inverseSurface = Color(0xFFE0E2E8),
+    inverseOnSurface = Color(0xFF2D3135),
+    error = ErrorDark,
+    onError = OnErrorDark,
+    errorContainer = ErrorContainerDark,
+    onErrorContainer = OnErrorContainerDark,
+    outline = Color(0xFF9398A0),
     outlineVariant = Color(0xFF42474E),
 )
 

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -108,7 +109,6 @@ import com.doorking.gate.core.ui.components.FullScreenLoading
 import com.doorking.gate.core.ui.components.GateBrandTitle
 import com.doorking.gate.core.ui.components.GateBrandingState
 import com.doorking.gate.core.ui.components.PillTone
-import com.doorking.gate.core.ui.components.SectionCard
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.rememberExpandedModalSheetState
 import com.doorking.gate.feature.admin.AccountSettingsScreen
@@ -971,80 +971,102 @@ private fun StaffMoreTab(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        SectionCard(
+        MoreSection(
             title = "Management & Monitoring",
-            tonal = true,
             trailing = {
                 val role = session?.gate?.role.orEmpty().replaceFirstChar(Char::uppercase)
                 if (role.isNotBlank()) StatusPill(text = role, tone = PillTone.Primary)
             },
         ) {
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            MoreListItem("Insights", "Dormant credentials, unknown cards & traffic", Icons.Rounded.Analytics) {
+                onNavigate(MoreSubScreen.Insights)
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            MoreListItem("History", "Events, Revert, pull archive & login audit", Icons.Rounded.History) {
+                onNavigate(MoreSubScreen.History)
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            MoreListItem("Schedules", "Automatic pulls, clips & sends", Icons.Rounded.Schedule) {
+                onNavigate(MoreSubScreen.Schedules)
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            MoreListItem(
+                "Board Settings",
+                if (isSeries1812) {
+                    "Relays, Time zones, Holidays, Dialing, Network & Email"
+                } else {
+                    "Relays, Facility codes, Holidays, Security Levels, Hold open, Display, Device Assoc."
+                },
+                Icons.Rounded.Tune,
             ) {
-                Column {
-                    MoreListItem("Insights", "Dormant credentials, unknown cards & traffic", Icons.Rounded.Analytics) {
-                        onNavigate(MoreSubScreen.Insights)
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MoreListItem("History", "Events, Revert, pull archive & login audit", Icons.Rounded.History) {
-                        onNavigate(MoreSubScreen.History)
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MoreListItem("Schedules", "Automatic pulls, clips & sends", Icons.Rounded.Schedule) {
-                        onNavigate(MoreSubScreen.Schedules)
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MoreListItem(
-                        "Board Settings",
-                        if (isSeries1812) {
-                            "Relays, Time zones, Holidays, Dialing, Network & Email"
-                        } else {
-                            "Relays, Facility codes, Holidays, Security Levels, Hold open, Display, Device Assoc."
-                        },
-                        Icons.Rounded.Tune,
-                    ) {
-                        onNavigate(MoreSubScreen.Board(BoardSection.Relays))
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MoreListItem("System Settings", "Branding, DKS login, Users, Portal, API keys, Webhooks", Icons.Rounded.Settings) {
-                        onNavigate(MoreSubScreen.SystemSettings)
-                    }
-                }
+                onNavigate(MoreSubScreen.Board(BoardSection.Relays))
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            MoreListItem("System Settings", "Branding, DKS login, Users, Portal, API keys, Webhooks", Icons.Rounded.Settings) {
+                onNavigate(MoreSubScreen.SystemSettings)
             }
         }
 
-        SectionCard(title = "Gate & Account", tonal = true) {
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceContainerLowest,
-            ) {
-                Column {
-                    MoreListItem(
-                        "Live Relays",
-                        if (liveRelaysAvailable) {
-                            "Hold open, timed release & status"
-                        } else {
-                            GateConnTypes.liveRelaysUnavailableMessage(connType)
-                        },
-                        Icons.Rounded.LockOpen,
-                        onOpenLiveRelays,
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MoreListItem("Switch Gate", "Return to all gates", Icons.Rounded.SwapHoriz, onSwitchGate)
-                    if (onOpenResidentPortal != null) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        MoreListItem("Resident Portal", "Switch to your unit's resident view", Icons.Rounded.Fence, onOpenResidentPortal)
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MoreListItem("User Settings", session?.user.orEmpty(), Icons.Rounded.Person) {
-                        onNavigate(MoreSubScreen.Account)
-                    }
-                }
+        MoreSection(title = "Gate & Account") {
+            MoreListItem(
+                "Live Relays",
+                if (liveRelaysAvailable) {
+                    "Hold open, timed release & status"
+                } else {
+                    GateConnTypes.liveRelaysUnavailableMessage(connType)
+                },
+                Icons.Rounded.LockOpen,
+                onOpenLiveRelays,
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            MoreListItem("Switch Gate", "Return to all gates", Icons.Rounded.SwapHoriz, onSwitchGate)
+            if (onOpenResidentPortal != null) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                MoreListItem("Resident Portal", "Switch to your unit's resident view", Icons.Rounded.Fence, onOpenResidentPortal)
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            MoreListItem("User Settings", session?.user.orEmpty(), Icons.Rounded.Person) {
+                onNavigate(MoreSubScreen.Account)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoreSection(
+    title: String,
+    trailing: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            if (trailing != null) {
+                trailing()
+            }
+        }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Column(content = content)
         }
     }
 }

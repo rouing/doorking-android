@@ -3,7 +3,6 @@ package com.doorking.gate.feature.admin
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -47,7 +46,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -89,8 +87,6 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-
-internal val NO_SEGMENT_BORDER = BorderStroke(0.dp, Color.Transparent)
 
 internal suspend inline fun <T> safeSystemCall(block: () -> T): T? =
     try {
@@ -720,7 +716,7 @@ fun SystemSettingsScreen(
                         }
                         val mfaCount = u.passkeyCount + u.biometricKeyCount
                         BubbleCard(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier.padding(start = 8.dp),
                         ) {
                             Row(
@@ -948,7 +944,7 @@ fun SystemSettingsScreen(
                         contentType = { "resident_request_row" },
                     ) { req ->
                         BubbleCard(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier.padding(start = 8.dp),
                         ) {
                             Text("Unit ${req.directoryCode} · ${req.kind}", style = MaterialTheme.typography.titleSmall)
@@ -983,7 +979,7 @@ fun SystemSettingsScreen(
                         contentType = { "suspicious_report_row" },
                     ) { rep ->
                         BubbleCard(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier.padding(start = 8.dp),
                         ) {
                             Text("Suspicious · Unit ${rep.directoryCode}", style = MaterialTheme.typography.titleSmall)
@@ -1099,7 +1095,7 @@ fun SystemSettingsScreen(
                             formatLocalDate(k.lastUsedAt).takeIf { it.isNotBlank() }?.let { "Used $it" } ?: "Unused"
                         }
                         BubbleCard(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier.padding(start = 8.dp),
                         ) {
                             Row(
@@ -1152,7 +1148,7 @@ fun SystemSettingsScreen(
                         contentType = { "webhook_row" },
                     ) { w ->
                         BubbleCard(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier.padding(start = 8.dp),
                         ) {
                             Row(
@@ -1268,7 +1264,7 @@ private fun SystemSectionHeader(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         AccordionSectionHeader(
             title = title,

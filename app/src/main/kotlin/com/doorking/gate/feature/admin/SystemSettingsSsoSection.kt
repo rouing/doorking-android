@@ -50,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -67,6 +68,7 @@ import com.doorking.gate.core.network.GateSsoWriteRequest
 import com.doorking.gate.core.network.GateUserDto
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
+import com.doorking.gate.core.ui.components.NO_BORDER
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
@@ -226,13 +228,14 @@ internal fun buildGateSsoWriteRequest(
 private fun SsoRedirectUrisBlock(
     uris: List<String>,
     onCopy: (String) -> Unit,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
 ) {
     if (uris.isEmpty()) return
     if (uris.size == 1) {
         val uri = uris.first()
         Surface(
             shape = MaterialTheme.shapes.small,
-            color = MaterialTheme.colorScheme.surfaceContainer,
+            color = containerColor,
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable { onCopy(uri) },
@@ -271,7 +274,7 @@ private fun SsoRedirectUrisBlock(
     } else {
         Surface(
             shape = MaterialTheme.shapes.small,
-            color = MaterialTheme.colorScheme.surfaceContainer,
+            color = containerColor,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
@@ -457,7 +460,7 @@ internal fun GateSsoSectionContent(
                     formatLocalDate(provider.testedAt)
                 }
 
-                BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -534,6 +537,7 @@ internal fun GateSsoSectionContent(
                     SsoRedirectUrisBlock(
                         uris = redirectUris,
                         onCopy = ::copyRedirectUri,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     )
 
                     if (testReply != null) {
@@ -711,7 +715,7 @@ private fun ApplyAllGateSsoDialog(
                             enabled = !busy,
                             onClick = { selectedMode = key },
                             shape = SegmentedButtonDefaults.itemShape(idx, modes.size),
-                            border = NO_SEGMENT_BORDER,
+                            border = NO_BORDER,
                             label = { Text(label) },
                         )
                     }
@@ -889,6 +893,7 @@ private fun GateSsoProviderDialog(
                     SsoRedirectUrisBlock(
                         uris = existingRedirectUris,
                         onCopy = onCopyRedirectUri,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     )
                 } else if (callbackBaseUrl.isNotBlank()) {
                     val base = callbackBaseUrl.trimEnd('/')
@@ -987,7 +992,7 @@ private fun GateSsoProviderDialog(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     roleRows.forEachIndexed { idx, row ->
-                        BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                        BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),

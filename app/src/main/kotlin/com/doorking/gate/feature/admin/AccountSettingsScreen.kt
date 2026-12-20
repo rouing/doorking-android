@@ -1262,7 +1262,7 @@ fun AccountSettingsScreen(
                         }
                     }
                     fcmTokens.forEach { dev ->
-                        BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                        BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1327,7 +1327,7 @@ fun AccountSettingsScreen(
                         }
                     }
                     webPushSubs.forEach { sub ->
-                        BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                        BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1485,7 +1485,7 @@ fun AccountSettingsScreen(
                                     if (created != null) add("Added $created")
                                     if (lastUsed != null) add("Last used $lastUsed")
                                 }.joinToString(" · ").ifBlank { "Registered" }
-                                BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                                BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1582,7 +1582,7 @@ fun AccountSettingsScreen(
                         )
                     } else {
                         aiClients.forEach { client ->
-                            BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                            BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1695,7 +1695,7 @@ fun AccountSettingsScreen(
                                     if (linkedText != null) add("Linked $linkedText")
                                     if (lastUsedText != null) add("Last used $lastUsedText")
                                 }.joinToString(" · ")
-                                BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                                BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1801,7 +1801,7 @@ fun AccountSettingsScreen(
                                     if (linkedText != null) add("Linked $linkedText")
                                     if (lastUsedText != null) add("Last used $lastUsedText")
                                 }.joinToString(" · ")
-                                BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                                BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1861,7 +1861,7 @@ fun AccountSettingsScreen(
                         )
                     } else {
                         passkeys.forEach { pk ->
-                            BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                            BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,

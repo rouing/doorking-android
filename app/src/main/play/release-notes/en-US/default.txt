@@ -3,3 +3,4 @@
 • Control up to 8 relays and edit board settings in the app.
 • Widgets, Quick Settings tiles, Android Auto and Wear OS understand 1812 gates.
 • Direct network connections are tap-to-act: relays refresh when you ask, never in the background.
+• Cleaner Material 3 card surfaces and improved light/dark contrast.

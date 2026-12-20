@@ -283,7 +283,7 @@ internal fun GateAlertsSectionContent(
                         }
                     }
                 }
-                BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+                BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),

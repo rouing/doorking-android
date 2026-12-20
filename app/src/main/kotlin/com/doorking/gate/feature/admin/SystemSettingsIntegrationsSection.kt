@@ -63,7 +63,7 @@ internal fun ApiKeyCreateForm(
     val scope = rememberCoroutineScope()
 
     BubbleCard(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         modifier = modifier,
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -133,7 +133,7 @@ internal fun WebhookAddForm(
     val scope = rememberCoroutineScope()
 
     BubbleCard(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         modifier = modifier,
     ) {
         OutlinedTextField(

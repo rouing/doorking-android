@@ -818,6 +818,7 @@ fun DirectoryTab(
                                 canOpenMedia = okHttpClient != null,
                                 onOpenMedia = { tx, items -> viewingMedia = tx to items },
                                 onRequestSnapshot = onRequestSnapshot,
+                                showTopDivider = row.cards.isNotEmpty() || !row.note.isNullOrBlank(),
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -887,6 +888,7 @@ private fun ResidentRecentTransactionsSection(
     canOpenMedia: Boolean,
     onOpenMedia: (TransactionRowDto, List<MediaItemEntry>) -> Unit,
     onRequestSnapshot: ((minute: String) -> Unit)?,
+    showTopDivider: Boolean = true,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -894,209 +896,208 @@ private fun ResidentRecentTransactionsSection(
     val isVideoMode = state.cameras?.mode == "video"
     val base = serverUrl.trimEnd('/')
 
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = MaterialTheme.shapes.large,
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (showTopDivider) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.small)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = if (expanded) "Collapse recent transactions" else "Expand recent transactions",
+                    onClick = { expanded = !expanded },
+                )
+                .semantics(mergeDescendants = true) {
+                    stateDescription = if (expanded) "Expanded" else "Collapsed"
+                }
+                .heightIn(min = 44.dp)
+                .padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Recent transactions",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(
-                        role = Role.Button,
-                        onClickLabel = if (expanded) "Collapse recent transactions" else "Expand recent transactions",
-                        onClick = { expanded = !expanded },
-                    )
-                    .semantics(mergeDescendants = true) {
-                        stateDescription = if (expanded) "Expanded" else "Collapsed"
-                    }
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "Recent transactions",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
+                StatusPill(
+                    text = "${recent.size}",
+                    tone = if (recent.isNotEmpty()) PillTone.Primary else PillTone.Neutral,
                 )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    StatusPill(
-                        text = "${recent.size}",
-                        tone = if (recent.isNotEmpty()) PillTone.Primary else PillTone.Neutral,
-                    )
-                    Icon(
-                        imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            if (expanded) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (!hasAnyTransactions) {
-                        Text(
-                            text = "No transactions yet. Pull transactions from the Gate tab.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        }
+        if (expanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (!hasAnyTransactions) {
+                    Text(
+                        text = "No transactions yet. Pull transactions from the Gate tab.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else if (recent.isEmpty()) {
+                    Text(
+                        text = "No recent transactions for this entry.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    recent.forEachIndexed { index, tx ->
+                        val topCorner = if (index == 0) 12.dp else 4.dp
+                        val bottomCorner = if (index == recent.lastIndex) 12.dp else 4.dp
+                        val itemShape = RoundedCornerShape(
+                            topStart = topCorner,
+                            topEnd = topCorner,
+                            bottomStart = bottomCorner,
+                            bottomEnd = bottomCorner,
                         )
-                    } else if (recent.isEmpty()) {
-                        Text(
-                            text = "No recent transactions for this entry.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        recent.forEachIndexed { index, tx ->
-                            val topCorner = if (index == 0) 12.dp else 4.dp
-                            val bottomCorner = if (index == recent.lastIndex) 12.dp else 4.dp
-                            val itemShape = RoundedCornerShape(
-                                topStart = topCorner,
-                                topEnd = topCorner,
-                                bottomStart = bottomCorner,
-                                bottomEnd = bottomCorner,
-                            )
-                            val accessTone = when {
-                                tx.access.contains("Deny", ignoreCase = true) -> PillTone.Error
-                                tx.access.contains("Admit", ignoreCase = true) -> PillTone.Success
-                                tx.eventType.contains("Hold", ignoreCase = true) -> PillTone.Warning
-                                else -> PillTone.Neutral
-                            }
-                            val activeSnap = state.snapshots[tx.minute]?.takeIf { it.status != "removed" }
-                            val allFiles = activeSnap?.files.orEmpty()
-                            val hasVideoFile = allFiles.any { it.endsWith(".mp4", ignoreCase = true) }
-                            val hasReadyMedia = canOpenMedia && hasCamera && allFiles.isNotEmpty() && (!isVideoMode || hasVideoFile)
-                            val thumbUrl = remember(hasReadyMedia, tx.minute, allFiles, hasVideoFile, base, gatePhone) {
-                                if (!hasReadyMedia) {
-                                    null
-                                } else if (hasVideoFile) {
-                                    allFiles.firstOrNull { it.endsWith(".mp4", ignoreCase = true) }?.let { mp4 ->
-                                        "$base/api/gates/$gatePhone/snapshots/${tx.minute}/${mp4.replace(DIR_MP4_EXT_REGEX, ".jpg")}"
-                                    }
-                                } else {
-                                    allFiles.firstOrNull { it.endsWith(".jpg", ignoreCase = true) }?.let { jpg ->
-                                        "$base/api/gates/$gatePhone/snapshots/${tx.minute}/$jpg"
-                                    }
+                        val accessTone = when {
+                            tx.access.contains("Deny", ignoreCase = true) -> PillTone.Error
+                            tx.access.contains("Admit", ignoreCase = true) -> PillTone.Success
+                            tx.eventType.contains("Hold", ignoreCase = true) -> PillTone.Warning
+                            else -> PillTone.Neutral
+                        }
+                        val activeSnap = state.snapshots[tx.minute]?.takeIf { it.status != "removed" }
+                        val allFiles = activeSnap?.files.orEmpty()
+                        val hasVideoFile = allFiles.any { it.endsWith(".mp4", ignoreCase = true) }
+                        val hasReadyMedia = canOpenMedia && hasCamera && allFiles.isNotEmpty() && (!isVideoMode || hasVideoFile)
+                        val thumbUrl = remember(hasReadyMedia, tx.minute, allFiles, hasVideoFile, base, gatePhone) {
+                            if (!hasReadyMedia) {
+                                null
+                            } else if (hasVideoFile) {
+                                allFiles.firstOrNull { it.endsWith(".mp4", ignoreCase = true) }?.let { mp4 ->
+                                    "$base/api/gates/$gatePhone/snapshots/${tx.minute}/${mp4.replace(DIR_MP4_EXT_REGEX, ".jpg")}"
+                                }
+                            } else {
+                                allFiles.firstOrNull { it.endsWith(".jpg", ignoreCase = true) }?.let { jpg ->
+                                    "$base/api/gates/$gatePhone/snapshots/${tx.minute}/$jpg"
                                 }
                             }
+                        }
 
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = itemShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = itemShape,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                FlowRow(
+                                    modifier = Modifier.weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    FlowRow(
-                                        modifier = Modifier.weight(1f),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        val combined = listOf(tx.eventType, tx.access)
-                                            .filter { it.isNotBlank() }
-                                            .joinToString(" · ")
-                                        if (combined.isNotBlank()) {
-                                            StatusPill(text = combined, tone = accessTone)
-                                        }
-                                        if (!tx.number.isNullOrBlank() && tx.lookup != "directory") {
-                                            StatusPill(text = "#${tx.number}", tone = PillTone.Neutral)
-                                        }
-                                        val timestampLabel = remember(tx.date, tx.time) {
-                                            "${tx.date} ${tx.time}".trim()
-                                        }
-                                        StatusPill(text = timestampLabel, tone = PillTone.Neutral)
-                                        if (tx.relay.isNotBlank()) {
-                                            val resolved = state.prefs.relayLabels[tx.relay]
-                                                ?: tx.relay.trim().removePrefix("Relay ").removePrefix("relay ").trim()
-                                            val formatted = resolved.replaceFirstChar {
-                                                if (it.isLowerCase()) it.titlecase() else it.toString()
-                                            }
-                                            StatusPill(text = "Relay · $formatted", tone = PillTone.Primary)
-                                        }
+                                    val combined = listOf(tx.eventType, tx.access)
+                                        .filter { it.isNotBlank() }
+                                        .joinToString(" · ")
+                                    if (combined.isNotBlank()) {
+                                        StatusPill(text = combined, tone = accessTone)
                                     }
+                                    if (!tx.number.isNullOrBlank() && tx.lookup != "directory") {
+                                        StatusPill(text = "#${tx.number}", tone = PillTone.Neutral)
+                                    }
+                                    val timestampLabel = remember(tx.date, tx.time) {
+                                        "${tx.date} ${tx.time}".trim()
+                                    }
+                                    StatusPill(text = timestampLabel, tone = PillTone.Neutral)
+                                    if (tx.relay.isNotBlank()) {
+                                        val resolved = state.prefs.relayLabels[tx.relay]
+                                            ?: tx.relay.trim().removePrefix("Relay ").removePrefix("relay ").trim()
+                                        val formatted = resolved.replaceFirstChar {
+                                            if (it.isLowerCase()) it.titlecase() else it.toString()
+                                        }
+                                        StatusPill(text = "Relay · $formatted", tone = PillTone.Primary)
+                                    }
+                                }
 
-                                    if (hasReadyMedia) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(width = 64.dp, height = 44.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                                .clickable(
-                                                    role = Role.Button,
-                                                    onClickLabel = if (hasVideoFile) "Play gate video" else "View gate snapshot",
-                                                ) {
-                                                    val displayFiles = if (isVideoMode && hasVideoFile) {
-                                                        allFiles.filter { it.endsWith(".mp4", ignoreCase = true) }
-                                                    } else {
-                                                        allFiles
-                                                    }
-                                                    val mediaEntries = displayFiles.map { file ->
-                                                        MediaItemEntry(
-                                                            label = file.substringBefore('.').uppercase(),
-                                                            url = "$base/api/gates/$gatePhone/snapshots/${tx.minute}/$file",
-                                                            isVideo = file.endsWith(".mp4", ignoreCase = true),
-                                                        )
-                                                    }
-                                                    onOpenMedia(tx, mediaEntries)
-                                                },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            if (thumbUrl != null) {
-                                                val imageRequest = remember(context, thumbUrl) {
-                                                    ImageRequest.Builder(context)
-                                                        .data(thumbUrl)
-                                                        .precision(Precision.INEXACT)
-                                                        .build()
+                                if (hasReadyMedia) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = 64.dp, height = 44.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                            .clickable(
+                                                role = Role.Button,
+                                                onClickLabel = if (hasVideoFile) "Play gate video" else "View gate snapshot",
+                                            ) {
+                                                val displayFiles = if (isVideoMode && hasVideoFile) {
+                                                    allFiles.filter { it.endsWith(".mp4", ignoreCase = true) }
+                                                } else {
+                                                    allFiles
                                                 }
-                                                AsyncImage(
-                                                    model = imageRequest,
-                                                    contentDescription = null,
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier.matchParentSize(),
-                                                )
-                                            }
-                                            if (hasVideoFile) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(24.dp)
-                                                        .clip(CircleShape)
-                                                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.68f)),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.PlayArrow,
-                                                        contentDescription = null,
-                                                        tint = Color.White,
-                                                        modifier = Modifier.size(16.dp),
+                                                val mediaEntries = displayFiles.map { file ->
+                                                    MediaItemEntry(
+                                                        label = file.substringBefore('.').uppercase(),
+                                                        url = "$base/api/gates/$gatePhone/snapshots/${tx.minute}/$file",
+                                                        isVideo = file.endsWith(".mp4", ignoreCase = true),
                                                     )
                                                 }
+                                                onOpenMedia(tx, mediaEntries)
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (thumbUrl != null) {
+                                            val imageRequest = remember(context, thumbUrl) {
+                                                ImageRequest.Builder(context)
+                                                    .data(thumbUrl)
+                                                    .precision(Precision.INEXACT)
+                                                    .build()
                                             }
-                                        }
-                                    } else if (hasCamera && tx.camera && tx.minute.isNotBlank() && onRequestSnapshot != null) {
-                                        FilledTonalIconButton(
-                                            onClick = { onRequestSnapshot(tx.minute) },
-                                            modifier = Modifier.size(40.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Videocam,
-                                                contentDescription = if (isVideoMode) "Get video" else "Get snapshot",
-                                                modifier = Modifier.size(18.dp),
+                                            AsyncImage(
+                                                model = imageRequest,
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.matchParentSize(),
                                             )
                                         }
+                                        if (hasVideoFile) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(24.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.68f)),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PlayArrow,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else if (hasCamera && tx.camera && tx.minute.isNotBlank() && onRequestSnapshot != null) {
+                                    FilledTonalIconButton(
+                                        onClick = { onRequestSnapshot(tx.minute) },
+                                        modifier = Modifier.size(40.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Videocam,
+                                            contentDescription = if (isVideoMode) "Get video" else "Get snapshot",
+                                            modifier = Modifier.size(18.dp),
+                                        )
                                     }
                                 }
                             }

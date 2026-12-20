@@ -55,6 +55,7 @@ import com.doorking.gate.core.network.ShareGateRequest
 import com.doorking.gate.core.network.UpdateGateUserRequest
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
+import com.doorking.gate.core.ui.components.NO_BORDER
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
@@ -392,7 +393,7 @@ internal fun EditGateUserDialog(
                                         }
                                     },
                                     shape = SegmentedButtonDefaults.itemShape(idx, USER_SSO_MODE_OPTIONS.size),
-                                    border = NO_SEGMENT_BORDER,
+                                    border = NO_BORDER,
                                     label = { Text(modeLabel) },
                                 )
                             }
@@ -586,7 +587,7 @@ internal fun GateUserShareForm(
     val createRoles = listOf("admin", "editor", "readonly")
 
     BubbleCard(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         modifier = modifier,
     ) {
         SingleChoiceSegmentedButtonRow(
@@ -598,9 +599,9 @@ internal fun GateUserShareForm(
                     selected = mode == idx,
                     onClick = { mode = idx },
                     shape = SegmentedButtonDefaults.itemShape(index = idx, count = modeOptions.size),
-                    border = NO_SEGMENT_BORDER,
+                    border = NO_BORDER,
                     colors = SegmentedButtonDefaults.colors(
-                        inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         activeBorderColor = Color.Transparent,
                         inactiveBorderColor = Color.Transparent,
                     ),

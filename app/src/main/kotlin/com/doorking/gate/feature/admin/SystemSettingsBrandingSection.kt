@@ -54,7 +54,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -69,6 +68,8 @@ import com.doorking.gate.core.ui.components.GateBrandingState
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.resolveDirectSignInContext
+import com.doorking.gate.core.ui.theme.BrandDarkScheme
+import com.doorking.gate.core.ui.theme.BrandLightScheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -124,19 +125,6 @@ private data class EncodedGateLogo(
     val contentType: String,
     val sizeBytes: Int,
 )
-
-internal fun computeLogoInSampleSize(
-    srcWidth: Int,
-    srcHeight: Int,
-    targetMaxDim: Int = MAX_GATE_LOGO_DIMENSION_PX * 2,
-): Int {
-    if (srcWidth <= 0 || srcHeight <= 0) return 1
-    var sample = 1
-    while ((srcWidth / (sample * 2)) >= targetMaxDim && (srcHeight / (sample * 2)) >= targetMaxDim) {
-        sample *= 2
-    }
-    return sample
-}
 
 internal fun computeScaledBrandDimensions(
     srcWidth: Int,
@@ -472,9 +460,9 @@ internal fun GateBrandingSectionContent(
 
         Surface(
             shape = MaterialTheme.shapes.medium,
-            color = Color(0xFFF8FAFC),
-            contentColor = Color(0xFF0F172A),
-            border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+            color = BrandLightScheme.surface,
+            contentColor = BrandLightScheme.onSurface,
+            border = BorderStroke(1.dp, BrandLightScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
@@ -484,7 +472,7 @@ internal fun GateBrandingSectionContent(
                 Text(
                     text = "Light mode",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF475569),
+                    color = BrandLightScheme.onSurfaceVariant,
                 )
                 Box(
                     modifier = Modifier.fillMaxWidth(),
@@ -514,9 +502,9 @@ internal fun GateBrandingSectionContent(
 
         Surface(
             shape = MaterialTheme.shapes.medium,
-            color = Color(0xFF121418),
-            contentColor = Color(0xFFE2E8F0),
-            border = BorderStroke(1.dp, Color(0xFF2D333B)),
+            color = BrandDarkScheme.surface,
+            contentColor = BrandDarkScheme.onSurface,
+            border = BorderStroke(1.dp, BrandDarkScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
@@ -526,7 +514,7 @@ internal fun GateBrandingSectionContent(
                 Text(
                     text = "Dark mode",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF94A3B8),
+                    color = BrandDarkScheme.onSurfaceVariant,
                 )
                 Box(
                     modifier = Modifier.fillMaxWidth(),
@@ -626,7 +614,7 @@ internal fun GateBrandingSectionContent(
         if (directCtx.customDomainWebUrl != null) {
             Surface(
                 shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -781,7 +769,7 @@ private fun BrandingAssetSlotCard(
 ) {
     Surface(
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(

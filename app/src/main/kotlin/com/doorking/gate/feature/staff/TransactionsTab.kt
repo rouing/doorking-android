@@ -322,7 +322,7 @@ fun TransactionsTab(
                     prog != null && prog.minutes > 0 -> "Downloading camera $kindLabel (${prog.minutesDone}/${prog.minutes})…"
                     else -> "Downloading camera $kindLabel…"
                 }
-                BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),

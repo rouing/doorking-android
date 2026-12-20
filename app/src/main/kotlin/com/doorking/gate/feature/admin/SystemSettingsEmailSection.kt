@@ -53,6 +53,7 @@ import com.doorking.gate.core.network.GateEmailSettingsReply
 import com.doorking.gate.core.network.GateEmailTestReply
 import com.doorking.gate.core.network.GateSmtpWriteRequest
 import com.doorking.gate.core.network.UpdateGateEmailRequest
+import com.doorking.gate.core.ui.components.NO_BORDER
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
@@ -430,9 +431,9 @@ internal fun GateOutboundEmailSectionContent(
                         }
                     },
                     shape = SegmentedButtonDefaults.itemShape(index = idx, count = GATE_EMAIL_MODE_OPTIONS.size),
-                    border = NO_SEGMENT_BORDER,
+                    border = NO_BORDER,
                     colors = SegmentedButtonDefaults.colors(
-                        inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         activeBorderColor = Color.Transparent,
                         inactiveBorderColor = Color.Transparent,
                     ),

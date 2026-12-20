@@ -48,6 +48,7 @@ import com.doorking.gate.core.network.CameraTestChannelDto
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
+import com.doorking.gate.core.ui.components.NO_BORDER
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
@@ -371,9 +372,9 @@ internal fun CameraSettingsSection(
                     selected = form.mode == modeValue,
                     onClick = { form = form.copy(mode = modeValue) },
                     shape = SegmentedButtonDefaults.itemShape(index = idx, count = CAMERA_MODE_OPTIONS.size),
-                    border = NO_SEGMENT_BORDER,
+                    border = NO_BORDER,
                     colors = SegmentedButtonDefaults.colors(
-                        inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         activeBorderColor = Color.Transparent,
                         inactiveBorderColor = Color.Transparent,
                     ),
@@ -474,7 +475,7 @@ internal fun CameraSettingsSection(
         )
         form.channels.forEachIndexed { idx, row ->
             val canRemove = form.channels.size > 1
-            BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+            BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -659,7 +660,7 @@ internal fun CameraSettingsSection(
     }
 
     testResults?.takeIf { it.isNotEmpty() }?.let { results ->
-        BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest) {
+        BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
             Text("Test results", style = MaterialTheme.typography.titleSmall)
             results.forEach { ch ->
                 val ok = !ch.file.isNullOrBlank()

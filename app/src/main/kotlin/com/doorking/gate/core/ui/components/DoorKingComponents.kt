@@ -1,6 +1,7 @@
 package com.doorking.gate.core.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
@@ -83,6 +84,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
@@ -200,7 +202,8 @@ fun BubbleCard(
 
 /**
  * Full-width section card with header row and balanced 16dp internal spacing.
- * Pass `tonal = true` for the borderless tonal block style (`surfaceContainerHigh`, no outline).
+ * Pass `tonal = true` for the borderless tonal block style (`surfaceContainerLow`, no outline);
+ * outlined variant keeps an `outlineVariant` border on `surfaceContainerLow`.
  */
 @Composable
 fun SectionCard(
@@ -213,7 +216,7 @@ fun SectionCard(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = if (tonal) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLowest,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = if (tonal) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(
@@ -394,7 +397,7 @@ fun CollapsibleSectionCard(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = if (tonal) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainerLowest,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = if (tonal) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -417,7 +420,7 @@ fun CollapsibleSectionCard(
     }
 }
 
-private val NO_BORDER = BorderStroke(0.dp, Color.Transparent)
+internal val NO_BORDER = BorderStroke(0.dp, Color.Transparent)
 private val THEME_MODE_OPTIONS = listOf(
     ThemeMode.SYSTEM to "System",
     ThemeMode.LIGHT to "Light",
@@ -605,96 +608,124 @@ fun AccessCredentialsSection(
     topLevel: Boolean = false,
 ) {
     if (credentials.isEmpty()) return
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = MaterialTheme.shapes.large,
+    val containerModifier = if (topLevel) {
+        modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(16.dp)
+    } else {
+        modifier.fillMaxWidth()
+    }
+    AccessCredentialsContent(
+        credentials = credentials,
+        onCopyNumber = onCopyNumber,
+        title = title,
+        topLevel = topLevel,
+        modifier = containerModifier,
+    )
+}
+
+@Composable
+private fun AccessCredentialsContent(
+    credentials: List<Pair<String, String>>,
+    onCopyNumber: ((String) -> Unit)?,
+    title: String,
+    topLevel: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(if (topLevel) 12.dp else 8.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(if (topLevel) 16.dp else 12.dp),
-            verticalArrangement = Arrangement.spacedBy(if (topLevel) 12.dp else 8.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = title,
-                    style = if (topLevel) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge,
-                    color = if (topLevel) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            Text(
+                text = title,
+                style = if (topLevel) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge,
+                color = if (topLevel) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            StatusPill(text = "${credentials.size}", tone = PillTone.Primary)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            credentials.forEachIndexed { index, (number, deviceLabel) ->
+                val topCorner = if (index == 0) 12.dp else 4.dp
+                val bottomCorner = if (index == credentials.lastIndex) 12.dp else 4.dp
+                val itemShape = RoundedCornerShape(
+                    topStart = topCorner,
+                    topEnd = topCorner,
+                    bottomStart = bottomCorner,
+                    bottomEnd = bottomCorner,
                 )
-                StatusPill(text = "${credentials.size}", tone = PillTone.Primary)
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                credentials.forEachIndexed { index, (number, deviceLabel) ->
-                    val topCorner = if (index == 0) 12.dp else 4.dp
-                    val bottomCorner = if (index == credentials.lastIndex) 12.dp else 4.dp
-                    val itemShape = RoundedCornerShape(
-                        topStart = topCorner,
-                        topEnd = topCorner,
-                        bottomStart = bottomCorner,
-                        bottomEnd = bottomCorner,
-                    )
-                    val icon = when {
-                        deviceLabel.contains("click", ignoreCase = true) ||
-                            deviceLabel.contains("remote", ignoreCase = true) ||
-                            deviceLabel.contains("trans", ignoreCase = true) -> Icons.Rounded.Sensors
-                        deviceLabel.contains("key", ignoreCase = true) ||
-                            deviceLabel.contains("fob", ignoreCase = true) -> Icons.Rounded.Key
-                        else -> Icons.Rounded.CreditCard
+                val icon = when {
+                    deviceLabel.contains("click", ignoreCase = true) ||
+                        deviceLabel.contains("remote", ignoreCase = true) ||
+                        deviceLabel.contains("trans", ignoreCase = true) -> Icons.Rounded.Sensors
+                    deviceLabel.contains("key", ignoreCase = true) ||
+                        deviceLabel.contains("fob", ignoreCase = true) -> Icons.Rounded.Key
+                    else -> Icons.Rounded.CreditCard
+                }
+                val rowContent: @Composable () -> Unit = {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            shape = CircleShape,
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "#${number.trimStart('0').ifEmpty { number }}",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                            )
+                            Text(
+                                text = deviceLabel.ifBlank { "Access Card" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (onCopyNumber != null) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = "Copy card number $number",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
                     }
+                }
+                if (onCopyNumber != null) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = itemShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        onClick = { onCopyNumber?.invoke(number) },
-                        enabled = onCopyNumber != null,
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                shape = CircleShape,
-                                modifier = Modifier.size(34.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-                                }
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "#${number.trimStart('0').ifEmpty { number }}",
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFeatureSettings = "tnum",
-                                    ),
-                                )
-                                Text(
-                                    text = deviceLabel.ifBlank { "Access Card" },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            if (onCopyNumber != null) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ContentCopy,
-                                    contentDescription = "Copy card number $number",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        }
-                    }
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        onClick = { onCopyNumber(number) },
+                        content = rowContent,
+                    )
+                } else {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = itemShape,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        content = rowContent,
+                    )
                 }
             }
         }

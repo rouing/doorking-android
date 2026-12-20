@@ -1612,7 +1612,7 @@ fun BoardSettingsScreen(
                                                 ),
                                                 border = NO_BOARD_SEGMENT_BORDER,
                                                 colors = SegmentedButtonDefaults.colors(
-                                                    inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                                     activeBorderColor = Color.Transparent,
                                                     inactiveBorderColor = Color.Transparent,
                                                 ),
