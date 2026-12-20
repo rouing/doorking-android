@@ -30,7 +30,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.Surface
 import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
@@ -148,7 +148,7 @@ fun Resident1812EditorSheet(
                 onExpandedChange = { slotMenuOpen = it },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                OutlinedTextField(
+                TextField(
                     value = if (directoryCode.isBlank()) {
                         ""
                     } else if (isDeviceOnlySlot1812(directoryCode)) {
@@ -184,7 +184,7 @@ fun Resident1812EditorSheet(
             }
         }
 
-        OutlinedTextField(
+        TextField(
             value = name,
             onValueChange = {
                 name = it.filter { ch -> ch in ' '..'~' }.take(NAME_MAX_LENGTH_1812)
@@ -200,7 +200,7 @@ fun Resident1812EditorSheet(
         )
 
         if (!deviceOnly) {
-            OutlinedTextField(
+            TextField(
                 value = phone,
                 onValueChange = {
                     phone = it.take(PHONE_MAX_LENGTH_1812)
@@ -228,7 +228,7 @@ fun Resident1812EditorSheet(
             onExpandedChange = { devTypeMenuOpen = it },
             modifier = Modifier.fillMaxWidth(),
         ) {
-            OutlinedTextField(
+            TextField(
                 value = DEV_TYPE_LABELS_1812[devType] ?: "None",
                 onValueChange = {},
                 readOnly = true,
@@ -269,7 +269,7 @@ fun Resident1812EditorSheet(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OutlinedTextField(
+            TextField(
                 value = deviceNumber,
                 onValueChange = {
                     deviceNumber = it.filter(Char::isDigit)
@@ -350,7 +350,7 @@ fun Resident1812EditorSheet(
                 checked = portalEnabled,
                 onCheckedChange = { portalEnabled = it },
             )
-            OutlinedTextField(
+            TextField(
                 value = portalEmail,
                 onValueChange = { portalEmail = it },
                 label = { Text("Portal email") },
@@ -366,7 +366,7 @@ fun Resident1812EditorSheet(
             )
         }
 
-        OutlinedTextField(
+        TextField(
             value = note,
             onValueChange = { note = it },
             label = { Text("Local note (never sent to gate)") },

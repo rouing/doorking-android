@@ -18,7 +18,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -105,7 +105,7 @@ internal fun ToneOpenDigitDropdown(
         onExpandedChange = { if (enabled) expanded = it },
         modifier = modifier,
     ) {
-        OutlinedTextField(
+        TextField(
             value = displayText,
             onValueChange = {},
             readOnly = true,
@@ -149,7 +149,7 @@ internal fun DeviceAssociationRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             StatusPill("#${index + 1}", tone = if (row.name.isNotBlank()) PillTone.Primary else PillTone.Neutral)
-            OutlinedTextField(
+            TextField(
                 value = row.name,
                 onValueChange = { onChange(row.copy(name = it.take(12))) },
                 label = { Text("Device name") },
@@ -171,7 +171,7 @@ internal fun DeviceAssociationRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OutlinedTextField(
+            TextField(
                 value = row.from,
                 onValueChange = { onChange(row.copy(from = it.filter(Char::isDigit).take(5))) },
                 label = { Text("From") },
@@ -180,7 +180,7 @@ internal fun DeviceAssociationRow(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.weight(1f),
             )
-            OutlinedTextField(
+            TextField(
                 value = row.to,
                 onValueChange = { onChange(row.copy(to = it.filter(Char::isDigit).take(5))) },
                 label = { Text("To") },

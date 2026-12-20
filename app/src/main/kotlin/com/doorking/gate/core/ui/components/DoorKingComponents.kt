@@ -55,8 +55,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedSecureTextField
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SecureTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SheetState
@@ -803,7 +802,7 @@ fun TimePickerField(
     }
 
     Box(modifier = modifier) {
-        OutlinedTextField(
+        TextField(
             value = formatTime12Hour(value),
             onValueChange = {},
             readOnly = true,
@@ -898,7 +897,7 @@ fun MonthDayPickerField(
     }
 
     Box(modifier = modifier) {
-        OutlinedTextField(
+        TextField(
             value = value,
             onValueChange = {},
             readOnly = true,
@@ -950,7 +949,7 @@ fun ConnTypeDropdown(
         onExpandedChange = { if (enabled) expanded = !expanded },
         modifier = modifier,
     ) {
-        OutlinedTextField(
+        TextField(
             value = selected.label,
             onValueChange = {},
             readOnly = true,
@@ -981,7 +980,7 @@ fun ConnTypeDropdown(
 }
 
 /**
- * Material 3 1.5.0 `OutlinedSecureTextField` wrapper synced with String state, replacing deprecated
+ * Material 3 1.5.0 `SecureTextField` wrapper synced with String state, replacing deprecated
  * `PasswordVisualTransformation` / `VisualTransformation`.
  */
 @Composable
@@ -1040,7 +1039,7 @@ fun PasswordOutlinedField(
         }
     }
 
-    OutlinedSecureTextField(
+    SecureTextField(
         state = state,
         enabled = enabled,
         label = { Text(label) },

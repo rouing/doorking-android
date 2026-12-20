@@ -41,7 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -474,7 +474,7 @@ fun SignInScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        OutlinedTextField(
+                        TextField(
                             value = serverUrl,
                             onValueChange = {
                                 if (it != serverUrl) {
@@ -560,7 +560,7 @@ fun SignInScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
-                    OutlinedTextField(
+                    TextField(
                         value = setupCode,
                         onValueChange = { setupCode = it },
                         label = { Text("Setup code") },
@@ -573,7 +573,7 @@ fun SignInScreen(
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    OutlinedTextField(
+                    TextField(
                         value = setupUsername,
                         onValueChange = { setupUsername = it },
                         label = { Text("Username") },
@@ -588,7 +588,7 @@ fun SignInScreen(
                             .fillMaxWidth()
                             .semantics { contentType = ContentType.NewUsername },
                     )
-                    OutlinedTextField(
+                    TextField(
                         value = setupEmail,
                         onValueChange = { setupEmail = it },
                         label = { Text("Email (optional)") },
@@ -646,7 +646,7 @@ fun SignInScreen(
                         )
                     },
                 ) {
-                    OutlinedTextField(
+                    TextField(
                         value = username,
                         onValueChange = { username = it },
                         label = { Text("Username or email") },
@@ -841,7 +841,7 @@ private fun ForgotPasswordDialog(
                     text = "Enter your username or confirmed email address. If an account matches, a reset link will be emailed.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                OutlinedTextField(
+                TextField(
                     value = identifier,
                     onValueChange = { identifier = it },
                     label = { Text("Username or email") },

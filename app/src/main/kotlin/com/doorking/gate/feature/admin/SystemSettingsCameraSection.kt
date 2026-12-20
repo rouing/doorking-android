@@ -24,7 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -323,7 +323,7 @@ internal fun CameraSettingsSection(
         onCheckedChange = { form = form.copy(enabled = it) },
     )
 
-    OutlinedTextField(
+    TextField(
         value = form.serial,
         onValueChange = { form = form.copy(serial = it.take(32)) },
         label = { Text("Recorder serial") },
@@ -332,7 +332,7 @@ internal fun CameraSettingsSection(
         modifier = Modifier.fillMaxWidth(),
     )
 
-    OutlinedTextField(
+    TextField(
         value = form.username,
         onValueChange = { form = form.copy(username = it.take(64)) },
         label = { Text("Recorder username") },
@@ -348,7 +348,7 @@ internal fun CameraSettingsSection(
         modifier = Modifier.fillMaxWidth(),
     )
 
-    OutlinedTextField(
+    TextField(
         value = form.clockOffset,
         onValueChange = { raw ->
             val filtered = raw.filterIndexed { idx, ch -> ch.isDigit() || (ch == '-' && idx == 0) }.take(6)
@@ -456,7 +456,7 @@ internal fun CameraSettingsSection(
         }
     }
 
-    OutlinedTextField(
+    TextField(
         value = form.backfillHours,
         onValueChange = { raw ->
             form = form.copy(backfillHours = raw.filter(Char::isDigit).take(3))
@@ -481,7 +481,7 @@ internal fun CameraSettingsSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OutlinedTextField(
+                    TextField(
                         value = row.channel,
                         onValueChange = { raw ->
                             val updated = form.channels.toMutableList()
@@ -493,7 +493,7 @@ internal fun CameraSettingsSection(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.width(80.dp),
                     )
-                    OutlinedTextField(
+                    TextField(
                         value = row.name,
                         onValueChange = { raw ->
                             val updated = form.channels.toMutableList()

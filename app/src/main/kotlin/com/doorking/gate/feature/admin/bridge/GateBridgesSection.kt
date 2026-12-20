@@ -17,7 +17,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -350,7 +350,7 @@ fun GateBridgesSectionContent(
             onDismissRequest = { renameTarget = null },
             title = { Text("Rename bridge") },
             text = {
-                OutlinedTextField(
+                TextField(
                     value = name,
                     onValueChange = { name = it.take(BRIDGE_NAME_MAX) },
                     label = { Text("Name") },
@@ -558,7 +558,7 @@ private fun ClaimBridgeDialog(
         title = { Text("Claim bridge") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
+                TextField(
                     value = deviceId,
                     onValueChange = { deviceId = it.trim() },
                     label = { Text("Device ID (16 characters)") },
@@ -566,13 +566,13 @@ private fun ClaimBridgeDialog(
                     isError = deviceId.isNotEmpty() && cleanId == null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
                 )
-                OutlinedTextField(
+                TextField(
                     value = name,
                     onValueChange = { name = it.take(BRIDGE_NAME_MAX) },
                     label = { Text("Name") },
                     singleLine = true,
                 )
-                OutlinedTextField(
+                TextField(
                     value = code,
                     onValueChange = { code = formatClaimCodeInput(it) },
                     label = { Text("Claim code (XXXX-XXXX)") },

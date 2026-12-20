@@ -33,7 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -204,7 +204,7 @@ internal fun GateAlertsSectionContent(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        OutlinedTextField(
+        TextField(
             value = thresholdText,
             onValueChange = { raw -> thresholdText = raw.filter(Char::isDigit).take(2) },
             label = { Text("Threshold (2–20)") },
@@ -214,7 +214,7 @@ internal fun GateAlertsSectionContent(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.weight(1f),
         )
-        OutlinedTextField(
+        TextField(
             value = windowText,
             onValueChange = { raw -> windowText = raw.filter(Char::isDigit).take(3) },
             label = { Text("Window min (1–120)") },
@@ -343,7 +343,7 @@ internal fun GateAlertsSectionContent(
         expanded = testCategoryExpanded,
         onExpandedChange = { if (!sendingTest) testCategoryExpanded = !testCategoryExpanded },
     ) {
-        OutlinedTextField(
+        TextField(
             value = ALERT_CATEGORY_LABEL_MAP[testCategory] ?: testCategory,
             onValueChange = {},
             readOnly = true,
@@ -438,7 +438,7 @@ private fun AlertRecipientDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                OutlinedTextField(
+                TextField(
                     value = email,
                     onValueChange = { email = it },
                     label = { Text("Email address") },
@@ -453,7 +453,7 @@ private fun AlertRecipientDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                TextField(
                     value = label,
                     onValueChange = { label = it.take(60) },
                     label = { Text("Label (optional)") },

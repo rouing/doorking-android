@@ -32,7 +32,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.SecondaryScrollableTabRow
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -649,7 +649,7 @@ fun BoardSettingsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    OutlinedTextField(
+                                    TextField(
                                         value = draftLabel,
                                         onValueChange = { relayNameDrafts[relay] = it.take(relayMaxLen) },
                                         label = { Text("Relay name") },
@@ -715,7 +715,7 @@ fun BoardSettingsScreen(
                                         val timeVal by remember(timeField.key, timeField.value) {
                                             computedStateOf { edits[timeField.key] ?: timeField.value }
                                         }
-                                        OutlinedTextField(
+                                        TextField(
                                             value = timeVal,
                                             onValueChange = { edit(timeField, it.filter(Char::isDigit).take(3)) },
                                             label = { Text("Strike time (seconds)") },
@@ -801,7 +801,7 @@ fun BoardSettingsScreen(
                                                 val v by remember(rangeFromField.key, rangeFromField.value) {
                                                     computedStateOf { edits[rangeFromField.key] ?: rangeFromField.value }
                                                 }
-                                                OutlinedTextField(
+                                                TextField(
                                                     value = v,
                                                     onValueChange = { edit(rangeFromField, it.filter(Char::isDigit).take(4)) },
                                                     label = { Text("Entry code from") },
@@ -815,7 +815,7 @@ fun BoardSettingsScreen(
                                                 val v by remember(rangeToField.key, rangeToField.value) {
                                                     computedStateOf { edits[rangeToField.key] ?: rangeToField.value }
                                                 }
-                                                OutlinedTextField(
+                                                TextField(
                                                     value = v,
                                                     onValueChange = { edit(rangeToField, it.filter(Char::isDigit).take(4)) },
                                                     label = { Text("Entry code to") },
@@ -882,7 +882,7 @@ fun BoardSettingsScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(setting.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                                        OutlinedTextField(
+                                        TextField(
                                             value = cur,
                                             onValueChange = { edit(setting, it.filter(Char::isDigit).take(3)) },
                                             singleLine = true,
@@ -1010,7 +1010,7 @@ fun BoardSettingsScreen(
                                 onExpandedChange = { securityMenuOpen = it },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                OutlinedTextField(
+                                TextField(
                                     value = selectedLevelDisplay,
                                     onValueChange = {},
                                     readOnly = true,
@@ -1319,7 +1319,7 @@ fun BoardSettingsScreen(
                                         }
                                     }
                                     "apbCounterReset" -> {
-                                        OutlinedTextField(
+                                        TextField(
                                             value = cur,
                                             onValueChange = { edit(setting, it.filter(Char::isDigit).take(5)) },
                                             placeholder = { Text("0–65535") },
@@ -1358,7 +1358,7 @@ fun BoardSettingsScreen(
                                         }
                                     }
                                     "apbResyncList" -> {
-                                        OutlinedTextField(
+                                        TextField(
                                             value = cur,
                                             onValueChange = { edit(setting, it.filter { ch -> ch.isDigit() || ch == ',' }) },
                                             placeholder = { Text("Up to 5 device IDs, comma-separated") },
@@ -1370,7 +1370,7 @@ fun BoardSettingsScreen(
                                     }
                                     else -> if (setting.editable) {
                                         val apbMaxLen = setting.maxLength
-                                        OutlinedTextField(
+                                        TextField(
                                             value = cur,
                                             onValueChange = { edit(setting, if (apbMaxLen != null) it.take(apbMaxLen) else it) },
                                             singleLine = true,
@@ -1433,7 +1433,7 @@ fun BoardSettingsScreen(
                                             }
                                         }
                                     }
-                                    OutlinedTextField(
+                                    TextField(
                                         value = timeVal,
                                         onValueChange = { edit(timeField, it.filter(Char::isDigit).take(3)) },
                                         label = { Text("Floor button duration (seconds)") },
@@ -1665,7 +1665,7 @@ fun BoardSettingsScreen(
                                 }
                                 if (setting.editable) {
                                     when (setting.key) {
-                                        "outsideLineDigit" -> OutlinedTextField(
+                                        "outsideLineDigit" -> TextField(
                                             value = cur,
                                             onValueChange = { edit(setting, it.filter(Char::isDigit).take(1)) },
                                             placeholder = { Text("0–9 (or blank)") },
@@ -1674,7 +1674,7 @@ fun BoardSettingsScreen(
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                             modifier = Modifier.fillMaxWidth(),
                                         )
-                                        "talkTime" -> OutlinedTextField(
+                                        "talkTime" -> TextField(
                                             value = cur,
                                             onValueChange = { edit(setting, it.filter { ch -> ch.isDigit() || ch == ':' }.take(5)) },
                                             placeholder = { Text("m:ss (e.g. 1:30)") },
@@ -1683,7 +1683,7 @@ fun BoardSettingsScreen(
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
                                             modifier = Modifier.fillMaxWidth(),
                                         )
-                                        else -> OutlinedTextField(
+                                        else -> TextField(
                                             value = cur,
                                             onValueChange = { next ->
                                                 val ascii = next.filter { ch -> ch in ' '..'~' }

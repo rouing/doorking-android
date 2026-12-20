@@ -25,7 +25,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -345,7 +345,7 @@ internal fun EditGateUserDialog(
                     }
                 }
 
-                OutlinedTextField(
+                TextField(
                     value = email,
                     onValueChange = { email = it },
                     enabled = !busy,
@@ -363,7 +363,7 @@ internal fun EditGateUserDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                OutlinedTextField(
+                TextField(
                     value = phone,
                     onValueChange = { phone = it },
                     enabled = !busy,
@@ -407,7 +407,7 @@ internal fun EditGateUserDialog(
                                 expanded = ssoProviderMenuExpanded,
                                 onExpandedChange = { if (!busy) ssoProviderMenuExpanded = !ssoProviderMenuExpanded },
                             ) {
-                                OutlinedTextField(
+                                TextField(
                                     value = selectedLabel,
                                     onValueChange = {},
                                     readOnly = true,
@@ -616,7 +616,7 @@ internal fun GateUserShareForm(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                OutlinedTextField(
+                TextField(
                     value = shareUser,
                     onValueChange = { shareUser = it },
                     enabled = !busy,
@@ -657,7 +657,7 @@ internal fun GateUserShareForm(
                 }
             }
         } else {
-            OutlinedTextField(
+            TextField(
                 value = newUsername,
                 onValueChange = { newUsername = it },
                 enabled = !busy,
@@ -666,7 +666,7 @@ internal fun GateUserShareForm(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
+            TextField(
                 value = newEmail,
                 onValueChange = { newEmail = it },
                 enabled = !busy,

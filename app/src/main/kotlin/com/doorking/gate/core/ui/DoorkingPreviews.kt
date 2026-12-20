@@ -38,7 +38,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SecondaryScrollableTabRow
 import androidx.compose.material3.Surface
@@ -590,7 +590,7 @@ fun PlayStoreGateSettingsPreview() {
                                 Text("Scheduled Re-Sync All", style = MaterialTheme.typography.titleSmall)
                                 Switch(checked = true, onCheckedChange = {})
                             }
-                            OutlinedTextField(
+                            TextField(
                                 value = "1:30",
                                 onValueChange = {},
                                 readOnly = true,

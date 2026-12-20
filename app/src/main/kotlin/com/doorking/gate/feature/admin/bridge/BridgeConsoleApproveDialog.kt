@@ -24,7 +24,7 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -190,7 +190,7 @@ fun BridgeConsoleApproveDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedTextField(
+                    TextField(
                         value = codeInput,
                         onValueChange = { codeInput = formatClaimCodeInput(it) },
                         label = { Text("Console code") },
@@ -287,7 +287,7 @@ fun BridgeConsoleApproveDialog(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            OutlinedTextField(
+                            TextField(
                                 value = bridgeName,
                                 onValueChange = { bridgeName = it.take(BRIDGE_NAME_MAX) },
                                 label = { Text("Bridge name (optional)") },
@@ -313,7 +313,7 @@ fun BridgeConsoleApproveDialog(
                                 expanded = gateMenuExpanded,
                                 onExpandedChange = { if (!submitting) gateMenuExpanded = !gateMenuExpanded },
                             ) {
-                                OutlinedTextField(
+                                TextField(
                                     value = selectedLabel,
                                     onValueChange = {},
                                     readOnly = true,

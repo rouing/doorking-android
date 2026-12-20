@@ -11,7 +11,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -67,7 +67,7 @@ internal fun ApiKeyCreateForm(
         modifier = modifier,
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
+            TextField(
                 value = keyName,
                 onValueChange = { keyName = it.take(40) },
                 label = { Text("New key name") },
@@ -136,14 +136,14 @@ internal fun WebhookAddForm(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         modifier = modifier,
     ) {
-        OutlinedTextField(
+        TextField(
             value = whName,
             onValueChange = { whName = it },
             label = { Text("Webhook name") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        OutlinedTextField(
+        TextField(
             value = whUrl,
             onValueChange = { whUrl = it },
             label = { Text("HTTPS URL") },

@@ -1,6 +1,3 @@
-• New: support for the DoorKing 1812 (Access Plus) board, chosen when you add a gate.
-• 100-slot directory with 50 device-only slots for cards, transmitters and codes.
-• Control up to 8 relays and edit board settings in the app.
-• Widgets, Quick Settings tiles, Android Auto and Wear OS understand 1812 gates.
-• Direct network connections are tap-to-act: relays refresh when you ask, never in the background.
-• Cleaner Material 3 card surfaces and improved light/dark contrast.
+• Updated all text inputs and password fields across the app to Material 3 filled boxes for cleaner contrast in light and dark mode.
+• Restored portrait orientation lock on phones for consistent one-handed gate control.
+• Includes full DoorKing 1812 (Access Plus) and Series 30/4E support across phone, widgets, Quick Settings, Android Auto, and Wear OS.

@@ -63,7 +63,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.Surface
 import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
@@ -313,7 +313,7 @@ fun DirectoryTab(
                     expanded = bulkLevelMenuOpen,
                     onExpandedChange = { bulkLevelMenuOpen = it },
                 ) {
-                    OutlinedTextField(
+                    TextField(
                         value = securityLevelLabel(bulkLevel),
                         onValueChange = {},
                         readOnly = true,
@@ -1188,7 +1188,7 @@ private fun ResidentEditorSheet(
         )
         if (error != null) ErrorBanner(error)
         if (existing == null) {
-            OutlinedTextField(
+            TextField(
                 value = directoryCode,
                 onValueChange = { directoryCode = it.filter(Char::isDigit).take(4) },
                 label = { Text("Directory code (leave blank for next open)") },
@@ -1197,7 +1197,7 @@ private fun ResidentEditorSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        OutlinedTextField(
+        TextField(
             value = name,
             onValueChange = { name = it.filter { ch -> ch in ' '..'~' }.take(15) },
             label = { Text("Name") },
@@ -1211,7 +1211,7 @@ private fun ResidentEditorSheet(
         if (!isVendor) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (capabilities.supportsAreaCodes) {
-                    OutlinedTextField(
+                    TextField(
                         value = areaCode,
                         onValueChange = { areaCode = it.filter(Char::isDigit).take(4) },
                         label = { Text("Area") },
@@ -1220,7 +1220,7 @@ private fun ResidentEditorSheet(
                         modifier = Modifier.weight(0.9f),
                     )
                 }
-                OutlinedTextField(
+                TextField(
                     value = phone,
                     onValueChange = { phone = it.filter { ch -> ch.isDigit() || ch == '-' }.take(8) },
                     label = { Text("Phone (7 digits)") },
@@ -1236,7 +1236,7 @@ private fun ResidentEditorSheet(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OutlinedTextField(
+            TextField(
                 value = entryCode,
                 onValueChange = { entryCode = it.filter(Char::isDigit).take(entryDigits) },
                 label = { Text("Entry code ($entryDigits digits)") },
@@ -1277,7 +1277,7 @@ private fun ResidentEditorSheet(
             onExpandedChange = { securityMenuOpen = it },
             modifier = Modifier.fillMaxWidth(),
         ) {
-            OutlinedTextField(
+            TextField(
                 value = securityLevelLabel(securityLevel),
                 onValueChange = {},
                 readOnly = true,
@@ -1345,7 +1345,7 @@ private fun ResidentEditorSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OutlinedTextField(
+                    TextField(
                         value = cardInput,
                         onValueChange = { cardInput = it.filter { ch -> ch.isDigit() || ch == ',' || ch == ' ' } },
                         label = { Text("Card / remote # (1–65407)") },
@@ -1374,7 +1374,7 @@ private fun ResidentEditorSheet(
                 checked = portalEnabled,
                 onCheckedChange = { portalEnabled = it },
             )
-            OutlinedTextField(
+            TextField(
                 value = portalEmail,
                 onValueChange = { portalEmail = it },
                 label = { Text("Portal email") },
@@ -1390,7 +1390,7 @@ private fun ResidentEditorSheet(
             )
         }
 
-        OutlinedTextField(
+        TextField(
             value = note,
             onValueChange = { note = it },
             label = { Text("Local note (never sent to gate)") },

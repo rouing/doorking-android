@@ -15,7 +15,7 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -106,7 +106,7 @@ fun SchemaSettingFieldCard(
                     else if (min != null) append("Min: $min")
                     else if (max != null) append("Max: $max")
                 }
-                OutlinedTextField(
+                TextField(
                     value = value,
                     onValueChange = { raw ->
                         val cleaned = raw.filter { it.isDigit() || it == '-' }
@@ -215,7 +215,7 @@ fun SchemaSettingFieldCard(
                 }
             }
             "date" -> {
-                OutlinedTextField(
+                TextField(
                     value = value,
                     onValueChange = { onValueChange(it.take(5)) },
                     placeholder = { Text("MM-DD") },
@@ -240,7 +240,7 @@ fun SchemaSettingFieldCard(
                             onValueChange(applyDeviceTypeSelection1812(nextType, parsed.deviceNumber))
                         },
                     )
-                    OutlinedTextField(
+                    TextField(
                         value = parsed.deviceNumber,
                         onValueChange = { raw ->
                             val digits = raw.filter(Char::isDigit)
@@ -260,7 +260,7 @@ fun SchemaSettingFieldCard(
                 val limit = setting.maxLength
                 val masked = setting.secret && isMaskedSecret(value)
                 val displayValue = if (masked) "" else value
-                OutlinedTextField(
+                TextField(
                     value = displayValue,
                     onValueChange = { raw ->
                         val next = if (limit != null) raw.take(limit) else raw
@@ -313,7 +313,7 @@ private fun SchemaOptionDropdown(
         onExpandedChange = { if (enabled) expanded = !expanded },
         modifier = Modifier.fillMaxWidth(),
     ) {
-        OutlinedTextField(
+        TextField(
             value = selectedLabel,
             onValueChange = {},
             readOnly = true,

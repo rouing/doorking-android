@@ -30,7 +30,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -468,7 +468,7 @@ internal fun GateOutboundEmailSectionContent(
             }
         }
 
-        OutlinedTextField(
+        TextField(
             value = form.fromName,
             onValueChange = { form = form.copy(fromName = it) },
             label = { Text("From Name") },
@@ -479,7 +479,7 @@ internal fun GateOutboundEmailSectionContent(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        OutlinedTextField(
+        TextField(
             value = form.replyTo,
             onValueChange = { form = form.copy(replyTo = it) },
             label = { Text("Reply-To Email") },
@@ -504,7 +504,7 @@ internal fun GateOutboundEmailSectionContent(
             HorizontalDivider()
             Text("SMTP Server", style = MaterialTheme.typography.titleSmall)
 
-            OutlinedTextField(
+            TextField(
                 value = form.host,
                 onValueChange = { form = form.copy(host = it) },
                 label = { Text("SMTP Host") },
@@ -529,7 +529,7 @@ internal fun GateOutboundEmailSectionContent(
                 expanded = portExpanded,
                 onExpandedChange = { if (!busy) portExpanded = !portExpanded },
             ) {
-                OutlinedTextField(
+                TextField(
                     value = portDisplayLabel,
                     onValueChange = {},
                     readOnly = true,
@@ -566,7 +566,7 @@ internal fun GateOutboundEmailSectionContent(
                 expanded = securityExpanded,
                 onExpandedChange = { if (!busy) securityExpanded = !securityExpanded },
             ) {
-                OutlinedTextField(
+                TextField(
                     value = securityDisplayLabel,
                     onValueChange = {},
                     readOnly = true,
@@ -594,7 +594,7 @@ internal fun GateOutboundEmailSectionContent(
                 }
             }
 
-            OutlinedTextField(
+            TextField(
                 value = form.fromAddress,
                 onValueChange = { form = form.copy(fromAddress = it) },
                 label = { Text("From Email Address") },
@@ -615,7 +615,7 @@ internal fun GateOutboundEmailSectionContent(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            OutlinedTextField(
+            TextField(
                 value = form.username,
                 onValueChange = { form = form.copy(username = it) },
                 label = { Text("SMTP Username") },

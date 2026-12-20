@@ -49,7 +49,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -733,7 +733,7 @@ private fun AddGateSheetContent(
         )
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
+            TextField(
                 value = phone,
                 onValueChange = { phone = it },
                 label = { Text(if (form.phoneRequired) "Gate phone" else "Gate phone (optional)") },
@@ -774,7 +774,7 @@ private fun AddGateSheetContent(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                OutlinedTextField(
+                TextField(
                     value = bridgeDevice,
                     onValueChange = { bridgeDevice = it },
                     label = { Text("Bridge device ID") },
@@ -784,7 +784,7 @@ private fun AddGateSheetContent(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                TextField(
                     value = bridgeClaimCode,
                     onValueChange = { bridgeClaimCode = formatClaimCodeInput(it) },
                     label = { Text("Claim code") },
@@ -794,7 +794,7 @@ private fun AddGateSheetContent(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                TextField(
                     value = bridgeName,
                     onValueChange = { bridgeName = it.take(64) },
                     label = { Text("Bridge name (optional)") },
@@ -805,7 +805,7 @@ private fun AddGateSheetContent(
             }
             else -> {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
+                    TextField(
                         value = dksUser,
                         onValueChange = { dksUser = it },
                         label = { Text("DKS user") },
@@ -828,7 +828,7 @@ private fun AddGateSheetContent(
             }
         }
 
-        OutlinedTextField(
+        TextField(
             value = siteName,
             onValueChange = { siteName = it },
             label = { Text("Site name") },
@@ -914,7 +914,7 @@ internal fun NetworkTargetFields(
     enabled: Boolean,
 ) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedTextField(
+        TextField(
             value = host,
             onValueChange = onHostChange,
             label = { Text("Host / IP") },
@@ -923,7 +923,7 @@ internal fun NetworkTargetFields(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
             modifier = Modifier.weight(1.6f),
         )
-        OutlinedTextField(
+        TextField(
             value = port,
             onValueChange = { next -> onPortChange(next.filter(Char::isDigit).take(5)) },
             label = { Text("Port") },
@@ -950,7 +950,7 @@ internal fun SerialTargetFields(
     enabled: Boolean,
 ) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedTextField(
+        TextField(
             value = device,
             onValueChange = onDeviceChange,
             label = { Text("Serial device") },
@@ -978,7 +978,7 @@ internal fun DksSystemPhoneField(
     onValueChange: (String) -> Unit,
     enabled: Boolean,
 ) {
-    OutlinedTextField(
+    TextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text("DKS System Phone (optional)") },
@@ -1006,7 +1006,7 @@ internal fun CompactDropdown(
         onExpandedChange = { if (enabled) expanded = !expanded },
         modifier = modifier,
     ) {
-        OutlinedTextField(
+        TextField(
             value = value,
             onValueChange = {},
             readOnly = true,

@@ -31,7 +31,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -345,7 +345,7 @@ private fun LanProvisionTab(
         }
     }
 
-    OutlinedTextField(
+    TextField(
         value = host,
         onValueChange = { host = it.trim() },
         label = { Text("IPv4 or .local address") },
@@ -699,7 +699,7 @@ private fun ProvisionInfoAndControls(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            OutlinedTextField(
+            TextField(
                 value = sec2Username,
                 onValueChange = { onSec2UsernameChange(it.trim()) },
                 label = { Text("Local username") },
@@ -742,7 +742,7 @@ private fun ProvisionInfoAndControls(
 
     BubbleCard {
         Text("Bridge Settings", style = MaterialTheme.typography.titleSmall)
-        OutlinedTextField(
+        TextField(
             value = draft.serverUrl,
             onValueChange = { draft = draft.copy(serverUrl = it.trim()) },
             label = { Text("Server WebSocket URL (wss://)") },
@@ -752,7 +752,7 @@ private fun ProvisionInfoAndControls(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
             modifier = Modifier.fillMaxWidth(),
         )
-        OutlinedTextField(
+        TextField(
             value = draft.hostname,
             onValueChange = { draft = draft.copy(hostname = it.trim()) },
             label = { Text("Hostname") },
@@ -775,7 +775,7 @@ private fun ProvisionInfoAndControls(
         }
 
         if (draft.ethUseStatic) {
-            OutlinedTextField(
+            TextField(
                 value = draft.ethIp,
                 onValueChange = { draft = draft.copy(ethIp = it.trim()) },
                 label = { Text("Static IP") },
@@ -783,7 +783,7 @@ private fun ProvisionInfoAndControls(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
+            TextField(
                 value = draft.ethNetmask,
                 onValueChange = { draft = draft.copy(ethNetmask = it.trim()) },
                 label = { Text("Netmask") },
@@ -791,7 +791,7 @@ private fun ProvisionInfoAndControls(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
+            TextField(
                 value = draft.ethGateway,
                 onValueChange = { draft = draft.copy(ethGateway = it.trim()) },
                 label = { Text("Gateway") },
@@ -799,7 +799,7 @@ private fun ProvisionInfoAndControls(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
+            TextField(
                 value = draft.ethDns,
                 onValueChange = { draft = draft.copy(ethDns = it.trim()) },
                 label = { Text("DNS") },
@@ -812,7 +812,7 @@ private fun ProvisionInfoAndControls(
         if (wifiAllowed) {
             HorizontalDivider()
             Text("Wi-Fi", style = MaterialTheme.typography.titleSmall)
-            OutlinedTextField(
+            TextField(
                 value = draft.wifiSsid,
                 onValueChange = { draft = draft.copy(wifiSsid = it) },
                 label = { Text("Wi-Fi SSID") },
@@ -873,7 +873,7 @@ private fun ProvisionInfoAndControls(
         HorizontalDivider()
         BubbleCard {
             Text("One-click claim to this gate", style = MaterialTheme.typography.titleSmall)
-            OutlinedTextField(
+            TextField(
                 value = claimName,
                 onValueChange = { claimName = it.take(BRIDGE_NAME_MAX) },
                 label = { Text("Bridge name") },
@@ -881,7 +881,7 @@ private fun ProvisionInfoAndControls(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
+            TextField(
                 value = claimCode,
                 onValueChange = { claimCode = formatClaimCodeInput(it) },
                 label = { Text("Claim code (XXXX-XXXX)") },

@@ -34,7 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -905,7 +905,7 @@ private fun GateSsoProviderDialog(
                     )
                 }
 
-                OutlinedTextField(
+                TextField(
                     value = name,
                     onValueChange = { name = it },
                     enabled = !saving,
@@ -915,7 +915,7 @@ private fun GateSsoProviderDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                OutlinedTextField(
+                TextField(
                     value = issuer,
                     onValueChange = { issuer = it },
                     enabled = !saving,
@@ -932,7 +932,7 @@ private fun GateSsoProviderDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                OutlinedTextField(
+                TextField(
                     value = clientId,
                     onValueChange = { clientId = it },
                     enabled = !saving,
@@ -957,7 +957,7 @@ private fun GateSsoProviderDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                OutlinedTextField(
+                TextField(
                     value = allowedDomainsRaw,
                     onValueChange = { allowedDomainsRaw = it },
                     enabled = !saving,
@@ -978,7 +978,7 @@ private fun GateSsoProviderDialog(
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Group Claim & Role Mapping", style = MaterialTheme.typography.titleSmall)
-                    OutlinedTextField(
+                    TextField(
                         value = groupClaim,
                         onValueChange = { groupClaim = it },
                         enabled = !saving,
@@ -998,7 +998,7 @@ private fun GateSsoProviderDialog(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                OutlinedTextField(
+                                TextField(
                                     value = row.group,
                                     onValueChange = { nextGroup ->
                                         roleRows = roleRows.toMutableList().apply {
@@ -1055,7 +1055,7 @@ private fun GateSsoProviderDialog(
 
                 HorizontalDivider()
 
-                OutlinedTextField(
+                TextField(
                     value = maxAgeText,
                     onValueChange = { raw -> maxAgeText = raw.filter(Char::isDigit).take(3) },
                     enabled = !saving,
@@ -1067,7 +1067,7 @@ private fun GateSsoProviderDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                OutlinedTextField(
+                TextField(
                     value = strongAcrsRaw,
                     onValueChange = { strongAcrsRaw = it },
                     enabled = !saving,

@@ -41,7 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -694,7 +694,7 @@ fun LiveRelaysSheetContent(
                 expanded = holdMenuOpen,
                 onExpandedChange = { holdMenuOpen = !holdMenuOpen },
             ) {
-                OutlinedTextField(
+                TextField(
                     value = HOLD_DURATION_OPTIONS.firstOrNull { it.first == holdMinutes }?.second ?: "30 min",
                     onValueChange = {},
                     readOnly = true,
@@ -802,7 +802,7 @@ fun LiveRelaysSheetContent(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        OutlinedTextField(
+                        TextField(
                             value = editingName,
                             onValueChange = { editingName = it.take(maxRelayNameLen) },
                             label = { Text("Relay name") },

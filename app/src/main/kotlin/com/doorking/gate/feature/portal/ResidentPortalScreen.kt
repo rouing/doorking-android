@@ -79,7 +79,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -802,7 +802,7 @@ private fun PortalActivityTab(
                         text = "${reporting.eventType} · ${reporting.date} ${reporting.time}",
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    OutlinedTextField(
+                    TextField(
                         value = reportNote,
                         onValueChange = { reportNote = it },
                         label = { Text("Optional details for management") },
@@ -927,7 +927,7 @@ private fun PortalRequestsTab(
                         expanded = kindExpanded,
                         onExpandedChange = { kindExpanded = !kindExpanded },
                     ) {
-                        OutlinedTextField(
+                        TextField(
                             value = PORTAL_REQUEST_KINDS.firstOrNull { it.first == selectedKind }?.second ?: selectedKind,
                             onValueChange = {},
                             readOnly = true,
@@ -947,7 +947,7 @@ private fun PortalRequestsTab(
                         }
                     }
                     if (selectedKind == "phone") {
-                        OutlinedTextField(
+                        TextField(
                             value = phone,
                             onValueChange = { phone = it },
                             label = { Text("New phone number") },
@@ -956,7 +956,7 @@ private fun PortalRequestsTab(
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    OutlinedTextField(
+                    TextField(
                         value = note,
                         onValueChange = { note = it },
                         label = { Text("Details") },

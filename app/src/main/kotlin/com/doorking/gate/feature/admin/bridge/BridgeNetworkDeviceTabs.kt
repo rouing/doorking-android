@@ -19,7 +19,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -99,7 +99,7 @@ internal fun BridgeNetworkTabContent(
         val needsRestart = configDiffNeedsRestart(diff)
         val editable = !state.writesDisabled && !state.configSaving
 
-        OutlinedTextField(
+        TextField(
             value = draft.hostname,
             onValueChange = { next -> onUpdateDraft { it.copy(hostname = next) } },
             label = { Text("Hostname") },
@@ -130,7 +130,7 @@ internal fun BridgeNetworkTabContent(
             onSelect = { opt -> onUpdateDraft { it.copy(ethPhyMode = opt.first) } },
         )
 
-        OutlinedTextField(
+        TextField(
             value = draft.serverUrl,
             onValueChange = { next -> onUpdateDraft { it.copy(serverUrl = next) } },
             label = { Text("Server URL (wss://)") },
@@ -143,7 +143,7 @@ internal fun BridgeNetworkTabContent(
         )
 
         if (draft.netMode == "static") {
-            OutlinedTextField(
+            TextField(
                 value = draft.ip,
                 onValueChange = { next -> onUpdateDraft { it.copy(ip = next) } },
                 label = { Text("IP address") },
@@ -154,7 +154,7 @@ internal fun BridgeNetworkTabContent(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
+            TextField(
                 value = draft.mask,
                 onValueChange = { next -> onUpdateDraft { it.copy(mask = next) } },
                 label = { Text("Netmask") },
@@ -165,7 +165,7 @@ internal fun BridgeNetworkTabContent(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
+            TextField(
                 value = draft.gw,
                 onValueChange = { next -> onUpdateDraft { it.copy(gw = next) } },
                 label = { Text("Gateway") },
@@ -176,7 +176,7 @@ internal fun BridgeNetworkTabContent(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
+            TextField(
                 value = draft.dns,
                 onValueChange = { next -> onUpdateDraft { it.copy(dns = next) } },
                 label = { Text("Static DNS") },
@@ -191,7 +191,7 @@ internal fun BridgeNetworkTabContent(
 
         HorizontalDivider()
         Text("DNS", style = MaterialTheme.typography.titleSmall)
-        OutlinedTextField(
+        TextField(
             value = draft.dnsPrimary.orEmpty(),
             onValueChange = { next -> onUpdateDraft { it.copy(dnsPrimary = next) } },
             label = { Text("Primary DNS") },
@@ -202,7 +202,7 @@ internal fun BridgeNetworkTabContent(
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        OutlinedTextField(
+        TextField(
             value = draft.dnsBackup.orEmpty(),
             onValueChange = { next -> onUpdateDraft { it.copy(dnsBackup = next) } },
             label = { Text("Backup DNS") },
@@ -229,7 +229,7 @@ internal fun BridgeNetworkTabContent(
             onCheckedChange = onMdnsOverrideChange,
         )
         if (state.useMdnsOverride) {
-            OutlinedTextField(
+            TextField(
                 value = draft.mdnsHostname.orEmpty(),
                 onValueChange = { next -> onUpdateDraft { it.copy(mdnsHostname = next) } },
                 label = { Text("mDNS hostname") },
@@ -250,7 +250,7 @@ internal fun BridgeNetworkTabContent(
             enabled = editable,
             onCheckedChange = { checked -> onUpdateDraft { it.copy(ntpEnabled = checked) } },
         )
-        OutlinedTextField(
+        TextField(
             value = draft.ntpServer.orEmpty(),
             onValueChange = { next -> onUpdateDraft { it.copy(ntpServer = next) } },
             label = { Text("NTP Server") },
@@ -261,7 +261,7 @@ internal fun BridgeNetworkTabContent(
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        OutlinedTextField(
+        TextField(
             value = draft.timezone.orEmpty(),
             onValueChange = { next -> onUpdateDraft { it.copy(timezone = next) } },
             label = { Text("Timezone") },
@@ -286,7 +286,7 @@ internal fun BridgeNetworkTabContent(
         var timeoutText by remember(baseline.watchdogTimeoutS) {
             mutableStateOf((draft.watchdogTimeoutS ?: 300).toString())
         }
-        OutlinedTextField(
+        TextField(
             value = timeoutText,
             onValueChange = { raw ->
                 timeoutText = raw
@@ -460,7 +460,7 @@ internal fun BridgeDeviceTabContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OutlinedTextField(
+            TextField(
                 value = state.rtcInput,
                 onValueChange = onRtcInputChange,
                 label = { Text("Manual Epoch or ISO-8601") },
@@ -494,7 +494,7 @@ internal fun BridgeDeviceTabContent(
                 enabled = editable,
                 onCheckedChange = { checked -> onUpdateDraft { it.copy(syslogEnabled = checked) } },
             )
-            OutlinedTextField(
+            TextField(
                 value = draft.syslogHost.orEmpty(),
                 onValueChange = { next -> onUpdateDraft { it.copy(syslogHost = next) } },
                 label = { Text("Syslog Host") },
@@ -508,7 +508,7 @@ internal fun BridgeDeviceTabContent(
             var portText by remember(state.config?.syslogPort) {
                 mutableStateOf((draft.syslogPort ?: 514).toString())
             }
-            OutlinedTextField(
+            TextField(
                 value = portText,
                 onValueChange = { raw ->
                     portText = raw
@@ -549,7 +549,7 @@ internal fun BridgeDeviceTabContent(
         val tagError = remember(state.logLevelTag) {
             validateLogLevelTag(state.logLevelTag.ifBlank { "*" })
         }
-        OutlinedTextField(
+        TextField(
             value = state.logLevelTag,
             onValueChange = onLogTagChange,
             label = { Text("Tag") },

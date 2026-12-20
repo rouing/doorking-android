@@ -35,7 +35,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
@@ -660,7 +660,7 @@ internal fun <T> BridgeDropdownField(
         onExpandedChange = { if (enabled) expanded = !expanded },
         modifier = modifier,
     ) {
-        OutlinedTextField(
+        TextField(
             value = selectedLabel,
             onValueChange = {},
             readOnly = true,

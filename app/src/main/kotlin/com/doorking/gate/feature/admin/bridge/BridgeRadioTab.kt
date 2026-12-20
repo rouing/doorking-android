@@ -18,7 +18,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -269,7 +269,7 @@ private fun ShL1aE220Section(
             )
 
             var addressText by remember(cfg.address, draft.address) { mutableStateOf(draft.address.toString()) }
-            OutlinedTextField(
+            TextField(
                 value = addressText,
                 onValueChange = { raw ->
                     addressText = raw
@@ -285,7 +285,7 @@ private fun ShL1aE220Section(
             )
 
             var channelText by remember(cfg.channel, draft.channel) { mutableStateOf(draft.channel.toString()) }
-            OutlinedTextField(
+            TextField(
                 value = channelText,
                 onValueChange = { raw ->
                     channelText = raw
@@ -306,7 +306,7 @@ private fun ShL1aE220Section(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            OutlinedTextField(
+            TextField(
                 value = state.e220KeyText,
                 onValueChange = onKeyChange,
                 label = { Text("Encryption Key (0–65535)") },
@@ -439,7 +439,7 @@ private fun WaveshareRadioSection(
                 val parsed = text.trim().toIntOrNull()
                 val invalid = text.isNotBlank() && (parsed == null || parsed !in spec.min..spec.max)
                 if (invalid) anyModemInvalid = true
-                OutlinedTextField(
+                TextField(
                     value = text,
                     onValueChange = { raw ->
                         text = raw
@@ -511,7 +511,7 @@ private fun WaveshareRadioSection(
                 }
             }
             val hasSetCmd = atLines.any { '=' in it }
-            OutlinedTextField(
+            TextField(
                 value = state.atText,
                 onValueChange = onAtTextChange,
                 label = { Text("AT commands (one per line)") },

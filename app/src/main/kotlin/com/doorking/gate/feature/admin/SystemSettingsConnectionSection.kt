@@ -13,7 +13,7 @@ import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -146,7 +146,7 @@ private fun BridgeSelector(
     val options = bridges.orEmpty()
     val selected = options.firstOrNull { it.id == selectedId }
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it && enabled && options.isNotEmpty() }) {
-        OutlinedTextField(
+        TextField(
             value = selected?.let { it.name.ifBlank { it.displayId.ifBlank { it.id } } }
                 ?: if (bridges == null) "Loading bridges…" else if (options.isEmpty()) "No bridges yet" else "Select a bridge",
             onValueChange = {},
@@ -291,7 +291,7 @@ internal fun GateLoginSectionContent(
                 )
             }
             if (form.serialBaudSaved != null) {
-                OutlinedTextField(
+                TextField(
                     value = "${form.serialBaudSaved} bps",
                     onValueChange = {},
                     readOnly = true,
@@ -303,7 +303,7 @@ internal fun GateLoginSectionContent(
             }
         }
         else -> {
-            OutlinedTextField(
+            TextField(
                 value = form.dksUser,
                 onValueChange = { form = form.copy(dksUser = it) },
                 label = { Text("DKS user") },
