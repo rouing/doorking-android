@@ -304,7 +304,7 @@ class ApiModelsTest {
               "phoneNumber": "5550199",
               "connType": "network_tcp",
               "systemFamily": "series1812",
-              "boardInfo": { "boardId": 1974, "fwRev": 11, "compatSuffix": "A1" },
+              "boardInfo": { "boardId": 1971, "fwRev": 11, "compatSuffix": "A1" },
               "capabilities": {
                 "liveRelays": true,
                 "fullImageSync": true,
@@ -335,7 +335,7 @@ class ApiModelsTest {
             """.trimIndent(),
         )
         assertEquals(GateSystemFamilies.SERIES1812, gate.systemFamily)
-        assertEquals(BoardInfoDto(1974, 11, "A1"), gate.boardInfo)
+        assertEquals(BoardInfoDto(1971, 11, "A1"), gate.boardInfo)
         assertEquals(8, gate.capabilities.maxRelays)
         assertEquals(2, gate.capabilities.builtInRelays)
         assertEquals(100, gate.capabilities.maxDirectorySlots)
@@ -505,7 +505,8 @@ class ApiModelsTest {
         assertTrue(fw5.contains("SMTP port is limited to 25"))
         assertTrue(fw5.contains("speaker during dialing must stay on"))
         assertTrue(boardFirmwareNotice(BoardInfoDto(1971, 11, ""))!!.contains("firmware 12 or newer"))
-        assertTrue(boardFirmwareNotice(BoardInfoDto(1974, 21, ""))!!.contains("above 20"))
+        assertTrue(boardFirmwareNotice(BoardInfoDto(1971, 21, ""))!!.contains("above 20"))
+
         assertEquals(
             "Requires firmware 12 or newer (board is on 11).",
             settingFirmwareNotice(minFwRev = 12, maxFwRev = null, boardInfo = BoardInfoDto(1971, 11, "")),

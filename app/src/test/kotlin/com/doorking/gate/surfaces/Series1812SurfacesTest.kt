@@ -166,7 +166,7 @@ class Series1812SurfacesTest {
                         "siteName": "Oakridge 1812",
                         "connType": "network_tcp",
                         "systemFamily": "series1812",
-                        "boardInfo": { "boardId": 1974, "fwRev": 15 }
+                        "boardInfo": { "boardId": 1971, "fwRev": 15 }
                       },
                       "unit": { "directoryCode": "24", "name": "Jordan" },
                       "portal": {
@@ -206,7 +206,8 @@ class Series1812SurfacesTest {
         val carState = CarGateRepository.fetchState(storage, api) as CarGateUiState.Ready
         assertEquals(listOf(0, 7), carState.relays.map { it.relay })
         assertTrue(carState.relays.all { it.tapToActOnly && it.statusText == "Unknown" })
-        assertEquals(1974, carState.relays.first().boardInfo?.boardId)
+        assertEquals(1971, carState.relays.first().boardInfo?.boardId)
+
         assertEquals(0, statusCalls.get())
 
         val refreshed = CarGateRepository.refreshStatusesOnly(api, carState)

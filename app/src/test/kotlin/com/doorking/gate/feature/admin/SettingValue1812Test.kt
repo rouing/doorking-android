@@ -176,7 +176,8 @@ class SettingValue1812Test {
 
         assertEquals(emptyList<String>(), boardFirmwareNotices(BoardInfoDto(boardId = 1971, fwRev = 15, compatSuffix = "")))
 
-        val fw21 = boardFirmwareNotices(BoardInfoDto(boardId = 1974, fwRev = 21, compatSuffix = ""))
+        val fw21 = boardFirmwareNotices(BoardInfoDto(boardId = 1971, fwRev = 21, compatSuffix = ""))
+
         assertEquals(1, fw21.size)
         assertTrue(fw21[0].contains("above 20"))
 
