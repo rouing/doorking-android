@@ -54,7 +54,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicInteger
 
 data class StaffLiveState(
@@ -86,6 +85,7 @@ data class StaffGateUiState(
     val sendPreviewBusy: Boolean = false,
     val connType: String = GateConnTypes.DEFAULT,
     val capabilities: GateCapabilities = GateCapabilities(),
+    val openableRelays: List<Int>? = null,
     val editBusy: Boolean = false,
     val bannerMessage: String? = null,
     val error: String? = null,
@@ -172,10 +172,21 @@ class StaffGateViewModel(
 
     fun serverUrl(): String = sessionStorage.currentServerUrl()
 
-    fun setGateCapabilities(connType: String, capabilities: GateCapabilities) {
+    fun setGateCapabilities(
+        connType: String,
+        capabilities: GateCapabilities,
+        openableRelays: List<Int>? = _uiState.value.openableRelays,
+    ) {
         val current = _uiState.value
-        if (current.connType == connType && current.capabilities == capabilities) return
-        _uiState.value = current.copy(connType = connType, capabilities = capabilities)
+        if (current.connType == connType &&
+            current.capabilities == capabilities &&
+            current.openableRelays == openableRelays
+        ) return
+        _uiState.value = current.copy(
+            connType = connType,
+            capabilities = capabilities,
+            openableRelays = openableRelays,
+        )
         if (!capabilities.liveRelays || connType == GateConnTypes.LOCAL_SERIAL) {
             _liveState.value = _liveState.value.copy(
                 relays = emptyList(),
@@ -874,6 +885,13 @@ class StaffGateViewModel(
         "ResidentInstructions-${row.directoryCode}.pdf" to bytes
     }
 
+    suspend fun suggestEntryCode(): Result<String> = runCatchingNonFatal {
+        val res = api.suggestEntryCode(gatePhone)
+        if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not suggest entry code"))
+        val reply = res.body() ?: error("Empty entry code suggestion response")
+        reply.code.takeIf { it.isNotBlank() } ?: error("Server returned an empty entry code")
+    }
+
     fun clearBanner() {
         _uiState.value = _uiState.value.copy(bannerMessage = null, error = null)
     }
@@ -1100,28 +1118,6 @@ class StaffGateViewModel(
         private const val MAX_POLL_BACKOFF_MS = 30_000L
         private val SSE_STOP_HTTP_CODES = setOf(404, 405, 401, 403)
         private val TRACE_COOKIE = AtomicInteger(0)
-        private val RNG = SecureRandom()
-
-        /** Generates a non-weak, non-colliding entry code (4 digits on Series-30, or `digits` on 1812). */
-        fun generateSafeEntryCode(existingCodes: Collection<String>, digits: Int = 4): String {
-            if (digits != 4) return generateEntryCode1812(existingCodes, digits)
-            val taken = existingCodes.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-            repeat(500) {
-                val code = RNG.nextInt(10_000).toString().padStart(4, '0')
-                if (code !in taken && !isWeakEntryCode(code)) return code
-            }
-            return (1000..9999).first { it.toString() !in taken }.toString()
-        }
-
-        fun isWeakEntryCode(code: String): Boolean {
-            if (code.length != 4 || !code.all(Char::isDigit)) return true
-            if (code.toSet().size == 1) return true // 0000, 1111, ...
-            if (code in setOf("1234", "2345", "3456", "4567", "5678", "6789", "9876", "8765", "7654", "6543", "5432", "4321", "0123", "1999", "2000", "2024", "2025", "2026")) {
-                return true
-            }
-            if (code[0] == code[2] && code[1] == code[3]) return true // 1212, 4545
-            return false
-        }
 
         fun factory(container: AppContainer, gatePhone: String): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {

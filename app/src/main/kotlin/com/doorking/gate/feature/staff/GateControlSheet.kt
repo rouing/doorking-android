@@ -589,7 +589,6 @@ private val HOLD_DURATION_OPTIONS = listOf(
     240 to "Auto-release after 4 hours",
     0 to "Hold until manually released",
 )
-private val SHOWN_RELAYS = listOf(0, 1, 2)
 
 @Composable
 private fun LiveRelaysUnavailableContent(connType: String, onClose: () -> Unit) {
@@ -636,8 +635,8 @@ fun LiveRelaysSheetContent(
         relayNameMaxLength(state.capabilities.systemFamily)
     }
     val canRenameRelays = isAdmin && onRenameRelay != null
-    val shownRelays = remember(state.prefs.tracker, state.capabilities.systemFamily) {
-        openableRelaysFor(state.prefs, state.capabilities.systemFamily).ifEmpty { SHOWN_RELAYS }
+    val shownRelays = remember(state.prefs.tracker, state.capabilities.systemFamily, state.openableRelays) {
+        openableRelaysFor(state.prefs, state.capabilities.systemFamily, state.openableRelays)
     }
 
     Column(
@@ -714,6 +713,14 @@ fun LiveRelaysSheetContent(
                     }
                 }
             }
+        }
+
+        if (shownRelays.isEmpty()) {
+            Text(
+                text = "No openable relays configured for this gate.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         shownRelays.forEach { relayNum ->

@@ -320,6 +320,36 @@ class WearGateRepositoryTest {
     }
 
     @Test
+    fun staffWearTapArmsOneMinuteHoldTimer() = runTest {
+        var capturedBody: String? = null
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/gates/2145550101/relays" && request.method == "PUT" -> {
+                    capturedBody = request.body.readUtf8()
+                    jsonResponse("""{"ok":true}""")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val (repo, _, _) = newRepo(token = "dks_${"e".repeat(64)}")
+        val result = repo.buzzRelay(
+            gatePhone = "2145550101",
+            relay = 1,
+            relayLabel = "Staff Gate",
+            isPortal = false,
+        )
+
+        assertEquals(
+            WearBuzzResult.Opened(message = "Staff Gate open (auto-closes in 1 min)"),
+            result,
+        )
+        val body = ApiClientFactory.json.decodeFromString<kotlinx.serialization.json.JsonObject>(capturedBody!!)
+        assertEquals("true", body["1"]?.toString())
+        assertEquals("1", body["holdMinutes"]?.toString())
+    }
+
+    @Test
     fun handleSignOutClearsTokenAndCachedSnapshot() = runTest {
         val cache = InMemoryWearSnapshotCache()
         cache.write(WearGateSnapshot(linked = true, gatePhone = "2145550100", gateName = "Main Gate"))

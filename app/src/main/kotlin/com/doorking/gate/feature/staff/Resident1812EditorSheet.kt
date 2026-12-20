@@ -38,8 +38,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -57,15 +59,17 @@ import com.doorking.gate.feature.admin.deviceNumberMax1812
 fun Resident1812EditorSheet(
     existing: ResidentRowDto?,
     emptySlots: List<String>,
-    existingEntryCodes: List<String>,
     capabilities: GateCapabilities,
     busy: Boolean,
     error: String? = null,
+    onSuggestEntryCode: (suspend () -> Result<String>)? = null,
     onSave: (ResidentSaveInput) -> Unit,
     onCancel: () -> Unit,
 ) {
     val entryCodeDigits = capabilities.entryCodeDigits.coerceAtLeast(1)
     val writesEnabled = capabilities.writesEnabled
+    val scope = rememberCoroutineScope()
+    var suggestingCode by remember { mutableStateOf(false) }
     var directoryCode by remember(existing) {
         mutableStateOf(existing?.directoryCode ?: emptySlots.firstOrNull().orEmpty())
     }
@@ -280,16 +284,28 @@ fun Resident1812EditorSheet(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.weight(1f),
             )
-            if (devType == "access_code") {
+            if (devType == "access_code" && onSuggestEntryCode != null) {
                 FilledTonalButton(
+                    enabled = !busy && !suggestingCode,
                     onClick = {
-                        deviceNumber = StaffGateViewModel.generateSafeEntryCode(existingEntryCodes, entryCodeDigits)
+                        suggestingCode = true
                         validationError = null
+                        scope.launch {
+                            onSuggestEntryCode()
+                                .onSuccess { code ->
+                                    deviceNumber = code
+                                    validationError = null
+                                }
+                                .onFailure { err ->
+                                    validationError = err.message ?: "Could not suggest entry code"
+                                }
+                            suggestingCode = false
+                        }
                     },
                 ) {
                     Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                    Text("Generate")
+                    Text(if (suggestingCode) "Generating…" else "Generate")
                 }
             }
         }

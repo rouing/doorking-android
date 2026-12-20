@@ -244,6 +244,7 @@ data class GateInfoDto(
     val connType: String = GateConnTypes.DEFAULT,
     val systemFamily: String = GateSystemFamilies.SERIES30,
     val boardInfo: BoardInfoDto? = null,
+    val openableRelays: List<Int>? = null,
     val capabilities: GateCapabilities = GateCapabilities(),
 ) {
     /** True when the server can initiate pulls, sends, and scheduled gate transfers. */
@@ -269,6 +270,8 @@ data class GateCapabilities(
     val supportsAreaCodes: Boolean = true,
     val supportsDirDigits: Boolean = true,
     val supportsHiddenDirectory: Boolean = true,
+    val supportsCards: Boolean = true,
+    val supportsSecurityLevels: Boolean = true,
     val supportsFlashCodes: Boolean = false,
     val supportsCallForward: Boolean = false,
     val supportsDnd: Boolean = false,
@@ -481,8 +484,13 @@ fun relayNameMaxLength(systemFamily: String?): Int =
 // Board setting key for an 1812 relay name (relay0Name..relay7Name).
 fun relayNameSettingKey(relay: Int): String = "relay${relay}Name"
 
-// Openable gate relays: 0..7 on 1812 (no tracker suppression), or Series-30 tracker-filtered relays.
-fun openableRelaysFor(prefs: GatePrefsDto?, systemFamily: String? = null): List<Int> {
+// Openable gate relays: prefer server-computed openableRelays when present; otherwise fall back to family/tracker bounds.
+fun openableRelaysFor(
+    prefs: GatePrefsDto?,
+    systemFamily: String? = null,
+    openableRelays: List<Int>? = null,
+): List<Int> {
+    if (openableRelays != null) return openableRelays
     if (GateSystemFamilies.isSeries1812(systemFamily)) return (0 until SERIES1812_RELAY_COUNT).toList()
     val rawTracker = prefs?.tracker
     val enabled = rawTracker?.enabled == true
@@ -533,7 +541,7 @@ fun settingFirmwareNotice(minFwRev: Int?, maxFwRev: Int?, boardInfo: BoardInfoDt
 fun normalize1812RelayName(raw: String?): String =
     (raw ?: "").trim().take(SERIES1812_RELAY_NAME_MAX_LENGTH).trimEnd()
 
-// Build a PUT /settings patch containing only changed relay0Name..relay7Name keys ("" for cleared values).
+// Build a PUT /settings patch containing only changed relay0Name..relay7Name keys ("" for cleared values or default "Relay N").
 fun changedRelayNameSettings(
     oldNames: Map<String, String>,
     newNames: Map<String, String>,
@@ -542,8 +550,11 @@ fun changedRelayNameSettings(
     for (relay in 0 until SERIES1812_RELAY_COUNT) {
         val key = relay.toString()
         if (!newNames.containsKey(key)) continue
-        val prev = normalize1812RelayName(oldNames[key])
-        val next = normalize1812RelayName(newNames[key])
+        val defaultLabel = "Relay $relay"
+        val prevRaw = normalize1812RelayName(oldNames[key])
+        val nextRaw = normalize1812RelayName(newNames[key])
+        val prev = if (prevRaw.equals(defaultLabel, ignoreCase = true)) "" else prevRaw
+        val next = if (nextRaw.equals(defaultLabel, ignoreCase = true)) "" else nextRaw
         if (prev != next) {
             patch[relayNameSettingKey(relay)] = next
         }
@@ -1795,11 +1806,19 @@ data class GateSettingRowDto(
 )
 
 @Serializable
+data class SuggestCodeReply(
+    val code: String,
+    val codes: List<String> = emptyList(),
+    val digits: Int = 4,
+)
+
+@Serializable
 data class SettingsReply(
     val pulled: String = "",
     val saved: String = "",
     val fields: List<GateSettingRowDto> = emptyList(),
     val boardInfo: BoardInfoDto? = null,
+    val systemFamily: String? = null,
 )
 
 @Serializable

@@ -16,7 +16,8 @@ import com.doorking.gate.fakes.FakeSessionStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -54,7 +55,9 @@ class Staff1812Test {
 
     @After
     fun tearDown() {
-        activeViewModels.forEach { it.viewModelScope.cancel() }
+        runBlocking {
+            activeViewModels.forEach { it.viewModelScope.coroutineContext[Job]?.cancelAndJoin() }
+        }
         activeViewModels.clear()
         server.shutdown()
         Dispatchers.resetMain()
@@ -146,15 +149,16 @@ class Staff1812Test {
         // Long name is clamped to 15 chars, sent via PUT /settings with only relay0Name, then prefs reloaded.
         vm.updateRelayLabel(0, "North Entry Gate Extra")
         withTimeout(5_000) {
-            while (settingsBodies.size < 1 || prefsGetCount < 2) delay(15)
+            while (settingsBodies.size < 1 || prefsGetCount < 2 || vm.uiState.value.bannerMessage == null) delay(15)
         }
         assertEquals("""{"relay0Name":"North Entry Gat"}""", settingsBodies[0])
         assertTrue(prefsUpdates.isEmpty())
 
         // Clearing sends "" (never literal "Relay 1").
+        vm.clearBanner()
         vm.updateRelayLabel(1, "   ")
         withTimeout(5_000) {
-            while (settingsBodies.size < 2) delay(15)
+            while (settingsBodies.size < 2 || vm.uiState.value.bannerMessage == null) delay(15)
         }
         assertEquals("""{"relay1Name":""}""", settingsBodies[1])
         assertTrue(prefsUpdates.isEmpty())
@@ -185,7 +189,7 @@ class Staff1812Test {
 
         vm.updateRelayLabel(0, "New Name")
         withTimeout(5_000) {
-            while (settingsBodies.isEmpty()) delay(15)
+            while (settingsBodies.isEmpty() || vm.uiState.value.bannerMessage == null) delay(15)
         }
         assertEquals("""{"relay0Name":"New Name"}""", settingsBodies[0])
         assertNull(vm.uiState.value.error)
@@ -268,11 +272,5 @@ class Staff1812Test {
         assertFalse(hasDirCodeAnomaly1812(ResidentRowDto(directoryCode = "dev-51", slotIndex = 50, dirCodeByte = 1, deviceOnly = true)))
         assertFalse(isEmptySlot1812Row(ResidentRowDto(directoryCode = "dev-51", devType = "transmitter", deviceNumber = "12")))
         assertTrue(isEmptySlot1812Row(ResidentRowDto(directoryCode = "dev-52")))
-
-        // 5-digit entry code generator avoids weak & colliding codes.
-        val generated = generateEntryCode1812(listOf("12345", "54321", "11111"), digits = 5)
-        assertEquals(5, generated.length)
-        assertTrue(generated.all(Char::isDigit))
-        assertFalse(isWeakEntryCode1812(generated, digits = 5))
     }
 }

@@ -16,7 +16,8 @@ import com.doorking.gate.fakes.FakeSessionStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -61,7 +62,9 @@ class StaffGateViewModelTest {
 
     @After
     fun tearDown() {
-        activeViewModels.forEach { it.viewModelScope.cancel() }
+        runBlocking {
+            activeViewModels.forEach { it.viewModelScope.coroutineContext[Job]?.cancelAndJoin() }
+        }
         activeViewModels.clear()
         server.shutdown()
         Dispatchers.resetMain()
@@ -123,20 +126,6 @@ class StaffGateViewModelTest {
         val held = withTimeout(5_000) { vm.liveState.first { it.relays.any { r -> r.relay == 0 && r.code == "1" } } }
         assertEquals(1, held.relayTimers.size)
         assertTrue(vm.uiState.value.relays.isEmpty())
-    }
-
-    @Test
-    fun safeEntryCodeGeneratorAvoidsWeakAndTakenCodes() {
-        assertTrue(StaffGateViewModel.isWeakEntryCode("1234"))
-        assertTrue(StaffGateViewModel.isWeakEntryCode("0000"))
-        assertTrue(StaffGateViewModel.isWeakEntryCode("1212"))
-        assertFalse(StaffGateViewModel.isWeakEntryCode("4829"))
-
-        val taken = setOf("4829", "7391")
-        val generated = StaffGateViewModel.generateSafeEntryCode(taken)
-        assertEquals(4, generated.length)
-        assertFalse(generated in taken)
-        assertFalse(StaffGateViewModel.isWeakEntryCode(generated))
     }
 
     @Test

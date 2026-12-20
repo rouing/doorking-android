@@ -1,5 +1,6 @@
 package com.doorking.gate.feature.staff
 
+import com.doorking.gate.core.network.GateConnTypes
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.clickable
@@ -265,8 +266,10 @@ fun StaffGateShell(
     }
 
     val sessionGate = session?.gate?.takeIf { it.phoneNumber == gatePhone }
-    LaunchedEffect(vm, sessionGate?.connType, sessionGate?.capabilities) {
-        if (sessionGate != null) vm.setGateCapabilities(sessionGate.connType, sessionGate.capabilities)
+    LaunchedEffect(vm, sessionGate?.connType, sessionGate?.capabilities, sessionGate?.openableRelays) {
+        if (sessionGate != null) {
+            vm.setGateCapabilities(sessionGate.connType, sessionGate.capabilities, sessionGate.openableRelays)
+        }
     }
 
     // Keep 1812 gates off the hidden Vendors tab.
@@ -666,6 +669,7 @@ fun StaffGateShell(
                         okHttpClient = container.okHttpClient,
                         systemFamily = sessionGate?.systemFamily ?: state.capabilities.systemFamily,
                         capabilities = sessionGate?.capabilities ?: state.capabilities,
+                        openableRelays = sessionGate?.openableRelays ?: state.openableRelays,
                         onDraftChange = { draftActions = it },
                         onMessage = ::showMessage,
                         onSavedToWorkingCopy = { vm.loadAll(initial = false) },
@@ -701,6 +705,7 @@ fun StaffGateShell(
                             onGateConnTypeChanged(connType, capabilities)
                         },
                         transports = session?.transports,
+                        openableRelays = sessionGate?.openableRelays ?: state.openableRelays,
                         onDeletedGate = onSwitchGate,
                         onReloadGate = { vm.loadAll(initial = false) },
                     )
@@ -751,6 +756,7 @@ fun StaffGateShell(
                     okHttpClient = container.mediaOkHttpClient,
                     hardwareVideoDecoding = hardwareVideoDecoding,
                     onRequestSnapshot = vm::requestSnapshot,
+                    onSuggestEntryCode = vm::suggestEntryCode,
                     onRequestEdit = { editingResident = it },
                     onDismissAdd = { showAddResident = false },
                     onSaveDetailed = { input, onDone ->
@@ -806,6 +812,8 @@ fun StaffGateShell(
                     StaffMoreTab(
                         session = session,
                         liveRelaysAvailable = state.capabilities.liveRelays,
+                        isSeries1812 = state.isSeries1812,
+                        connType = state.connType,
                         onNavigate = { target -> navigateTo(StaffTab.More, target) },
                         onOpenLiveRelays = openLiveRelays,
                         onSwitchGate = onSwitchGate,
@@ -821,6 +829,8 @@ fun StaffGateShell(
 private fun StaffMoreTab(
     session: SessionResponse?,
     liveRelaysAvailable: Boolean,
+    isSeries1812: Boolean,
+    connType: String,
     onNavigate: (MoreSubScreen) -> Unit,
     onOpenLiveRelays: () -> Unit,
     onSwitchGate: () -> Unit,
@@ -858,7 +868,15 @@ private fun StaffMoreTab(
                         onNavigate(MoreSubScreen.Schedules)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MoreListItem("Board Settings", "Relays, Facility codes, Holidays, Security Levels, Hold open, Display, Device Assoc.", Icons.Rounded.Tune) {
+                    MoreListItem(
+                        "Board Settings",
+                        if (isSeries1812) {
+                            "Relays, Time zones, Holidays, Dialing, Network & Email"
+                        } else {
+                            "Relays, Facility codes, Holidays, Security Levels, Hold open, Display, Device Assoc."
+                        },
+                        Icons.Rounded.Tune,
+                    ) {
                         onNavigate(MoreSubScreen.Board(BoardSection.Relays))
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -877,7 +895,11 @@ private fun StaffMoreTab(
                 Column {
                     MoreListItem(
                         "Live Relays",
-                        if (liveRelaysAvailable) "Hold open, timed release & status" else "Not available for IM Server Modem",
+                        if (liveRelaysAvailable) {
+                            "Hold open, timed release & status"
+                        } else {
+                            GateConnTypes.liveRelaysUnavailableMessage(connType)
+                        },
                         Icons.Rounded.LockOpen,
                         onOpenLiveRelays,
                     )

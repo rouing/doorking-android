@@ -377,16 +377,18 @@ fun BoardSettingsScreen(
     okHttpClient: OkHttpClient? = null,
     systemFamily: String = GateSystemFamilies.SERIES30,
     capabilities: GateCapabilities = GateCapabilities(),
+    openableRelays: List<Int>? = null,
     onDraftChange: (SettingsDraftActions?) -> Unit,
     onMessage: (String) -> Unit = {},
     onSavedToWorkingCopy: () -> Unit,
     onReloadGate: () -> Unit = onSavedToWorkingCopy,
 ) {
     var boardInfo by remember(gatePhone) { mutableStateOf<BoardInfoDto?>(null) }
+    var replySystemFamily by remember(gatePhone) { mutableStateOf<String?>(null) }
     var fields by remember { mutableStateOf<List<GateSettingRowDto>>(emptyList()) }
     val is1812 = GateSystemFamilies.isSeries1812(systemFamily) ||
         GateSystemFamilies.isSeries1812(capabilities.systemFamily) ||
-        boardInfo != null
+        GateSystemFamilies.isSeries1812(replySystemFamily)
     val effectiveFamily = if (is1812) GateSystemFamilies.SERIES1812 else GateSystemFamilies.SERIES30
     val effectiveMaxRelays = if (is1812) {
         capabilities.maxRelays.coerceAtMost(SERIES1812_RELAY_COUNT)
@@ -396,8 +398,8 @@ fun BoardSettingsScreen(
     val writesEnabled = !is1812 || capabilities.writesEnabled
     val controlsReadOnly = readOnly
     val relayMaxLen = relayNameMaxLength(effectiveFamily)
-    val availableRelays = remember(tracker, effectiveFamily, effectiveMaxRelays) {
-        openableRelaysFor(GatePrefsDto(tracker = tracker), effectiveFamily)
+    val availableRelays = remember(tracker, effectiveFamily, effectiveMaxRelays, openableRelays) {
+        openableRelaysFor(GatePrefsDto(tracker = tracker), effectiveFamily, openableRelays)
             .filter { it < effectiveMaxRelays }
     }
     val allNamedRelays = remember(availableRelays, is1812, effectiveMaxRelays) {
@@ -482,6 +484,7 @@ fun BoardSettingsScreen(
             .onSuccess { (reply, elevFlag, loadedPrefs) ->
                 fields = reply.fields
                 boardInfo = reply.boardInfo
+                replySystemFamily = reply.systemFamily
                 if (elevFlag != null) {
                     showElevators = elevFlag
                 }
@@ -509,6 +512,10 @@ fun BoardSettingsScreen(
     fun current(f: GateSettingRowDto): String = edits[f.key] ?: f.value
     fun edit(f: GateSettingRowDto, next: String) {
         if (controlsReadOnly || !f.editable) return
+        if (f.secret && (next.isEmpty() || isMaskedSecret(next))) {
+            edits.remove(f.key)
+            return
+        }
         if (shouldSubmitSecretEdit(f, next)) edits[f.key] = next else edits.remove(f.key)
     }
 

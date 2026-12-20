@@ -108,11 +108,16 @@ object GateWidgetRepository {
             return GateWidgetSnapshot()
         }
 
-        val phone = session.gate?.phoneNumber
-            ?: stored.lastGatePhone
-            ?: runCatching { api.listGates().gates.firstOrNull()?.phoneNumber }
+        val listedGate = if (session.gate?.phoneNumber.isNullOrBlank() && stored.lastGatePhone.isNullOrBlank()) {
+            runCatching { api.listGates().gates.firstOrNull() }
                 .onFailure { if (it is CancellationException) throw it }
                 .getOrNull()
+        } else {
+            null
+        }
+        val phone = session.gate?.phoneNumber
+            ?: stored.lastGatePhone
+            ?: listedGate?.phoneNumber
 
         if (phone.isNullOrBlank()) {
             return GateWidgetSnapshot(
@@ -124,15 +129,19 @@ object GateWidgetRepository {
             )
         }
 
+        val knownMeta: Pair<String, String?>? = when {
+            session.gate?.phoneNumber == phone && session.gate?.openableRelays != null ->
+                session.gate!!.systemFamily to session.gate!!.connType
+            listedGate?.phoneNumber == phone && listedGate.openableRelays != null ->
+                listedGate.systemFamily to listedGate.connType
+            knownGatePhone == phone && knownSystemFamily != null -> knownSystemFamily to knownConnType
+            else -> null
+        }
         val canFetchPortal = session.isResidentOnly || session.hasPortalUnit
-        val familyKnownForPhone = knownSystemFamily != null &&
-            !knownGatePhone.isNullOrBlank() &&
-            knownGatePhone == phone
-        val knownNon1812Tcp = familyKnownForPhone &&
-            !isManualRelayRefreshOnly(knownSystemFamily, knownConnType)
+        val canPrefetchStatus = canFetchPortal && knownMeta != null && !isManualRelayRefreshOnly(knownMeta.first, knownMeta.second)
         val (portalMe, prefetchedStatus) = when {
             !canFetchPortal -> null to null
-            knownNon1812Tcp -> coroutineScope {
+            canPrefetchStatus -> coroutineScope {
                 val meDeferred = async {
                     runCatching { api.getPortalMe(phone) }
                         .onFailure { if (it is CancellationException) throw it }
@@ -157,7 +166,7 @@ object GateWidgetRepository {
         val tapToActOnly = portalMe != null && isManualRelayRefreshOnly(systemFamily, connType)
         val status = when {
             portalMe == null || tapToActOnly -> null
-            prefetchedStatus != null || knownNon1812Tcp -> prefetchedStatus
+            canPrefetchStatus -> prefetchedStatus
             else -> runCatching { api.getPortalStatus(phone) }
                 .onFailure { if (it is CancellationException) throw it }
                 .getOrNull()

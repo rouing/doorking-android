@@ -359,7 +359,8 @@ class WearGateRepository(
                     .onFailure { if (it is CancellationException) throw it }
                     .getOrNull()
                 val relayLabels = prefs?.relayLabels.orEmpty()
-                val relays = (0 until relayCountFor(staffFamily)).map { idx ->
+                val relayIndices = selectedGate?.openableRelays ?: (0 until relayCountFor(staffFamily)).toList()
+                val relays = relayIndices.map { idx ->
                     val label = relayLabels[idx.toString()]?.takeIf { it.isNotBlank() } ?: "Relay $idx"
                     WearRelayItem(
                         gatePhone = gatePhone,
@@ -516,6 +517,7 @@ class WearGateRepository(
                 runCatching {
                     val body = buildJsonObject {
                         put(relay.toString(), JsonPrimitive(true))
+                        put("holdMinutes", JsonPrimitive(1))
                     }
                     val res = api.setRelays(gatePhone, body)
                     if (!res.isSuccessful) {
@@ -535,7 +537,7 @@ class WearGateRepository(
                         }
                     } else {
                         outcome = "opened"
-                        WearBuzzResult.Opened(message = "$label opened")
+                        WearBuzzResult.Opened(message = "$label open (auto-closes in 1 min)")
                     }
                 }.getOrElse { err ->
                     if (err is CancellationException) throw err

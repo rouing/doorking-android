@@ -267,11 +267,18 @@ fun SchemaSettingFieldCard(
             }
             else -> {
                 val limit = setting.maxLength
+                val masked = setting.secret && isMaskedSecret(value)
+                val displayValue = if (masked) "" else value
                 OutlinedTextField(
-                    value = value,
+                    value = displayValue,
                     onValueChange = { raw ->
                         val next = if (limit != null) raw.take(limit) else raw
                         onValueChange(next)
+                    },
+                    placeholder = if (setting.secret) {
+                        { Text("Unchanged (hidden)") }
+                    } else {
+                        null
                     },
                     enabled = !disabled,
                     singleLine = true,
@@ -284,8 +291,8 @@ fun SchemaSettingFieldCard(
                     supportingText = {
                         val hint = when {
                             validationError != null -> validationError
-                            setting.secret -> "Leave masked to keep the current value."
-                            limit != null -> "${value.length} / $limit"
+                            setting.secret -> "Leave blank to keep the current value."
+                            limit != null -> "${displayValue.length} / $limit"
                             else -> null
                         }
                         if (hint != null) Text(hint)

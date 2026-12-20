@@ -230,7 +230,7 @@ class Series1812WearTest {
 
         val result = repo.buzzRelay(gatePhone = "2145550100", relay = 3, isPortal = false, relayLabel = "Service Door")
         assertTrue(result is WearBuzzResult.Opened)
-        assertEquals("""{"3":true}""", recordedBody)
+        assertEquals("""{"3":true,"holdMinutes":1}""", recordedBody)
     }
 
     @Test
@@ -295,5 +295,82 @@ class Series1812WearTest {
         assertTrue(loaded.snapshot.tapToActOnly)
         assertEquals("Unknown", loaded.snapshot.statusText)
         assertEquals(listOf(0, 7), loaded.snapshot.relays.map { it.relay })
+    }
+
+    @Test
+    fun staff1812NetworkTcpRespectsOpenableRelays() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/gates" -> json(
+                    """
+                    {
+                      "gates": [
+                        {
+                          "phoneNumber": "2145550100",
+                          "siteName": "North 1812",
+                          "connType": "network_tcp",
+                          "systemFamily": "series1812",
+                          "openableRelays": [0, 1]
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                )
+                "/api/portal/gates/2145550100/me" -> json("""{"error":"not resident"}""", 404)
+                "/api/portal/gates/2145550100/activity" -> json("""{"rows":[]}""")
+                "/api/gates/2145550100/prefs" -> json(
+                    """{"relayLabels":{"0":"Front Gate","1":"Side Gate","2":"Unused"}}""",
+                )
+                "/api/gates/2145550100/data" -> json("""{"transactions":{"rows":[]}}""")
+                else -> json("""{"error":"not found"}""", 404)
+            }
+        }
+
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = TestWearSessionStorage(baseUrl, "dks_${"6".repeat(64)}", "2145550100")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+        val repo = WearGateRepository(storage, api, TestWearSnapshotCache())
+
+        val loaded = repo.loadGateData() as WearLoadResult.Loaded
+        assertTrue(loaded.snapshot.tapToActOnly)
+        assertEquals(listOf(0, 1), loaded.snapshot.relays.map { it.relay })
+        assertEquals(listOf("Front Gate", "Side Gate"), loaded.snapshot.relays.map { it.name })
+    }
+
+    @Test
+    fun staff1812NetworkTcpRespectsEmptyOpenableRelays() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/gates" -> json(
+                    """
+                    {
+                      "gates": [
+                        {
+                          "phoneNumber": "2145550100",
+                          "siteName": "North 1812",
+                          "connType": "network_tcp",
+                          "systemFamily": "series1812",
+                          "openableRelays": []
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                )
+                "/api/portal/gates/2145550100/me" -> json("""{"error":"not resident"}""", 404)
+                "/api/portal/gates/2145550100/activity" -> json("""{"rows":[]}""")
+                "/api/gates/2145550100/prefs" -> json("""{"relayLabels":{"0":"Front Gate"}}""")
+                "/api/gates/2145550100/data" -> json("""{"transactions":{"rows":[]}}""")
+                else -> json("""{"error":"not found"}""", 404)
+            }
+        }
+
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = TestWearSessionStorage(baseUrl, "dks_${"7".repeat(64)}", "2145550100")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+        val repo = WearGateRepository(storage, api, TestWearSnapshotCache())
+
+        val loaded = repo.loadGateData() as WearLoadResult.Loaded
+        assertTrue(loaded.snapshot.tapToActOnly)
+        assertTrue(loaded.snapshot.relays.isEmpty())
     }
 }

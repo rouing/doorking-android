@@ -75,6 +75,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,6 +109,7 @@ import com.doorking.gate.core.ui.components.SectionCard
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.rememberExpandedModalSheetState
 import com.doorking.gate.feature.gates.formatUsPhone
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
 private val DIR_MP4_EXT_REGEX = Regex("\\.mp4$", RegexOption.IGNORE_CASE)
@@ -206,6 +208,7 @@ fun DirectoryTab(
     okHttpClient: OkHttpClient? = null,
     hardwareVideoDecoding: Boolean = true,
     onRequestSnapshot: ((minute: String) -> Unit)? = null,
+    onSuggestEntryCode: (suspend () -> Result<String>)? = null,
     onRequestEdit: (ResidentRowDto?) -> Unit,
     onDismissAdd: () -> Unit,
     onSave: (
@@ -250,7 +253,6 @@ fun DirectoryTab(
     }
 
     val allRows = state.residentsReply?.rows.orEmpty()
-    val existingEntryCodes = remember(allRows) { allRows.map { it.entryCode } }
     val kindRows = remember(preFilteredRows, allRows, isVendor) {
         preFilteredRows ?: allRows.filter {
             isVisibleDirectoryRow(it) && (it.type.equals("Vendor", ignoreCase = true)) == isVendor
@@ -287,6 +289,9 @@ fun DirectoryTab(
                         r.entryCode.contains(q) ||
                         r.phone.contains(q) ||
                         r.cards.any { it.contains(q) } ||
+                        (r.deviceNumber?.lowercase()?.contains(q) == true) ||
+                        (r.devType?.lowercase()?.contains(q) == true) ||
+                        (r.deviceOnly == true && "device".contains(q)) ||
                         item.noteLower.contains(q)
                 }
             }
@@ -426,10 +431,10 @@ fun DirectoryTab(
                 Resident1812EditorSheet(
                     existing = editingTarget,
                     emptySlots = empty1812Slots,
-                    existingEntryCodes = existingEntryCodes,
                     capabilities = state.capabilities,
                     busy = state.editBusy,
                     error = state.error,
+                    onSuggestEntryCode = onSuggestEntryCode,
                     onSave = { input ->
                         val onDone = {
                             onRequestEdit(null)
@@ -459,11 +464,11 @@ fun DirectoryTab(
                 ResidentEditorSheet(
                     existing = editingTarget,
                     isVendor = isVendor,
-                    existingEntryCodes = existingEntryCodes,
                     devices = devices,
                     busy = state.editBusy,
                     error = state.error,
                     capabilities = state.capabilities,
+                    onSuggestEntryCode = onSuggestEntryCode,
                     onSave = { code, name, area, phone, entryCode, note, secLevel, hidden, cards, portalEnabled, portalEmail ->
                         val onDone = {
                             onRequestEdit(null)
@@ -719,19 +724,23 @@ fun DirectoryTab(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            if (row.entryCode.isNotBlank()) {
+                            if (!state.isSeries1812 && row.entryCode.isNotBlank()) {
                                 StatusPill(text = "#${row.entryCode}", tone = PillTone.Success)
                             }
                             if (!isVendor) {
-                                val formattedPhone = remember(row.areaCode, row.phone) {
-                                    val fullPhone = (row.areaCode + row.phone).filter(Char::isDigit)
-                                    if (fullPhone.isNotBlank()) formatUsPhone(fullPhone) else ""
+                                val formattedPhone = remember(state.isSeries1812, row.areaCode, row.phone) {
+                                    if (state.isSeries1812 && row.phone.any { it == '*' || it == '#' || it == ',' }) {
+                                        row.phone.trim()
+                                    } else {
+                                        val fullPhone = (row.areaCode + row.phone).filter(Char::isDigit)
+                                        if (fullPhone.isNotBlank()) formatUsPhone(fullPhone) else ""
+                                    }
                                 }
                                 if (formattedPhone.isNotBlank()) {
                                     StatusPill(text = formattedPhone, tone = PillTone.Neutral)
                                 }
                             }
-                            if (row.cards.isNotEmpty()) {
+                            if (!state.isSeries1812 && row.cards.isNotEmpty()) {
                                 StatusPill(text = "${row.cards.size} card${if (row.cards.size == 1) "" else "s"}", tone = PillTone.Neutral)
                             }
                             val secLvl = row.securityLevel?.content?.toIntOrNull()
@@ -1104,11 +1113,11 @@ private fun ResidentRecentTransactionsSection(
 private fun ResidentEditorSheet(
     existing: ResidentRowDto?,
     isVendor: Boolean,
-    existingEntryCodes: List<String>,
     devices: List<DeviceRangeDto>,
     busy: Boolean,
     error: String? = null,
     capabilities: GateCapabilities = GateCapabilities(),
+    onSuggestEntryCode: (suspend () -> Result<String>)? = null,
     onSave: (
         directoryCode: String,
         name: String,
@@ -1147,7 +1156,9 @@ private fun ResidentEditorSheet(
         mutableStateOf(existing?.email.orEmpty())
     }
     var note by remember(existing) { mutableStateOf(existing?.note.orEmpty()) }
-
+    val scope = rememberCoroutineScope()
+    var suggestingCode by remember { mutableStateOf(false) }
+    var suggestError by remember { mutableStateOf<String?>(null) }
     fun addCardsFromInput() {
         val parsed = parseCardInputTokens(cardInput)
         if (parsed.isNotEmpty()) {
@@ -1232,13 +1243,32 @@ private fun ResidentEditorSheet(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.weight(1f),
             )
-            FilledTonalButton(
-                onClick = { entryCode = StaffGateViewModel.generateSafeEntryCode(existingEntryCodes, entryDigits) },
-            ) {
-                Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                Text("Generate")
+            if (onSuggestEntryCode != null) {
+                FilledTonalButton(
+                    enabled = !busy && !suggestingCode,
+                    onClick = {
+                        suggestingCode = true
+                        suggestError = null
+                        scope.launch {
+                            onSuggestEntryCode()
+                                .onSuccess { code -> entryCode = code }
+                                .onFailure { err -> suggestError = err.message ?: "Could not suggest entry code" }
+                            suggestingCode = false
+                        }
+                    },
+                ) {
+                    Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(if (suggestingCode) "Generating…" else "Generate")
+                }
             }
+        }
+        if (suggestError != null) {
+            Text(
+                text = suggestError!!,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
 
         ExposedDropdownMenuBox(

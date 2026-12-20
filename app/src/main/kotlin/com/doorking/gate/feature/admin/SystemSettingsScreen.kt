@@ -820,6 +820,7 @@ fun SystemSettingsScreen(
     onGateLoginCheckStarted: () -> Unit = {},
     onGateConnTypeChanged: (connType: String, capabilities: GateCapabilities) -> Unit = { _, _ -> },
     transports: TransportsInfo? = null,
+    openableRelays: List<Int>? = null,
     onDeletedGate: () -> Unit,
     onReloadGate: () -> Unit,
 ) {
@@ -888,8 +889,8 @@ fun SystemSettingsScreen(
     val effectiveCaps = login?.capabilities ?: GateCapabilities()
     val pendingRequests = remember(requests) { requests.filter { it.status == "pending" } }
     val openReports = remember(reports) { reports.filter { it.status == "open" } }
-    val gateRelays = remember(prefs, effectiveFamily, effectiveCaps.maxRelays) {
-        openableRelaysFor(prefs, effectiveFamily).filter { it < effectiveCaps.maxRelays }
+    val gateRelays = remember(prefs, effectiveFamily, effectiveCaps.maxRelays, openableRelays) {
+        openableRelaysFor(prefs, effectiveFamily, openableRelays).filter { it < effectiveCaps.maxRelays }
     }
 
     val scope = rememberCoroutineScope()

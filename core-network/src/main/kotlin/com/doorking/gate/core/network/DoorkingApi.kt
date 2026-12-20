@@ -232,6 +232,12 @@ interface DoorkingApi {
     @GET("api/gates/{phone}/residents")
     suspend fun getResidents(@Path("phone") phone: String): ResidentsReply
 
+    @GET("api/gates/{phone}/residents/suggest-code")
+    suspend fun suggestEntryCode(
+        @Path("phone") phone: String,
+        @Query("count") count: Int? = null,
+    ): Response<SuggestCodeReply>
+
     @POST("api/gates/{phone}/residents")
     suspend fun addResident(
         @Path("phone") phone: String,

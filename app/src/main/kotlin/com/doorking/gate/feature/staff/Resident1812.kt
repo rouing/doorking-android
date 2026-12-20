@@ -5,7 +5,6 @@ import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.RelayStateCodes
 import com.doorking.gate.core.network.ResidentRowDto
 import com.doorking.gate.feature.admin.deviceNumberMax1812
-import java.security.SecureRandom
 
 const val RESIDENT_DIR_SLOTS_1812 = 50
 const val RESIDENT_SLOT_COUNT_1812 = 100
@@ -35,20 +34,6 @@ private val PHONE_PATTERN_1812 = Regex("^[0-9*#,\\-()]*$")
 private val DIGITS_ONLY_REGEX = Regex("^\\d+$")
 private val DEV_SLOT_REGEX = Regex("^dev-(\\d{1,3})$")
 private val DIR_SLOT_REGEX = Regex("^(\\d{1,2})$")
-private val WEAK_ENTRY_CODES_1812: Set<String> = setOf(
-    "00001",
-    "10000",
-    "20000",
-    "12340",
-    "54321",
-    "13579",
-    "24680",
-    "02468",
-    "97531",
-    "12121",
-    "01010",
-)
-private val RNG_1812 = SecureRandom()
 
 // Formats a canonical 1812 slot key ("01".."50" for 0..49, "dev-51".."dev-100" for 50..99).
 fun slotKey1812(slot: Int): String {
@@ -181,52 +166,6 @@ fun isEmptySlot1812Row(row: ResidentRowDto): Boolean =
         row.devType.isNullOrBlank() &&
         row.deviceNumber.isNullOrBlank() &&
         row.cards.isEmpty()
-
-// True when an access code of the given length is weak/predictable.
-fun isWeakEntryCode1812(code: String, digits: Int = DEFAULT_ENTRY_CODE_DIGITS_1812): Boolean {
-    if (code.length != digits || !code.all(Char::isDigit)) return true
-    if (digits == 5 && code in WEAK_ENTRY_CODES_1812) return true
-    if (code.toSet().size == 1) return true
-    if (code == code.reversed()) return true
-    if (digits >= 4) {
-        for (i in 0..(code.length - 4)) {
-            if (code[i] == code[i + 1] && code[i + 1] == code[i + 2] && code[i + 2] == code[i + 3]) {
-                return true
-            }
-        }
-    }
-    val nums = code.map { it.digitToInt() }
-    val ascending = (1 until nums.size).all { i -> nums[i] == nums[i - 1] + 1 }
-    val descending = (1 until nums.size).all { i -> nums[i] == nums[i - 1] - 1 }
-    return ascending || descending
-}
-
-// Generates a non-weak, non-colliding entry code of the requested digit length.
-fun generateEntryCode1812(
-    usedCodes: Collection<String>,
-    digits: Int = DEFAULT_ENTRY_CODE_DIGITS_1812,
-): String {
-    var space = 1
-    repeat(digits) { space *= 10 }
-    val taken = usedCodes
-        .map { raw -> raw.filter(Char::isDigit) }
-        .filter { it.isNotEmpty() }
-        .map { it.padStart(digits, '0') }
-        .toSet()
-    repeat(500) {
-        val candidate = RNG_1812.nextInt(space).toString().padStart(digits, '0')
-        if (candidate !in taken && !isWeakEntryCode1812(candidate, digits)) return candidate
-    }
-    for (n in 0 until space) {
-        val candidate = n.toString().padStart(digits, '0')
-        if (candidate !in taken && !isWeakEntryCode1812(candidate, digits)) return candidate
-    }
-    for (n in 0 until space) {
-        val candidate = n.toString().padStart(digits, '0')
-        if (candidate !in taken) return candidate
-    }
-    throw IllegalStateException("No unused $digits-digit entry codes remain.")
-}
 
 // Display label for a relay state code ("0", "1", "2" -> Unknown (comm error)).
 fun relayStateLabel(code: String?): String = when (code) {
