@@ -526,7 +526,7 @@ class MainActivity : FragmentActivity() {
             if (path.isEmpty() || path == "/") {
                 app.container.inviteLinks.tryEmit(uri)
             }
-        } else if (uri.scheme == "doorking" && uri.host == "configure") {
+        } else if (uri.scheme == "doorking" && (uri.host == "configure" || uri.host == "signin")) {
             runCatching { intent.data = null }
             val path = uri.path.orEmpty()
             if (path.isEmpty() || path == "/") {

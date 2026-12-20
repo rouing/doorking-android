@@ -21,6 +21,7 @@ object PdfShareHelper {
 
     private const val EXPORTS_DIR_NAME = "pdfs"
     private const val STALE_EXPORT_MAX_AGE_MS = 60L * 60L * 1000L // 1 hour
+    private val CSV_FORMULA_PREFIX_RE = Regex("^(?:[\\t\\r\\n]|[\\t\\r\\n ]*[=+\\-@])")
 
     /**
      * Deletes all cached PDF and CSV exports safely (e.g. on sign-out).
@@ -88,9 +89,10 @@ object PdfShareHelper {
         filename: String,
         rows: List<ResidentRowDto>,
         isVendor: Boolean,
+        isSeries1812: Boolean = false,
         subject: String = if (isVendor) "Vendors Export" else "Residents Export",
     ): Result<Unit> = shareCsvContent(context, filename, subject) {
-        buildDirectoryCsv(rows, isVendor = isVendor)
+        buildDirectoryCsv(rows, isVendor = isVendor, isSeries1812 = isSeries1812)
     }
 
     suspend fun shareTransactionsCsv(
@@ -134,14 +136,42 @@ object PdfShareHelper {
         Result.failure(t)
     }
 
-    private fun csvCell(value: String): String {
-        val needsQuotes = value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }
-        return if (needsQuotes) "\"${value.replace("\"", "\"\"")}\"" else value
+    internal fun csvCell(value: String): String {
+        val neutralized = if (CSV_FORMULA_PREFIX_RE.containsMatchIn(value)) "'$value" else value
+        val needsQuotes = neutralized.any { it == ',' || it == '"' || it == '\n' || it == '\r' }
+        return if (needsQuotes) "\"${neutralized.replace("\"", "\"\"")}\"" else neutralized
     }
 
-    fun buildDirectoryCsv(rows: List<ResidentRowDto>, isVendor: Boolean): String {
+    fun buildDirectoryCsv(
+        rows: List<ResidentRowDto>,
+        isVendor: Boolean,
+        isSeries1812: Boolean = false,
+    ): String {
         val sb = StringBuilder()
-        if (isVendor) {
+        if (isSeries1812) {
+            sb.appendLine("Directory Code,Name,Phone,Device Type,Device Number,Entry Code,Time Zones,Relay Mode,Note,Email")
+            val sortedRows = rows.sortedWith(
+                compareBy<ResidentRowDto> { it.slotIndex ?: Int.MAX_VALUE }
+                    .thenBy { it.directoryCode },
+            )
+            for (r in sortedRows) {
+                val fullPhone = "${r.areaCode}${r.phone}".trim()
+                sb.appendLine(
+                    listOf(
+                        r.directoryCode,
+                        r.name,
+                        fullPhone,
+                        r.devType.orEmpty(),
+                        r.deviceNumber.orEmpty(),
+                        r.entryCode,
+                        r.timeZones?.joinToString(" ") { "T$it" }.orEmpty(),
+                        r.relayMode.orEmpty(),
+                        r.note.orEmpty(),
+                        r.email.orEmpty(),
+                    ).joinToString(",") { csvCell(it) },
+                )
+            }
+        } else if (isVendor) {
             sb.appendLine("Directory Code,Name,Entry Code,Cards,Note")
             for (r in rows) {
                 sb.appendLine(

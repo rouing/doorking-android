@@ -1,6 +1,5 @@
 package com.doorking.gate.core.network
 
-import com.doorking.gate.core.auth.DEFAULT_SERVER_URL
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.auth.UNCONFIGURED_BASE_URL
 import kotlinx.coroutines.CoroutineScope
@@ -149,7 +148,7 @@ object ApiClientFactory {
 
     fun createApi(
         okHttpClient: OkHttpClient,
-        baseUrl: String = "$DEFAULT_SERVER_URL/",
+        baseUrl: String = UNCONFIGURED_BASE_URL,
     ): DoorkingApi {
         val trimmed = baseUrl.trim()
         val candidate = when {

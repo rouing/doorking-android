@@ -152,7 +152,8 @@ fun parseInviteDeepLink(uri: Uri, allowLocalHttp: Boolean = BuildConfig.DEBUG): 
 }
 
 /**
- * Validates and parses a `doorking://configure?server=<https://...>[&gate=<slug>]` deep link.
+ * Validates and parses a `doorking://configure?server=<https://...>[&gate=<slug>]` or
+ * `doorking://signin?server=<https://...>[&gate=<slug>]` deep link.
  * Requires an HTTPS origin (or localhost/10.0.2.2 when [allowLocalHttp] is enabled) with no
  * embedded credentials, query, or fragment; normalizes to origin without trailing slash and
  * validates optional `gate` against `^[a-z0-9][a-z0-9-]{0,63}$` (lowercased).
@@ -182,14 +183,33 @@ fun parseConfigureDeepLink(
     return ParsedConfigureLink(serverUrl = normalizedServer, gateSlug = gateSlug)
 }
 
+internal fun parseConfigureDeepLink(
+    rawScheme: String?,
+    rawHost: String?,
+    rawPath: String?,
+    rawServer: String?,
+    rawGate: String? = null,
+    allowLocalHttp: Boolean = BuildConfig.DEBUG,
+): ParsedConfigureLink? {
+    if (rawScheme != "doorking" || (rawHost != "configure" && rawHost != "signin")) return null
+    val path = rawPath.orEmpty()
+    if (path.isNotEmpty() && path != "/") return null
+    return parseConfigureDeepLink(
+        rawServer = rawServer,
+        rawGate = rawGate,
+        allowLocalHttp = allowLocalHttp,
+    )
+}
+
 fun parseConfigureDeepLink(
     uri: Uri?,
     allowLocalHttp: Boolean = BuildConfig.DEBUG,
 ): ParsedConfigureLink? {
-    if (uri == null || uri.scheme != "doorking" || uri.host != "configure") return null
-    val path = uri.path.orEmpty()
-    if (path.isNotEmpty() && path != "/") return null
+    if (uri == null) return null
     return parseConfigureDeepLink(
+        rawScheme = uri.scheme,
+        rawHost = uri.host,
+        rawPath = uri.path,
         rawServer = uri.getQueryParameter("server"),
         rawGate = uri.getQueryParameter("gate"),
         allowLocalHttp = allowLocalHttp,

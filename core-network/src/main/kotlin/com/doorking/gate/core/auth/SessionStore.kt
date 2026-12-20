@@ -20,7 +20,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.concurrent.atomic.AtomicInteger
 
-const val DEFAULT_SERVER_URL = "https://doorking.ardoin.me"
+const val DEFAULT_SERVER_URL = ""
 const val UNCONFIGURED_BASE_URL = "https://unconfigured.invalid/"
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }

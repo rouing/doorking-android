@@ -519,6 +519,7 @@ fun StaffGateShell(
                                                 filename = "$kindName-$gatePhone.csv",
                                                 rows = rowsForTab,
                                                 isVendor = isVendor,
+                                                isSeries1812 = state.isSeries1812,
                                                 subject = if (isVendor) "Vendors Export" else "Residents Export",
                                             ).onFailure { err ->
                                                 snackbar.showSnackbar(err.message ?: "CSV export failed")

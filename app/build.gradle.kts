@@ -42,9 +42,13 @@ android {
     val defaultServerUrl = keystoreProps.getProperty("defaultServerUrl")
       ?.trim()
       ?.takeIf { it.isNotEmpty() }
-      ?: "https://doorking.ardoin.me"
+      ?: ""
+    val privacyPolicyUrl = keystoreProps.getProperty("privacyPolicyUrl")
+      ?.trim()
+      ?.takeIf { it.isNotEmpty() }
+      ?: if (defaultServerUrl.isNotEmpty()) "${defaultServerUrl.trimEnd('/')}/privacy" else ""
     buildConfigField("String", "DEFAULT_SERVER_URL", "\"$defaultServerUrl\"")
-    buildConfigField("String", "PRIVACY_POLICY_URL", "\"https://doorking.ardoin.me/privacy\"")
+    buildConfigField("String", "PRIVACY_POLICY_URL", "\"$privacyPolicyUrl\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

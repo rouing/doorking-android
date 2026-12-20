@@ -617,7 +617,7 @@ class AuthInterceptorTest {
 
     @Test
     fun stripDefaultPortNormalizeServerUrlAndUpgraderOriginMigrationWorkCleanly() {
-        assertEquals("https://doorking.ardoin.me", DEFAULT_SERVER_URL)
+        assertEquals("", DEFAULT_SERVER_URL)
 
         assertEquals("https://gate.example.com", stripDefaultPort("https://gate.example.com:443"))
         assertEquals("https://gate.example.com", stripDefaultPort("https://gate.example.com:443/"))

@@ -201,6 +201,57 @@ class SignInAndStepUpTest {
         assertNull(parseConfigureDeepLink("https://gate.example.com", "bad/slash", allowLocalHttp = false))
         assertNull(parseConfigureDeepLink("https://gate.example.com", "bad space", allowLocalHttp = false))
         assertNull(parseConfigureDeepLink("https://gate.example.com", "a".repeat(65), allowLocalHttp = false))
+
+        // URI scheme/host/path validation: accept both `configure` and `signin`, reject others
+        assertEquals(
+            ParsedConfigureLink("https://gate.example.com", "main-gate"),
+            parseConfigureDeepLink(
+                rawScheme = "doorking",
+                rawHost = "configure",
+                rawPath = "",
+                rawServer = "https://gate.example.com/",
+                rawGate = "Main-Gate",
+                allowLocalHttp = false,
+            ),
+        )
+        assertEquals(
+            ParsedConfigureLink("https://gate.example.com", null),
+            parseConfigureDeepLink(
+                rawScheme = "doorking",
+                rawHost = "signin",
+                rawPath = "/",
+                rawServer = "https://gate.example.com",
+                rawGate = null,
+                allowLocalHttp = false,
+            ),
+        )
+        assertNull(
+            parseConfigureDeepLink(
+                rawScheme = "https",
+                rawHost = "signin",
+                rawPath = "",
+                rawServer = "https://gate.example.com",
+                allowLocalHttp = false,
+            ),
+        )
+        assertNull(
+            parseConfigureDeepLink(
+                rawScheme = "doorking",
+                rawHost = "invite",
+                rawPath = "",
+                rawServer = "https://gate.example.com",
+                allowLocalHttp = false,
+            ),
+        )
+        assertNull(
+            parseConfigureDeepLink(
+                rawScheme = "doorking",
+                rawHost = "signin",
+                rawPath = "/extra",
+                rawServer = "https://gate.example.com",
+                allowLocalHttp = false,
+            ),
+        )
     }
 
     @Test
@@ -231,22 +282,27 @@ class SignInAndStepUpTest {
             resolvePrivacyPolicyUrl("not a valid url !!!", defaultServer, allowLocalHttp = false),
         )
 
-        // Default fallback (no override server) must always resolve to https://doorking.ardoin.me/privacy
+        // Default fallback (no override server) uses BuildConfig.PRIVACY_POLICY_URL (empty when unconfigured)
         assertEquals(
-            "https://doorking.ardoin.me/privacy",
+            com.doorking.gate.BuildConfig.PRIVACY_POLICY_URL,
             resolvePrivacyPolicyUrl("", allowLocalHttp = false),
         )
         assertEquals(
-            "https://doorking.ardoin.me/privacy",
-            resolvePrivacyPolicyUrl("   ", defaultServerUrl = "", allowLocalHttp = false),
+            "",
+            resolvePrivacyPolicyUrl("   ", defaultServerUrl = "", allowLocalHttp = false, fallbackPrivacyPolicyUrl = ""),
         )
         assertEquals(
-            "https://doorking.ardoin.me/privacy",
-            resolvePrivacyPolicyUrl("http://insecure.example.com", defaultServerUrl = "http://also-insecure.example.com", allowLocalHttp = false),
+            "",
+            resolvePrivacyPolicyUrl(
+                "http://insecure.example.com",
+                defaultServerUrl = "http://also-insecure.example.com",
+                allowLocalHttp = false,
+                fallbackPrivacyPolicyUrl = "",
+            ),
         )
         assertEquals(
-            "https://doorking.ardoin.me/privacy",
-            resolvePrivacyPolicyUrl("not a valid url !!!", allowLocalHttp = false),
+            "",
+            resolvePrivacyPolicyUrl("not a valid url !!!", allowLocalHttp = false, fallbackPrivacyPolicyUrl = ""),
         )
     }
 

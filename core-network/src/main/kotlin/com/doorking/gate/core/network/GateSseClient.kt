@@ -1,6 +1,5 @@
 package com.doorking.gate.core.network
 
-import com.doorking.gate.core.auth.DEFAULT_SERVER_URL
 import com.doorking.gate.core.auth.UNCONFIGURED_BASE_URL
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +48,7 @@ interface GateEventStream {
 class GateSseClient(
     baseClient: OkHttpClient,
     private val json: Json = ApiClientFactory.json,
-    private val baseUrl: String = "$DEFAULT_SERVER_URL/",
+    private val baseUrl: String = UNCONFIGURED_BASE_URL,
 ) : GateEventStream {
 
     val streamingClient: OkHttpClient = baseClient.newBuilder()

@@ -102,7 +102,7 @@ fun isValidExternalBrowserUrl(
 /**
  * Resolves the Privacy Policy URL from the active server URL, falling back to an explicitly
  * provided [defaultServerUrl] (if valid) and finally to [BuildConfig.PRIVACY_POLICY_URL]
- * (`"https://doorking.ardoin.me/privacy"`) whenever [rawServerUrl] is blank or invalid.
+ * whenever [rawServerUrl] is blank or invalid.
  */
 internal fun resolvePrivacyPolicyUrl(
     rawServerUrl: String,
