@@ -129,15 +129,30 @@ class SettingValue1812Test {
         assertFalse(isMaskedSecret(""))
 
         val secretRow = row(key = "masterCode", secret = true, value = "••••")
+        assertFalse(shouldSubmitSecretEdit(secretRow, ""))
+        assertFalse(shouldSubmitSecretEdit(secretRow, "   "))
         assertFalse(shouldSubmitSecretEdit(secretRow, "••••"))
         assertFalse(shouldSubmitSecretEdit(secretRow, "•••••"))
         assertTrue(shouldSubmitSecretEdit(secretRow, "1234"))
 
+        val passwordRow = row(key = "password", secret = true, value = "••••")
+        val dslPasswordRow = row(key = "dslPassword", secret = true, value = "••••")
+        assertFalse(shouldSubmitSecretEdit(passwordRow, ""))
+        assertFalse(shouldSubmitSecretEdit(passwordRow, "   "))
+        assertFalse(shouldSubmitSecretEdit(dslPasswordRow, ""))
+        assertFalse(shouldSubmitSecretEdit(dslPasswordRow, "   "))
+
         val filtered = stripMaskedSecretEdits(
-            listOf(secretRow, row(key = "accountName", secret = false)),
-            mapOf("masterCode" to "••••", "accountName" to "Main Gate"),
+            listOf(secretRow, passwordRow, dslPasswordRow, row(key = "accountName", secret = false)),
+            mapOf("masterCode" to "••••", "password" to "", "dslPassword" to "", "accountName" to "Main Gate"),
         )
         assertEquals(mapOf("accountName" to "Main Gate"), filtered)
+
+        val filteredWhitespace = stripMaskedSecretEdits(
+            listOf(secretRow, passwordRow, dslPasswordRow, row(key = "accountName", secret = false)),
+            mapOf("masterCode" to "   ", "password" to "   ", "dslPassword" to "   ", "accountName" to "Main Gate"),
+        )
+        assertEquals(mapOf("accountName" to "Main Gate"), filteredWhitespace)
     }
 
     @Test

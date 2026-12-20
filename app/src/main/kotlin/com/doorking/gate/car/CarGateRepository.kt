@@ -98,8 +98,9 @@ object CarGateRepository {
         val sessionGatePhone = session.gate?.phoneNumber?.takeIf { it.isNotBlank() }
         if (sessionGatePhone != null) {
             candidatePhones.add(sessionGatePhone)
-            if (session.gate?.openableRelays != null) {
-                gateMetaByPhone[sessionGatePhone] = session.gate!!.systemFamily to session.gate!!.connType
+            val sessionFamily = session.gate?.systemFamily
+            if (sessionFamily != null) {
+                gateMetaByPhone[sessionGatePhone] = sessionFamily to session.gate!!.connType
             }
         }
         stored.lastGatePhone?.takeIf { it.isNotBlank() }?.let(candidatePhones::add)
@@ -110,8 +111,9 @@ object CarGateRepository {
                 ?.forEach { gate ->
                     if (gate.phoneNumber.isNotBlank()) {
                         candidatePhones.add(gate.phoneNumber)
-                        if (gate.openableRelays != null) {
-                            gateMetaByPhone.putIfAbsent(gate.phoneNumber, gate.systemFamily to gate.connType)
+                        val family = gate.systemFamily
+                        if (family != null) {
+                            gateMetaByPhone.putIfAbsent(gate.phoneNumber, family to gate.connType)
                         }
                     }
                 }

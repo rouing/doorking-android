@@ -242,7 +242,7 @@ data class GateInfoDto(
     val logoSlug: String? = null,
     val customDomain: String? = null,
     val connType: String = GateConnTypes.DEFAULT,
-    val systemFamily: String = GateSystemFamilies.SERIES30,
+    val systemFamily: String? = null,
     val boardInfo: BoardInfoDto? = null,
     val openableRelays: List<Int>? = null,
     val capabilities: GateCapabilities = GateCapabilities(),

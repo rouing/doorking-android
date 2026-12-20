@@ -129,11 +129,11 @@ object GateWidgetRepository {
             )
         }
 
+        val sessionFamily = session.gate?.takeIf { it.phoneNumber == phone }?.systemFamily
+        val listedFamily = listedGate?.takeIf { it.phoneNumber == phone }?.systemFamily
         val knownMeta: Pair<String, String?>? = when {
-            session.gate?.phoneNumber == phone && session.gate?.openableRelays != null ->
-                session.gate!!.systemFamily to session.gate!!.connType
-            listedGate?.phoneNumber == phone && listedGate.openableRelays != null ->
-                listedGate.systemFamily to listedGate.connType
+            sessionFamily != null -> sessionFamily to session.gate?.connType
+            listedFamily != null -> listedFamily to listedGate.connType
             knownGatePhone == phone && knownSystemFamily != null -> knownSystemFamily to knownConnType
             else -> null
         }

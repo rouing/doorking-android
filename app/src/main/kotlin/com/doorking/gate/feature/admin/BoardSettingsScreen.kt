@@ -512,10 +512,6 @@ fun BoardSettingsScreen(
     fun current(f: GateSettingRowDto): String = edits[f.key] ?: f.value
     fun edit(f: GateSettingRowDto, next: String) {
         if (controlsReadOnly || !f.editable) return
-        if (f.secret && (next.isEmpty() || isMaskedSecret(next))) {
-            edits.remove(f.key)
-            return
-        }
         if (shouldSubmitSecretEdit(f, next)) edits[f.key] = next else edits.remove(f.key)
     }
 

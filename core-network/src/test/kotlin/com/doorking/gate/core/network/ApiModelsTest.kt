@@ -251,9 +251,9 @@ class ApiModelsTest {
     }
 
     @Test
-    fun gateDtosDefaultToSeries30WhenNewFieldsAbsent() {
+    fun gateDtosLeaveSystemFamilyNullWhenAbsent() {
         val gate = json.decodeFromString<GateInfoDto>("""{"phoneNumber":"5550100"}""")
-        assertEquals(GateSystemFamilies.SERIES30, gate.systemFamily)
+        assertNull(gate.systemFamily)
         assertNull(gate.boardInfo)
         assertEquals(19, gate.capabilities.maxRelays)
         assertEquals(3, gate.capabilities.builtInRelays)

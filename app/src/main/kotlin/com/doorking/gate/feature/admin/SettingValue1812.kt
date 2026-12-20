@@ -73,19 +73,19 @@ data class DeviceValue1812(val devType: String, val deviceNumber: String)
 fun isMaskedSecret(value: String): Boolean =
     value.isNotEmpty() && ALL_BULLETS_REGEX.matches(value)
 
-// True when an edit should be kept in the unsaved map; blocks masked secret echoes.
+// True when an edit should be kept in the unsaved map; blocks blank and masked secret values.
 fun shouldSubmitSecretEdit(setting: GateSettingRowDto, nextValue: String): Boolean {
-    if (setting.secret && isMaskedSecret(nextValue)) return false
+    if (setting.secret && (nextValue.isBlank() || isMaskedSecret(nextValue))) return false
     return nextValue != setting.value
 }
 
-// Return edits with any all-bullet secret values stripped out.
+// Return edits with any blank or all-bullet secret values stripped out.
 fun stripMaskedSecretEdits(
     fields: List<GateSettingRowDto>,
     edits: Map<String, String>,
 ): Map<String, String> {
     val secretKeys = fields.filter { it.secret }.map { it.key }.toSet()
-    return edits.filterNot { (key, value) -> key in secretKeys && isMaskedSecret(value) }
+    return edits.filterNot { (key, value) -> key in secretKeys && (value.isBlank() || isMaskedSecret(value)) }
 }
 
 // Parse a board boolean string ("Yes"/"No") into a boolean.
