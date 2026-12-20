@@ -16,14 +16,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Fence
@@ -35,7 +41,8 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -118,8 +125,10 @@ class MainActivity : FragmentActivity() {
                     val emptyUpdateReady = remember { MutableStateFlow(false) }
                     val updateReady by (updateController?.updateReadyToInstall ?: emptyUpdateReady)
                         .collectAsStateWithLifecycle()
+                    var updateReadyDismissed by remember { mutableStateOf(false) }
                     val isUnlocked by app.biometricUnlocked.collectAsStateWithLifecycle()
                     val scope = rememberCoroutineScope()
+                    val appSnackbarHostState = remember { SnackbarHostState() }
                     var pendingApprovals by remember { mutableStateOf<List<PendingPasskeyApprovalDto>>(emptyList()) }
                     var pendingConsoleApproveCode by remember { mutableStateOf<String?>(null) }
                     var consoleApproveGates by remember { mutableStateOf<List<GateInfoDto>>(emptyList()) }
@@ -253,15 +262,78 @@ class MainActivity : FragmentActivity() {
                         }
                     }
 
-                    if (approvalToast != null) {
-                        LaunchedEffect(approvalToast) {
-                            delay(3_500L)
-                            approvalToast = null
+                    val currentApprovalToast = approvalToast
+                    val activeUpdateController = updateController
+                    if (authState.loaded && !locked) {
+                        LaunchedEffect(currentApprovalToast) {
+                            if (currentApprovalToast != null) {
+                                try {
+                                    appSnackbarHostState.showSnackbar(
+                                        message = currentApprovalToast,
+                                        duration = SnackbarDuration.Short,
+                                    )
+                                } finally {
+                                    if (approvalToast == currentApprovalToast) {
+                                        approvalToast = null
+                                    }
+                                }
+                            }
                         }
                     }
 
+                    val showUpdateBanner = updateReady && !updateReadyDismissed && authState.loaded && !locked && activeUpdateController != null
+
                     DoorkingTheme(darkTheme = darkTheme) {
-                        Box(modifier = Modifier.fillMaxSize()) {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            if (showUpdateBanner) {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                                            .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text(
+                                            text = "Update downloaded — restart to install",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        TextButton(onClick = { activeUpdateController.completeUpdate() }) {
+                                            Text("Restart")
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                updateReadyDismissed = true
+                                                activeUpdateController.dismissReadyBanner()
+                                            },
+                                            modifier = Modifier.size(48.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Dismiss update banner",
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (showUpdateBanner) {
+                                            Modifier.consumeWindowInsets(WindowInsets.statusBars)
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                            ) {
                             if (!authState.loaded) {
                                 Surface(
                                     modifier = Modifier.fillMaxSize(),
@@ -290,7 +362,10 @@ class MainActivity : FragmentActivity() {
                                     },
                                 )
                             } else {
-                                DoorkingNavRoot(container = container)
+                                DoorkingNavRoot(
+                                    container = container,
+                                    snackbarHostState = appSnackbarHostState,
+                                )
                                 val activeApproval = pendingApprovals.firstOrNull()
                                 if (activeApproval != null && hasSession) {
                                     PasskeyApprovalDialog(
@@ -361,7 +436,7 @@ class MainActivity : FragmentActivity() {
                                                     }
                                                 },
                                             ) {
-                                                Text("No")
+                                                Text("Don't send")
                                             }
                                         },
                                         confirmButton = {
@@ -375,47 +450,12 @@ class MainActivity : FragmentActivity() {
                                                     approvalToast = "Crash report sent. Thank you!"
                                                 },
                                             ) {
-                                                Text("Yes")
+                                                Text("Send report")
                                             }
                                         },
                                     )
                                 }
-                                if (approvalToast != null) {
-                                    Snackbar(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .navigationBarsPadding()
-                                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                                    ) {
-                                        Text(approvalToast!!)
-                                    }
-                                }
-                                val activeUpdateController = updateController
-                                if (updateReady && activeUpdateController != null) {
-                                    Snackbar(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .navigationBarsPadding()
-                                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                                        action = {
-                                            TextButton(
-                                                onClick = { activeUpdateController.completeUpdate() },
-                                                colors = ButtonDefaults.textButtonColors(
-                                                    contentColor = MaterialTheme.colorScheme.inversePrimary,
-                                                ),
-                                            ) {
-                                                Text("Restart")
-                                            }
-                                        },
-                                        dismissAction = {
-                                            IconButton(onClick = { activeUpdateController.dismissReadyBanner() }) {
-                                                Icon(Icons.Rounded.Close, contentDescription = "Dismiss update banner")
-                                            }
-                                        },
-                                    ) {
-                                        Text("Update downloaded — restart to install")
-                                    }
-                                }
+                            }
                             }
                         }
                     }

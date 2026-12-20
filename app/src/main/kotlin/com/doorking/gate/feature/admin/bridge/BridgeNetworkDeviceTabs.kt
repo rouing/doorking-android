@@ -20,7 +20,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -216,30 +216,18 @@ internal fun BridgeNetworkTabContent(
 
         HorizontalDivider()
         Text("mDNS", style = MaterialTheme.typography.titleSmall)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text("Enable mDNS", style = MaterialTheme.typography.bodyMedium)
-            Switch(
-                checked = draft.mdnsEnabled ?: true,
-                enabled = editable,
-                onCheckedChange = { checked -> onUpdateDraft { it.copy(mdnsEnabled = checked) } },
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text("Override mDNS hostname", style = MaterialTheme.typography.bodyMedium)
-            Switch(
-                checked = state.useMdnsOverride,
-                enabled = editable,
-                onCheckedChange = onMdnsOverrideChange,
-            )
-        }
+        SwitchRow(
+            title = "Enable mDNS",
+            checked = draft.mdnsEnabled ?: true,
+            enabled = editable,
+            onCheckedChange = { checked -> onUpdateDraft { it.copy(mdnsEnabled = checked) } },
+        )
+        SwitchRow(
+            title = "Override mDNS hostname",
+            checked = state.useMdnsOverride,
+            enabled = editable,
+            onCheckedChange = onMdnsOverrideChange,
+        )
         if (state.useMdnsOverride) {
             OutlinedTextField(
                 value = draft.mdnsHostname.orEmpty(),
@@ -256,18 +244,12 @@ internal fun BridgeNetworkTabContent(
 
         HorizontalDivider()
         Text("NTP & Timezone", style = MaterialTheme.typography.titleSmall)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text("Enable SNTP", style = MaterialTheme.typography.bodyMedium)
-            Switch(
-                checked = draft.ntpEnabled ?: true,
-                enabled = editable,
-                onCheckedChange = { checked -> onUpdateDraft { it.copy(ntpEnabled = checked) } },
-            )
-        }
+        SwitchRow(
+            title = "Enable SNTP",
+            checked = draft.ntpEnabled ?: true,
+            enabled = editable,
+            onCheckedChange = { checked -> onUpdateDraft { it.copy(ntpEnabled = checked) } },
+        )
         OutlinedTextField(
             value = draft.ntpServer.orEmpty(),
             onValueChange = { next -> onUpdateDraft { it.copy(ntpServer = next) } },
@@ -295,18 +277,12 @@ internal fun BridgeNetworkTabContent(
 
         HorizontalDivider()
         Text("Network Watchdog", style = MaterialTheme.typography.titleSmall)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text("Enable Watchdog", style = MaterialTheme.typography.bodyMedium)
-            Switch(
-                checked = draft.watchdogEnabled ?: false,
-                enabled = editable,
-                onCheckedChange = { checked -> onUpdateDraft { it.copy(watchdogEnabled = checked) } },
-            )
-        }
+        SwitchRow(
+            title = "Enable Watchdog",
+            checked = draft.watchdogEnabled ?: false,
+            enabled = editable,
+            onCheckedChange = { checked -> onUpdateDraft { it.copy(watchdogEnabled = checked) } },
+        )
         var timeoutText by remember(baseline.watchdogTimeoutS) {
             mutableStateOf((draft.watchdogTimeoutS ?: 300).toString())
         }
@@ -334,21 +310,17 @@ internal fun BridgeNetworkTabContent(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Bluetooth provisioning (BLE)", style = MaterialTheme.typography.bodyMedium)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (state.bleBusy) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    }
-                    Switch(
-                        checked = state.status?.bleActive == true,
-                        enabled = !state.writesDisabled && !state.bleBusy,
-                        onCheckedChange = onToggleBle,
-                    )
+                SwitchRow(
+                    title = "Bluetooth provisioning (BLE)",
+                    checked = state.status?.bleActive == true,
+                    enabled = !state.writesDisabled && !state.bleBusy,
+                    onCheckedChange = onToggleBle,
+                    modifier = Modifier.weight(1f),
+                )
+                if (state.bleBusy) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                 }
             }
         }
@@ -516,18 +488,12 @@ internal fun BridgeDeviceTabContent(
             val syslogHasErrors = "syslogHost" in errors || "syslogPort" in errors
             val editable = !state.writesDisabled && !state.syslogSaving
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("Enable Syslog", style = MaterialTheme.typography.bodyMedium)
-                Switch(
-                    checked = draft.syslogEnabled ?: false,
-                    enabled = editable,
-                    onCheckedChange = { checked -> onUpdateDraft { it.copy(syslogEnabled = checked) } },
-                )
-            }
+            SwitchRow(
+                title = "Enable Syslog",
+                checked = draft.syslogEnabled ?: false,
+                enabled = editable,
+                onCheckedChange = { checked -> onUpdateDraft { it.copy(syslogEnabled = checked) } },
+            )
             OutlinedTextField(
                 value = draft.syslogHost.orEmpty(),
                 onValueChange = { next -> onUpdateDraft { it.copy(syslogHost = next) } },

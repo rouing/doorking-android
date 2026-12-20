@@ -65,7 +65,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -1303,21 +1303,12 @@ private fun ResidentEditorSheet(
         }
 
         if (!isVendor && capabilities.supportsHiddenDirectory) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Hide from entry-panel directory", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "Keeps this resident out of the gate's A–Z directory listing",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(checked = hidden, onCheckedChange = { hidden = it })
-            }
+            SwitchRow(
+                title = "Hide from entry-panel directory",
+                subtitle = "Keeps this resident out of the gate's A–Z directory listing",
+                checked = hidden,
+                onCheckedChange = { hidden = it },
+            )
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1376,21 +1367,12 @@ private fun ResidentEditorSheet(
 
         if (!isVendor) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Enable Resident Portal", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "Lets this resident view their access details and buzz in",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(checked = portalEnabled, onCheckedChange = { portalEnabled = it })
-            }
+            SwitchRow(
+                title = "Enable Resident Portal",
+                subtitle = "Lets this resident view their access details and buzz in",
+                checked = portalEnabled,
+                onCheckedChange = { portalEnabled = it },
+            )
             OutlinedTextField(
                 value = portalEmail,
                 onValueChange = { portalEmail = it },

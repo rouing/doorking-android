@@ -16,7 +16,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -91,21 +91,12 @@ fun SchemaSettingFieldCard(
 
         when (setting.kind) {
             "bool" -> {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = if (parseBool1812(value)) "Yes" else "No",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Switch(
-                        checked = parseBool1812(value),
-                        enabled = !disabled,
-                        onCheckedChange = { onValueChange(formatBool1812(it)) },
-                    )
-                }
+                SwitchRow(
+                    title = if (parseBool1812(value)) "Yes" else "No",
+                    checked = parseBool1812(value),
+                    enabled = !disabled,
+                    onCheckedChange = { onValueChange(formatBool1812(it)) },
+                )
             }
             "number" -> {
                 val rangeHint = buildString {

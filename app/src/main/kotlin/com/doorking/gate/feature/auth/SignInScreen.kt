@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -53,10 +54,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -214,20 +219,20 @@ fun SignInScreen(
     onLookupAuth: suspend (serverUrl: String, identifier: String) -> AuthLookupResponse? = { _, _ -> null },
 ) {
     ReportDrawn()
-    var serverUrl by remember(initialServerUrl) { mutableStateOf(initialServerUrl) }
+    var serverUrl by rememberSaveable(initialServerUrl) { mutableStateOf(initialServerUrl) }
     var serverInfo by remember(initialSessionInfo) { mutableStateOf(initialSessionInfo) }
     var lookedUpAuth by remember(initialServerUrl, initialSessionInfo) { mutableStateOf<AuthLookupResponse?>(null) }
-    var showServerEditor by remember(initialServerUrl) { mutableStateOf(initialServerUrl.isBlank()) }
-    var username by remember { mutableStateOf("") }
+    var showServerEditor by rememberSaveable(initialServerUrl) { mutableStateOf(initialServerUrl.isBlank()) }
+    var username by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var setupCode by remember { mutableStateOf("") }
-    var setupUsername by remember { mutableStateOf("") }
-    var setupEmail by remember { mutableStateOf("") }
+    var setupUsername by rememberSaveable { mutableStateOf("") }
+    var setupEmail by rememberSaveable { mutableStateOf("") }
     var setupPassword by remember { mutableStateOf("") }
-    var showPassword by remember { mutableStateOf(false) }
+    var showPassword by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var showForgotDialog by remember { mutableStateOf(false) }
+    var showForgotDialog by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -446,13 +451,19 @@ fun SignInScreen(
             )
         },
     ) { padding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .consumeWindowInsets(padding)
                 .padding(padding)
                 .imePadding()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(rememberScrollState()),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 600.dp)
+                .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -573,7 +584,9 @@ fun SignInScreen(
                             autoCorrectEnabled = false,
                             imeAction = ImeAction.Next,
                         ),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { contentType = ContentType.NewUsername },
                     )
                     OutlinedTextField(
                         value = setupEmail,
@@ -586,7 +599,9 @@ fun SignInScreen(
                             autoCorrectEnabled = false,
                             imeAction = ImeAction.Next,
                         ),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { contentType = ContentType.EmailAddress },
                     )
                     PasswordOutlinedField(
                         value = setupPassword,
@@ -597,6 +612,7 @@ fun SignInScreen(
                         onToggleVisibility = { showPassword = !showPassword },
                         imeAction = ImeAction.Done,
                         onDone = submitFirstSetup,
+                        autofillContentType = ContentType.NewPassword,
                         modifier = Modifier.fillMaxWidth(),
                     )
 
@@ -641,7 +657,9 @@ fun SignInScreen(
                             autoCorrectEnabled = false,
                             imeAction = if (ssoRequiredMode) ImeAction.Done else ImeAction.Next,
                         ),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { contentType = ContentType.Username + ContentType.EmailAddress },
                     )
                     AnimatedVisibility(visible = !ssoRequiredMode) {
                         PasswordOutlinedField(
@@ -653,6 +671,7 @@ fun SignInScreen(
                             onToggleVisibility = { showPassword = !showPassword },
                             imeAction = ImeAction.Done,
                             onDone = submitPassword,
+                            autofillContentType = ContentType.Password,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -797,6 +816,7 @@ fun SignInScreen(
                 Text("Privacy Policy")
             }
         }
+        }
     }
 }
 
@@ -806,7 +826,7 @@ private fun ForgotPasswordDialog(
     onDismiss: () -> Unit,
     onSubmit: suspend (identifier: String) -> Result<String>,
 ) {
-    var identifier by remember(initialIdentifier) { mutableStateOf(initialIdentifier) }
+    var identifier by rememberSaveable(initialIdentifier) { mutableStateOf(initialIdentifier) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -832,7 +852,9 @@ private fun ForgotPasswordDialog(
                         autoCorrectEnabled = false,
                         imeAction = ImeAction.Done,
                     ),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentType = ContentType.Username + ContentType.EmailAddress },
                 )
                 if (error != null) ErrorBanner(error!!)
                 if (message != null) {

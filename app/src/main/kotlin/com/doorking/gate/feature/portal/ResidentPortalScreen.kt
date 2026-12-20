@@ -6,20 +6,28 @@ import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -69,14 +77,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -87,6 +97,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -115,17 +128,33 @@ import com.doorking.gate.core.ui.components.GateBrandTitle
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.SectionCard
 import com.doorking.gate.core.ui.components.StatusPill
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.doorking.gate.core.ui.components.SwitchRow
 import com.doorking.gate.core.ui.theme.LocalDoorkingColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-private enum class PortalTab(val label: String) {
-    Gate("Gate"),
-    Activity("Activity"),
-    Requests("Requests"),
-    Account("Account"),
+private enum class PortalTab(
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+) {
+    Gate("Gate", Icons.Rounded.Fence, Icons.Outlined.Fence),
+    Activity("Activity", Icons.Rounded.History, Icons.Outlined.History),
+    Requests("Requests", Icons.AutoMirrored.Rounded.Assignment, Icons.AutoMirrored.Outlined.Assignment),
+    Account("Account", Icons.Rounded.Person, Icons.Outlined.Person),
 }
+
+private val PortalTabHistorySaver: Saver<ArrayDeque<PortalTab>, Any> = listSaver(
+    save = { it.map(PortalTab::name) },
+    restore = { saved ->
+        ArrayDeque<PortalTab>().apply {
+            saved.mapNotNull { name -> PortalTab.entries.firstOrNull { it.name == name } }
+                .forEach(::addLast)
+        }
+    },
+)
 
 private val BUZZ_BUTTON_SHAPE = RoundedCornerShape(16.dp)
 private val PORTAL_REQUEST_KINDS = listOf(
@@ -145,6 +174,7 @@ fun ResidentPortalScreen(
     onSelectTheme: (ThemeMode) -> Unit,
     onSwitchToStaff: (() -> Unit)?,
     onSignOut: () -> Unit,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val factory = remember(container, gatePhone) { ResidentPortalViewModel.factory(container, gatePhone) }
     val vm: ResidentPortalViewModel = viewModel(
@@ -157,10 +187,10 @@ fun ResidentPortalScreen(
         derivedStateOf { sessionState.value.hardwareVideoDecoding }
     }
 
-    var tab by remember { mutableStateOf(PortalTab.Gate) }
-    val tabHistory = remember { ArrayDeque<PortalTab>() }
-    var hasHistory by remember { mutableStateOf(false) }
-    val snackbar = remember { SnackbarHostState() }
+    var tab by rememberSaveable { mutableStateOf(PortalTab.Gate) }
+    val tabHistory = rememberSaveable(saver = PortalTabHistorySaver) { ArrayDeque<PortalTab>() }
+    var hasHistory by remember { mutableStateOf(tabHistory.isNotEmpty()) }
+    val snackbar = snackbarHostState
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
@@ -204,151 +234,174 @@ fun ResidentPortalScreen(
         }
     }
 
-    Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        snackbarHost = { SnackbarHost(snackbar) },
-        topBar = {
-            TopAppBar(
-                scrollBehavior = scrollBehavior,
-                title = {
-                    Column {
-                        val portalMe = state.me
-                        GateBrandTitle(
-                            siteName = portalMe?.gate?.siteName?.ifBlank { "Resident Portal" } ?: "Resident Portal",
-                            serverUrl = container.sessionStorage.currentServerUrl(),
-                            logoUrl = portalMe?.effectiveLogoUrl,
-                            logoDarkUrl = portalMe?.effectiveLogoDarkUrl,
-                            bannerUrl = portalMe?.effectiveBannerUrl,
-                            bannerDarkUrl = portalMe?.effectiveBannerDarkUrl,
-                            logoMode = portalMe?.effectiveLogoMode ?: "with_name",
-                            surface = BrandSurface.COMPACT,
-                            maxHeight = 30.dp,
-                            maxWidth = 150.dp,
-                            textStyle = MaterialTheme.typography.titleLarge,
-                        )
-                        portalMe?.unit?.let { unit ->
-                            Text(
-                                text = "Unit ${unit.directoryCode} · ${unit.name}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useRail = maxWidth >= 600.dp
+        Scaffold(
+            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            snackbarHost = { SnackbarHost(snackbar) },
+            topBar = {
+                TopAppBar(
+                    scrollBehavior = scrollBehavior,
+                    title = {
+                        Column {
+                            val portalMe = state.me
+                            GateBrandTitle(
+                                siteName = portalMe?.gate?.siteName?.ifBlank { "Resident Portal" } ?: "Resident Portal",
+                                serverUrl = container.sessionStorage.currentServerUrl(),
+                                logoUrl = portalMe?.effectiveLogoUrl,
+                                logoDarkUrl = portalMe?.effectiveLogoDarkUrl,
+                                bannerUrl = portalMe?.effectiveBannerUrl,
+                                bannerDarkUrl = portalMe?.effectiveBannerDarkUrl,
+                                logoMode = portalMe?.effectiveLogoMode ?: "with_name",
+                                surface = BrandSurface.COMPACT,
+                                maxHeight = 30.dp,
+                                maxWidth = 150.dp,
+                                textStyle = MaterialTheme.typography.titleLarge,
+                            )
+                            portalMe?.unit?.let { unit ->
+                                Text(
+                                    text = "Unit ${unit.directoryCode} · ${unit.name}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    },
+                    actions = {
+                        if (onSwitchToStaff != null) {
+                            IconButton(onClick = onSwitchToStaff) {
+                                Icon(Icons.Rounded.SwapHoriz, contentDescription = "Staff Console")
+                            }
+                        }
+                        IconButton(onClick = { vm.loadAll(initial = false) }) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Refresh")
+                        }
+                    },
+                )
+            },
+            bottomBar = {
+                if (!useRail) {
+                    NavigationBar {
+                        PortalTab.entries.forEach { entry ->
+                            val selected = tab == entry
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { selectTab(entry) },
+                                icon = { Icon(if (selected) entry.selectedIcon else entry.unselectedIcon, contentDescription = null) },
+                                label = { Text(entry.label) },
                             )
                         }
                     }
-                },
-                actions = {
-                    if (onSwitchToStaff != null) {
-                        IconButton(onClick = onSwitchToStaff) {
-                            Icon(Icons.Rounded.SwapHoriz, contentDescription = "Staff Console")
-                        }
-                    }
-                    IconButton(onClick = { vm.loadAll(initial = false) }) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh")
-                    }
-                },
-            )
-        },
-        bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = tab == PortalTab.Gate,
-                    onClick = { selectTab(PortalTab.Gate) },
-                    icon = { Icon(if (tab == PortalTab.Gate) Icons.Rounded.Fence else Icons.Outlined.Fence, contentDescription = null) },
-                    label = { Text(PortalTab.Gate.label) },
-                )
-                NavigationBarItem(
-                    selected = tab == PortalTab.Activity,
-                    onClick = { selectTab(PortalTab.Activity) },
-                    icon = { Icon(if (tab == PortalTab.Activity) Icons.Rounded.History else Icons.Outlined.History, contentDescription = null) },
-                    label = { Text(PortalTab.Activity.label) },
-                )
-                NavigationBarItem(
-                    selected = tab == PortalTab.Requests,
-                    onClick = { selectTab(PortalTab.Requests) },
-                    icon = { Icon(if (tab == PortalTab.Requests) Icons.AutoMirrored.Rounded.Assignment else Icons.AutoMirrored.Outlined.Assignment, contentDescription = null) },
-                    label = { Text(PortalTab.Requests.label) },
-                )
-                NavigationBarItem(
-                    selected = tab == PortalTab.Account,
-                    onClick = { selectTab(PortalTab.Account) },
-                    icon = { Icon(if (tab == PortalTab.Account) Icons.Rounded.Person else Icons.Outlined.Person, contentDescription = null) },
-                    label = { Text(PortalTab.Account.label) },
-                )
-            }
-        },
-    ) { padding ->
-        if (state.loading && state.me == null) {
-            FullScreenLoading(
-                label = "Loading your gate…",
+                }
+            },
+        ) { padding ->
+            Row(
                 modifier = Modifier
+                    .fillMaxSize()
                     .consumeWindowInsets(padding)
                     .padding(padding),
-            )
-            return@Scaffold
-        }
-
-        PullToRefreshBox(
-            isRefreshing = state.refreshing,
-            onRefresh = { vm.loadAll(initial = false) },
-            modifier = Modifier
-                .fillMaxSize()
-                .consumeWindowInsets(padding)
-                .padding(padding),
-        ) {
-            when (tab) {
-                PortalTab.Gate -> PortalGateTab(
-                    state = state,
-                    hasHiddenStaffGates = session?.hasHiddenStaffGates == true,
-                    onSignOut = onSignOut,
-                    onSelectUnit = vm::selectUnit,
-                    onBuzz = vm::buzz,
-                    onReroll = vm::rerollCode,
-                    onSetDirectoryHidden = vm::setDirectoryHidden,
-                    onSharePdf = {
-                        scope.launch {
-                            vm.downloadInstructionsPdfBytes()
-                                .onSuccess { (name, bytes) ->
-                                    PdfShareHelper.sharePdfBytes(context, name, bytes)
-                                        .onFailure { snackbar.showSnackbar(it.message ?: "Share failed") }
-                                }
-                                .onFailure { snackbar.showSnackbar(it.message ?: "Download failed") }
+            ) {
+                if (useRail) {
+                    NavigationRail(
+                        windowInsets = WindowInsets.displayCutout.only(WindowInsetsSides.Start),
+                        modifier = Modifier.fillMaxHeight(),
+                    ) {
+                        PortalTab.entries.forEach { entry ->
+                            val selected = tab == entry
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { selectTab(entry) },
+                                icon = { Icon(if (selected) entry.selectedIcon else entry.unselectedIcon, contentDescription = null) },
+                                label = { Text(entry.label) },
+                            )
                         }
-                    },
-                    onCopyCode = { code ->
-                        val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clip.setPrimaryClip(ClipData.newPlainText("Gate Entry Code", code))
-                        scope.launch { snackbar.showSnackbar("Entry code copied") }
-                    },
-                    statusFlow = vm.status,
-                )
+                    }
+                    VerticalDivider()
+                }
 
-                PortalTab.Activity -> PortalActivityTab(
-                    state = state,
-                    serverUrl = container.sessionStorage.currentServerUrl(),
-                    gatePhone = gatePhone,
-                    okHttpClient = container.mediaOkHttpClient,
-                    hardwareVideoDecoding = hardwareVideoDecoding,
-                    onReport = vm::reportSuspicious,
-                )
+                if (state.loading && state.me == null) {
+                    FullScreenLoading(
+                        label = "Loading your gate…",
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    PullToRefreshBox(
+                        isRefreshing = state.refreshing,
+                        onRefresh = { vm.loadAll(initial = false) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.TopCenter,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .widthIn(max = 600.dp)
+                                    .fillMaxSize(),
+                            ) {
+                                when (tab) {
+                                    PortalTab.Gate -> PortalGateTab(
+                                        state = state,
+                                        hasHiddenStaffGates = session?.hasHiddenStaffGates == true,
+                                        onSignOut = onSignOut,
+                                        onSelectUnit = vm::selectUnit,
+                                        onBuzz = vm::buzz,
+                                        onReroll = vm::rerollCode,
+                                        onSetDirectoryHidden = vm::setDirectoryHidden,
+                                        onSharePdf = {
+                                            scope.launch {
+                                                vm.downloadInstructionsPdfBytes()
+                                                    .onSuccess { (name, bytes) ->
+                                                        PdfShareHelper.sharePdfBytes(context, name, bytes)
+                                                            .onFailure { snackbar.showSnackbar(it.message ?: "Share failed") }
+                                                    }
+                                                    .onFailure { snackbar.showSnackbar(it.message ?: "Download failed") }
+                                            }
+                                        },
+                                        onCopyCode = { code ->
+                                            val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            clip.setPrimaryClip(ClipData.newPlainText("Gate Entry Code", code))
+                                            scope.launch { snackbar.showSnackbar("Entry code copied") }
+                                        },
+                                        onRetry = { vm.loadAll(initial = false) },
+                                        statusFlow = vm.status,
+                                    )
 
-                PortalTab.Requests -> PortalRequestsTab(
-                    state = state,
-                    onSubmit = vm::submitRequest,
-                )
+                                    PortalTab.Activity -> PortalActivityTab(
+                                        state = state,
+                                        serverUrl = container.sessionStorage.currentServerUrl(),
+                                        gatePhone = gatePhone,
+                                        okHttpClient = container.mediaOkHttpClient,
+                                        hardwareVideoDecoding = hardwareVideoDecoding,
+                                        onReport = vm::reportSuspicious,
+                                    )
 
-                PortalTab.Account -> AccountSettingsScreen(
-                    api = container.api,
-                    themeMode = themeMode,
-                    onSelectTheme = onSelectTheme,
-                    residentMode = true,
-                    session = session,
-                    passkeyAuthenticator = container.passkeyAuthenticator,
-                    sessionStorage = container.sessionStorage,
-                    socialLinkEvents = container.socialLinkEvents,
-                    onSwitchToStaff = onSwitchToStaff,
-                    onProfileUpdated = { vm.loadAll(initial = false) },
-                    onMessage = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
-                    onSignOut = onSignOut,
-                )
+                                    PortalTab.Requests -> PortalRequestsTab(
+                                        state = state,
+                                        onSubmit = vm::submitRequest,
+                                    )
+
+                                    PortalTab.Account -> AccountSettingsScreen(
+                                        api = container.api,
+                                        themeMode = themeMode,
+                                        onSelectTheme = onSelectTheme,
+                                        residentMode = true,
+                                        session = session,
+                                        passkeyAuthenticator = container.passkeyAuthenticator,
+                                        sessionStorage = container.sessionStorage,
+                                        socialLinkEvents = container.socialLinkEvents,
+                                        onSwitchToStaff = onSwitchToStaff,
+                                        onProfileUpdated = { vm.loadAll(initial = false) },
+                                        onMessage = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
+                                        onSignOut = onSignOut,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -366,10 +419,11 @@ internal fun PortalGateTab(
     onSetDirectoryHidden: (Boolean) -> Unit = {},
     onSharePdf: () -> Unit,
     onCopyCode: (String) -> Unit,
+    onRetry: () -> Unit = {},
     statusFlow: StateFlow<PortalStatusReply>? = null,
 ) {
     val me = state.me
-    var confirmReroll by remember { mutableStateOf(false) }
+    var confirmReroll by rememberSaveable { mutableStateOf(false) }
 
     val entryCodeDigits = me?.gate?.capabilities?.entryCodeDigits ?: 4
     if (confirmReroll) {
@@ -399,7 +453,7 @@ internal fun PortalGateTab(
             }
         }
         if (state.error != null) {
-            item(key = "error", contentType = "error") { ErrorBanner(state.error) }
+            item(key = "error", contentType = "error") { ErrorBanner(state.error, onRetry = onRetry) }
         }
         if (me == null) return@LazyColumn
 
@@ -460,32 +514,17 @@ internal fun PortalGateTab(
                 )
 
                 if (me.gate.capabilities.supportsHiddenDirectory) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Hide from directory",
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            Text(
-                                text = if (me.unit.hidden) {
-                                    "Your name is hidden on the gate call-box."
-                                } else {
-                                    "Visitors can find your name on the gate call-box."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = me.unit.hidden,
-                            enabled = !state.visibilityBusy,
-                            onCheckedChange = onSetDirectoryHidden,
-                        )
-                    }
+                    SwitchRow(
+                        title = "Hide from directory",
+                        subtitle = if (me.unit.hidden) {
+                            "Your name is hidden on the gate call-box."
+                        } else {
+                            "Visitors can find your name on the gate call-box."
+                        },
+                        checked = me.unit.hidden,
+                        enabled = !state.visibilityBusy,
+                        onCheckedChange = onSetDirectoryHidden,
+                    )
                 }
 
                 if (me.portal.maxRerollsPerDay > 0) {
@@ -720,8 +759,23 @@ private fun PortalActivityTab(
     hardwareVideoDecoding: Boolean = true,
     onReport: (TransactionRowDto, String) -> Unit,
 ) {
-    var reporting by remember { mutableStateOf<TransactionRowDto?>(null) }
-    var reportNote by remember { mutableStateOf("") }
+    val keyedActivity = remember(state.activity) {
+        val seen = HashMap<String, Int>(state.activity.size)
+        state.activity.map { row ->
+            val baseKey = "${row.source ?: "gate"}-${row.txKey ?: "${row.ts}-${row.raw}"}"
+            val occurrence = seen[baseKey] ?: 0
+            seen[baseKey] = occurrence + 1
+            (if (occurrence == 0) baseKey else "$baseKey#$occurrence") to row
+        }
+    }
+    var reportingKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val reporting = remember(reportingKey, keyedActivity) {
+        reportingKey?.let { key -> keyedActivity.firstOrNull { it.first == key }?.second }
+    }
+    LaunchedEffect(state.me, state.loading, reporting) {
+        if (state.me != null && !state.loading && reporting == null) reportingKey = null
+    }
+    var reportNote by rememberSaveable(reportingKey) { mutableStateOf("") }
     var viewing by remember { mutableStateOf<Pair<TransactionRowDto, List<MediaItemEntry>>?>(null) }
     val base = serverUrl.trimEnd('/')
     val unitCode = state.me?.unit?.directoryCode.orEmpty()
@@ -740,12 +794,12 @@ private fun PortalActivityTab(
 
     if (reporting != null) {
         AlertDialog(
-            onDismissRequest = { reporting = null; reportNote = "" },
+            onDismissRequest = { reportingKey = null; reportNote = "" },
             title = { Text("Report suspicious activity") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "${reporting!!.eventType} · ${reporting!!.date} ${reporting!!.time}",
+                        text = "${reporting.eventType} · ${reporting.date} ${reporting.time}",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     OutlinedTextField(
@@ -759,25 +813,15 @@ private fun PortalActivityTab(
             },
             confirmButton = {
                 Button(onClick = {
-                    onReport(reporting!!, reportNote)
-                    reporting = null
+                    onReport(reporting, reportNote)
+                    reportingKey = null
                     reportNote = ""
                 }) { Text("Submit report") }
             },
             dismissButton = {
-                TextButton(onClick = { reporting = null; reportNote = "" }) { Text("Cancel") }
+                TextButton(onClick = { reportingKey = null; reportNote = "" }) { Text("Cancel") }
             },
         )
-    }
-
-    val keyedActivity = remember(state.activity) {
-        val seen = HashMap<String, Int>(state.activity.size)
-        state.activity.map { row ->
-            val baseKey = "${row.source ?: "gate"}-${row.txKey ?: "${row.ts}-${row.raw}"}"
-            val occurrence = seen[baseKey] ?: 0
-            seen[baseKey] = occurrence + 1
-            (if (occurrence == 0) baseKey else "$baseKey#$occurrence") to row
-        }
     }
 
     LazyColumn(
@@ -801,7 +845,7 @@ private fun PortalActivityTab(
                 items = keyedActivity,
                 key = { it.first },
                 contentType = { "activity_row" },
-            ) { (_, row) ->
+            ) { (rowKey, row) ->
                 val accessTone = when {
                     row.access.contains("Deny", ignoreCase = true) -> PillTone.Error
                     row.access.contains("Admit", ignoreCase = true) -> PillTone.Success
@@ -846,7 +890,7 @@ private fun PortalActivityTab(
                                 }
                             }
                             if (row.reported != true && !row.txKey.isNullOrBlank()) {
-                                IconButton(onClick = { reporting = row }) {
+                                IconButton(onClick = { reportingKey = rowKey }) {
                                     Icon(Icons.Rounded.Flag, contentDescription = "Report suspicious")
                                 }
                             }
@@ -864,10 +908,10 @@ private fun PortalRequestsTab(
     state: ResidentPortalUiState,
     onSubmit: (kind: String, phone: String, note: String, onDone: () -> Unit) -> Unit,
 ) {
-    var kindExpanded by remember { mutableStateOf(false) }
-    var selectedKind by remember { mutableStateOf(PORTAL_REQUEST_KINDS.first().first) }
-    var phone by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
+    var kindExpanded by rememberSaveable { mutableStateOf(false) }
+    var selectedKind by rememberSaveable { mutableStateOf(PORTAL_REQUEST_KINDS.first().first) }
+    var phone by rememberSaveable { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
 
     LazyColumn(
         modifier = Modifier

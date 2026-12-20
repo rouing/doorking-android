@@ -60,8 +60,9 @@ internal fun StandaloneUserSettingsScreen(
     onSelectTheme: (ThemeMode) -> Unit,
     onBack: () -> Unit,
     onSignOut: () -> Unit,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
-    val snackbar = remember { SnackbarHostState() }
+    val snackbar = snackbarHostState
     val scope = rememberCoroutineScope()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 

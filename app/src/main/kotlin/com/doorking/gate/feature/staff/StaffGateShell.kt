@@ -5,13 +5,21 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -54,6 +62,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -63,6 +73,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -71,6 +82,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,7 +102,6 @@ import com.doorking.gate.core.auth.ThemeMode
 import com.doorking.gate.core.media.LiveCameraDialog
 import com.doorking.gate.core.media.PdfShareHelper
 import com.doorking.gate.core.network.GateCapabilities
-import com.doorking.gate.core.network.ResidentRowDto
 import com.doorking.gate.core.network.SessionResponse
 import com.doorking.gate.core.ui.components.BrandSurface
 import com.doorking.gate.core.ui.components.FullScreenLoading
@@ -130,6 +143,48 @@ private data class NavHistoryEntry(
     val subScreen: MoreSubScreen?,
 )
 
+private fun MoreSubScreen.encodeKey(): String = when (this) {
+    MoreSubScreen.Insights -> "insights"
+    MoreSubScreen.History -> "history"
+    MoreSubScreen.Schedules -> "schedules"
+    is MoreSubScreen.Board -> "board:${section.name}"
+    MoreSubScreen.SystemSettings -> "system"
+    MoreSubScreen.Account -> "account"
+}
+
+private fun decodeMoreSubScreen(key: String?): MoreSubScreen? = when {
+    key.isNullOrBlank() -> null
+    key == "insights" -> MoreSubScreen.Insights
+    key == "history" -> MoreSubScreen.History
+    key == "schedules" -> MoreSubScreen.Schedules
+    key.startsWith("board:") -> {
+        val sectionName = key.removePrefix("board:")
+        BoardSection.entries.firstOrNull { it.name == sectionName }?.let(MoreSubScreen::Board)
+    }
+    key == "system" -> MoreSubScreen.SystemSettings
+    key == "account" -> MoreSubScreen.Account
+    else -> null
+}
+
+private val MoreSubScreenSaver: Saver<MoreSubScreen?, String> = Saver(
+    save = { it?.encodeKey().orEmpty() },
+    restore = { decodeMoreSubScreen(it) },
+)
+
+private val NavHistorySaver: Saver<ArrayDeque<NavHistoryEntry>, Any> = listSaver(
+    save = { queue -> queue.map { "${it.tab.name}|${it.subScreen?.encodeKey().orEmpty()}" } },
+    restore = { saved ->
+        ArrayDeque<NavHistoryEntry>().apply {
+            saved.forEach { encoded ->
+                val tabName = encoded.substringBefore('|')
+                val subKey = encoded.substringAfter('|', "")
+                val tab = StaffTab.entries.firstOrNull { it.name == tabName } ?: return@forEach
+                addLast(NavHistoryEntry(tab, decodeMoreSubScreen(subKey)))
+            }
+        }
+    },
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StaffGateShell(
@@ -143,6 +198,7 @@ fun StaffGateShell(
     onSignOut: () -> Unit,
     onGateBrandingChanged: (GateBrandingState) -> Unit = {},
     onGateConnTypeChanged: (connType: String, capabilities: GateCapabilities) -> Unit = { _, _ -> },
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val factory = remember(container, gatePhone) { StaffGateViewModel.factory(container, gatePhone) }
     val vm: StaffGateViewModel = viewModel(
@@ -155,21 +211,30 @@ fun StaffGateShell(
         derivedStateOf { sessionState.value.hardwareVideoDecoding }
     }
 
-    var tab by remember { mutableStateOf(StaffTab.Residents) }
-    var subScreen by remember { mutableStateOf<MoreSubScreen?>(null) }
-    val navHistory = remember { ArrayDeque<NavHistoryEntry>() }
-    var hasHistory by remember { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableStateOf(StaffTab.Residents) }
+    var subScreen by rememberSaveable(stateSaver = MoreSubScreenSaver) { mutableStateOf<MoreSubScreen?>(null) }
+    val navHistory = rememberSaveable(saver = NavHistorySaver) { ArrayDeque<NavHistoryEntry>() }
+    var hasHistory by remember { mutableStateOf(navHistory.isNotEmpty()) }
     var draftActions by remember { mutableStateOf<SettingsDraftActions?>(null) }
     var pendingNavigation by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var showGateSheet by remember { mutableStateOf(false) }
-    var showRelaysSheet by remember { mutableStateOf(false) }
-    var showJobDialog by remember { mutableStateOf(false) }
-    var showActivityExportDialog by remember { mutableStateOf(false) }
-    var showLiveCameraDialog by remember { mutableStateOf(false) }
-    var editingResident by remember { mutableStateOf<ResidentRowDto?>(null) }
-    var showAddResident by remember { mutableStateOf(false) }
+    var showGateSheet by rememberSaveable { mutableStateOf(false) }
+    var showRelaysSheet by rememberSaveable { mutableStateOf(false) }
+    var showJobDialog by rememberSaveable { mutableStateOf(false) }
+    var showActivityExportDialog by rememberSaveable { mutableStateOf(false) }
+    var showLiveCameraDialog by rememberSaveable { mutableStateOf(false) }
+    var editingResidentCode by rememberSaveable { mutableStateOf<String?>(null) }
+    val editingResident = remember(editingResidentCode, state.residentsReply?.rows) {
+        val code = editingResidentCode ?: return@remember null
+        state.residentsReply?.rows?.firstOrNull { it.directoryCode == code }
+    }
+    LaunchedEffect(state.residentsReply, editingResident) {
+        if (state.residentsReply != null && editingResident == null) {
+            editingResidentCode = null
+        }
+    }
+    var showAddResident by rememberSaveable { mutableStateOf(false) }
 
-    val snackbar = remember { SnackbarHostState() }
+    val snackbar = snackbarHostState
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
@@ -464,172 +529,227 @@ fun StaffGateShell(
         MoreSubScreen.Account -> "User Settings"
     }
 
-    Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        snackbarHost = { SnackbarHost(snackbar) },
-        topBar = {
-            TopAppBar(
-                scrollBehavior = scrollBehavior,
-                title = {
-                    Column {
-                        if (subScreen == null) {
-                            GateBrandTitle(
-                                siteName = gateTitle,
-                                serverUrl = vm.serverUrl(),
-                                logoUrl = session?.gate?.logoUrl,
-                                logoDarkUrl = session?.gate?.logoDarkUrl,
-                                bannerUrl = session?.gate?.bannerUrl,
-                                bannerDarkUrl = session?.gate?.bannerDarkUrl,
-                                logoMode = session?.gate?.logoMode ?: "with_name",
-                                surface = BrandSurface.COMPACT,
-                                maxHeight = 30.dp,
-                                maxWidth = 150.dp,
-                                textStyle = MaterialTheme.typography.titleLarge,
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useRail = maxWidth >= 600.dp
+        val staffNavItems = remember(state.isSeries1812) {
+            buildList {
+                add(Triple(StaffTab.Residents, "Residents", Icons.Rounded.People to Icons.Outlined.People))
+                if (!state.isSeries1812) {
+                    add(Triple(StaffTab.Vendors, "Vendors", Icons.Rounded.Work to Icons.Outlined.WorkOutline))
+                }
+                add(Triple(StaffTab.Transactions, "Activity", Icons.AutoMirrored.Rounded.ListAlt to Icons.AutoMirrored.Outlined.ListAlt))
+                add(Triple(null, "Gate", null))
+                add(Triple(StaffTab.More, "More", Icons.Rounded.MoreHoriz to Icons.Outlined.MoreHoriz))
+            }
+        }
+        Scaffold(
+            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            snackbarHost = { SnackbarHost(snackbar) },
+            topBar = {
+                TopAppBar(
+                    scrollBehavior = scrollBehavior,
+                    title = {
+                        Column {
+                            if (subScreen == null) {
+                                GateBrandTitle(
+                                    siteName = gateTitle,
+                                    serverUrl = vm.serverUrl(),
+                                    logoUrl = session?.gate?.logoUrl,
+                                    logoDarkUrl = session?.gate?.logoDarkUrl,
+                                    bannerUrl = session?.gate?.bannerUrl,
+                                    bannerDarkUrl = session?.gate?.bannerDarkUrl,
+                                    logoMode = session?.gate?.logoMode ?: "with_name",
+                                    surface = BrandSurface.COMPACT,
+                                    maxHeight = 30.dp,
+                                    maxWidth = 150.dp,
+                                    textStyle = MaterialTheme.typography.titleLarge,
+                                )
+                            } else {
+                                Text(topTitle)
+                            }
+                            StaffTopBarSubtitle(
+                                subScreen = subScreen,
+                                gateTitle = gateTitle,
+                                hasEdits = hasEdits,
+                                liveStateFlow = vm.liveState,
                             )
-                        } else {
-                            Text(topTitle)
                         }
-                        StaffTopBarSubtitle(
-                            subScreen = subScreen,
-                            gateTitle = gateTitle,
-                            hasEdits = hasEdits,
-                            liveStateFlow = vm.liveState,
-                        )
-                    }
-                },
-                navigationIcon = {
-                    if (subScreen != null) {
-                        IconButton(onClick = { goBack() }) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    },
+                    navigationIcon = {
+                        if (subScreen != null) {
+                            IconButton(onClick = { goBack() }) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                            }
                         }
-                    }
-                },
-                actions = {
-                    if (subScreen == null) {
-                        when (tab) {
-                            StaffTab.Residents, StaffTab.Vendors -> {
-                                val isVendor = tab == StaffTab.Vendors
-                                IconButton(
-                                    enabled = rowsForTab.isNotEmpty(),
-                                    onClick = {
-                                        val kindName = if (isVendor) "vendors" else "residents"
-                                        scope.launch {
-                                            PdfShareHelper.shareDirectoryCsv(
-                                                context = context,
-                                                filename = "$kindName-$gatePhone.csv",
-                                                rows = rowsForTab,
-                                                isVendor = isVendor,
-                                                isSeries1812 = state.isSeries1812,
-                                                subject = if (isVendor) "Vendors Export" else "Residents Export",
-                                            ).onFailure { err ->
-                                                snackbar.showSnackbar(err.message ?: "CSV export failed")
+                    },
+                    actions = {
+                        if (subScreen == null) {
+                            when (tab) {
+                                StaffTab.Residents, StaffTab.Vendors -> {
+                                    val isVendor = tab == StaffTab.Vendors
+                                    IconButton(
+                                        enabled = rowsForTab.isNotEmpty(),
+                                        onClick = {
+                                            val kindName = if (isVendor) "vendors" else "residents"
+                                            scope.launch {
+                                                PdfShareHelper.shareDirectoryCsv(
+                                                    context = context,
+                                                    filename = "$kindName-$gatePhone.csv",
+                                                    rows = rowsForTab,
+                                                    isVendor = isVendor,
+                                                    isSeries1812 = state.isSeries1812,
+                                                    subject = if (isVendor) "Vendors Export" else "Residents Export",
+                                                ).onFailure { err ->
+                                                    snackbar.showSnackbar(err.message ?: "CSV export failed")
+                                                }
                                             }
+                                        },
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Download,
+                                            contentDescription = if (isVendor) "Export vendors CSV" else "Export residents CSV",
+                                        )
+                                    }
+                                }
+                                StaffTab.Transactions -> {
+                                    IconButton(onClick = { showActivityExportDialog = true }) {
+                                        Icon(Icons.Rounded.Download, contentDescription = "Export CSV or download cameras")
+                                    }
+                                }
+                                StaffTab.More -> {
+                                    if (state.cameras != null && state.cameras!!.channels.isNotEmpty()) {
+                                        IconButton(onClick = { showLiveCameraDialog = true }) {
+                                            Icon(Icons.Rounded.Videocam, contentDescription = "Live camera view")
                                         }
-                                    },
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Download,
-                                        contentDescription = if (isVendor) "Export vendors CSV" else "Export residents CSV",
-                                    )
-                                }
-                            }
-                            StaffTab.Transactions -> {
-                                IconButton(onClick = { showActivityExportDialog = true }) {
-                                    Icon(Icons.Rounded.Download, contentDescription = "Export CSV or download cameras")
-                                }
-                            }
-                            StaffTab.More -> {
-                                if (state.cameras != null && state.cameras!!.channels.isNotEmpty()) {
-                                    IconButton(onClick = { showLiveCameraDialog = true }) {
-                                        Icon(Icons.Rounded.Videocam, contentDescription = "Live camera view")
                                     }
                                 }
                             }
-                        }
-                        if (hasOwnPortalUnit && onOpenResidentPortal != null) {
+                            if (hasOwnPortalUnit && onOpenResidentPortal != null) {
+                                IconButton(onClick = { navigateGuarded { onOpenResidentPortal() } }) {
+                                    Icon(Icons.Rounded.SwapHoriz, contentDescription = "Switch to resident portal")
+                                }
+                            }
+                            IconButton(onClick = { vm.loadAll(initial = false) }) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = "Refresh")
+                            }
+                        } else if (hasOwnPortalUnit && onOpenResidentPortal != null) {
                             IconButton(onClick = { navigateGuarded { onOpenResidentPortal() } }) {
                                 Icon(Icons.Rounded.SwapHoriz, contentDescription = "Switch to resident portal")
                             }
                         }
-                        IconButton(onClick = { vm.loadAll(initial = false) }) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = "Refresh")
-                        }
-                    } else if (hasOwnPortalUnit && onOpenResidentPortal != null) {
-                        IconButton(onClick = { navigateGuarded { onOpenResidentPortal() } }) {
-                            Icon(Icons.Rounded.SwapHoriz, contentDescription = "Switch to resident portal")
-                        }
-                    }
-                },
-            )
-        },
-        floatingActionButton = {
-            if (subScreen == null && canEdit && (tab == StaffTab.Residents || tab == StaffTab.Vendors)) {
-                val label = if (tab == StaffTab.Vendors) "Add vendor" else "Add resident"
-                ExtendedFloatingActionButton(
-                    onClick = { showAddResident = true },
-                    icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                    text = { Text(label) },
+                    },
                 )
-            }
-        },
-        bottomBar = {
-            NavigationBar {
-                val resSel = subScreen == null && tab == StaffTab.Residents
-                NavigationBarItem(
-                    selected = resSel,
-                    onClick = { navigateTo(StaffTab.Residents) },
-                    icon = { Icon(if (resSel) Icons.Rounded.People else Icons.Outlined.People, contentDescription = null) },
-                    label = { Text("Residents") },
-                )
-                if (!state.isSeries1812) {
-                    val venSel = subScreen == null && tab == StaffTab.Vendors
-                    NavigationBarItem(
-                        selected = venSel,
-                        onClick = { navigateTo(StaffTab.Vendors) },
-                        icon = { Icon(if (venSel) Icons.Rounded.Work else Icons.Outlined.WorkOutline, contentDescription = null) },
-                        label = { Text("Vendors") },
+            },
+            floatingActionButton = {
+                if (subScreen == null && canEdit && (tab == StaffTab.Residents || tab == StaffTab.Vendors)) {
+                    val label = if (tab == StaffTab.Vendors) "Add vendor" else "Add resident"
+                    ExtendedFloatingActionButton(
+                        onClick = { showAddResident = true },
+                        icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                        text = { Text(label) },
                     )
                 }
-                val txSel = subScreen == null && tab == StaffTab.Transactions
-                NavigationBarItem(
-                    selected = txSel,
-                    onClick = { navigateTo(StaffTab.Transactions) },
-                    icon = { Icon(if (txSel) Icons.AutoMirrored.Rounded.ListAlt else Icons.AutoMirrored.Outlined.ListAlt, contentDescription = null) },
-                    label = { Text("Activity") },
-                )
-                NavigationBarItem(
-                    selected = showGateSheet,
-                    onClick = {
-                        showGateSheet = true
-                        vm.refreshJob()
-                    },
-                    icon = {
-                        StaffGateTabIcon(
-                            selected = showGateSheet,
-                            unsavedDraft = unsavedDraft,
-                            hasEdits = hasEdits,
-                            liveStateFlow = vm.liveState,
-                        )
-                    },
-                    label = { Text("Gate") },
-                )
-                val moreSel = subScreen != null || tab == StaffTab.More
-                NavigationBarItem(
-                    selected = moreSel,
-                    onClick = { navigateTo(StaffTab.More) },
-                    icon = { Icon(if (moreSel) Icons.Rounded.MoreHoriz else Icons.Outlined.MoreHoriz, contentDescription = null) },
-                    label = { Text("More") },
-                )
-            }
-        },
-    ) { padding ->
-        if (subScreen != null) {
-            Column(
+            },
+            bottomBar = {
+                if (!useRail) {
+                    NavigationBar {
+                        staffNavItems.forEach { (target, label, icons) ->
+                            val selected = when (target) {
+                                null -> showGateSheet
+                                StaffTab.More -> subScreen != null || tab == StaffTab.More
+                                else -> subScreen == null && tab == target
+                            }
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = {
+                                    if (target == null) {
+                                        showGateSheet = true
+                                        vm.refreshJob()
+                                    } else {
+                                        navigateTo(target)
+                                    }
+                                },
+                                icon = {
+                                    if (icons == null) {
+                                        StaffGateTabIcon(
+                                            selected = showGateSheet,
+                                            unsavedDraft = unsavedDraft,
+                                            hasEdits = hasEdits,
+                                            liveStateFlow = vm.liveState,
+                                        )
+                                    } else {
+                                        Icon(if (selected) icons.first else icons.second, contentDescription = null)
+                                    }
+                                },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                }
+            },
+        ) { padding ->
+            Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .consumeWindowInsets(padding)
-                    .padding(padding)
+                    .padding(padding),
+            ) {
+                if (useRail) {
+                    NavigationRail(
+                        windowInsets = WindowInsets.displayCutout.only(WindowInsetsSides.Start),
+                        modifier = Modifier.fillMaxHeight(),
+                    ) {
+                        staffNavItems.forEach { (target, label, icons) ->
+                            val selected = when (target) {
+                                null -> showGateSheet
+                                StaffTab.More -> subScreen != null || tab == StaffTab.More
+                                else -> subScreen == null && tab == target
+                            }
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = {
+                                    if (target == null) {
+                                        showGateSheet = true
+                                        vm.refreshJob()
+                                    } else {
+                                        navigateTo(target)
+                                    }
+                                },
+                                icon = {
+                                    if (icons == null) {
+                                        StaffGateTabIcon(
+                                            selected = showGateSheet,
+                                            unsavedDraft = unsavedDraft,
+                                            hasEdits = hasEdits,
+                                            liveStateFlow = vm.liveState,
+                                        )
+                                    } else {
+                                        Icon(if (selected) icons.first else icons.second, contentDescription = null)
+                                    }
+                                },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                    VerticalDivider()
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                ) {
+        if (subScreen != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
                     .imePadding(),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 600.dp)
+                    .fillMaxSize(),
             ) {
                 when (val sub = subScreen!!) {
                     MoreSubScreen.Insights -> InsightsScreen(
@@ -723,27 +843,27 @@ fun StaffGateShell(
                     )
                 }
             }
-            return@Scaffold
-        }
-
-        if (state.loading && state.residentsReply == null && state.transactions.isEmpty()) {
+            }
+        } else if (state.loading && state.residentsReply == null && state.transactions.isEmpty()) {
             FullScreenLoading(
                 label = "Loading gate data…",
-                modifier = Modifier
-                    .consumeWindowInsets(padding)
-                    .padding(padding),
+                modifier = Modifier.fillMaxSize(),
             )
-            return@Scaffold
-        }
-
+        } else {
         PullToRefreshBox(
             isRefreshing = state.refreshing,
             onRefresh = { vm.loadAll(initial = false) },
-            modifier = Modifier
-                .fillMaxSize()
-                .consumeWindowInsets(padding)
-                .padding(padding),
+            modifier = Modifier.fillMaxSize(),
         ) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+            Box(
+                modifier = Modifier
+                    .widthIn(max = 600.dp)
+                    .fillMaxSize(),
+            ) {
             when (tab) {
                 StaffTab.Residents, StaffTab.Vendors -> DirectoryTab(
                     state = state,
@@ -758,7 +878,7 @@ fun StaffGateShell(
                     hardwareVideoDecoding = hardwareVideoDecoding,
                     onRequestSnapshot = vm::requestSnapshot,
                     onSuggestEntryCode = vm::suggestEntryCode,
-                    onRequestEdit = { editingResident = it },
+                    onRequestEdit = { editingResidentCode = it?.directoryCode },
                     onDismissAdd = { showAddResident = false },
                     onSaveDetailed = { input, onDone ->
                         vm.saveResident(
@@ -784,7 +904,10 @@ fun StaffGateShell(
                         )
                     },
                     onBulkAction = vm::bulkResidents,
-                    onDelete = vm::deleteResident,
+                    onDelete = { code ->
+                        if (editingResidentCode == code) editingResidentCode = null
+                        vm.deleteResident(code)
+                    },
                     onShareWelcomePdf = { row ->
                         scope.launch {
                             vm.downloadWelcomePdf(row)
@@ -820,6 +943,12 @@ fun StaffGateShell(
                         onSwitchGate = onSwitchGate,
                         onOpenResidentPortal = if (hasOwnPortalUnit) onOpenResidentPortal else null,
                     )
+                }
+            }
+            }
+            }
+        }
+        }
                 }
             }
         }

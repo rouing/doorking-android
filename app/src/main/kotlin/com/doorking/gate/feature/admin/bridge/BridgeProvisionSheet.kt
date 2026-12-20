@@ -36,7 +36,7 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Switch
+import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -891,14 +891,12 @@ private fun ProvisionInfoAndControls(
                 modifier = Modifier.fillMaxWidth(),
             )
             if (gatePhone != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("Assign to this gate", style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = assign, enabled = !busy, onCheckedChange = { assign = it })
-                }
+                SwitchRow(
+                    title = "Assign to this gate",
+                    checked = assign,
+                    enabled = !busy,
+                    onCheckedChange = { assign = it },
+                )
                 Button(
                     enabled = !busy && claimName.isNotBlank() && formatClaimCode(claimCode) != null && (!needsConfigure || serverUrlValid),
                     onClick = {

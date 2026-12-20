@@ -28,7 +28,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Switch
+import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
@@ -316,21 +316,11 @@ internal fun CameraSettingsSection(
         )
     }
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = "Save snapshots after transaction pulls",
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
-        )
-        Switch(
-            checked = form.enabled,
-            onCheckedChange = { form = form.copy(enabled = it) },
-        )
-    }
+    SwitchRow(
+        title = "Save snapshots after transaction pulls",
+        checked = form.enabled,
+        onCheckedChange = { form = form.copy(enabled = it) },
+    )
 
     OutlinedTextField(
         value = form.serial,

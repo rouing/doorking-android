@@ -42,7 +42,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
@@ -612,27 +612,15 @@ internal fun GateBrandingSectionContent(
             },
         )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Replace gate name in header", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    text = "Use the scaled wide banner (or icon if no banner is uploaded) in headers without the gate name text.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Switch(
-                checked = draftMode == "replace_name",
-                enabled = !busy,
-                onCheckedChange = { checked ->
-                    draftMode = if (checked) "replace_name" else "with_name"
-                },
-            )
-        }
+        SwitchRow(
+            title = "Replace gate name in header",
+            subtitle = "Use the scaled wide banner (or icon if no banner is uploaded) in headers without the gate name text.",
+            checked = draftMode == "replace_name",
+            enabled = !busy,
+            onCheckedChange = { checked ->
+                draftMode = if (checked) "replace_name" else "with_name"
+            },
+        )
 
         // Direct sign-in links: verified custom domain + conditional hub slug
         if (directCtx.customDomainWebUrl != null) {
@@ -866,29 +854,17 @@ private fun BrandingAssetSlotCard(
 
             HorizontalDivider()
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Separate dark-mode variant", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        text = if (hasDark) {
-                            "Custom dark-mode artwork active."
-                        } else {
-                            "Optional light-colored artwork for dark themes."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = showDarkVariant,
-                    enabled = !busy,
-                    onCheckedChange = onToggleDarkVariant,
-                )
-            }
+            SwitchRow(
+                title = "Separate dark-mode variant",
+                subtitle = if (hasDark) {
+                    "Custom dark-mode artwork active."
+                } else {
+                    "Optional light-colored artwork for dark themes."
+                },
+                checked = showDarkVariant,
+                enabled = !busy,
+                onCheckedChange = onToggleDarkVariant,
+            )
 
             if (showDarkVariant) {
                 FlowRow(

@@ -34,7 +34,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
@@ -193,28 +193,13 @@ internal fun GateAlertsSectionContent(
 
     // Repeated Denied Entry Codes
     Text("Repeated Denied Entry Codes", style = MaterialTheme.typography.titleSmall)
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text("Enable alert rule", style = MaterialTheme.typography.bodyMedium)
-            Text(
-                text = "Alert when denied keypad entry codes reach the threshold within the time window.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Switch(
-            checked = repeatedEnabled,
-            enabled = !saving,
-            onCheckedChange = { repeatedEnabled = it },
-        )
-    }
+    SwitchRow(
+        title = "Enable alert rule",
+        subtitle = "Alert when denied keypad entry codes reach the threshold within the time window.",
+        checked = repeatedEnabled,
+        enabled = !saving,
+        onCheckedChange = { repeatedEnabled = it },
+    )
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),

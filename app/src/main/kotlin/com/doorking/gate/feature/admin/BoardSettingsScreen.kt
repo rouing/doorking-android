@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -58,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -538,7 +541,11 @@ fun BoardSettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
-                                Text(activeSection.title, style = MaterialTheme.typography.titleLarge)
+                                Text(
+                                    text = activeSection.title,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
                                 HelpIconButton(title = activeSection.title, text = activeSection.helpText)
                             }
                             if (unsavedCount > 0) {
@@ -925,20 +932,28 @@ fun BoardSettingsScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Row(
-                                            modifier = Modifier.weight(1f),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .toggleable(
+                                                    value = cur,
+                                                    enabled = !readOnly,
+                                                    role = Role.Switch,
+                                                    onValueChange = { edit(holSwitch, if (it) "Yes" else "No") },
+                                                ),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                                         ) {
                                             Text(
                                                 "Holidays for Security Levels (TZ4 → HOL)",
                                                 style = MaterialTheme.typography.titleSmall,
-                                                modifier = Modifier.weight(1f, fill = false),
+                                                modifier = Modifier.weight(1f),
                                             )
-                                            BOARD_FIELD_HELP["holidaysForSecurity"]?.let { help ->
-                                                HelpIconButton(title = "Holidays for Security Levels", text = help)
-                                            }
+                                            Switch(checked = cur, enabled = !readOnly, onCheckedChange = null)
                                         }
-                                        Switch(checked = cur, enabled = !readOnly, onCheckedChange = { edit(holSwitch, if (it) "Yes" else "No") })
+                                        BOARD_FIELD_HELP["holidaysForSecurity"]?.let { help ->
+                                            HelpIconButton(title = "Holidays for Security Levels", text = help)
+                                        }
                                     }
                                 }
                             }
@@ -1215,24 +1230,44 @@ fun BoardSettingsScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Row(
-                                        modifier = Modifier.weight(1f),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                    ) {
-                                        Text(setting.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f, fill = false))
+                                    if (setting.key == "apbResyncAll" || setting.key == "apbScheduleEnabled") {
+                                        Row(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .toggleable(
+                                                    value = cur == "Yes",
+                                                    enabled = !readOnly,
+                                                    role = Role.Switch,
+                                                    onValueChange = { edit(setting, if (it) "Yes" else "No") },
+                                                ),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(setting.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                            Switch(
+                                                checked = cur == "Yes",
+                                                enabled = !readOnly,
+                                                onCheckedChange = null,
+                                            )
+                                        }
                                         BOARD_FIELD_HELP[setting.key]?.let { help ->
                                             HelpIconButton(title = setting.name, text = help)
                                         }
-                                    }
-                                    if (setting.key == "apbResyncAll" || setting.key == "apbScheduleEnabled") {
-                                        Switch(
-                                            checked = cur == "Yes",
-                                            enabled = !readOnly,
-                                            onCheckedChange = { edit(setting, if (it) "Yes" else "No") },
-                                        )
-                                    } else if (dirty || pending) {
-                                        StatusPill(if (dirty) "Unsaved" else "Not sent", tone = if (dirty) PillTone.Primary else PillTone.Success)
+                                    } else {
+                                        Row(
+                                            modifier = Modifier.weight(1f),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(setting.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f, fill = false))
+                                            BOARD_FIELD_HELP[setting.key]?.let { help ->
+                                                HelpIconButton(title = setting.name, text = help)
+                                            }
+                                        }
+                                        if (dirty || pending) {
+                                            StatusPill(if (dirty) "Unsaved" else "Not sent", tone = if (dirty) PillTone.Primary else PillTone.Success)
+                                        }
                                     }
                                 }
                                 val apbNote = setting.note

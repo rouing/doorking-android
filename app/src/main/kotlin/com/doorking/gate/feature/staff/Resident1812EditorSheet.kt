@@ -32,7 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -344,21 +344,12 @@ fun Resident1812EditorSheet(
 
         if (!deviceOnly) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Enable Resident Portal", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "Lets this resident view their access details and buzz in",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(checked = portalEnabled, onCheckedChange = { portalEnabled = it })
-            }
+            SwitchRow(
+                title = "Enable Resident Portal",
+                subtitle = "Lets this resident view their access details and buzz in",
+                checked = portalEnabled,
+                onCheckedChange = { portalEnabled = it },
+            )
             OutlinedTextField(
                 value = portalEmail,
                 onValueChange = { portalEmail = it },

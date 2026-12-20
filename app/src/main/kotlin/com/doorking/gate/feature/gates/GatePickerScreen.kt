@@ -1,12 +1,8 @@
 package com.doorking.gate.feature.gates
 
 import androidx.activity.compose.ReportDrawnWhen
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -29,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ExitToApp
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Brightness6
@@ -38,6 +36,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenu
@@ -52,6 +51,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,6 +61,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -73,6 +75,9 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -125,13 +130,13 @@ fun GatePickerScreen(
     onOpenAccountSettings: () -> Unit = {},
     onGateOpened: (GateInfoDto) -> Unit,
     onSignOut: () -> Unit,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val factory = remember(container) { GatePickerViewModel.factory(container) }
     val vm: GatePickerViewModel = viewModel(factory = factory)
     val state by vm.uiState.collectAsStateWithLifecycle()
     var showAddSheet by remember { mutableStateOf(false) }
     var privacyError by remember { mutableStateOf<String?>(null) }
-    var selectedForLeavePhone by remember { mutableStateOf<String?>(null) }
     var confirmLeaveGate by remember { mutableStateOf<GateInfoDto?>(null) }
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -169,9 +174,7 @@ fun GatePickerScreen(
                     ),
                     onClick = {
                         confirmLeaveGate = null
-                        vm.leaveGate(target.phoneNumber) {
-                            selectedForLeavePhone = null
-                        }
+                        vm.leaveGate(target.phoneNumber)
                     },
                 ) {
                     Text("Leave gate")
@@ -218,6 +221,7 @@ fun GatePickerScreen(
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 scrollBehavior = scrollBehavior,
@@ -276,23 +280,21 @@ fun GatePickerScreen(
         PullToRefreshBox(
             isRefreshing = state.refreshing,
             onRefresh = {
-                selectedForLeavePhone = null
                 vm.loadGates(initial = false)
             },
             modifier = Modifier
                 .fillMaxSize()
                 .consumeWindowInsets(padding)
-                .padding(padding)
-                .clickable(
-                    enabled = selectedForLeavePhone != null,
-                    indication = null,
-                    interactionSource = remember { MutableInteractionSource() },
-                ) {
-                    selectedForLeavePhone = null
-                },
+                .padding(padding),
         ) {
-            LazyColumn(
+            Box(
                 modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+            LazyColumn(
+                modifier = Modifier
+                    .widthIn(max = 600.dp)
+                    .fillMaxSize(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 88.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -336,27 +338,19 @@ fun GatePickerScreen(
                 } else {
                     val serverUrl = container.sessionStorage.currentServerUrl()
                     items(items = state.gates, key = { it.phoneNumber }, contentType = { "gate_row" }) { gate ->
-                        val isSelected = selectedForLeavePhone == gate.phoneNumber
                         val canLeave = !gate.role.equals("resident", ignoreCase = true)
                         GateRowCard(
                             gate = gate,
                             serverUrl = serverUrl,
                             opening = state.openingPhone == gate.phoneNumber,
                             leaving = state.leavingPhone == gate.phoneNumber,
-                            selectedForLeave = isSelected,
                             canLeave = canLeave,
                             enabled = state.openingPhone == null && state.leavingPhone == null,
-                            onClick = {
-                                if (selectedForLeavePhone != null) {
-                                    selectedForLeavePhone = null
-                                } else {
-                                    vm.openGate(gate, onGateOpened)
-                                }
-                            },
+                            onClick = { vm.openGate(gate, onGateOpened) },
                             onLongClick = if (canLeave) {
                                 {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    selectedForLeavePhone = if (isSelected) null else gate.phoneNumber
+                                    confirmLeaveGate = gate
                                 }
                             } else {
                                 null
@@ -389,6 +383,7 @@ fun GatePickerScreen(
                     }
                 }
             }
+            }
         }
     }
 }
@@ -400,13 +395,17 @@ private fun GateRowCard(
     serverUrl: String,
     opening: Boolean,
     leaving: Boolean,
-    selectedForLeave: Boolean,
     canLeave: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
     onLeaveClick: () -> Unit,
 ) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(enabled) {
+        if (!enabled) menuExpanded = false
+    }
+    val displayName = gate.siteName.ifBlank { gate.phoneNumber }
     val rolePill = when (gate.role.lowercase()) {
         "admin" -> "Admin" to PillTone.Primary
         "editor" -> "Editor" to PillTone.Warning
@@ -443,6 +442,16 @@ private fun GateRowCard(
             modifier = Modifier
                 .weight(1f)
                 .clip(MaterialTheme.shapes.medium)
+                .semantics {
+                    if (canLeave && enabled) {
+                        customActions = listOf(
+                            CustomAccessibilityAction("Leave gate") {
+                                onLeaveClick()
+                                true
+                            },
+                        )
+                    }
+                }
                 .combinedClickable(
                     enabled = enabled,
                     onClick = onClick,
@@ -450,11 +459,6 @@ private fun GateRowCard(
                 ),
             shape = MaterialTheme.shapes.medium,
             color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = if (selectedForLeave) {
-                BorderStroke(1.5.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f))
-            } else {
-                null
-            },
         ) {
             Column(
                 modifier = Modifier
@@ -526,25 +530,50 @@ private fun GateRowCard(
                 }
             }
         }
-        AnimatedVisibility(visible = selectedForLeave) {
+        if (canLeave) {
             if (leaving) {
-                CircularProgressIndicator(
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier
-                        .padding(horizontal = 12.dp)
-                        .size(20.dp),
-                )
-            } else {
-                IconButton(
-                    enabled = enabled,
-                    onClick = onLeaveClick,
+                Box(
+                    modifier = Modifier.size(48.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ExitToApp,
-                        contentDescription = "Leave gate",
-                        tint = MaterialTheme.colorScheme.error,
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(20.dp),
                     )
+                }
+            } else {
+                Box {
+                    IconButton(
+                        enabled = enabled,
+                        onClick = { menuExpanded = true },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.MoreVert,
+                            contentDescription = "More options for $displayName",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                    ) {
+                        DropdownMenuItem(
+                            enabled = enabled,
+                            text = { Text("Leave gate") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.ExitToApp,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onLeaveClick()
+                            },
+                        )
+                    }
                 }
             }
         }

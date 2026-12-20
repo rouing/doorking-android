@@ -39,7 +39,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
@@ -1077,42 +1077,42 @@ private fun GateSsoProviderDialog(
 
                 HorizontalDivider()
 
-                SsoSwitchRow(
+                SwitchRow(
                     title = "Enabled",
                     subtitle = "Allow staff accounts to authenticate with this provider.",
                     checked = enabled,
                     enabled = !saving,
                     onCheckedChange = { enabled = it },
                 )
-                SsoSwitchRow(
+                SwitchRow(
                     title = "Allow passwords",
                     subtitle = "Allow accounts linked to this provider to continue signing in with passwords.",
                     checked = passwords,
                     enabled = !saving,
                     onCheckedChange = { passwords = it },
                 )
-                SsoSwitchRow(
+                SwitchRow(
                     title = "Auto-create staff",
                     subtitle = "Automatically provision staff accounts from Allowed Domains on first SSO sign-in.",
                     checked = autoCreate,
                     enabled = !saving,
                     onCheckedChange = { autoCreate = it },
                 )
-                SsoSwitchRow(
+                SwitchRow(
                     title = "Default for new staff",
                     subtitle = "Pre-select this provider for newly created or invited staff accounts.",
                     checked = defaultForNew,
                     enabled = !saving,
                     onCheckedChange = { defaultForNew = it },
                 )
-                SsoSwitchRow(
+                SwitchRow(
                     title = "Show on branded ?gate= link",
                     subtitle = "Shows button on this gate's branded ?gate= URL. Verified custom domains always show this gate's SSO; the generic hub always uses email-first discovery.",
                     checked = showOnLogin,
                     enabled = !saving,
                     onCheckedChange = { showOnLogin = it },
                 )
-                SsoSwitchRow(
+                SwitchRow(
                     title = "Native Android Google Sign-In",
                     subtitle = "Uses Android Credential Manager instead of browser OIDC. Requires a Google Web Client ID matched with your Android app SHA-256 fingerprint.",
                     checked = nativeGoogle,
@@ -1187,36 +1187,4 @@ private fun GateSsoProviderDialog(
             TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancel") }
         },
     )
-}
-
-@Composable
-private fun SsoSwitchRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    enabled: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(title, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Switch(
-            checked = checked,
-            enabled = enabled,
-            onCheckedChange = onCheckedChange,
-        )
-    }
 }

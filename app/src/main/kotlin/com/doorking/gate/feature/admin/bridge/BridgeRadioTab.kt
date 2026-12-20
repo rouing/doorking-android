@@ -19,7 +19,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -321,24 +321,39 @@ private fun ShL1aE220Section(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            E220SwitchRow("Fixed Transmit Mode (off = Transparent)", draft.fixedMode, editable) { v ->
-                onUpdateDraft { it.copy(fixedMode = v) }
-            }
-            E220SwitchRow("Append RSSI Byte", draft.rssiByte, editable) { v ->
-                onUpdateDraft { it.copy(rssiByte = v) }
-            }
+            SwitchRow(
+                title = "Fixed Transmit Mode (off = Transparent)",
+                checked = draft.fixedMode,
+                enabled = editable,
+                onCheckedChange = { v -> onUpdateDraft { it.copy(fixedMode = v) } },
+            )
+            SwitchRow(
+                title = "Append RSSI Byte",
+                checked = draft.rssiByte,
+                enabled = editable,
+                onCheckedChange = { v -> onUpdateDraft { it.copy(rssiByte = v) } },
+            )
             if (draft.rssiByte) {
                 ErrorBanner("Must be OFF for DoorKing — breaks RS-232 checksums")
             }
-            E220SwitchRow("Channel RSSI", draft.channelRssi, editable) { v ->
-                onUpdateDraft { it.copy(channelRssi = v) }
-            }
-            E220SwitchRow("LBT", draft.lbt, editable) { v ->
-                onUpdateDraft { it.copy(lbt = v) }
-            }
-            E220SwitchRow("WOR TX Mode", draft.worTx, editable) { v ->
-                onUpdateDraft { it.copy(worTx = v) }
-            }
+            SwitchRow(
+                title = "Channel RSSI",
+                checked = draft.channelRssi,
+                enabled = editable,
+                onCheckedChange = { v -> onUpdateDraft { it.copy(channelRssi = v) } },
+            )
+            SwitchRow(
+                title = "LBT",
+                checked = draft.lbt,
+                enabled = editable,
+                onCheckedChange = { v -> onUpdateDraft { it.copy(lbt = v) } },
+            )
+            SwitchRow(
+                title = "WOR TX Mode",
+                checked = draft.worTx,
+                enabled = editable,
+                onCheckedChange = { v -> onUpdateDraft { it.copy(worTx = v) } },
+            )
 
             Button(
                 enabled = editable && errors.isEmpty(),
@@ -347,23 +362,6 @@ private fun ShL1aE220Section(
                 Text(if (state.e220Saving) "Saving…" else "Save to Radio")
             }
         }
-    }
-}
-
-@Composable
-private fun E220SwitchRow(
-    label: String,
-    checked: Boolean,
-    enabled: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        Switch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
     }
 }
 

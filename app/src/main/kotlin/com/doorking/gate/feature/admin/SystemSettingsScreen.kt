@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -21,8 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -33,10 +30,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import com.doorking.gate.core.ui.components.AccordionSectionHeader
 import com.doorking.gate.core.ui.components.CollapsibleSectionCard
 import com.doorking.gate.feature.admin.bridge.GateBridgesSectionContent
 import androidx.compose.runtime.getValue
@@ -51,9 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
@@ -84,7 +79,6 @@ import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
 import com.doorking.gate.core.ui.components.GateBrandingState
-import com.doorking.gate.core.ui.components.HelpIconButton
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.formatLocalDate
@@ -827,27 +821,21 @@ fun SystemSettingsScreen(
                         expanded = openPortal,
                         onToggle = { openPortal = !openPortal },
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Require strong sign-in for admin actions", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                            Switch(
-                                checked = prefs.requireStrongAdmin,
-                                onCheckedChange = { next ->
-                                    scope.launch {
-                                        val body = buildJsonObject { put("requireStrongAdmin", JsonPrimitive(next)) }
-                                        runCatchingNonFatal {
-                                            val res = api.updatePrefs(gatePhone, body)
-                                            if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Save failed"))
-                                        }
-                                            .onSuccess { refreshPrefs(); onReloadGate() }
-                                            .onFailure { error = it.message ?: ApiClientFactory.parseErrorMessage(it) }
+                        SwitchRow(
+                            title = "Require strong sign-in for admin actions",
+                            checked = prefs.requireStrongAdmin,
+                            onCheckedChange = { next ->
+                                scope.launch {
+                                    val body = buildJsonObject { put("requireStrongAdmin", JsonPrimitive(next)) }
+                                    runCatchingNonFatal {
+                                        val res = api.updatePrefs(gatePhone, body)
+                                        if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Save failed"))
                                     }
-                                },
-                            )
-                        }
+                                        .onSuccess { refreshPrefs(); onReloadGate() }
+                                        .onFailure { error = it.message ?: ApiClientFactory.parseErrorMessage(it) }
+                                }
+                            },
+                        )
 
                         val portalCfg = prefs.residentPortal
                         val portalEnabled = portalCfg?.enabled == true
@@ -896,23 +884,17 @@ fun SystemSettingsScreen(
                             }
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Enable Resident Portal", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                            Switch(checked = portalEnabled, onCheckedChange = { savePortalPatch(nextEnabled = it) })
-                        }
+                        SwitchRow(
+                            title = "Enable Resident Portal",
+                            checked = portalEnabled,
+                            onCheckedChange = { savePortalPatch(nextEnabled = it) },
+                        )
                         if (portalEnabled) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text("Allow residents to Buzz Me In", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                                Switch(checked = buzzEnabled, onCheckedChange = { savePortalPatch(nextBuzzEnabled = it) })
-                            }
+                            SwitchRow(
+                                title = "Allow residents to Buzz Me In",
+                                checked = buzzEnabled,
+                                onCheckedChange = { savePortalPatch(nextBuzzEnabled = it) },
+                            )
                             if (buzzEnabled) {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
@@ -939,53 +921,23 @@ fun SystemSettingsScreen(
                                     }
                                 }
                             }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "Auto-send on code regeneration",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Switch(
-                                    checked = autoSendReroll,
-                                    onCheckedChange = { savePortalPatch(nextAutoSendReroll = it) },
-                                )
-                            }
+                            SwitchRow(
+                                title = "Auto-send on code regeneration",
+                                checked = autoSendReroll,
+                                onCheckedChange = { savePortalPatch(nextAutoSendReroll = it) },
+                            )
                             if (effectiveCaps.supportsHiddenDirectory) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = "Auto-send on directory visibility change",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Switch(
-                                        checked = autoSendVisibility,
-                                        onCheckedChange = { savePortalPatch(nextAutoSendVisibility = it) },
-                                    )
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "Allow resident social sign-in",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Switch(
-                                    checked = allowSocialLogin,
-                                    onCheckedChange = { savePortalPatch(nextAllowSocialLogin = it) },
+                                SwitchRow(
+                                    title = "Auto-send on directory visibility change",
+                                    checked = autoSendVisibility,
+                                    onCheckedChange = { savePortalPatch(nextAutoSendVisibility = it) },
                                 )
                             }
+                            SwitchRow(
+                                title = "Allow resident social sign-in",
+                                checked = allowSocialLogin,
+                                onCheckedChange = { savePortalPatch(nextAllowSocialLogin = it) },
+                            )
                         }
                     }
                 }
@@ -1318,40 +1270,12 @@ private fun SystemSectionHeader(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(
-                    role = Role.Button,
-                    onClickLabel = if (expanded) "Collapse $title" else "Expand $title",
-                    onClick = onToggle,
-                )
-                .semantics(mergeDescendants = true) {
-                    stateDescription = if (expanded) "Expanded" else "Collapsed"
-                }
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                if (!helpText.isNullOrBlank()) {
-                    HelpIconButton(title = title, text = helpText)
-                }
-            }
-            Icon(
-                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        AccordionSectionHeader(
+            title = title,
+            expanded = expanded,
+            onToggle = onToggle,
+            helpText = helpText,
+        )
     }
 }
 

@@ -72,6 +72,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.doorking.gate.BuildConfig
 import com.doorking.gate.SocialLinkEvent
@@ -1053,6 +1054,9 @@ fun AccountSettingsScreen(
                                     }
                                     Switch(
                                         checked = visible,
+                                        modifier = Modifier.semantics {
+                                            contentDescription = "Show $relayLabel in quick controls"
+                                        },
                                         onCheckedChange = { wantVisible ->
                                             val currentHidden = profile?.hiddenRelays.orEmpty().toMutableMap()
                                             val gateHidden = currentHidden[group.phone].orEmpty().toMutableSet()

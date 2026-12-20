@@ -87,7 +87,11 @@ internal data class PendingSsoState(
  */
 
 @Composable
-fun DoorkingNavRoot(container: AppContainer) {
+fun DoorkingNavRoot(
+    container: AppContainer,
+    modifier: Modifier = Modifier,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+) {
     val factory = remember(container) { SessionBootstrapViewModel.factory(container) }
     val vm: SessionBootstrapViewModel = viewModel(factory = factory)
     val bootstrap by vm.bootstrap.collectAsStateWithLifecycle()
@@ -97,14 +101,13 @@ fun DoorkingNavRoot(container: AppContainer) {
     val storedAuth by container.sessionStorage.state.collectAsStateWithLifecycle()
     val pendingStepUp by container.stepUpCoordinator.pending.collectAsStateWithLifecycle()
     val backStack = remember { mutableStateListOf<AppRoute>(AppRoute.Splash) }
-    val rootSnackbar = remember { SnackbarHostState() }
     val currentSession = (bootstrap as? BootstrapState.Ready)?.session
 
     ReportDrawnWhen { bootstrap !is BootstrapState.Loading }
 
     LaunchedEffect(configureNotice) {
         val msg = configureNotice ?: return@LaunchedEffect
-        rootSnackbar.showSnackbar(msg)
+        snackbarHostState.showSnackbar(msg)
         vm.clearConfigureNotice()
     }
 
@@ -183,7 +186,7 @@ fun DoorkingNavRoot(container: AppContainer) {
         )
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize()) {
         if (bootstrap is BootstrapState.OfflineError) {
             val msg = (bootstrap as BootstrapState.OfflineError).message
             Scaffold { padding ->
@@ -289,6 +292,7 @@ fun DoorkingNavRoot(container: AppContainer) {
                                 },
                                 onGateOpened = vm::onGateSelected,
                                 onSignOut = vm::signOut,
+                                snackbarHostState = snackbarHostState,
                             )
                         }
 
@@ -302,6 +306,7 @@ fun DoorkingNavRoot(container: AppContainer) {
                                     if (backStack.size > 1) backStack.removeLastOrNull()
                                 },
                                 onSignOut = vm::signOut,
+                                snackbarHostState = snackbarHostState,
                             )
                         }
 
@@ -318,6 +323,7 @@ fun DoorkingNavRoot(container: AppContainer) {
                                     null
                                 },
                                 onSignOut = vm::signOut,
+                                snackbarHostState = snackbarHostState,
                             )
                         }
 
@@ -337,17 +343,27 @@ fun DoorkingNavRoot(container: AppContainer) {
                                 onGateConnTypeChanged = { connType, capabilities ->
                                     vm.updateActiveGateConnType(key.gatePhone, connType, capabilities)
                                 },
+                                snackbarHostState = snackbarHostState,
                             )
                         }
                     }
                 },
             )
         }
-        SnackbarHost(
-            hostState = rootSnackbar,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding(),
-        )
+        val activeRoute = backStack.lastOrNull()
+        val shellOwnsSnackbar = bootstrap is BootstrapState.Ready && (
+            activeRoute is AppRoute.ResidentPortal ||
+                activeRoute is AppRoute.StaffGate ||
+                activeRoute is AppRoute.AccountSettings ||
+                activeRoute is AppRoute.GatePicker
+            )
+        if (!shellOwnsSnackbar) {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding(),
+            )
+        }
     }
 }

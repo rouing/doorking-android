@@ -15,12 +15,12 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -274,41 +274,35 @@ fun LiveCameraDialog(
                 ) {
                     channels.forEach { ch ->
                         val sel = ch.channel == selectedChannel
-                        Surface(
+                        FilterChip(
+                            selected = sel,
                             onClick = {
                                 if (!sel) {
                                     streamState.update { it.copy(frame = null) }
                                     selectedChannel = ch.channel
                                 }
                             },
-                            shape = CircleShape,
-                            color = if (sel) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-                            contentColor = if (sel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                        ) {
-                            Text(
-                                text = ch.name.ifBlank { "Ch ${ch.channel}" },
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            )
-                        }
+                            label = {
+                                Text(
+                                    text = ch.name.ifBlank { "Ch ${ch.channel}" },
+                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                )
+                            },
+                        )
                     }
-                    Surface(
+                    FilterChip(
+                        selected = highQuality,
                         onClick = {
                             streamState.update { it.copy(frame = null) }
                             highQuality = !highQuality
                         },
-                        shape = CircleShape,
-                        color = if (highQuality) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-                        contentColor = if (highQuality) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                    ) {
-                        Text(
-                            text = if (highQuality) "HD" else "SD",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        )
-                    }
+                        label = {
+                            Text(
+                                text = if (highQuality) "HD" else "SD",
+                                fontWeight = FontWeight.Bold,
+                            )
+                        },
+                    )
                 }
             }
         }
