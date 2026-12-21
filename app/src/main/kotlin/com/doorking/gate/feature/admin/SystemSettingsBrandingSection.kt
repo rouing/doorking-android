@@ -36,7 +36,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -54,6 +53,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -65,6 +65,7 @@ import com.doorking.gate.core.network.LogoUploadRequest
 import com.doorking.gate.core.ui.components.BrandSurface
 import com.doorking.gate.core.ui.components.GateBrandTitle
 import com.doorking.gate.core.ui.components.GateBrandingState
+import com.doorking.gate.core.ui.components.NO_BORDER
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.resolveDirectSignInContext
@@ -444,16 +445,25 @@ internal fun GateBrandingSectionContent(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            SingleChoiceSegmentedButtonRow {
+            SingleChoiceSegmentedButtonRow(space = 2.dp) {
+                val segmentedColors = SegmentedButtonDefaults.colors(
+                    inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    activeBorderColor = Color.Transparent,
+                    inactiveBorderColor = Color.Transparent,
+                )
                 SegmentedButton(
                     selected = previewSurface == BrandSurface.COMPACT,
                     onClick = { previewSurface = BrandSurface.COMPACT },
                     shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                    border = NO_BORDER,
+                    colors = segmentedColors,
                 ) { Text("Header") }
                 SegmentedButton(
                     selected = previewSurface == BrandSurface.HERO,
                     onClick = { previewSurface = BrandSurface.HERO },
                     shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                    border = NO_BORDER,
+                    colors = segmentedColors,
                 ) { Text("Sign-In") }
             }
         }
@@ -816,12 +826,12 @@ private fun BrandingAssetSlotCard(
                 }
 
                 if (hasPrimary) {
-                    OutlinedButton(
+                    FilledTonalButton(
                         enabled = !busy,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
                         ),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
                         onClick = { onRequestRemove(primarySlot) },
                     ) {
                         if (removingSlot == primarySlot) {
@@ -878,12 +888,12 @@ private fun BrandingAssetSlotCard(
                     }
 
                     if (hasDark) {
-                        OutlinedButton(
+                        FilledTonalButton(
                             enabled = !busy,
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = MaterialTheme.colorScheme.error,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
                             ),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
                             onClick = { onRequestRemove(darkSlot) },
                         ) {
                             if (removingSlot == darkSlot) {

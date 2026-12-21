@@ -3,6 +3,7 @@ package com.doorking.gate.feature.admin
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -33,7 +35,6 @@ import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import com.doorking.gate.core.ui.components.AccordionSectionHeader
 import com.doorking.gate.core.ui.components.CollapsibleSectionCard
 import com.doorking.gate.feature.admin.bridge.GateBridgesSectionContent
 import androidx.compose.runtime.getValue
@@ -697,84 +698,74 @@ fun SystemSettingsScreen(
                     }
                 }
 
-                // 2. Gate Users & Share (lazy user rows in parent LazyColumn)
-                item(key = "users-header", contentType = "section_header") {
-                    SystemSectionHeader(
+                // 2. Gate Users & Share
+                item(key = "users", contentType = "section_users") {
+                    CollapsibleSection(
                         title = "Gate Users (${users.size})",
                         expanded = openUsers,
                         onToggle = { openUsers = !openUsers },
-                    )
-                }
-                if (openUsers) {
-                    items(
-                        items = users,
-                        key = { "gate-user-${it.username}" },
-                        contentType = { "gate_user_row" },
-                    ) { u ->
-                        val lastSignIn = remember(u.lastSignIn) {
-                            formatLocalDate(u.lastSignIn).ifBlank { "Never" }
-                        }
-                        val mfaCount = u.passkeyCount + u.biometricKeyCount
-                        BubbleCard(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.padding(start = 8.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(u.username, style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        text = "Last sign-in: $lastSignIn",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    if (u.email.isNotBlank()) {
+                    ) {
+                        users.forEach { u ->
+                            val lastSignIn = remember(u.lastSignIn) {
+                                formatLocalDate(u.lastSignIn).ifBlank { "Never" }
+                            }
+                            val mfaCount = u.passkeyCount + u.biometricKeyCount
+                            BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(u.username, style = MaterialTheme.typography.titleSmall)
                                         Text(
-                                            text = u.email,
+                                            text = "Last sign-in: $lastSignIn",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
-                                    }
-                                    if (u.phone.isNotBlank()) {
-                                        Text(
-                                            text = u.phone,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        StatusPill(gateRoleLabel(u.role), tone = gateRoleTone(u.role))
-                                        if (u.invited) StatusPill("Invited", tone = PillTone.Warning)
-                                        when (effectiveUserSsoMode(u.role, u.ssoMode)) {
-                                            "required" -> StatusPill("SSO Required", tone = PillTone.Warning)
-                                            "optional" -> StatusPill("SSO Optional", tone = PillTone.Primary)
-                                            else -> if (u.ssoProviders.isNotEmpty()) StatusPill("SSO", tone = PillTone.Primary)
+                                        if (u.email.isNotBlank()) {
+                                            Text(
+                                                text = u.email,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
                                         }
-                                        if (mfaCount > 0) StatusPill("$mfaCount MFA", tone = PillTone.Success)
-                                        u.portalUnits.forEach { code ->
-                                            StatusPill("Unit $code", tone = PillTone.Neutral)
+                                        if (u.phone.isNotBlank()) {
+                                            Text(
+                                                text = u.phone,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            StatusPill(gateRoleLabel(u.role), tone = gateRoleTone(u.role))
+                                            if (u.invited) StatusPill("Invited", tone = PillTone.Warning)
+                                            when (effectiveUserSsoMode(u.role, u.ssoMode)) {
+                                                "required" -> StatusPill("SSO Required", tone = PillTone.Warning)
+                                                "optional" -> StatusPill("SSO Optional", tone = PillTone.Primary)
+                                                else -> if (u.ssoProviders.isNotEmpty()) StatusPill("SSO", tone = PillTone.Primary)
+                                            }
+                                            if (mfaCount > 0) StatusPill("$mfaCount MFA", tone = PillTone.Success)
+                                            u.portalUnits.forEach { code ->
+                                                StatusPill("Unit $code", tone = PillTone.Neutral)
+                                            }
                                         }
                                     }
-                                }
-                                if (!u.username.equals(meUsername, ignoreCase = true)) {
-                                    IconButton(onClick = { editUserUsername = u.username }) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Edit,
-                                            contentDescription = "Edit ${u.username}",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
+                                    if (!u.username.equals(meUsername, ignoreCase = true)) {
+                                        IconButton(onClick = { editUserUsername = u.username }) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Edit,
+                                                contentDescription = "Edit ${u.username}",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                    item(key = "users-share-form", contentType = "share_form") {
                         GateUserShareForm(
                             gatePhone = gatePhone,
                             api = api,
@@ -782,7 +773,6 @@ fun SystemSettingsScreen(
                             onMessage = onMessage,
                             onUsersUpdated = { updated -> users = updated },
                             onShared = { refreshUsers() },
-                            modifier = Modifier.padding(start = 8.dp),
                         )
                     }
                 }
@@ -1053,23 +1043,17 @@ fun SystemSettingsScreen(
                     }
                 }
 
-                // 4. API Keys (lazy key rows + create form)
-                item(key = "keys-header", contentType = "section_header") {
-                    SystemSectionHeader(
+                // 4. API Keys
+                item(key = "keys", contentType = "section_keys") {
+                    CollapsibleSection(
                         title = "API Keys (${apiKeys.size})",
                         expanded = openKeys,
                         onToggle = { openKeys = !openKeys },
                         helpText = "Scoped tokens for scripts, home automation, or MCP clients to access this gate without signing in. Each key is restricted to this gate and its assigned role/scopes.",
-                    )
-                }
-                if (openKeys) {
-                    val activeCreatedKey = createdKey
-                    if (activeCreatedKey != null) {
-                        item(key = "keys-created", contentType = "created_key") {
-                            BubbleCard(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.padding(start = 8.dp),
-                            ) {
+                    ) {
+                        val activeCreatedKey = createdKey
+                        if (activeCreatedKey != null) {
+                            BubbleCard(containerColor = MaterialTheme.colorScheme.primaryContainer) {
                                 Text("Key \"${activeCreatedKey.first}\" created — copy now:", style = MaterialTheme.typography.titleSmall)
                                 Text(activeCreatedKey.second, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1085,104 +1069,90 @@ fun SystemSettingsScreen(
                                 }
                             }
                         }
-                    }
-                    items(
-                        items = apiKeys,
-                        key = { "apikey-${it.id}" },
-                        contentType = { "api_key_row" },
-                    ) { k ->
-                        val usedLabel = remember(k.lastUsedAt) {
-                            formatLocalDate(k.lastUsedAt).takeIf { it.isNotBlank() }?.let { "Used $it" } ?: "Unused"
-                        }
-                        BubbleCard(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.padding(start = 8.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(k.name, style = MaterialTheme.typography.titleSmall)
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        StatusPill(k.role.replaceFirstChar(Char::uppercase), tone = if (k.role == "admin") PillTone.Primary else PillTone.Neutral)
-                                        val keyScopes = k.scopes
-                                        if (!keyScopes.isNullOrEmpty()) {
-                                            StatusPill("Scoped (${keyScopes.size})", tone = PillTone.Primary)
+                        apiKeys.forEach { k ->
+                            val usedLabel = remember(k.lastUsedAt) {
+                                formatLocalDate(k.lastUsedAt).takeIf { it.isNotBlank() }?.let { "Used $it" } ?: "Unused"
+                            }
+                            BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(k.name, style = MaterialTheme.typography.titleSmall)
+                                        Row(
+                                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            StatusPill(k.role.replaceFirstChar(Char::uppercase), tone = if (k.role == "admin") PillTone.Primary else PillTone.Neutral)
+                                            val keyScopes = k.scopes
+                                            if (!keyScopes.isNullOrEmpty()) {
+                                                StatusPill("Scoped (${keyScopes.size})", tone = PillTone.Primary)
+                                            }
+                                            StatusPill(usedLabel, tone = PillTone.Neutral)
                                         }
-                                        StatusPill(usedLabel, tone = PillTone.Neutral)
+                                    }
+                                    IconButton(onClick = { revokeKeyTarget = k }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Delete,
+                                            contentDescription = "Revoke API key ${k.name}",
+                                            tint = MaterialTheme.colorScheme.error,
+                                        )
                                     }
                                 }
-                                OutlinedButton(
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                    onClick = { revokeKeyTarget = k },
-                                ) { Text("Revoke") }
                             }
                         }
-                    }
-                    item(key = "keys-create-form", contentType = "api_key_form") {
                         ApiKeyCreateForm(
                             gatePhone = gatePhone,
                             api = api,
                             onCreatedKeyChange = { createdKey = it },
                             onError = { error = it },
                             onCreated = { refreshApiKeys() },
-                            modifier = Modifier.padding(start = 8.dp),
                         )
                     }
                 }
 
-                // 6. Webhooks (lazy webhook rows + add form)
-                item(key = "webhooks-header", contentType = "section_header") {
-                    SystemSectionHeader(
+                // 6. Webhooks
+                item(key = "webhooks", contentType = "section_webhooks") {
+                    CollapsibleSection(
                         title = "Webhooks (${webhooks.size})",
                         expanded = openWebhooks,
                         onToggle = { openWebhooks = !openWebhooks },
-                    )
-                }
-                if (openWebhooks) {
-                    items(
-                        items = webhooks,
-                        key = { "webhook-${it.id}" },
-                        contentType = { "webhook_row" },
-                    ) { w ->
-                        BubbleCard(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.padding(start = 8.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(w.name, style = MaterialTheme.typography.titleSmall)
-                                    Text(w.url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    TextButton(onClick = {
-                                        scope.launch {
-                                            runCatchingNonFatal { api.testWebhook(gatePhone, w.id) }
-                                                .onSuccess { onMessage("Test webhook sent.") }
-                                                .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
+                    ) {
+                        webhooks.forEach { w ->
+                            BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(w.name, style = MaterialTheme.typography.titleSmall)
+                                        Text(w.url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        TextButton(onClick = {
+                                            scope.launch {
+                                                runCatchingNonFatal { api.testWebhook(gatePhone, w.id) }
+                                                    .onSuccess { onMessage("Test webhook sent.") }
+                                                    .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
+                                            }
+                                        }) { Text("Test") }
+                                        IconButton(onClick = { deleteWebhookTarget = w }) {
+                                            Icon(Icons.Rounded.Delete, contentDescription = "Delete webhook ${w.name}", tint = MaterialTheme.colorScheme.error)
                                         }
-                                    }) { Text("Test") }
-                                    IconButton(onClick = { deleteWebhookTarget = w }) {
-                                        Icon(Icons.Rounded.Delete, contentDescription = "Delete webhook ${w.name}", tint = MaterialTheme.colorScheme.error)
                                     }
                                 }
                             }
                         }
-                    }
-                    item(key = "webhooks-add-form", contentType = "webhook_form") {
                         WebhookAddForm(
                             gatePhone = gatePhone,
                             api = api,
                             onError = { error = it },
                             onMessage = onMessage,
                             onAdded = { refreshWebhooks() },
-                            modifier = Modifier.padding(start = 8.dp),
                         )
                     }
                 }
@@ -1251,27 +1221,6 @@ fun SystemSettingsScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SystemSectionHeader(
-    title: String,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    helpText: String? = null,
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        AccordionSectionHeader(
-            title = title,
-            expanded = expanded,
-            onToggle = onToggle,
-            helpText = helpText,
-        )
     }
 }
 

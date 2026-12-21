@@ -31,6 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.doorking.gate.DoorkingApp
@@ -217,9 +219,6 @@ fun GateBridgesSectionContent(
                     if (gateConnType == GateConnTypes.SERIAL_BRIDGE) scope.launch { useForGate(bridge) } else useTarget = bridge
                 },
                 onRename = { renameTarget = bridge },
-                onRevoke = { revokeTarget = bridge },
-                onForget = { forgetTarget = bridge },
-                onAdmin = { adminTarget = AdminSheetTarget(bridge) },
             )
         }
         FlowRow(
@@ -456,12 +455,20 @@ private fun BridgeRow(
     onIdentify: () -> Unit,
     onUse: () -> Unit,
     onRename: () -> Unit,
-    onRevoke: () -> Unit,
-    onForget: () -> Unit,
-    onAdmin: () -> Unit,
 ) {
     val semantic = LocalDoorkingColors.current
     val revoked = bridge.state == "revoked"
+    val noSerialDetected = bridge.online && bridge.serialReady == false
+    val statusDotColor = when {
+        !bridge.online -> MaterialTheme.colorScheme.outline
+        noSerialDetected -> semantic.warning
+        else -> semantic.success
+    }
+    val statusDotDescription = when {
+        !bridge.online -> "Offline"
+        noSerialDetected -> "Online, no serial detected"
+        else -> "Online"
+    }
     BubbleCard(onClick = onClickRow) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -470,7 +477,8 @@ private fun BridgeRow(
             Box(
                 Modifier
                     .size(10.dp)
-                    .background(if (bridge.online) semantic.success else MaterialTheme.colorScheme.outline, CircleShape),
+                    .background(statusDotColor, CircleShape)
+                    .semantics { contentDescription = statusDotDescription },
             )
             Text(
                 bridge.name.ifBlank { bridge.id },
@@ -478,10 +486,6 @@ private fun BridgeRow(
                 modifier = Modifier.weight(1f),
             )
             if (bridge.active) StatusPill("Active", tone = PillTone.Primary)
-            StatusPill(
-                if (bridge.online) "Online" else "Offline",
-                tone = if (bridge.online) PillTone.Success else PillTone.Neutral,
-            )
         }
         Text(
             "${formatBoardVariant(bridge.boardVariant)} · ${formatKeySource(bridge.keySource)}",
@@ -532,9 +536,6 @@ private fun BridgeRow(
                 TextButton(onClick = onIdentify) { Text("Identify") }
             }
             TextButton(onClick = onRename) { Text("Rename") }
-            if (!revoked) TextButton(onClick = onAdmin) { Text("Admin") }
-            if (!revoked) TextButton(onClick = onRevoke) { Text("Revoke") }
-            TextButton(onClick = onForget) { Text("Forget") }
         }
     }
 }
