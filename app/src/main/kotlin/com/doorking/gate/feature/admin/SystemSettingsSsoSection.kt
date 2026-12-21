@@ -66,6 +66,7 @@ import com.doorking.gate.core.network.GateSsoRoleMapDto
 import com.doorking.gate.core.network.GateSsoTestReply
 import com.doorking.gate.core.network.GateSsoWriteRequest
 import com.doorking.gate.core.network.GateUserDto
+import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.NO_BORDER
@@ -417,7 +418,7 @@ internal fun GateSsoSectionContent(
                             runCatchingNonFatal {
                                 val res = api.deleteGateSsoProvider(gatePhone, pendingDelete.id)
                                 if (!res.isSuccessful) {
-                                    error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Delete failed"))
+                                    error(res.parseApiError("Delete failed"))
                                 }
                             }
                                 .onSuccess {
@@ -630,7 +631,7 @@ internal fun GateSsoSectionContent(
                                             } else {
                                                 GateSsoTestReply(
                                                     ok = false,
-                                                    error = parseSystemApiError(rawErr, res.code(), "Discovery test failed"),
+                                                    error = ApiClientFactory.parseApiError(rawErr, res.code(), "Discovery test failed"),
                                                 )
                                             }
                                         }
@@ -748,7 +749,7 @@ private fun ApplyAllGateSsoDialog(
                                 body = GateSsoApplyAllRequest(ssoMode = selectedMode),
                             )
                             if (!res.isSuccessful) {
-                                error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Apply failed"))
+                                error(res.parseApiError("Apply failed"))
                             }
                             res.body() ?: error("Empty response from server")
                         }
@@ -1172,7 +1173,7 @@ private fun GateSsoProviderDialog(
                                 api.updateGateSsoProvider(gatePhone, existing.id, payload)
                             }
                             if (!res.isSuccessful) {
-                                error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Save failed"))
+                                error(res.parseApiError("Save failed"))
                             }
                             res.body()?.provider ?: error("Empty provider response from server")
                         }

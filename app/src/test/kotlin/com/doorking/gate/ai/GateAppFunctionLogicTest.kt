@@ -187,4 +187,79 @@ class GateAppFunctionLogicTest {
         assertEquals("", result.gateName)
         assertEquals("", result.relayName)
     }
+
+    @Test
+    fun series4eGateThrowsResidentFamilyReasonWithoutBuzzing() = runBlocking {
+        var buzzCalled = false
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/session" -> MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":true,"user":"alice","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Cedar Entry","role":"resident","systemFamily":"series4e"}}""")
+                "/api/portal/gates/2145550100/me" -> MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"gate":{"phoneNumber":"2145550100","siteName":"Cedar Entry","systemFamily":"series4e","capabilities":{"liveRelays":false,"liveRelaysReason":"family","systemFamily":"series4e"}},"unit":{"directoryCode":"101","name":"Alice"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelayLabels":[{"relay":0,"name":"Entry"}]},"reroll":{"remainingToday":1}}""")
+                "/api/portal/gates/2145550100/status" -> MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"available":true,"cooldownSeconds":0,"liveRelaysSupported":false}""")
+                "/api/portal/gates/2145550100/buzz" -> {
+                    buzzCalled = true
+                    MockResponse().setResponseCode(409)
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"9".repeat(64)}")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+
+        val err = try {
+            GateAppFunctionLogic.loadReadyTiles(storage, api)
+            throw AssertionError("Expected ElementNotFound for series4e gate")
+        } catch (ex: GateAppFunctionException.ElementNotFound) {
+            ex
+        }
+        assertEquals("Live relay control is not supported on Series 4E gates.", err.message)
+        assertFalse(err.message!!.contains("System Settings", ignoreCase = true))
+        assertFalse(err.message!!.contains("revision", ignoreCase = true))
+        assertFalse(buzzCalled)
+    }
+
+    @Test
+    fun boardRevisionBlockedGateThrowsGenericResidentReasonWithoutLeakingRevision() = runBlocking {
+        var buzzCalled = false
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/session" -> MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":true,"user":"alice","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge Condos","role":"resident","systemFamily":"series30","boardRevision":"C"}}""")
+                "/api/portal/gates/2145550100/me" -> MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge Condos","systemFamily":"series30","capabilities":{"liveRelays":false,"liveRelaysReason":"boardRevision","systemFamily":"series30"}},"unit":{"directoryCode":"101","name":"Alice"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelayLabels":[{"relay":0,"name":"Entry"}]},"reroll":{"remainingToday":1}}""")
+                "/api/portal/gates/2145550100/status" -> MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"available":true,"cooldownSeconds":0,"liveRelaysSupported":false}""")
+                "/api/portal/gates/2145550100/buzz" -> {
+                    buzzCalled = true
+                    MockResponse().setResponseCode(409)
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"9".repeat(64)}")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+
+        val err = try {
+            GateAppFunctionLogic.loadReadyTiles(storage, api)
+            throw AssertionError("Expected ElementNotFound for boardRevision-blocked gate")
+        } catch (ex: GateAppFunctionException.ElementNotFound) {
+            ex
+        }
+        assertEquals("Live relay control is not available on this gate.", err.message)
+        assertFalse(err.message!!.contains("System Settings", ignoreCase = true))
+        assertFalse(err.message!!.contains("revision", ignoreCase = true))
+        assertFalse(err.message!!.contains(" C"))
+        assertFalse(buzzCalled)
+    }
 }

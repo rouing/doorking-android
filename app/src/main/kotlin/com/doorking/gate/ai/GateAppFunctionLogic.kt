@@ -248,7 +248,9 @@ object GateAppFunctionLogic {
         }
         validateRelayIndexForFamily(tile.relay, tile.systemFamily)
         if (tile.liveRelaysUnavailable) {
-            throw GateAppFunctionException.InvalidArgument(GateConnTypes.BUZZ_UNAVAILABLE_MESSAGE)
+            throw GateAppFunctionException.InvalidArgument(
+                GateConnTypes.residentBuzzUnavailableMessage(tile.capabilities),
+            )
         }
         if (!tile.canBuzz) {
             throw GateAppFunctionException.InvalidArgument(

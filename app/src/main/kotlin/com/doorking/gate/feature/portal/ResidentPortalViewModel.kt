@@ -7,7 +7,6 @@ import androidx.lifecycle.viewModelScope
 import com.doorking.gate.AppContainer
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
-import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BuzzRequest
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.CreateResidentRequestBody
@@ -23,6 +22,7 @@ import com.doorking.gate.core.network.ResidentRequestDto
 import com.doorking.gate.core.network.ServerNotConfiguredException
 import com.doorking.gate.core.network.SseHttpException
 import com.doorking.gate.core.network.TransactionRowDto
+import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.push.FirebaseHelper
 import com.doorking.gate.core.push.PerfTraceHandle
 import com.doorking.gate.core.ui.formatLocalDateTime
@@ -208,7 +208,10 @@ class ResidentPortalViewModel(
     fun buzz(relay: Int, relayName: String) {
         if (_uiState.value.buzzingRelay != null) return
         if (!GateConnTypes.liveRelaysAvailable(_uiState.value.me?.gate?.connType, _uiState.value.me?.gate?.capabilities, _status.value)) {
-            _uiState.value = _uiState.value.copy(error = GateConnTypes.BUZZ_UNAVAILABLE_MESSAGE, bannerMessage = null)
+            _uiState.value = _uiState.value.copy(
+                error = GateConnTypes.residentBuzzUnavailableMessage(_uiState.value.me?.gate?.capabilities),
+                bannerMessage = null,
+            )
             return
         }
         val unitCode = _uiState.value.selectedUnitCode
@@ -223,16 +226,13 @@ class ResidentPortalViewModel(
                     val res = api.portalBuzz(gatePhone, BuzzRequest(relay = relay, code = unitCode))
                     if (!res.isSuccessful) {
                         val raw = res.errorBody()?.string()
-                        val parsed = raw?.takeIf { it.isNotBlank() }?.let {
-                            runCatching { ApiClientFactory.json.decodeFromString<ApiErrorResponse>(it) }.getOrNull()
-                        }
+                        val parsed = ApiClientFactory.parseApiErrorResponse(raw)
                         outcome = when {
                             res.code() == 403 && parsed?.stepUp == true -> "step_up"
                             res.code() == 409 || res.code() == 429 || res.code() == 503 -> "busy"
                             else -> "error"
                         }
-                        val msg = parsed?.error?.takeIf { it.isNotBlank() } ?: "Could not open gate (HTTP ${res.code()})"
-                        error(msg)
+                        error(ApiClientFactory.formatApiError(parsed, res.code(), "Could not open gate"))
                     }
                     res.body()
                 }
@@ -272,7 +272,7 @@ class ResidentPortalViewModel(
             _uiState.value = _uiState.value.copy(rerollBusy = true, error = null, bannerMessage = null)
             runCatchingNonFatal {
                 val res = api.portalRerollCode(gatePhone, PortalCodeRequest(code = unitCode))
-                if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not change code"))
+                if (!res.isSuccessful) error(res.parseApiError("Could not change code"))
                 res.body() ?: error("Empty response from server")
             }
                 .onSuccess { reply ->
@@ -314,7 +314,7 @@ class ResidentPortalViewModel(
                     PortalVisibilityRequest(hidden = hidden, code = unitCode),
                 )
                 if (!res.isSuccessful) {
-                    error(parseError(res.errorBody()?.string(), res.code(), "Could not update directory visibility"))
+                    error(res.parseApiError("Could not update directory visibility"))
                 }
                 res.body() ?: PortalVisibilityReply(ok = true, hidden = hidden)
             }
@@ -364,7 +364,7 @@ class ResidentPortalViewModel(
                         code = unitCode,
                     ),
                 )
-                if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not report activity"))
+                if (!res.isSuccessful) error(res.parseApiError("Could not report activity"))
             }
                 .onSuccess {
                     val updated = _uiState.value.activity.map { item ->
@@ -399,7 +399,7 @@ class ResidentPortalViewModel(
                     gatePhone,
                     CreateResidentRequestBody(kind = kind, payload = payload, note = note.trim(), code = unitCode),
                 )
-                if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not submit request"))
+                if (!res.isSuccessful) error(res.parseApiError("Could not submit request"))
             }
                 .onSuccess {
                     _uiState.value = _uiState.value.copy(requestBusy = false, bannerMessage = "Request sent to management.")
@@ -421,7 +421,7 @@ class ResidentPortalViewModel(
             runCatchingNonFatal {
                 val code = _uiState.value.selectedUnitCode
                 val res = api.downloadPortalInstructionsPdf(gatePhone, PortalCodeRequest(code = code))
-                if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not download PDF"))
+                if (!res.isSuccessful) error(res.parseApiError("Could not download PDF"))
                 val bytes = withContext(Dispatchers.IO) { res.body()?.bytes() } ?: error("Empty PDF response")
                 val filename = "ResidentInstructions-${code ?: gatePhone}.pdf"
                 filename to bytes
@@ -610,14 +610,6 @@ class ResidentPortalViewModel(
                 }
             }
         }
-    }
-
-    private fun parseError(raw: String?, code: Int, fallback: String): String {
-        if (!raw.isNullOrBlank()) {
-            val parsed = runCatching { ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw) }.getOrNull()
-            if (parsed != null && parsed.error.isNotBlank()) return parsed.error
-        }
-        return "$fallback (HTTP $code)"
     }
 
     companion object {

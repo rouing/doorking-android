@@ -197,7 +197,7 @@ fun StaffGateShell(
     onOpenResidentPortal: (() -> Unit)?,
     onSignOut: () -> Unit,
     onGateBrandingChanged: (GateBrandingState) -> Unit = {},
-    onGateConnTypeChanged: (connType: String, capabilities: GateCapabilities) -> Unit = { _, _ -> },
+    onGateConnTypeChanged: (connType: String, capabilities: GateCapabilities, boardRevision: String?) -> Unit = { _, _, _ -> },
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val factory = remember(container, gatePhone) { StaffGateViewModel.factory(container, gatePhone) }
@@ -331,9 +331,20 @@ fun StaffGateShell(
     }
 
     val sessionGate = session?.gate?.takeIf { it.phoneNumber == gatePhone }
-    LaunchedEffect(vm, sessionGate?.connType, sessionGate?.capabilities, sessionGate?.openableRelays) {
+    LaunchedEffect(
+        vm,
+        sessionGate?.connType,
+        sessionGate?.capabilities,
+        sessionGate?.openableRelays,
+        sessionGate?.boardRevision,
+    ) {
         if (sessionGate != null) {
-            vm.setGateCapabilities(sessionGate.connType, sessionGate.capabilities, sessionGate.openableRelays)
+            vm.setGateCapabilities(
+                sessionGate.connType,
+                sessionGate.capabilities,
+                sessionGate.openableRelays,
+                sessionGate.boardRevision,
+            )
         }
     }
 
@@ -363,6 +374,7 @@ fun StaffGateShell(
         SendPreviewDialog(
             preview = state.sendPreview!!,
             onConfirmSend = {
+                vm.clearJobActionError()
                 vm.startSend()
                 showJobDialog = true
             },
@@ -376,8 +388,14 @@ fun StaffGateShell(
     if (showJobDialog) {
         StaffJobProgressHost(
             liveStateFlow = vm.liveState,
+            isAdmin = isAdmin,
             onRefresh = vm::refreshJob,
-            onDismiss = { showJobDialog = false },
+            onPullResidents = { vm.startPull("residents", fromJobDialog = true) },
+            onForceOverwriteSend = { conflictKey -> vm.sendForceOverwrite(conflictKey) },
+            onDismiss = {
+                vm.clearJobActionError()
+                showJobDialog = false
+            },
         )
     }
 
@@ -459,11 +477,13 @@ fun StaffGateShell(
                 },
                 onResetWorkingCopy = vm::resetWorkingCopy,
                 onPull = { what ->
+                    vm.clearJobActionError()
                     vm.startPull(what)
                     showJobDialog = true
                 },
                 onOpenLiveRelays = openLiveRelays,
                 onShowProgress = {
+                    vm.clearJobActionError()
                     showJobDialog = true
                     vm.refreshJob()
                 },
@@ -818,15 +838,25 @@ fun StaffGateShell(
                         onGateBrandingChanged = onGateBrandingChanged,
                         onMessage = ::showMessage,
                         onGateLoginCheckStarted = {
+                            vm.clearJobActionError()
                             vm.refreshJob()
                             showJobDialog = true
                         },
-                        onGateConnTypeChanged = { connType, capabilities ->
-                            vm.setGateCapabilities(connType, capabilities)
-                            onGateConnTypeChanged(connType, capabilities)
+                        onGateConnTypeChanged = { connType, capabilities, boardRevision ->
+                            vm.setGateCapabilities(
+                                connType = connType,
+                                capabilities = capabilities,
+                                boardRevision = boardRevision,
+                            )
+                            onGateConnTypeChanged(connType, capabilities, boardRevision)
                         },
                         transports = session?.transports,
                         openableRelays = sessionGate?.openableRelays ?: state.openableRelays,
+                        boardModels = session?.boardModels.orEmpty(),
+                        boardRevisions = session?.boardRevisions.orEmpty(),
+                        capabilities = state.capabilities,
+                        initialConnType = state.connType,
+                        initialBoardRevision = state.boardRevision,
                         onDeletedGate = onSwitchGate,
                         onReloadGate = { vm.loadAll(initial = false) },
                     )
@@ -935,9 +965,11 @@ fun StaffGateShell(
                 StaffTab.More -> {
                     StaffMoreTab(
                         session = session,
-                        liveRelaysAvailable = state.capabilities.liveRelays,
+                        liveRelaysAvailable = state.supportsLiveRelays,
                         isSeries1812 = state.isSeries1812,
                         connType = state.connType,
+                        capabilities = state.capabilities,
+                        boardRevision = state.boardRevision,
                         onNavigate = { target -> navigateTo(StaffTab.More, target) },
                         onOpenLiveRelays = openLiveRelays,
                         onSwitchGate = onSwitchGate,
@@ -961,6 +993,8 @@ private fun StaffMoreTab(
     liveRelaysAvailable: Boolean,
     isSeries1812: Boolean,
     connType: String,
+    capabilities: GateCapabilities,
+    boardRevision: String?,
     onNavigate: (MoreSubScreen) -> Unit,
     onOpenLiveRelays: () -> Unit,
     onSwitchGate: () -> Unit,
@@ -1015,7 +1049,7 @@ private fun StaffMoreTab(
                 if (liveRelaysAvailable) {
                     "Hold open, timed release & status"
                 } else {
-                    GateConnTypes.liveRelaysUnavailableMessage(connType)
+                    GateConnTypes.liveRelaysUnavailableMessage(connType, capabilities, boardRevision)
                 },
                 Icons.Rounded.LockOpen,
                 onOpenLiveRelays,
@@ -1154,14 +1188,24 @@ private fun StaffGateTabIcon(
 @Composable
 private fun StaffJobProgressHost(
     liveStateFlow: StateFlow<StaffLiveState>,
+    isAdmin: Boolean,
     onRefresh: () -> Unit,
+    onPullResidents: () -> Unit,
+    onForceOverwriteSend: (Long) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val live by liveStateFlow.collectAsStateWithLifecycle()
     val job = live.job ?: return
     JobProgressDialog(
         job = job,
+        conflictGeneration = live.jobConflictGeneration,
+        isAdmin = isAdmin,
+        actionBusy = live.jobActionBusy,
+        awaitingReplacement = live.jobAwaitingReplacement,
+        actionError = live.jobActionError,
         onRefresh = onRefresh,
+        onPullResidents = onPullResidents,
+        onForceOverwriteSend = onForceOverwriteSend,
         onDismiss = onDismiss,
     )
 }

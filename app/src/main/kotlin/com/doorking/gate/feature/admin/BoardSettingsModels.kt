@@ -15,6 +15,7 @@ data class SettingsDraftActions(
     val unsavedCount: Int,
     val save: () -> Unit,
     val discard: () -> Unit,
+    val saveEnabled: Boolean = true,
 )
 
 enum class BoardSection(
@@ -211,3 +212,57 @@ fun usHolidaysForYear(year: Int): List<Pair<String, String>> {
 
 fun relayDisplayName(relayLabels: Map<String, String>, relay: Int): String =
     relayLabels[relay.toString()]?.trim()?.takeIf { it.isNotEmpty() } ?: "Relay $relay"
+
+private val FOUR_DIGIT_CODE_REGEX = Regex("^\\d{4}$")
+
+/**
+ * Pure Decision 3B validation for Series-30 / 4E Relay 0–2 entry code ranges, matching
+ * `api/src/gate-settings.ts#checkEntryCodeRanges` and `web-ui/src/settings/relayRanges.ts`.
+ *
+ * - Parses all relays `[0, 1, 2]` as overlap peers even when hidden.
+ * - Emits errors only for relays present in both [visibleRelays] and [touchedRelays].
+ * - Rejects half-set ranges, non-4-digit values, `from > to`, and inclusive overlaps against any valid peer.
+ */
+fun validateRelayEntryCodeRanges(
+    effectiveValues: Map<String, String>,
+    touchedRelays: Set<Int>,
+    visibleRelays: Set<Int> = setOf(0, 1, 2),
+): Map<Int, String> {
+    data class ParsedRange(val relay: Int, val from: String, val to: String, val valid: Boolean)
+    val ranges = BOARD_RELAYS_BASE.map { relay ->
+        val from = effectiveValues["relay${relay}EntryCodeRangeFrom"].orEmpty().trim()
+        val to = effectiveValues["relay${relay}EntryCodeRangeTo"].orEmpty().trim()
+        val valid = FOUR_DIGIT_CODE_REGEX.matches(from) &&
+            FOUR_DIGIT_CODE_REGEX.matches(to) &&
+            from.toInt() <= to.toInt()
+        ParsedRange(relay = relay, from = from, to = to, valid = valid)
+    }
+
+    val errors = LinkedHashMap<Int, String>()
+    for (range in ranges) {
+        if (range.relay !in visibleRelays || range.relay !in touchedRelays) continue
+        if (range.from.isEmpty() && range.to.isEmpty()) continue
+
+        val name = "Relay ${range.relay} entry code range"
+        if (!FOUR_DIGIT_CODE_REGEX.matches(range.from) || !FOUR_DIGIT_CODE_REGEX.matches(range.to)) {
+            errors[range.relay] = "$name: set both from and to, or clear both"
+            continue
+        }
+        val fromNum = range.from.toInt()
+        val toNum = range.to.toInt()
+        if (fromNum > toNum) {
+            errors[range.relay] = "$name: from (${range.from}) is after to (${range.to})"
+            continue
+        }
+        val peer = ranges.firstOrNull { other ->
+            other.relay != range.relay &&
+                other.valid &&
+                fromNum <= other.to.toInt() &&
+                other.from.toInt() <= toNum
+        }
+        if (peer != null) {
+            errors[range.relay] = "$name ${range.from}-${range.to} overlaps relay ${peer.relay}'s range ${peer.from}-${peer.to}"
+        }
+    }
+    return errors
+}

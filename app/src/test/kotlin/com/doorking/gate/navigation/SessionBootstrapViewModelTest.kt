@@ -10,6 +10,8 @@ import com.doorking.gate.core.auth.serverOriginOf
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthEvent
 import com.doorking.gate.core.network.AuthEventBus
+import com.doorking.gate.core.network.GateCapabilities
+import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateInfoDto
 import com.doorking.gate.core.network.SessionResponse
 import com.doorking.gate.fakes.FakeSessionStorage
@@ -1812,6 +1814,176 @@ class SessionBootstrapViewModelTest {
 
             collector.cancel()
         } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun updateActiveGateConnTypeRefreshesOpenableRelaysAndPreservesEmptyAndTrackerLists() = runTest(testDispatcher) {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val baseUrl = server.url("/").toString().trimEnd('/')
+            val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"a".repeat(64)}")
+            val events = AuthEventBus()
+            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$baseUrl/")
+            val sessionReply = java.util.concurrent.atomic.AtomicReference(
+                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1834","boardRevision":"F","openableRelays":[1,2]}}""",
+            )
+            server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse =
+                    MockResponse().setResponseCode(200)
+                        .addHeader("Content-Type", "application/json")
+                        .setBody(sessionReply.get())
+            }
+
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
+            awaitBootstrap(vm) { it is BootstrapState.Ready && (it as BootstrapState.Ready).session?.gate != null }
+            assertEquals(
+                listOf(1, 2),
+                (vm.bootstrap.value as BootstrapState.Ready).session?.gate?.openableRelays,
+            )
+
+            // Restricted 1834 [1, 2] -> unrestricted [0, 1, 2].
+            sessionReply.set(
+                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1835","boardRevision":"F","openableRelays":[0,1,2]}}""",
+            )
+            val caps = GateCapabilities(serverInitiated = true, liveRelays = true)
+            vm.updateActiveGateConnType("2145550100", GateConnTypes.DKS_CELLULAR, caps, "F")
+            awaitBootstrap(vm) {
+                (it as? BootstrapState.Ready)?.session?.gate?.openableRelays == listOf(0, 1, 2)
+            }
+            assertEquals(
+                "1835",
+                (vm.bootstrap.value as BootstrapState.Ready).session?.gate?.boardModel,
+            )
+
+            // Unrestricted -> restricted [1, 2].
+            sessionReply.set(
+                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1834","boardRevision":"F","openableRelays":[1,2]}}""",
+            )
+            vm.updateActiveGateConnType("2145550100", GateConnTypes.DKS_CELLULAR, caps, "F")
+            awaitBootstrap(vm) {
+                (it as? BootstrapState.Ready)?.session?.gate?.openableRelays == listOf(1, 2)
+            }
+
+            // Server-provided emptyList() must be preserved verbatim (not coerced to null).
+            sessionReply.set(
+                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1834","boardRevision":"F","openableRelays":[]}}""",
+            )
+            vm.updateActiveGateConnType("2145550100", GateConnTypes.DKS_CELLULAR, caps, "F")
+            awaitBootstrap(vm) {
+                (it as? BootstrapState.Ready)?.session?.gate?.openableRelays == emptyList<Int>()
+            }
+            assertEquals(
+                emptyList<Int>(),
+                (vm.bootstrap.value as BootstrapState.Ready).session?.gate?.openableRelays,
+            )
+
+            // Tracker exclusions from server openableRelays preserved verbatim.
+            sessionReply.set(
+                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1835","boardRevision":"F","openableRelays":[0,1,3,4,5]}}""",
+            )
+            vm.updateActiveGateConnType("2145550100", GateConnTypes.DKS_CELLULAR, caps, "F")
+            awaitBootstrap(vm) {
+                (it as? BootstrapState.Ready)?.session?.gate?.openableRelays == listOf(0, 1, 3, 4, 5)
+            }
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun updateActiveGateConnTypeIgnoresStaleAsyncReplyAfterSwitchOrNewerUpdate() = runTest(testDispatcher) {
+        val server = MockWebServer()
+        server.start()
+        val staleStarted = java.util.concurrent.CountDownLatch(1)
+        val releaseStale = java.util.concurrent.CountDownLatch(1)
+        val getSessionCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        try {
+            val baseUrl = server.url("/").toString().trimEnd('/')
+            val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"b".repeat(64)}")
+            val events = AuthEventBus()
+            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$baseUrl/")
+            server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                    return when (val n = getSessionCalls.incrementAndGet()) {
+                        1 -> MockResponse().setResponseCode(200)
+                            .addHeader("Content-Type", "application/json")
+                            .setBody(
+                                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"A","role":"admin","connType":"dks_cellular","boardModel":"1834","openableRelays":[1,2]}}""",
+                            )
+                        2 -> {
+                            staleStarted.countDown()
+                            releaseStale.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                            MockResponse().setResponseCode(200)
+                                .addHeader("Content-Type", "application/json")
+                                .setBody(
+                                    """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"A","role":"admin","connType":"dks_cellular","boardModel":"1834","openableRelays":[0]}}""",
+                                )
+                        }
+                        3 -> MockResponse().setResponseCode(200)
+                            .addHeader("Content-Type", "application/json")
+                            .setBody(
+                                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"A","role":"admin","connType":"dks_cellular","boardModel":"1835","openableRelays":[0,1,2]}}""",
+                            )
+                        4 -> MockResponse().setResponseCode(200)
+                            .addHeader("Content-Type", "application/json")
+                            .setBody(
+                                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550199","siteName":"B","role":"admin","connType":"network_tcp","openableRelays":[1,2]}}""",
+                            )
+                        else -> MockResponse().setResponseCode(500)
+                            .addHeader("Content-Type", "application/json")
+                            .setBody("""{"error":"transient"}""")
+                    }
+                }
+            }
+
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
+            awaitBootstrap(vm) { it is BootstrapState.Ready && (it as BootstrapState.Ready).session?.gate != null }
+            val caps = GateCapabilities(serverInitiated = true, liveRelays = true)
+
+            // First update's refresh blocks; second update supersedes it.
+            vm.updateActiveGateConnType("2145550100", GateConnTypes.DKS_CELLULAR, caps, "F")
+            advanceUntilIdle()
+            assertTrue(staleStarted.await(5, java.util.concurrent.TimeUnit.SECONDS))
+
+            vm.updateActiveGateConnType("2145550100", GateConnTypes.DKS_CELLULAR, caps, "G")
+            awaitBootstrap(vm) {
+                (it as? BootstrapState.Ready)?.session?.gate?.openableRelays == listOf(0, 1, 2)
+            }
+            releaseStale.countDown()
+            advanceUntilIdle()
+            assertEquals(
+                listOf(0, 1, 2),
+                (vm.bootstrap.value as BootstrapState.Ready).session?.gate?.openableRelays,
+            )
+
+            // Switching to gate B cancels any pending refresh and preserves gate B.
+            vm.onGateSelected(
+                GateInfoDto(
+                    phoneNumber = "2145550199",
+                    siteName = "B",
+                    role = "admin",
+                    connType = GateConnTypes.NETWORK_TCP,
+                    openableRelays = listOf(1, 2),
+                ),
+            )
+            awaitBootstrap(vm) {
+                (it as? BootstrapState.Ready)?.session?.gate?.phoneNumber == "2145550199"
+            }
+
+            // Transient 500 keeps synchronous connType/capabilities/boardRevision update without crashing.
+            val tcpCaps = GateCapabilities(serverInitiated = true, liveRelays = false)
+            vm.updateActiveGateConnType("2145550199", GateConnTypes.IM_SERVER_MODEM, tcpCaps, "H")
+            advanceUntilIdle()
+            val updatedGate = (vm.bootstrap.value as BootstrapState.Ready).session?.gate
+            assertEquals("2145550199", updatedGate?.phoneNumber)
+            assertEquals(GateConnTypes.IM_SERVER_MODEM, updatedGate?.connType)
+            assertEquals("H", updatedGate?.boardRevision)
+            assertEquals(listOf(1, 2), updatedGate?.openableRelays)
+        } finally {
+            releaseStale.countDown()
             server.shutdown()
         }
     }

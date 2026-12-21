@@ -46,6 +46,7 @@ import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.CameraSettingsDto
 import com.doorking.gate.core.network.CameraTestChannelDto
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.NO_BORDER
@@ -204,7 +205,7 @@ internal fun CameraSettingsSection(
         scope.launch {
             runCatchingNonFatal {
                 val res = api.saveCameras(gatePhone, payload)
-                if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Save failed"))
+                if (!res.isSuccessful) error(res.parseApiError("Save failed"))
             }
                 .onSuccess {
                     saving = false
@@ -255,7 +256,7 @@ internal fun CameraSettingsSection(
                         scope.launch {
                             runCatchingNonFatal {
                                 val res = api.deleteCameras(gatePhone)
-                                if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Remove failed"))
+                                if (!res.isSuccessful) error(res.parseApiError("Remove failed"))
                             }
                                 .onSuccess {
                                     deleting = false
@@ -292,7 +293,7 @@ internal fun CameraSettingsSection(
                         scope.launch {
                             runCatchingNonFatal {
                                 val res = api.deleteAllSnapshots(gatePhone)
-                                if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Delete failed"))
+                                if (!res.isSuccessful) error(res.parseApiError("Delete failed"))
                                 res.body()
                             }
                                 .onSuccess { reply ->
@@ -601,7 +602,7 @@ internal fun CameraSettingsSection(
             scope.launch {
                 runCatchingNonFatal {
                     val res = cameraTestApi.testCameras(gatePhone)
-                    if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Test failed"))
+                    if (!res.isSuccessful) error(res.parseApiError("Test failed"))
                     res.body()?.channels.orEmpty()
                 }
                     .onSuccess { results ->

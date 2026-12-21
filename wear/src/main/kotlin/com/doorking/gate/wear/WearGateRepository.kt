@@ -4,9 +4,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.network.ApiClientFactory
-import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BuzzRequest
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.PortalStatusReply
@@ -70,6 +70,18 @@ fun filterWearRelaysForFamily(
 ): List<WearRelayItem> = relays
     .filter { it.relay in 0..maxRelayIndexFor(systemFamily) }
     .take(relayCountFor(systemFamily))
+
+// Filters Wear relay entries to family bounds and gate capabilities (drops relay 0 when unsupported and indices >= maxRelays).
+fun filterWearRelays(
+    relays: List<WearRelayItem>,
+    capabilities: GateCapabilities?,
+    systemFamily: String? = capabilities?.systemFamily,
+): List<WearRelayItem> {
+    val familyFiltered = filterWearRelaysForFamily(relays, systemFamily)
+    if (capabilities == null) return familyFiltered
+    val allowed = capabilities.filterRelays(familyFiltered.map { it.relay }).toHashSet()
+    return familyFiltered.filter { it.relay in allowed }
+}
 
 data class WearActivityItem(
     val eventType: String,
@@ -259,7 +271,7 @@ class WearGateRepository(
                 val unitLabel = formatUnitLabel(portalMe.unit.directoryCode, portalMe.unit.name)
                 val buzzUnavailable = !GateConnTypes.liveRelaysAvailable(portalMe.gate.capabilities, portalStatus)
                 val relays = if (portalMe.portal.buzzEnabled && !buzzUnavailable) {
-                    filterWearRelaysForFamily(
+                    filterWearRelays(
                         portalMe.portal.buzzRelayLabels.map { label ->
                             WearRelayItem(
                                 gatePhone = gatePhone,
@@ -270,6 +282,7 @@ class WearGateRepository(
                                 stateLabel = if (tapToActOnly) "Unknown" else "",
                             )
                         },
+                        portalMe.gate.capabilities,
                         systemFamily,
                     )
                 } else {
@@ -301,7 +314,11 @@ class WearGateRepository(
                     entryCode = portalMe.unit.entryCode.trim(),
                     relays = relays,
                     updatedAtMs = clockMs(),
-                    relaysUnavailableReason = if (buzzUnavailable) GateConnTypes.BUZZ_UNAVAILABLE_MESSAGE else "",
+                    relaysUnavailableReason = if (buzzUnavailable) {
+                        GateConnTypes.residentBuzzUnavailableMessage(portalMe.gate.capabilities)
+                    } else {
+                        ""
+                    },
                     systemFamily = systemFamily,
                     connType = connType,
                     tapToActOnly = tapToActOnly,
@@ -340,7 +357,11 @@ class WearGateRepository(
                     gateName = fallbackGateName,
                     statusText = UNAVAILABLE_STATUS,
                     updatedAtMs = clockMs(),
-                    relaysUnavailableReason = GateConnTypes.LIVE_RELAYS_UNAVAILABLE_MESSAGE,
+                    relaysUnavailableReason = GateConnTypes.liveRelaysUnavailableMessage(
+                        connType = staffConnType,
+                        capabilities = selectedGate.capabilities,
+                        boardRevision = selectedGate.boardRevision,
+                    ),
                     systemFamily = staffFamily,
                     connType = staffConnType,
                     tapToActOnly = staffTapToActOnly,
@@ -359,7 +380,8 @@ class WearGateRepository(
                     .onFailure { if (it is CancellationException) throw it }
                     .getOrNull()
                 val relayLabels = prefs?.relayLabels.orEmpty()
-                val relayIndices = selectedGate?.openableRelays ?: (0 until relayCountFor(staffFamily)).toList()
+                val baseIndices = selectedGate?.openableRelays ?: (0 until relayCountFor(staffFamily)).toList()
+                val relayIndices = selectedGate?.capabilities?.filterRelays(baseIndices) ?: baseIndices
                 val relays = relayIndices.map { idx ->
                     val label = relayLabels[idx.toString()]?.takeIf { it.isNotBlank() } ?: "Relay $idx"
                     WearRelayItem(
@@ -397,7 +419,7 @@ class WearGateRepository(
             }
 
             if (relaysReply != null) {
-                val relays = filterWearRelaysForFamily(
+                val relays = filterWearRelays(
                     relaysReply.relays.map { r ->
                         WearRelayItem(
                             gatePhone = gatePhone,
@@ -408,6 +430,7 @@ class WearGateRepository(
                             stateLabel = mapWearRelayStateLabel(state = r.state, code = r.code),
                         )
                     },
+                    selectedGate?.capabilities,
                     staffFamily,
                 )
                 val snapshot = WearGateSnapshot(
@@ -472,9 +495,7 @@ class WearGateRepository(
                     )
                     if (!res.isSuccessful) {
                         val raw = res.errorBody()?.string().orEmpty()
-                        val parsed = runCatching {
-                            ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw)
-                        }.getOrNull()
+                        val parsed = ApiClientFactory.parseApiErrorResponse(raw)
                         if (res.code() == 403 && parsed?.stepUp == true) {
                             outcome = "step_up"
                             WearBuzzResult.RequiresPhonePasskey
@@ -483,7 +504,7 @@ class WearGateRepository(
                                 409, 429, 503 -> "busy"
                                 else -> "error"
                             }
-                            WearBuzzResult.Failed(parsed?.error ?: "Failed (HTTP ${res.code()})")
+                            WearBuzzResult.Failed(ApiClientFactory.formatApiError(parsed, res.code(), "Failed"))
                         }
                     } else {
                         val body = res.body()
@@ -522,9 +543,7 @@ class WearGateRepository(
                     val res = api.setRelays(gatePhone, body)
                     if (!res.isSuccessful) {
                         val raw = res.errorBody()?.string().orEmpty()
-                        val parsed = runCatching {
-                            ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw)
-                        }.getOrNull()
+                        val parsed = ApiClientFactory.parseApiErrorResponse(raw)
                         if (res.code() == 403 && parsed?.stepUp == true) {
                             outcome = "step_up"
                             WearBuzzResult.RequiresPhonePasskey
@@ -533,7 +552,7 @@ class WearGateRepository(
                                 409, 429, 503 -> "busy"
                                 else -> "error"
                             }
-                            WearBuzzResult.Failed(parsed?.error ?: "Failed (HTTP ${res.code()})")
+                            WearBuzzResult.Failed(ApiClientFactory.formatApiError(parsed, res.code(), "Failed"))
                         }
                     } else {
                         outcome = "opened"

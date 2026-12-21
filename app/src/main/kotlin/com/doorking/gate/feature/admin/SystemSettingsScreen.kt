@@ -52,8 +52,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
-import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.ApiKeyInfoDto
+import com.doorking.gate.core.network.BoardModelOptionDto
 import com.doorking.gate.core.network.CameraSettingsDto
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateCapabilities
@@ -65,6 +65,7 @@ import com.doorking.gate.core.network.GateLoginDto
 import com.doorking.gate.core.network.GatePrefsDto
 import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.openableRelaysFor
+import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.network.GateSsoListReply
 import com.doorking.gate.core.network.GateUserDto
 import com.doorking.gate.core.network.ResidentRequestDto
@@ -98,15 +99,6 @@ internal suspend inline fun <T> safeSystemCall(block: () -> T): T? =
         null
     }
 
-
-internal fun parseSystemApiError(raw: String?, code: Int, fallback: String): String {
-    if (!raw.isNullOrBlank()) {
-        val parsed = runCatching { ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw) }.getOrNull()
-        if (parsed != null && parsed.error.isNotBlank()) return parsed.error
-    }
-    return "$fallback (HTTP $code)"
-}
-
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun SystemSettingsScreen(
@@ -124,9 +116,14 @@ fun SystemSettingsScreen(
     onGateBrandingChanged: (GateBrandingState) -> Unit = {},
     onMessage: (String) -> Unit = {},
     onGateLoginCheckStarted: () -> Unit = {},
-    onGateConnTypeChanged: (connType: String, capabilities: GateCapabilities) -> Unit = { _, _ -> },
+    onGateConnTypeChanged: (connType: String, capabilities: GateCapabilities, boardRevision: String?) -> Unit = { _, _, _ -> },
     transports: TransportsInfo? = null,
+    boardModels: List<BoardModelOptionDto> = emptyList(),
+    boardRevisions: List<String> = emptyList(),
+    capabilities: GateCapabilities = GateCapabilities(),
     openableRelays: List<Int>? = null,
+    initialConnType: String? = null,
+    initialBoardRevision: String? = null,
     onDeletedGate: () -> Unit,
     onReloadGate: () -> Unit,
 ) {
@@ -191,12 +188,12 @@ fun SystemSettingsScreen(
 
     var hasLoadedOnce by remember(gatePhone) { mutableStateOf(false) }
 
-    val effectiveFamily = login?.systemFamily ?: GateSystemFamilies.SERIES30
-    val effectiveCaps = login?.capabilities ?: GateCapabilities()
+    val effectiveFamily = login?.systemFamily ?: capabilities.systemFamily
+    val effectiveCaps = login?.capabilities ?: capabilities
     val pendingRequests = remember(requests) { requests.filter { it.status == "pending" } }
     val openReports = remember(reports) { reports.filter { it.status == "open" } }
-    val gateRelays = remember(prefs, effectiveFamily, effectiveCaps.maxRelays, openableRelays) {
-        openableRelaysFor(prefs, effectiveFamily, openableRelays).filter { it < effectiveCaps.maxRelays }
+    val gateRelays = remember(prefs, effectiveFamily, effectiveCaps, openableRelays) {
+        effectiveCaps.filterRelays(openableRelaysFor(prefs, effectiveFamily, openableRelays))
     }
 
     val scope = rememberCoroutineScope()
@@ -209,10 +206,10 @@ fun SystemSettingsScreen(
         }
     }
 
-    suspend fun refreshLogin(): GateLoginDto? =
+    suspend fun refreshLogin(syncForm: Boolean = true): GateLoginDto? =
         safeSystemCall { api.getGateLogin(gatePhone) }?.also { loaded ->
             login = loaded
-            loginSyncVersion++
+            if (syncForm) loginSyncVersion++
         }
 
     suspend fun refreshUsers() {
@@ -256,7 +253,7 @@ fun SystemSettingsScreen(
             runCatchingNonFatal {
                 val res = api.updateGateEmail(gatePhone, request)
                 if (!res.isSuccessful) {
-                    error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Failed to save email settings"))
+                    error(res.parseApiError("Failed to save email settings"))
                 }
                 res.body() ?: error("Empty response saving email settings")
             }
@@ -282,7 +279,7 @@ fun SystemSettingsScreen(
             runCatchingNonFatal {
                 val res = api.deleteGateEmail(gatePhone)
                 if (!res.isSuccessful) {
-                    error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Failed to reset email settings"))
+                    error(res.parseApiError("Failed to reset email settings"))
                 }
                 res.body()
             }
@@ -323,7 +320,7 @@ fun SystemSettingsScreen(
                     if (parsed != null && !parsed.error.isNullOrBlank()) {
                         parsed
                     } else {
-                        error(parseSystemApiError(rawErr, res.code(), "Test email failed"))
+                        error(ApiClientFactory.parseApiError(rawErr, res.code(), "Test email failed"))
                     }
                 }
             }
@@ -495,7 +492,7 @@ fun SystemSettingsScreen(
                         scope.launch {
                             runCatchingNonFatal {
                                 val res = api.revokeApiKey(gatePhone, target.id)
-                                if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Revoke failed"))
+                                if (!res.isSuccessful) error(res.parseApiError("Revoke failed"))
                             }
                                 .onSuccess { onMessage("Revoked \"${target.name}\"."); refreshApiKeys() }
                                 .onFailure { error = it.message ?: "Revoke failed" }
@@ -521,7 +518,7 @@ fun SystemSettingsScreen(
                         scope.launch {
                             runCatchingNonFatal {
                                 val res = api.deleteWebhook(gatePhone, target.id)
-                                if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Delete failed"))
+                                if (!res.isSuccessful) error(res.parseApiError("Delete failed"))
                             }
                                 .onSuccess { onMessage("Deleted webhook \"${target.name}\"."); refreshWebhooks() }
                                 .onFailure { error = it.message ?: "Delete failed" }
@@ -549,7 +546,7 @@ fun SystemSettingsScreen(
                         scope.launch {
                             runCatchingNonFatal {
                                 val res = api.deleteGateData(gatePhone)
-                                if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Delete failed"))
+                                if (!res.isSuccessful) error(res.parseApiError("Delete failed"))
                             }
                                 .onSuccess { onDeletedGate() }
                                 .onFailure { error = it.message ?: "Delete failed" }
@@ -596,12 +593,17 @@ fun SystemSettingsScreen(
                             api = api,
                             login = login,
                             transports = transports,
+                            boardModels = boardModels,
+                            boardRevisions = boardRevisions,
+                            relayLabels = prefs.relayLabels,
                             syncVersion = loginSyncVersion,
                             onError = { error = it },
                             onMessage = onMessage,
-                            onSaved = { refreshLogin() },
+                            onSaved = { refreshLogin(syncForm = true) },
+                            onRefreshAfterConflict = { refreshLogin(syncForm = false) },
                             onCheckStarted = onGateLoginCheckStarted,
                             onConnTypeChanged = onGateConnTypeChanged,
+                            onRelayHoldsChanged = { updated -> login = login?.copy(relayHolds = updated) },
                         )
                     }
                 }
@@ -815,7 +817,7 @@ fun SystemSettingsScreen(
                                     val body = buildJsonObject { put("requireStrongAdmin", JsonPrimitive(next)) }
                                     runCatchingNonFatal {
                                         val res = api.updatePrefs(gatePhone, body)
-                                        if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Save failed"))
+                                        if (!res.isSuccessful) error(res.parseApiError("Save failed"))
                                     }
                                         .onSuccess { refreshPrefs(); onReloadGate() }
                                         .onFailure { error = it.message ?: ApiClientFactory.parseErrorMessage(it) }
@@ -863,7 +865,7 @@ fun SystemSettingsScreen(
                                 }
                                 runCatchingNonFatal {
                                     val res = api.updatePrefs(gatePhone, body)
-                                    if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Save failed"))
+                                    if (!res.isSuccessful) error(res.parseApiError("Save failed"))
                                 }
                                     .onSuccess { refreshPrefs(); onReloadGate() }
                                     .onFailure { error = it.message ?: ApiClientFactory.parseErrorMessage(it) }
@@ -876,33 +878,52 @@ fun SystemSettingsScreen(
                             onCheckedChange = { savePortalPatch(nextEnabled = it) },
                         )
                         if (portalEnabled) {
-                            SwitchRow(
-                                title = "Allow residents to Buzz Me In",
-                                checked = buzzEnabled,
-                                onCheckedChange = { savePortalPatch(nextBuzzEnabled = it) },
-                            )
-                            if (buzzEnabled) {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (!effectiveCaps.liveRelays) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    shape = MaterialTheme.shapes.medium,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
                                     Text(
-                                        text = "Relays residents can open (admins always see all relays)",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        text = GateConnTypes.liveRelaysUnavailableMessage(
+                                            login?.connType ?: initialConnType,
+                                            effectiveCaps,
+                                            login?.boardRevision ?: initialBoardRevision,
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                     )
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        gateRelays.forEach { relay ->
-                                            val selected = relay in activeBuzzRelays
-                                            val label = relayDisplayName(prefs.relayLabels, relay)
-                                            FilterChip(
-                                                selected = selected,
-                                                onClick = {
-                                                    val next = if (selected) activeBuzzRelays.filterNot { it == relay } else activeBuzzRelays + relay
-                                                    savePortalPatch(nextBuzzRelays = next.ifEmpty { listOf(gateRelays.first()) })
-                                                },
-                                                label = { Text(label) },
-                                            )
+                                }
+                            } else {
+                                SwitchRow(
+                                    title = "Allow residents to Buzz Me In",
+                                    checked = buzzEnabled,
+                                    onCheckedChange = { savePortalPatch(nextBuzzEnabled = it) },
+                                )
+                                if (buzzEnabled) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            text = "Relays residents can open (admins always see all relays)",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            gateRelays.forEach { relay ->
+                                                val selected = relay in activeBuzzRelays
+                                                val label = relayDisplayName(prefs.relayLabels, relay)
+                                                FilterChip(
+                                                    selected = selected,
+                                                    onClick = {
+                                                        val next = if (selected) activeBuzzRelays.filterNot { it == relay } else activeBuzzRelays + relay
+                                                        savePortalPatch(nextBuzzRelays = next.ifEmpty { listOfNotNull(gateRelays.firstOrNull()) })
+                                                    },
+                                                    label = { Text(label) },
+                                                )
+                                            }
                                         }
                                     }
                                 }

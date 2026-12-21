@@ -66,7 +66,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
-import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BoardInfoDto
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateCapabilities
@@ -77,6 +76,7 @@ import com.doorking.gate.core.network.GateTrackerDto
 import com.doorking.gate.core.network.SERIES1812_RELAY_COUNT
 import com.doorking.gate.core.network.boardFirmwareNotices
 import com.doorking.gate.core.network.openableRelaysFor
+import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.network.relayNameMaxLength
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
@@ -99,6 +99,12 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.time.LocalDate
+
+/** Strips non-printable ASCII and applies the server-reported max length for text settings. */
+internal fun sanitizeSettingTextInput(input: String, maxLength: Int?): String {
+    val ascii = input.filter { ch -> ch in ' '..'~' }
+    return if (maxLength != null) ascii.take(maxLength) else ascii
+}
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -136,22 +142,34 @@ fun BoardSettingsScreen(
     val writesEnabled = !is1812 || capabilities.writesEnabled
     val controlsReadOnly = readOnly
     val relayMaxLen = relayNameMaxLength(effectiveFamily)
-    val availableRelays = remember(tracker, effectiveFamily, effectiveMaxRelays, openableRelays) {
-        openableRelaysFor(GatePrefsDto(tracker = tracker), effectiveFamily, openableRelays)
-            .filter { it < effectiveMaxRelays }
+    val visibleFields = remember(fields, capabilities) {
+        fields.filter { capabilities.supportsRequirement(it.requires) }
     }
-    val allNamedRelays = remember(availableRelays, is1812, effectiveMaxRelays) {
-        if (is1812) (0 until effectiveMaxRelays).toList()
+    val availableRelays = remember(tracker, effectiveFamily, capabilities, openableRelays) {
+        capabilities.filterRelays(
+            openableRelaysFor(GatePrefsDto(tracker = tracker), effectiveFamily, openableRelays),
+        )
+    }
+    val allNamedRelays = remember(availableRelays, is1812, effectiveMaxRelays, capabilities) {
+        val raw = if (is1812) (0 until effectiveMaxRelays).toList()
         else (BOARD_RELAYS_BASE + availableRelays).distinct().sorted()
+        capabilities.filterRelays(raw)
     }
     var showElevators by remember(gatePhone, elevatorsEnabled) { mutableStateOf(elevatorsEnabled) }
-    val visibleSections = remember(showElevators) {
-        BoardSection.entries.filter { showElevators || (it != BoardSection.ElevatorRef && it != BoardSection.RelayElevator) }
+    val visibleSections = remember(showElevators, capabilities) {
+        BoardSection.entries.filter { sec ->
+            when (sec) {
+                BoardSection.Security -> capabilities.supportsSecurityLevels
+                BoardSection.Apb -> capabilities.supportsApb
+                BoardSection.ElevatorRef, BoardSection.RelayElevator -> showElevators && capabilities.supportsElevators
+                else -> true
+            }
+        }
     }
     var section by remember(initialSection) { mutableStateOf(initialSection) }
     val activeSection = if (section in visibleSections) section else visibleSections.first()
-    val groups1812 = remember(fields) {
-        val present = fields.map { it.group }.toSet()
+    val groups1812 = remember(visibleFields) {
+        val present = visibleFields.map { it.group }.toSet()
         val ordered = SERIES1812_SETTING_GROUPS.filter { it in present }
         ordered + present.filter { it !in ordered }
     }
@@ -253,11 +271,49 @@ fun BoardSettingsScreen(
         if (shouldSubmitSecretEdit(f, next)) edits[f.key] = next else edits.remove(f.key)
     }
 
+    val visibleEntryCodeRelays = remember(visibleFields) {
+        val keys = visibleFields.map { it.key }.toSet()
+        BOARD_RELAYS_BASE.filter { r ->
+            "relay${r}EntryCodeRangeFrom" in keys || "relay${r}EntryCodeRangeTo" in keys
+        }.toSet()
+    }
+    val touchedEntryCodeRelays by remember {
+        computedStateOf {
+            BOARD_RELAYS_BASE.filter { r ->
+                edits.containsKey("relay${r}EntryCodeRangeFrom") ||
+                    edits.containsKey("relay${r}EntryCodeRangeTo")
+            }.toSet()
+        }
+    }
+    val relayRangeErrors by remember(fields, visibleEntryCodeRelays) {
+        computedStateOf {
+            if (touchedEntryCodeRelays.isEmpty()) {
+                emptyMap()
+            } else {
+                val baseByKey = fields.associateBy { it.key }
+                val effective = buildMap {
+                    BOARD_RELAYS_BASE.forEach { r ->
+                        for (suffix in listOf("From", "To")) {
+                            val key = "relay${r}EntryCodeRange$suffix"
+                            if (edits.containsKey(key)) {
+                                put(key, edits[key].orEmpty())
+                            } else {
+                                baseByKey[key]?.let { put(key, it.value) }
+                            }
+                        }
+                    }
+                }
+                validateRelayEntryCodeRanges(effective, touchedEntryCodeRelays, visibleEntryCodeRelays)
+            }
+        }
+    }
+
     val saveDraft: () -> Unit = {
         val payload = stripMaskedSecretEdits(fields, edits.toMap())
         if (payload.isNotEmpty() && !controlsReadOnly) {
             val fieldByKey = fields.associateBy { it.key }
-            val firstError = payload.entries.firstNotNullOfOrNull { (key, value) ->
+            val rangeError = relayRangeErrors.values.firstOrNull()
+            val firstError = rangeError ?: payload.entries.firstNotNullOfOrNull { (key, value) ->
                 val row = fieldByKey[key] ?: return@firstNotNullOfOrNull null
                 val msg = validateSettingValue1812(row, value, effectiveMaxRelays)
                 if (msg != null) "${row.name}: $msg" else null
@@ -270,9 +326,7 @@ fun BoardSettingsScreen(
                     runCatchingNonFatal {
                         val res = api.saveSettings(gatePhone, payload)
                         if (!res.isSuccessful) {
-                            val raw = res.errorBody()?.string().orEmpty()
-                            val msg = runCatching { ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw).error }.getOrNull()
-                            error(msg ?: "Save failed (HTTP ${res.code()})")
+                            error(res.parseApiError("Save failed"))
                         }
                         res.body()
                     }
@@ -294,9 +348,10 @@ fun BoardSettingsScreen(
 
     // Surface Save (green) / Discard (red) to the Gate bottom sheet whenever this screen is open.
     val unsavedCount by remember { computedStateOf { edits.size } }
+    val canSaveDraft = relayRangeErrors.isEmpty()
     val latestSaveDraft by rememberUpdatedState(saveDraft)
     val latestDiscardDraft by rememberUpdatedState(discardDraft)
-    SideEffect(gatePhone, unsavedCount, controlsReadOnly) {
+    SideEffect(gatePhone, unsavedCount, controlsReadOnly, canSaveDraft) {
         if (controlsReadOnly) {
             onDraftChange(null)
         } else {
@@ -305,6 +360,7 @@ fun BoardSettingsScreen(
                     unsavedCount = unsavedCount,
                     save = { latestSaveDraft() },
                     discard = { latestDiscardDraft() },
+                    saveEnabled = canSaveDraft,
                 ),
             )
         }
@@ -313,10 +369,10 @@ fun BoardSettingsScreen(
         onDispose { onDraftChange(null) }
     }
 
-    val sectionFields = remember(fields, activeSection, displayMode) {
+    val sectionFields = remember(visibleFields, activeSection, displayMode) {
         when (activeSection) {
-            BoardSection.Display -> fields.filter { it.group == displayMode.groupName }
-            else -> fields.filter { it.group == activeSection.group }
+            BoardSection.Display -> visibleFields.filter { it.group == displayMode.groupName }
+            else -> visibleFields.filter { it.group == activeSection.group }
         }
     }
     val byKey = remember(sectionFields) { sectionFields.associateBy { it.key } }
@@ -324,13 +380,13 @@ fun BoardSettingsScreen(
     val holFields = remember(sectionFields) { sectionFields.filter { it.key != "holidaysForSecurity" } }
     val holSwitch = remember(sectionFields) { sectionFields.firstOrNull { it.key == "holidaysForSecurity" } }
 
-    val facilityToggleField = remember(fields) { fields.firstOrNull { it.key == "facilityEnabled" } }
+    val facilityToggleField = remember(visibleFields) { visibleFields.firstOrNull { it.key == "facilityEnabled" } }
     val facilityEnabled by remember(facilityToggleField) {
         computedStateOf {
             facilityToggleField?.let { (edits[it.key] ?: it.value) == "Yes" } ?: false
         }
     }
-    val holidaysForSecurityField = remember(fields) { fields.firstOrNull { it.key == "holidaysForSecurity" } }
+    val holidaysForSecurityField = remember(visibleFields) { visibleFields.firstOrNull { it.key == "holidaysForSecurity" } }
     val holOn by remember(holidaysForSecurityField) {
         computedStateOf {
             holidaysForSecurityField?.let { (edits[it.key] ?: it.value) == "Yes" } ?: false
@@ -397,8 +453,8 @@ fun BoardSettingsScreen(
     }
 
     if (is1812) {
-        val groupFields = remember(fields, resolvedGroup1812) {
-            fields.filter { it.group == resolvedGroup1812 }
+        val groupFields = remember(visibleFields, resolvedGroup1812) {
+            visibleFields.filter { it.group == resolvedGroup1812 }
         }
         Column(modifier = Modifier.fillMaxSize()) {
             if (groups1812.isNotEmpty()) {
@@ -677,11 +733,7 @@ fun BoardSettingsScreen(
                                                     runCatchingNonFatal {
                                                         val res = api.updatePrefs(gatePhone, body)
                                                         if (!res.isSuccessful) {
-                                                            val raw = res.errorBody()?.string().orEmpty()
-                                                            val msg = runCatching {
-                                                                ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw).error
-                                                            }.getOrNull()
-                                                            error(msg ?: "Save failed (HTTP ${res.code()})")
+                                                            error(res.parseApiError("Save failed"))
                                                         }
                                                     }
                                                         .onSuccess {
@@ -793,6 +845,7 @@ fun BoardSettingsScreen(
                                     }
 
                                     if (rangeFromField != null || rangeToField != null) {
+                                        val rangeError = relayRangeErrors[relay]
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -807,6 +860,8 @@ fun BoardSettingsScreen(
                                                     label = { Text("Entry code from") },
                                                     singleLine = true,
                                                     enabled = controlsEnabled,
+                                                    isError = rangeError != null,
+                                                    supportingText = rangeError?.let { msg -> { Text(msg) } },
                                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                                     modifier = Modifier.weight(1f),
                                                 )
@@ -821,6 +876,8 @@ fun BoardSettingsScreen(
                                                     label = { Text("Entry code to") },
                                                     singleLine = true,
                                                     enabled = controlsEnabled,
+                                                    isError = rangeError != null,
+                                                    supportingText = rangeError?.let { msg -> { Text(msg) } },
                                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                                     modifier = Modifier.weight(1f),
                                                 )
@@ -1570,11 +1627,7 @@ fun BoardSettingsScreen(
                                                 runCatchingNonFatal {
                                                     val res = api.updatePrefs(gatePhone, body)
                                                     if (!res.isSuccessful) {
-                                                        val raw = res.errorBody()?.string().orEmpty()
-                                                        val msg = runCatching {
-                                                            ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw).error
-                                                        }.getOrNull()
-                                                        error(msg ?: "Save failed (HTTP ${res.code()})")
+                                                        error(res.parseApiError("Save failed"))
                                                     }
                                                 }
                                                     .onSuccess {
@@ -1686,9 +1739,7 @@ fun BoardSettingsScreen(
                                         else -> TextField(
                                             value = cur,
                                             onValueChange = { next ->
-                                                val ascii = next.filter { ch -> ch in ' '..'~' }
-                                                val maxLen = setting.maxLength
-                                                edit(setting, if (maxLen != null) ascii.take(maxLen) else ascii)
+                                                edit(setting, sanitizeSettingTextInput(next, setting.maxLength))
                                             },
                                             singleLine = true,
                                             enabled = !readOnly,

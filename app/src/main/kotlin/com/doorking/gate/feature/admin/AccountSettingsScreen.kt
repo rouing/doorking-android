@@ -86,7 +86,6 @@ import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.AiClientSessionDto
 import com.doorking.gate.core.network.AlertChannelPref
 import com.doorking.gate.core.network.ApiClientFactory
-import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BiometricKeyInfoDto
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.FcmTokenInfoDto
@@ -103,6 +102,7 @@ import com.doorking.gate.core.network.SocialLinkStartRequest
 import com.doorking.gate.core.network.SsoIdentityDto
 import com.doorking.gate.core.network.UpdateMeRequest
 import com.doorking.gate.core.network.WebPushSubDto
+import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.network.resolveAlertPrefs
 import com.doorking.gate.core.push.FirebaseHelper
 import com.doorking.gate.core.ui.components.BubbleCard
@@ -260,11 +260,8 @@ fun AccountSettingsScreen(
                 )
                 if (!res.isSuccessful) {
                     val rawErr = res.errorBody()?.string()
-                    val parsedErr = rawErr?.takeIf { it.isNotBlank() }?.let {
-                        runCatching { ApiClientFactory.json.decodeFromString<ApiErrorResponse>(it) }.getOrNull()
-                    }
-                    val msg = parsedErr?.error?.takeIf { it.isNotBlank() }
-                        ?: parseAccountApiError(rawErr, res.code(), "Could not start linking ${provider.name}")
+                    val parsedErr = ApiClientFactory.parseApiErrorResponse(rawErr)
+                    val msg = ApiClientFactory.formatApiError(parsedErr, res.code(), "Could not start linking ${provider.name}")
                     if (password == null && res.code() == 403 && parsedErr?.stepUp != true &&
                         msg.contains("password", ignoreCase = true)
                     ) {
@@ -394,7 +391,7 @@ fun AccountSettingsScreen(
                 val res = api.registerFcmToken(
                     RegisterFcmRequest(token = token, label = deviceLabel),
                 )
-                if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Could not enable push"))
+                if (!res.isSuccessful) error(res.parseApiError("Could not enable push"))
                 res.body() ?: safeAccountCall { api.getFcmTokens() }
             }
                 .onSuccess { reply ->
@@ -447,7 +444,7 @@ fun AccountSettingsScreen(
             val body = buildJsonObject { put(key, JsonPrimitive(next)) }
             runCatchingNonFatal {
                 val res = api.updateMe(body)
-                if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Could not save preference"))
+                if (!res.isSuccessful) error(res.parseApiError("Could not save preference"))
             }
                 .onSuccess { onMessage("Notification preference saved.") }
                 .onFailure { err ->
@@ -464,7 +461,7 @@ fun AccountSettingsScreen(
         scope.launch {
             runCatchingNonFatal {
                 val res = api.updateMe(UpdateMeRequest(alertPrefs = next))
-                if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Could not save alert preferences"))
+                if (!res.isSuccessful) error(res.parseApiError("Could not save alert preferences"))
                 res.body()
             }
                 .onSuccess { updated ->
@@ -614,7 +611,7 @@ fun AccountSettingsScreen(
                                 }
                                 val optRes = api.getPasskeyRegistrationOptions(optBody)
                                 if (!optRes.isSuccessful) {
-                                    error(parseAccountApiError(optRes.errorBody()?.string(), optRes.code(), "Could not start passkey setup"))
+                                    error(optRes.parseApiError("Could not start passkey setup"))
                                 }
                                 val optionsJson = optRes.body()?.toString() ?: error("Empty passkey options")
                                 when (val created = passkeyAuthenticator.register(context, optionsJson)) {
@@ -626,7 +623,7 @@ fun AccountSettingsScreen(
                                             PasskeyRegistrationRequest(name = addPasskeyName.trim(), response = payload),
                                         )
                                         if (!saveRes.isSuccessful) {
-                                            error(parseAccountApiError(saveRes.errorBody()?.string(), saveRes.code(), "Could not save passkey"))
+                                            error(saveRes.parseApiError("Could not save passkey"))
                                         }
                                         true
                                     }
@@ -680,7 +677,7 @@ fun AccountSettingsScreen(
                         scope.launch {
                             runCatchingNonFatal {
                                 val res = api.deletePasskey(target.id)
-                                if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Could not remove passkey"))
+                                if (!res.isSuccessful) error(res.parseApiError("Could not remove passkey"))
                             }
                                 .onSuccess { onMessage("Passkey removed."); load() }
                                 .onFailure { error = it.message ?: "Could not remove passkey" }
@@ -770,7 +767,7 @@ fun AccountSettingsScreen(
                             try {
                                 val res = api.unlinkSocialIdentity(target.provider, target.subject)
                                 if (!res.isSuccessful) {
-                                    error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Could not unlink $providerLabel"))
+                                    error(res.parseApiError("Could not unlink $providerLabel"))
                                 }
                                 val updatedIds = res.body()?.identities
                                 if (updatedIds != null) {
@@ -1086,7 +1083,7 @@ fun AccountSettingsScreen(
                                                 }
                                                 runCatchingNonFatal {
                                                     val res = api.updateMe(body)
-                                                    if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Could not save relay visibility"))
+                                                    if (!res.isSuccessful) error(res.parseApiError("Could not save relay visibility"))
                                                 }
                                                     .onSuccess {
                                                         onProfileUpdated?.invoke()
@@ -1240,7 +1237,7 @@ fun AccountSettingsScreen(
                                     scope.launch {
                                         runCatchingNonFatal {
                                             val res = api.sendTestAllPush()
-                                            if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Test push failed"))
+                                            if (!res.isSuccessful) error(res.parseApiError("Test push failed"))
                                             res.body()
                                         }
                                             .onSuccess { reply ->
@@ -1286,7 +1283,7 @@ fun AccountSettingsScreen(
                                         scope.launch {
                                             runCatchingNonFatal {
                                                 val res = api.deleteFcmToken(dev.id)
-                                                if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Could not remove device"))
+                                                if (!res.isSuccessful) error(res.parseApiError("Could not remove device"))
                                                 res.body()
                                             }
                                                 .onSuccess { reply ->
@@ -1351,7 +1348,7 @@ fun AccountSettingsScreen(
                                         scope.launch {
                                             runCatchingNonFatal {
                                                 val res = api.deleteWebPushSubscription(sub.id)
-                                                if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Could not remove browser"))
+                                                if (!res.isSuccessful) error(res.parseApiError("Could not remove browser"))
                                                 res.body()
                                             }
                                                 .onSuccess { reply ->
@@ -1525,13 +1522,7 @@ fun AccountSettingsScreen(
                                                     runCatchingNonFatal {
                                                         val res = api.deleteBiometricKey(key.id)
                                                         if (!res.isSuccessful) {
-                                                            error(
-                                                                parseAccountApiError(
-                                                                    res.errorBody()?.string(),
-                                                                    res.code(),
-                                                                    "Could not revoke biometric key",
-                                                                ),
-                                                            )
+                                                            error(res.parseApiError("Could not revoke biometric key"))
                                                         }
                                                     }
                                                         .onSuccess {
@@ -1620,7 +1611,7 @@ fun AccountSettingsScreen(
                                             scope.launch {
                                                 runCatchingNonFatal {
                                                     val res = api.revokeAiClient(client.id)
-                                                    if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Could not revoke AI client"))
+                                                    if (!res.isSuccessful) error(res.parseApiError("Could not revoke AI client"))
                                                     res.body()
                                                 }
                                                     .onSuccess { reply ->

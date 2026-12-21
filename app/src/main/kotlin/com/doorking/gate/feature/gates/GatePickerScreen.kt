@@ -86,6 +86,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.doorking.gate.AppContainer
 import com.doorking.gate.core.auth.ThemeMode
+import com.doorking.gate.core.network.BoardModelOptionDto
+import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConfigDto
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateInfoDto
@@ -113,12 +115,24 @@ import com.doorking.gate.feature.admin.bridge.formatClaimCodeInput
 import com.doorking.gate.feature.auth.isValidExternalBrowserUrl
 import com.doorking.gate.feature.auth.launchPinnedCustomTab
 import com.doorking.gate.feature.auth.resolvePrivacyPolicyUrl
+import com.doorking.gate.core.ui.components.BoardProfileFields
 import kotlinx.coroutines.launch
 
 private val MEMORY_SIZE_OPTIONS = listOf("1000", "2000", "3000")
 private val AREA_CODE_OPTIONS = listOf("10 Area Codes", "255 Area Codes")
 private val MODEL_NUMBER_OPTIONS = listOf("1833/1835/1837/1838", "1834")
 private val YES_NO_OPTIONS = listOf("N", "Y")
+private val SYSTEM_FAMILY_OPTIONS = listOf(
+    GateSystemFamilies.SERIES30,
+    GateSystemFamilies.SERIES4E,
+    GateSystemFamilies.SERIES1812,
+)
+
+private fun areaCodeModeForOption(option: String): Int? = when (option) {
+    "10 Area Codes" -> 10
+    "255 Area Codes" -> 255
+    else -> null
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -194,7 +208,12 @@ fun GatePickerScreen(
     if (showAddSheet) {
         val sheetState = rememberExpandedModalSheetState()
         ModalBottomSheet(
-            onDismissRequest = { if (!state.addBusy) showAddSheet = false },
+            onDismissRequest = {
+                if (!state.addBusy) {
+                    vm.resetCapabilities()
+                    showAddSheet = false
+                }
+            },
             sheetState = sheetState,
         ) {
             AddGateSheetContent(
@@ -207,14 +226,29 @@ fun GatePickerScreen(
                     interface1816 = "N",
                 ),
                 transports = session?.transports,
+                boardModels = session?.boardModels.orEmpty(),
+                boardRevisions = session?.boardRevisions.orEmpty(),
+                capabilities = state.capabilities,
+                capabilitiesError = state.capabilitiesError,
+                resolvingFamily = state.resolvingFamily,
                 busy = state.addBusy,
                 error = state.addError,
+                onFetchCapabilities = { family, conn, model, revision, mem ->
+                    vm.fetchCapabilities(family, conn, model, revision, mem)
+                },
+                onFamilyChanged = { nextFamily, currentConn, onResolved ->
+                    vm.fetchCapabilitiesForFamilyChange(nextFamily, currentConn, session?.transports, onResolved)
+                },
                 onSubmit = { form ->
                     vm.startAddGate(form) {
+                        vm.resetCapabilities()
                         showAddSheet = false
                     }
                 },
-                onCancel = { showAddSheet = false },
+                onCancel = {
+                    vm.resetCapabilities()
+                    showAddSheet = false
+                },
             )
         }
     }
@@ -260,7 +294,10 @@ fun GatePickerScreen(
         floatingActionButton = {
             if (canAddGate) {
                 ExtendedFloatingActionButton(
-                    onClick = { showAddSheet = true },
+                    onClick = {
+                        vm.resetCapabilities()
+                        showAddSheet = true
+                    },
                     icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
                     text = { Text("Add gate") },
                 )
@@ -504,6 +541,8 @@ private fun GateRowCard(
                             StatusPill(text = rolePill.first, tone = rolePill.second)
                             if (GateSystemFamilies.isSeries1812(gate.systemFamily)) {
                                 StatusPill(text = "1812", tone = PillTone.Primary)
+                            } else if (GateSystemFamilies.isSeries4e(gate.systemFamily)) {
+                                StatusPill(text = GateSystemFamilies.shortLabelFor(gate.systemFamily), tone = PillTone.Neutral)
                             }
                             if (gate.connType != GateConnTypes.DEFAULT) {
                                 StatusPill(text = GateConnTypes.labelFor(gate.connType), tone = PillTone.Neutral)
@@ -625,8 +664,15 @@ private fun AddGateProgressCard(
 private fun AddGateSheetContent(
     defaults: GateConfigDto,
     transports: TransportsInfo?,
+    boardModels: List<BoardModelOptionDto>,
+    boardRevisions: List<String>,
+    capabilities: GateCapabilities,
+    capabilitiesError: String?,
+    resolvingFamily: Boolean,
     busy: Boolean,
     error: String?,
+    onFetchCapabilities: (String, String?, String?, String?, String?) -> Unit,
+    onFamilyChanged: (String, String, (String) -> Unit) -> Unit,
     onSubmit: (AddGateForm) -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -644,15 +690,54 @@ private fun AddGateSheetContent(
     var bridgeDevice by remember { mutableStateOf("") }
     var bridgeClaimCode by remember { mutableStateOf("") }
     var bridgeName by remember { mutableStateOf("") }
+    var boardModel by remember { mutableStateOf<String?>(null) }
+    var boardRevision by remember { mutableStateOf<String?>(null) }
+    var memPlus by remember { mutableStateOf<String?>(null) }
     var siteName by remember { mutableStateOf(defaults.siteName) }
     var memorySize by remember { mutableStateOf(defaults.memorySize.ifBlank { "3000" }) }
     var areaCodes by remember { mutableStateOf(defaults.areaCodes.ifBlank { "255 Area Codes" }) }
     var modelNumber by remember { mutableStateOf(defaults.modelNumber.ifBlank { "1833/1835/1837/1838" }) }
     var antiPassBack by remember { mutableStateOf(defaults.antiPassBack.ifBlank { "N" }) }
     var interface1816 by remember { mutableStateOf(defaults.interface1816.ifBlank { "N" }) }
-    val connOptions = remember(transports, systemFamily) {
-        GateConnTypes.selectableOptions(transports, systemFamily = systemFamily)
+
+    val availableModels = remember(boardModels, systemFamily) {
+        boardModels
+            .filter { GateSystemFamilies.normalize(it.systemFamily) == systemFamily }
+            .map { it.model }
     }
+    val areaCodeOptions = remember(capabilities.areaCodeModes) {
+        AREA_CODE_OPTIONS.filter { opt -> areaCodeModeForOption(opt) in capabilities.areaCodeModes }
+    }
+    val allowedBauds = remember(capabilities.serialBauds) {
+        capabilities.serialBauds.ifEmpty { GateConnTypes.SERIAL_BAUDS }
+    }
+    val connOptions = remember(transports, connType, capabilities.allowedConnTypes) {
+        GateConnTypes.selectableOptions(
+            transports = transports,
+            current = connType,
+            allowedConnTypes = capabilities.allowedConnTypes,
+        )
+    }
+
+    LaunchedEffect(Unit) {
+        onFetchCapabilities(systemFamily, connType, boardModel, boardRevision, memPlus)
+    }
+
+    LaunchedEffect(capabilities) {
+        if (areaCodeOptions.isNotEmpty() && areaCodes !in areaCodeOptions) {
+            areaCodes = areaCodeOptions.first()
+        }
+        if (serialBaud !in allowedBauds) {
+            serialBaud = allowedBauds.maxOrNull() ?: GateConnTypes.DEFAULT_SERIAL_BAUD
+        }
+        if (!capabilities.supportsApb && antiPassBack != "N") {
+            antiPassBack = "N"
+        }
+        if (!capabilities.supportsMemPlus && memPlus != null) {
+            memPlus = null
+        }
+    }
+
     val form = AddGateForm(
         systemFamily = systemFamily,
         connType = connType,
@@ -668,12 +753,15 @@ private fun AddGateSheetContent(
         bridgeDevice = bridgeDevice,
         bridgeClaimCode = bridgeClaimCode,
         bridgeName = bridgeName,
+        boardModel = boardModel,
+        boardRevision = if (boardModel == null) null else boardRevision,
+        memPlus = if (capabilities.supportsMemPlus) memPlus else null,
         gateConfig = GateConfigDto(
             siteName = siteName.trim(),
             memorySize = memorySize,
             areaCodes = areaCodes,
             modelNumber = modelNumber,
-            antiPassBack = antiPassBack,
+            antiPassBack = if (capabilities.supportsApb) antiPassBack else "N",
             interface1816 = interface1816,
         ),
     )
@@ -697,23 +785,31 @@ private fun AddGateSheetContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (error != null) ErrorBanner(error)
+        if (capabilitiesError != null) ErrorBanner(capabilitiesError)
 
-        val series30Label = "Series-30 (1833/1835/1837/1838)"
-        val series1812Label = "DoorKing 1812 (Access Plus)"
+        val familyLabels = remember { SYSTEM_FAMILY_OPTIONS.map { GateSystemFamilies.labelFor(it) } }
         CompactDropdown(
             label = "System family",
-            value = if (form.isSeries1812) series1812Label else series30Label,
-            options = listOf(series30Label, series1812Label),
+            value = GateSystemFamilies.labelFor(systemFamily),
+            options = familyLabels,
             onSelect = { selectedLabel ->
-                val nextFamily = if (selectedLabel == series1812Label) {
-                    GateSystemFamilies.SERIES1812
-                } else {
-                    GateSystemFamilies.SERIES30
+                val nextFamily = SYSTEM_FAMILY_OPTIONS.firstOrNull { GateSystemFamilies.labelFor(it) == selectedLabel }
+                    ?: GateSystemFamilies.SERIES30
+                if (nextFamily != systemFamily) {
+                    val prevDefaultPort = defaultNetPortFor(systemFamily).toString()
+                    val nextDefaultPort = defaultNetPortFor(nextFamily).toString()
+                    val prevConn = connType
+                    systemFamily = nextFamily
+                    if (netPort.isBlank() || netPort.trim() == prevDefaultPort) {
+                        netPort = nextDefaultPort
+                    }
+                    boardModel = null
+                    boardRevision = null
+                    memPlus = null
+                    onFamilyChanged(nextFamily, prevConn) { resolvedConn ->
+                        connType = resolvedConn
+                    }
                 }
-                val updated = form.withSystemFamily(nextFamily, transports)
-                systemFamily = updated.systemFamily
-                connType = updated.connType
-                netPort = updated.netPort
             },
             enabled = !busy,
             modifier = Modifier.fillMaxWidth(),
@@ -726,8 +822,9 @@ private fun AddGateSheetContent(
                     netPort = defaultNetPortFor(systemFamily).toString()
                 }
                 connType = nextConn
+                onFetchCapabilities(systemFamily, nextConn, boardModel, boardRevision, memPlus)
             },
-            enabled = !busy,
+            enabled = !busy && !resolvingFamily,
             options = connOptions,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -766,7 +863,8 @@ private fun AddGateSheetContent(
                 onDeviceChange = { serialDevice = it },
                 baud = serialBaud,
                 onBaudChange = { serialBaud = it },
-                enabled = !busy,
+                bauds = allowedBauds,
+                enabled = !busy && !resolvingFamily,
             )
             GateConnTypes.SERIAL_BRIDGE -> {
                 Text(
@@ -836,6 +934,30 @@ private fun AddGateSheetContent(
             modifier = Modifier.fillMaxWidth(),
         )
 
+        BoardProfileFields(
+            boardModel = boardModel,
+            boardRevision = boardRevision,
+            memPlus = memPlus,
+            availableBoardModels = availableModels,
+            boardRevisions = boardRevisions,
+            supportsMemPlus = capabilities.supportsMemPlus,
+            enabled = !busy && !resolvingFamily,
+            onBoardModelChange = { nextModel ->
+                val nextRev = if (nextModel == null) null else boardRevision
+                boardModel = nextModel
+                boardRevision = nextRev
+                onFetchCapabilities(systemFamily, connType, nextModel, nextRev, memPlus)
+            },
+            onBoardRevisionChange = { nextRev ->
+                boardRevision = nextRev
+                onFetchCapabilities(systemFamily, connType, boardModel, nextRev, memPlus)
+            },
+            onMemPlusChange = { nextMem ->
+                memPlus = nextMem
+                onFetchCapabilities(systemFamily, connType, boardModel, boardRevision, nextMem)
+            },
+        )
+
         if (!form.isSeries1812) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 CompactDropdown(
@@ -845,36 +967,46 @@ private fun AddGateSheetContent(
                     onSelect = { memorySize = it },
                     modifier = Modifier.weight(1f),
                 )
+                if (areaCodeOptions.isNotEmpty()) {
+                    CompactDropdown(
+                        label = "Area codes",
+                        value = areaCodes,
+                        options = areaCodeOptions,
+                        onSelect = { areaCodes = it },
+                        enabled = !busy && !resolvingFamily && areaCodeOptions.size > 1,
+                        modifier = Modifier.weight(1.2f),
+                    )
+                }
+            }
+
+            if (boardModel == null) {
                 CompactDropdown(
-                    label = "Area codes",
-                    value = areaCodes,
-                    options = AREA_CODE_OPTIONS,
-                    onSelect = { areaCodes = it },
-                    modifier = Modifier.weight(1.2f),
+                    label = "Model",
+                    value = modelNumber,
+                    options = MODEL_NUMBER_OPTIONS,
+                    onSelect = { modelNumber = it },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
 
-            CompactDropdown(
-                label = "Model",
-                value = modelNumber,
-                options = MODEL_NUMBER_OPTIONS,
-                onSelect = { modelNumber = it },
-                modifier = Modifier.fillMaxWidth(),
-            )
-
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                CompactDropdown(
-                    label = "Anti-passback",
-                    value = antiPassBack,
-                    options = YES_NO_OPTIONS,
-                    onSelect = { antiPassBack = it },
-                    modifier = Modifier.weight(1f),
-                )
+                if (capabilities.supportsApb) {
+                    CompactDropdown(
+                        label = "Anti-passback",
+                        value = antiPassBack,
+                        options = YES_NO_OPTIONS,
+                        onSelect = { antiPassBack = it },
+                        enabled = !busy && !resolvingFamily,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 CompactDropdown(
                     label = "Interface 1816/1820",
                     value = interface1816,
                     options = YES_NO_OPTIONS,
                     onSelect = { interface1816 = it },
+                    enabled = !busy,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -892,11 +1024,17 @@ private fun AddGateSheetContent(
                 Text("Cancel")
             }
             Button(
-                enabled = !busy && form.validationError() == null,
+                enabled = !busy && !resolvingFamily && form.validationError(capabilities) == null,
                 modifier = Modifier.weight(1.4f),
                 onClick = { onSubmit(form) },
             ) {
-                Text(if (busy) "Starting…" else "Add & Pull")
+                Text(
+                    when {
+                        busy -> "Starting…"
+                        resolvingFamily -> "Loading…"
+                        else -> "Add & Pull"
+                    },
+                )
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -948,6 +1086,7 @@ internal fun SerialTargetFields(
     baud: Int,
     onBaudChange: (Int) -> Unit,
     enabled: Boolean,
+    bauds: List<Int> = GateConnTypes.SERIAL_BAUDS,
 ) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         TextField(
@@ -963,7 +1102,7 @@ internal fun SerialTargetFields(
         CompactDropdown(
             label = "Baud rate",
             value = baud.toString(),
-            options = GateConnTypes.SERIAL_BAUDS.map(Int::toString),
+            options = bauds.ifEmpty { GateConnTypes.SERIAL_BAUDS }.map(Int::toString),
             onSelect = { selected -> selected.toIntOrNull()?.let(onBaudChange) },
             enabled = enabled,
             modifier = Modifier.weight(1f),

@@ -7,8 +7,9 @@ import com.doorking.gate.AppContainer
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.network.AddGateRequest
 import com.doorking.gate.core.network.ApiClientFactory
-import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.parseApiError
+import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConfigDto
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateInfoDto
@@ -40,6 +41,9 @@ data class GatePickerUiState(
     val addBusy: Boolean = false,
     val addError: String? = null,
     val addJob: JobDto? = null,
+    val capabilities: GateCapabilities = GateCapabilities(),
+    val capabilitiesError: String? = null,
+    val resolvingFamily: Boolean = false,
 )
 
 /**
@@ -65,49 +69,32 @@ data class AddGateForm(
     val bridgeClaimCode: String = "",
     /** `serial_bridge` only: optional display name (1..64 characters). */
     val bridgeName: String = "",
+    val boardModel: String? = null,
+    val boardRevision: String? = null,
+    val memPlus: String? = null,
     val gateConfig: GateConfigDto = GateConfigDto(),
 ) {
+    val isSeries4e: Boolean get() = GateSystemFamilies.isSeries4e(systemFamily)
     val isSeries1812: Boolean get() = GateSystemFamilies.isSeries1812(systemFamily)
 
     val isDirect: Boolean get() = GateConnTypes.isDirect(connType)
 
     val phoneRequired: Boolean get() = !isDirect && dksPhone.isBlank()
 
-    // Switch system family, keeping netPort defaulted and resetting disallowed connection types.
-    fun withSystemFamily(nextFamily: String, transports: TransportsInfo? = null): AddGateForm {
-        val normalized = GateSystemFamilies.normalize(nextFamily)
-        val prevDefaultPort = defaultNetPortFor(systemFamily).toString()
-        val nextDefaultPort = defaultNetPortFor(normalized).toString()
-        val nextPort = if (netPort.isBlank() || netPort.trim() == prevDefaultPort) nextDefaultPort else netPort
-        val allowed = GateSystemFamilies.allowedConnTypesFor(normalized)
-        val nextConn = if (connType in allowed) {
-            connType
-        } else {
-            GateConnTypes.selectableOptions(transports, systemFamily = normalized)
-                .firstOrNull()
-                ?.id
-                ?: allowed.firstOrNull()
-                ?: GateConnTypes.DEFAULT
-        }
-        return copy(
-            systemFamily = normalized,
-            connType = nextConn,
-            netPort = nextPort,
-        )
-    }
-
-    fun validationError(): String? {
+    fun validationError(capabilities: GateCapabilities? = null): String? {
         val code = masterCode.trim()
-        val allowedConnTypes = GateSystemFamilies.allowedConnTypesFor(systemFamily)
+        val allowedConnTypes = capabilities?.allowedConnTypes
+        val allowedBauds = capabilities?.serialBauds?.takeIf { it.isNotEmpty() } ?: GateConnTypes.SERIAL_BAUDS
         return when {
-            connType !in allowedConnTypes ->
-                "${GateConnTypes.labelFor(connType)} is not supported for DoorKing 1812 gates."
+            !allowedConnTypes.isNullOrEmpty() && connType !in allowedConnTypes ->
+                "${GateConnTypes.labelFor(connType)} is not supported for ${GateSystemFamilies.shortLabelFor(systemFamily)} gates."
             code.length != 4 || !code.all(Char::isDigit) -> "Enter the 4-digit master code."
             phoneRequired && phoneNumber.isBlank() -> "Enter the gate phone number."
             connType == GateConnTypes.NETWORK_TCP && netHost.isBlank() -> "Enter the gate's network host or IP address."
             connType == GateConnTypes.NETWORK_TCP && parsedNetPort() == null -> "Enter a port from 1 to 65535."
             connType == GateConnTypes.RS232 && serialDevice.isBlank() -> "Enter the serial device."
-            connType == GateConnTypes.RS232 && serialBaud !in GateConnTypes.SERIAL_BAUDS -> "Choose a baud rate of 9600 or 19200."
+            connType == GateConnTypes.RS232 && serialBaud !in allowedBauds ->
+                "Choose a baud rate of ${allowedBauds.joinToString(" or ")}."
             connType == GateConnTypes.SERIAL_BRIDGE && normalizeBridgeDeviceId(bridgeDevice) == null ->
                 "Enter the bridge's 16-character device ID."
             connType == GateConnTypes.SERIAL_BRIDGE && formatClaimCode(bridgeClaimCode) == null ->
@@ -119,13 +106,32 @@ data class AddGateForm(
         }
     }
 
-    fun toRequest(): AddGateRequest {
+    fun toRequest(capabilities: GateCapabilities? = null): AddGateRequest {
+        val effectiveConfig = if (capabilities?.supportsApb == false && gateConfig.antiPassBack != "N") {
+            gateConfig.copy(antiPassBack = "N")
+        } else {
+            gateConfig
+        }
+        val normalizedModel = boardModel?.trim()?.ifBlank { null }
+        val normalizedRevision = if (normalizedModel == null) null else boardRevision?.trim()?.ifBlank { null }
+        val normalizedMemPlus = if (capabilities?.supportsMemPlus == false) {
+            null
+        } else {
+            memPlus?.trim()?.uppercase()?.takeIf { it == "Y" || it == "N" }
+        }
         val base = AddGateRequest(
             phoneNumber = phoneNumber.trim().ifBlank { null },
             masterCode = masterCode.trim(),
-            gateConfig = gateConfig,
+            gateConfig = effectiveConfig,
             connType = connType,
-            systemFamily = if (isSeries1812) GateSystemFamilies.SERIES1812 else null,
+            systemFamily = when {
+                isSeries4e -> GateSystemFamilies.SERIES4E
+                isSeries1812 -> GateSystemFamilies.SERIES1812
+                else -> null
+            },
+            boardModel = normalizedModel,
+            boardRevision = normalizedRevision,
+            memPlus = normalizedMemPlus,
         )
         return when (connType) {
             GateConnTypes.NETWORK_TCP -> base.copy(netHost = netHost.trim(), netPort = parsedNetPort())
@@ -162,6 +168,16 @@ class GatePickerViewModel(
 
     private var pollJob: Job? = null
     private var active: Boolean = true
+    private var capabilitiesSeq: Long = 0L
+    private var capabilitiesJob: Job? = null
+    private var pendingFamily: String? = null
+    private var pendingProfile: PendingProfile? = null
+
+    private data class PendingProfile(
+        val boardModel: String?,
+        val boardRevision: String?,
+        val memPlus: String?,
+    )
 
     init {
         loadGates(initial = true)
@@ -273,8 +289,155 @@ class GatePickerViewModel(
         }
     }
 
+    fun resetCapabilities() {
+        capabilitiesSeq += 1
+        capabilitiesJob?.cancel()
+        capabilitiesJob = null
+        pendingFamily = null
+        pendingProfile = null
+        _uiState.value = _uiState.value.copy(
+            capabilities = GateCapabilities(),
+            capabilitiesError = null,
+            resolvingFamily = false,
+        )
+    }
+
+    fun fetchCapabilities(
+        systemFamily: String,
+        connType: String?,
+        boardModel: String? = null,
+        boardRevision: String? = null,
+        memPlus: String? = null,
+    ) {
+        val normalizedFamily = GateSystemFamilies.normalize(systemFamily)
+        val normalizedModel = boardModel?.trim()?.ifBlank { null }
+        val normalizedRevision = if (normalizedModel == null) null else boardRevision?.trim()?.ifBlank { null }
+        val normalizedMemPlus = memPlus?.trim()?.uppercase()?.takeIf { it == "Y" || it == "N" }
+        // Do not let a profile lookup cancel an unresolved family lookup or send the prior family's connType.
+        if (pendingFamily != null) {
+            if (normalizedFamily == pendingFamily) {
+                pendingProfile = PendingProfile(
+                    boardModel = normalizedModel,
+                    boardRevision = normalizedRevision,
+                    memPlus = normalizedMemPlus,
+                )
+            }
+            return
+        }
+        val seq = ++capabilitiesSeq
+        capabilitiesJob?.cancel()
+        capabilitiesJob = viewModelScope.launch {
+            try {
+                val reply = api.getGateCapabilities(
+                    systemFamily = normalizedFamily,
+                    connType = connType?.ifBlank { null },
+                    boardModel = normalizedModel,
+                    boardRevision = normalizedRevision,
+                    memPlus = normalizedMemPlus,
+                )
+                if (seq != capabilitiesSeq) return@launch
+                _uiState.value = _uiState.value.copy(
+                    capabilities = reply.capabilities,
+                    capabilitiesError = null,
+                    resolvingFamily = false,
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                if (seq != capabilitiesSeq) return@launch
+                _uiState.value = _uiState.value.copy(
+                    capabilitiesError = ApiClientFactory.parseErrorMessage(err),
+                    resolvingFamily = false,
+                )
+            }
+        }
+    }
+
+    fun fetchCapabilitiesForFamilyChange(
+        nextFamily: String,
+        currentConnType: String,
+        transports: TransportsInfo?,
+        onConnTypeResolved: (String) -> Unit,
+    ) {
+        val seq = ++capabilitiesSeq
+        capabilitiesJob?.cancel()
+        val normalizedFamily = GateSystemFamilies.normalize(nextFamily)
+        pendingFamily = normalizedFamily
+        pendingProfile = null
+        _uiState.value = _uiState.value.copy(
+            capabilitiesError = null,
+            resolvingFamily = true,
+        )
+        capabilitiesJob = viewModelScope.launch {
+            try {
+                val familyReply = api.getGateCapabilities(
+                    systemFamily = normalizedFamily,
+                    connType = null,
+                    boardModel = null,
+                    boardRevision = null,
+                    memPlus = null,
+                )
+                if (seq != capabilitiesSeq) return@launch
+                val allowed = familyReply.capabilities.allowedConnTypes
+                val nextConn = if (allowed.isNullOrEmpty() || currentConnType in allowed) {
+                    currentConnType
+                } else {
+                    GateConnTypes.selectableOptions(transports, allowedConnTypes = allowed)
+                        .firstOrNull()
+                        ?.id
+                        ?: allowed.first()
+                }
+                val queuedProfile = pendingProfile
+                val needsFollowUp = queuedProfile != null || allowed.isNullOrEmpty() || nextConn != allowed.first()
+                pendingFamily = null
+                pendingProfile = null
+                _uiState.value = _uiState.value.copy(
+                    capabilities = familyReply.capabilities,
+                    capabilitiesError = null,
+                    resolvingFamily = queuedProfile != null,
+                )
+                onConnTypeResolved(nextConn)
+                if (!needsFollowUp) return@launch
+                val connReply = api.getGateCapabilities(
+                    systemFamily = normalizedFamily,
+                    connType = nextConn,
+                    boardModel = queuedProfile?.boardModel,
+                    boardRevision = queuedProfile?.boardRevision,
+                    memPlus = queuedProfile?.memPlus,
+                )
+                if (seq != capabilitiesSeq) return@launch
+                _uiState.value = _uiState.value.copy(
+                    capabilities = connReply.capabilities,
+                    capabilitiesError = null,
+                    resolvingFamily = false,
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                if (seq != capabilitiesSeq) return@launch
+                val failedBeforeResolve = pendingFamily == normalizedFamily
+                if (failedBeforeResolve) {
+                    pendingFamily = null
+                    pendingProfile = null
+                }
+                _uiState.value = _uiState.value.copy(
+                    capabilities = if (failedBeforeResolve) GateCapabilities() else _uiState.value.capabilities,
+                    capabilitiesError = ApiClientFactory.parseErrorMessage(err),
+                    resolvingFamily = false,
+                )
+            }
+        }
+    }
+
     fun startAddGate(form: AddGateForm, onStarted: () -> Unit = {}) {
-        val invalid = form.validationError()
+        if (_uiState.value.resolvingFamily) {
+            _uiState.value = _uiState.value.copy(
+                addError = "Wait for the selected system family to finish loading.",
+            )
+            return
+        }
+        val caps = _uiState.value.capabilities
+        val invalid = form.validationError(caps)
         if (invalid != null) {
             _uiState.value = _uiState.value.copy(addError = invalid)
             return
@@ -282,15 +445,9 @@ class GatePickerViewModel(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(addBusy = true, addError = null)
             try {
-                val res = api.addGate(form.toRequest())
+                val res = api.addGate(form.toRequest(caps))
                 if (!res.isSuccessful) {
-                    val raw = res.errorBody()?.string().orEmpty()
-                    val msg = try {
-                        ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw).error
-                    } catch (_: Exception) {
-                        null
-                    } ?: "Add gate failed (HTTP ${res.code()})"
-                    error(msg)
+                    error(res.parseApiError("Add gate failed"))
                 }
                 _uiState.value = _uiState.value.copy(addBusy = false, addError = null)
                 onStarted()

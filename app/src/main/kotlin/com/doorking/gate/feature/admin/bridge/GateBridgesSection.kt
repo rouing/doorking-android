@@ -37,8 +37,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.doorking.gate.DoorkingApp
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
-import com.doorking.gate.core.network.ApiClientFactory
-import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BridgeAdminLockRegistry
 import com.doorking.gate.core.network.BridgeDeviceInfo
 import com.doorking.gate.core.network.BridgeRegisterRequest
@@ -54,6 +52,7 @@ import com.doorking.gate.core.network.formatKeySource
 import com.doorking.gate.core.network.isNewerSemver
 import com.doorking.gate.core.network.isValidBridgeServerUrl
 import com.doorking.gate.core.network.normalizeBridgeDeviceId
+import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.PillTone
@@ -61,7 +60,6 @@ import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.theme.LocalDoorkingColors
 import java.net.URI
 import kotlinx.coroutines.launch
-import retrofit2.Response
 
 internal const val BRIDGE_NAME_MAX = 64
 
@@ -95,11 +93,6 @@ internal fun formatClaimCodeInput(raw: String): String {
 
 private suspend inline fun <T> bridgeCall(onError: (String) -> Unit, block: () -> T): T? =
     runCatchingNonFatal { block() }.fold(onSuccess = { it }, onFailure = { onError(formatBridgeAdminError(it)); null })
-
-private fun responseError(res: Response<*>): String =
-    runCatchingNonFatal {
-        ApiClientFactory.json.decodeFromString(ApiErrorResponse.serializer(), res.errorBody()?.string().orEmpty()).error
-    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Request failed (${res.code()})"
 
 private data class ClaimPrefill(val deviceId: String, val claimCode: String)
 
@@ -168,7 +161,7 @@ fun GateBridgesSectionContent(
             )
         } ?: return
         if (!res.isSuccessful) {
-            error = responseError(res)
+            error = res.parseApiError("Request failed")
             return
         }
         onMessage("Gate now uses ${target.name.ifBlank { target.id }}.")

@@ -62,6 +62,7 @@ import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.LogoSettingsRequest
 import com.doorking.gate.core.network.LogoUploadRequest
+import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.ui.components.BrandSurface
 import com.doorking.gate.core.ui.components.GateBrandTitle
 import com.doorking.gate.core.ui.components.GateBrandingState
@@ -281,13 +282,7 @@ internal fun GateBrandingSectionContent(
                         ),
                     )
                     if (!res.isSuccessful) {
-                        error(
-                            parseSystemApiError(
-                                res.errorBody()?.string(),
-                                res.code(),
-                                "${slot.label} upload failed",
-                            ),
-                        )
+                        error(res.parseApiError("${slot.label} upload failed"))
                     }
                     res.body() ?: error("Empty response from branding upload")
                 }
@@ -374,13 +369,7 @@ internal fun GateBrandingSectionContent(
                                 runCatchingNonFatal {
                                     val res = api.deleteGateLogo(gatePhone, slot = targetSlot.apiValue)
                                     if (!res.isSuccessful) {
-                                        error(
-                                            parseSystemApiError(
-                                                res.errorBody()?.string(),
-                                                res.code(),
-                                                "Failed to remove ${targetSlot.label.lowercase()}",
-                                            ),
-                                        )
+                                        error(res.parseApiError("Failed to remove ${targetSlot.label.lowercase()}"))
                                     }
                                     res.body()
                                 }
@@ -713,13 +702,7 @@ internal fun GateBrandingSectionContent(
                                 ),
                             )
                             if (!res.isSuccessful) {
-                                error(
-                                    parseSystemApiError(
-                                        res.errorBody()?.string(),
-                                        res.code(),
-                                        "Save branding settings failed",
-                                    ),
-                                )
+                                error(res.parseApiError("Save branding settings failed"))
                             }
                             res.body() ?: error("Empty response saving branding settings")
                         }

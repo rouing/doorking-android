@@ -58,6 +58,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.JobDto
@@ -199,8 +200,13 @@ fun GateControlSheetContent(
 
         if (!readOnly && draftActions != null && draftActions.unsavedCount > 0) {
             Button(
-                onClick = { draftActions.save(); onClose() },
-                enabled = draftActions.unsavedCount > 0,
+                onClick = {
+                    if (draftActions.saveEnabled) {
+                        draftActions.save()
+                        onClose()
+                    }
+                },
+                enabled = draftActions.unsavedCount > 0 && draftActions.saveEnabled,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = semantic.success,
                     contentColor = semantic.onSuccess,
@@ -303,7 +309,11 @@ fun GateControlSheetContent(
         }
         if (serverInitiated && !liveRelays) {
             Text(
-                text = GateConnTypes.liveRelaysUnavailableMessage(state.connType),
+                text = GateConnTypes.liveRelaysUnavailableMessage(
+                    state.connType,
+                    state.capabilities,
+                    state.boardRevision,
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -335,6 +345,7 @@ fun SendPreviewDialog(
     systemFamily: String = GateSystemFamilies.SERIES30,
 ) {
     val bridgeUnsafe = preview.bridgeUnsafeSection?.takeIf { it.isNotBlank() }
+    val hasProfileBlockers = preview.profileBlockers.isNotEmpty()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Review changes before sending") },
@@ -350,6 +361,39 @@ fun SendPreviewDialog(
                     ErrorBanner(
                         "This change touches the $bridgeUnsafe section, which cannot be sent safely through the serial bridge. Send is disabled.",
                     )
+                }
+                if (hasProfileBlockers) {
+                    ErrorBanner(
+                        "This change uses settings this gate does not support. Remove or adjust these items before sending.",
+                    )
+                    preview.profileBlockers.forEach { blocker ->
+                        BubbleCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = blocker.label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (blocker.change.isNotBlank()) {
+                                    StatusPill(
+                                        text = blocker.change,
+                                        tone = PillTone.Error,
+                                    )
+                                }
+                            }
+                            blocker.fields.forEach { f ->
+                                Text(
+                                    text = "${f.field}: ${f.from.ifBlank { "—" }} → ${f.to.ifBlank { "—" }}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                 }
                 if (fullImageSync) {
                     Text(
@@ -391,7 +435,10 @@ fun SendPreviewDialog(
             }
         },
         confirmButton = {
-            Button(onClick = onConfirmSend, enabled = writesEnabled && bridgeUnsafe == null) { Text("Send to gate") }
+            Button(
+                onClick = onConfirmSend,
+                enabled = writesEnabled && bridgeUnsafe == null && !hasProfileBlockers,
+            ) { Text("Send to gate") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
@@ -403,6 +450,7 @@ data class JobProgressInfo(
     val percent: Int?,
     val statusLabel: String,
     val isComplete: Boolean = false,
+    val isOutOfBandConflict: Boolean = false,
 )
 
 private val LOG_PERCENT_REGEX = Regex("""(\d{1,3})\s*%""")
@@ -432,10 +480,16 @@ fun parseJobProgress(job: JobDto): JobProgressInfo {
     }
 
     if (job.state == "failed") {
+        val outOfBand = job.errorCode == JobDto.ERROR_CODE_OUT_OF_BAND
         return JobProgressInfo(
             percent = latestPercent,
-            statusLabel = job.error?.takeIf { it.isNotBlank() } ?: "Job failed",
+            statusLabel = job.error?.takeIf { it.isNotBlank() } ?: if (outOfBand) {
+                "The gate was changed outside this app since your last pull."
+            } else {
+                "Job failed"
+            },
             isComplete = false,
+            isOutOfBandConflict = outOfBand,
         )
     }
 
@@ -466,16 +520,77 @@ private fun formatJobTitle(what: String?): String = when (what?.lowercase()) {
 @Composable
 fun JobProgressDialog(
     job: JobDto,
+    conflictGeneration: Long?,
+    isAdmin: Boolean = false,
+    actionBusy: Boolean = false,
+    awaitingReplacement: Boolean = false,
+    actionError: String? = null,
     onRefresh: () -> Unit = {},
+    onPullResidents: (() -> Unit)? = null,
+    onForceOverwriteSend: ((Long) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
-    val progressInfo = remember(job.state, job.log, job.error) { parseJobProgress(job) }
+    val progressInfo = remember(job.state, job.errorCode, job.log, job.error) { parseJobProgress(job) }
     var showRawLog by remember { mutableStateOf(false) }
+    var confirmOverwriteForGen by remember { mutableStateOf<Long?>(null) }
+    val activeConflictGen = if (progressInfo.isOutOfBandConflict) conflictGeneration else null
+    val actionsDisabled = actionBusy || awaitingReplacement
+    LaunchedEffect(activeConflictGen, isAdmin, onForceOverwriteSend, actionsDisabled) {
+        val pending = confirmOverwriteForGen
+        if (pending != null && (
+                !isAdmin ||
+                    onForceOverwriteSend == null ||
+                    actionsDisabled ||
+                    activeConflictGen == null ||
+                    activeConflictGen != pending
+                )
+        ) {
+            confirmOverwriteForGen = null
+        }
+    }
     val logScroll = rememberScrollState()
     if (showRawLog) {
         LaunchedEffect(job.log.size) {
             logScroll.animateScrollTo(logScroll.maxValue)
         }
+    }
+    val confirmedGen = confirmOverwriteForGen
+    if (
+        confirmedGen != null &&
+        isAdmin &&
+        onForceOverwriteSend != null &&
+        !actionsDisabled &&
+        activeConflictGen != null &&
+        activeConflictGen == confirmedGen
+    ) {
+        AlertDialog(
+            onDismissRequest = { confirmOverwriteForGen = null },
+            title = { Text("Overwrite changes on gate?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("This system was programmed from another PC since the last pull.")
+                    Text("Overwriting sends this app's copy over what is currently on the board.")
+                    Text("This override is recorded in History.")
+                    Text("Pull is the way to keep those changes from the board.")
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !actionsDisabled,
+                    onClick = {
+                        confirmOverwriteForGen = null
+                        onForceOverwriteSend(confirmedGen)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) { Text("Overwrite") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmOverwriteForGen = null }) { Text("Cancel") }
+            },
+        )
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -495,8 +610,46 @@ fun JobProgressDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                val jobError = job.error
-                if (!jobError.isNullOrBlank()) ErrorBanner(jobError)
+                val jobError = job.error?.takeIf { it.isNotBlank() }
+                if (jobError != null) {
+                    ErrorBanner(jobError)
+                } else if (progressInfo.isOutOfBandConflict) {
+                    ErrorBanner(progressInfo.statusLabel)
+                }
+                if (!actionError.isNullOrBlank()) {
+                    ErrorBanner(actionError)
+                }
+                if (actionBusy || awaitingReplacement) {
+                    StatusPill(
+                        if (actionBusy) "Starting job…" else "Waiting for new job status…",
+                        tone = PillTone.Primary,
+                    )
+                }
+                if (progressInfo.isOutOfBandConflict) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (onPullResidents != null) {
+                            FilledTonalButton(
+                                enabled = !actionsDisabled,
+                                onClick = onPullResidents,
+                                modifier = Modifier.weight(1f),
+                            ) { Text("Pull") }
+                        }
+                        if (isAdmin && onForceOverwriteSend != null) {
+                            Button(
+                                enabled = !actionsDisabled && activeConflictGen != null,
+                                onClick = { confirmOverwriteForGen = activeConflictGen },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error,
+                                    contentColor = MaterialTheme.colorScheme.onError,
+                                ),
+                                modifier = Modifier.weight(1f),
+                            ) { Text("Overwrite") }
+                        }
+                    }
+                }
                 if (job.linkOffline) {
                     StatusPill("Gate offline", tone = PillTone.Warning)
                 }
@@ -591,7 +744,12 @@ private val HOLD_DURATION_OPTIONS = listOf(
 )
 
 @Composable
-private fun LiveRelaysUnavailableContent(connType: String, onClose: () -> Unit) {
+private fun LiveRelaysUnavailableContent(
+    connType: String,
+    capabilities: GateCapabilities,
+    boardRevision: String?,
+    onClose: () -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -600,7 +758,7 @@ private fun LiveRelaysUnavailableContent(connType: String, onClose: () -> Unit) 
     ) {
         Text("Live Relays", style = MaterialTheme.typography.titleLarge)
         Text(
-            text = GateConnTypes.liveRelaysUnavailableMessage(connType),
+            text = GateConnTypes.liveRelaysUnavailableMessage(connType, capabilities, boardRevision),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -621,7 +779,12 @@ fun LiveRelaysSheetContent(
     onClose: () -> Unit,
 ) {
     if (!state.supportsLiveRelays) {
-        LiveRelaysUnavailableContent(connType = state.connType, onClose = onClose)
+        LiveRelaysUnavailableContent(
+            connType = state.connType,
+            capabilities = state.capabilities,
+            boardRevision = state.boardRevision,
+            onClose = onClose,
+        )
         return
     }
     var holdMinutes by remember { mutableIntStateOf(30) }
@@ -635,8 +798,10 @@ fun LiveRelaysSheetContent(
         relayNameMaxLength(state.capabilities.systemFamily)
     }
     val canRenameRelays = isAdmin && onRenameRelay != null
-    val shownRelays = remember(state.prefs.tracker, state.capabilities.systemFamily, state.openableRelays) {
-        openableRelaysFor(state.prefs, state.capabilities.systemFamily, state.openableRelays)
+    val shownRelays = remember(state.prefs.tracker, state.capabilities, state.openableRelays) {
+        state.capabilities.filterRelays(
+            openableRelaysFor(state.prefs, state.capabilities.systemFamily, state.openableRelays),
+        )
     }
 
     Column(

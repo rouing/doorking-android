@@ -5,10 +5,11 @@ import com.doorking.gate.core.network.AuthEventBus
 import com.doorking.gate.core.network.CameraChannelDto
 import com.doorking.gate.core.network.CameraSettingsDto
 import com.doorking.gate.core.network.ConflictDecisionRequest
-import com.doorking.gate.core.network.ConfirmRequest
 import com.doorking.gate.core.network.DeviceRangeDto
 import com.doorking.gate.core.network.ForcePasswordResetRequest
+import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConnTypes
+import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.GateDomainExpectedDto
 import com.doorking.gate.core.network.GateDomainRecordDto
 import com.doorking.gate.core.network.GateDomainReply
@@ -22,6 +23,8 @@ import com.doorking.gate.core.network.GateSmtpPublicInfo
 import com.doorking.gate.core.network.GateSsoApplyAllRequest
 import com.doorking.gate.core.network.GateSsoProviderDto
 import com.doorking.gate.core.network.LogoUploadRequest
+import com.doorking.gate.core.network.StartSendRequest
+import com.doorking.gate.core.network.TransportsInfo
 import com.doorking.gate.core.network.UpdateGateUserRequest
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.formatTime12Hour
@@ -84,7 +87,7 @@ class AdminFeaturesTest {
         server.enqueue(MockResponse().setResponseCode(202).addHeader("Content-Type", "application/json").setBody("""{"ok":true}"""))
         server.enqueue(MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json").setBody("""{"ok":true}"""))
 
-        api.startSend("2145550100", ConfirmRequest(true))
+        api.startSend("2145550100", StartSendRequest(confirm = true))
         val sendReq = server.takeRequest()
         assertTrue(sendReq.body.readUtf8().contains(""""confirm":true"""))
 
@@ -1031,7 +1034,6 @@ class AdminFeaturesTest {
         assertTrue(localSerial.isClient)
         assertFalse(localSerial.isDirect)
         assertEquals(9600, localSerial.serialBaud)
-        assertEquals(9600, localSerial.serialBaudSaved)
         assertNull(localSerial.validationError())
         assertNotNull(localSerial.copy(masterCode = "4321").validationError())
         val localSerialUpdate = localSerial.toRequest(previousConnType = GateConnTypes.LOCAL_SERIAL)
@@ -1045,5 +1047,260 @@ class AdminFeaturesTest {
         assertEquals(GateConnTypes.DEFAULT, defaults.connType)
         assertEquals("1040", defaults.netPort)
         assertEquals(19200, defaults.serialBaud)
+    }
+
+    @Test
+    fun gateConnectionFormCoercesLocalSerialBaudAndDiffsProfileInputs() {
+        val login = ApiClientFactory.json.decodeFromString<GateLoginDto>(
+            """{"connType":"local_serial","systemFamily":"series4e","serialBaud":19200,"boardModel":"1803PC","boardRevision":"A","memPlus":"Y","capabilities":{"liveRelays":false,"fullImageSync":true,"incrementalTransactions":false,"serverInitiated":false,"supportsMemPlus":true,"serialBauds":[9600]}}""",
+        )
+        val form = GateConnectionForm.from(login)
+        assertEquals(9600, form.serialBaud)
+        assertNull(form.validationError(login.capabilities))
+        assertNotNull(form.copy(serialBaud = 19200).validationError(login.capabilities))
+
+        // Unchanged profile inputs serialize as null (omitted)
+        val unchanged = form.toRequest(previousConnType = GateConnTypes.LOCAL_SERIAL, supportsMemPlus = true)
+        assertNull(unchanged.boardModel)
+        assertNull(unchanged.boardRevision)
+        assertNull(unchanged.memPlus)
+        assertEquals(9600, unchanged.serialBaud)
+
+        // Clearing model also clears stored revision to ""
+        val clearedModel = form.copy(boardModel = null, boardRevision = "A").toRequest(
+            previousConnType = GateConnTypes.LOCAL_SERIAL,
+            supportsMemPlus = true,
+        )
+        assertEquals("", clearedModel.boardModel)
+        assertEquals("", clearedModel.boardRevision)
+        assertNull(clearedModel.memPlus)
+
+        // Changing memPlus sends new value; unsupported memPlus omits it
+        val changedMem = form.copy(memPlus = "N").toRequest(
+            previousConnType = GateConnTypes.LOCAL_SERIAL,
+            supportsMemPlus = true,
+        )
+        assertNull(changedMem.boardModel)
+        assertNull(changedMem.boardRevision)
+        assertEquals("N", changedMem.memPlus)
+
+        val unsupportedMem = form.copy(memPlus = "N").toRequest(
+            previousConnType = GateConnTypes.LOCAL_SERIAL,
+            supportsMemPlus = false,
+        )
+        assertNull(unsupportedMem.memPlus)
+
+        // Clearing memPlus sends ""
+        val clearedMem = form.copy(memPlus = null).toRequest(
+            previousConnType = GateConnTypes.LOCAL_SERIAL,
+            supportsMemPlus = true,
+        )
+        assertEquals("", clearedMem.memPlus)
+    }
+
+    @Test
+    fun gateConnectionFormWithStoredBoardProfilePreservesUnsavedConnectionEdits() {
+        val login = ApiClientFactory.json.decodeFromString<GateLoginDto>(
+            """{"connType":"local_serial","systemFamily":"series4e","serialBaud":9600,"boardModel":"1803PC","boardRevision":"A","memPlus":"Y","capabilities":{"liveRelays":false,"fullImageSync":true,"incrementalTransactions":false,"serverInitiated":false,"supportsMemPlus":true,"serialBauds":[9600]}}""",
+        )
+        val edited = GateConnectionForm.from(login).copy(
+            connType = GateConnTypes.NETWORK_TCP,
+            netHost = "192.0.2.10",
+            masterCode = "4321",
+            boardModel = "1803PT",
+            boardRevision = "B",
+            memPlus = "N",
+        )
+        val updated = edited.withStoredBoardProfile(
+            boardModel = " 1803PT ",
+            boardRevision = "B",
+            memPlus = " n ",
+        )
+        assertEquals(GateConnTypes.NETWORK_TCP, updated.connType)
+        assertEquals("192.0.2.10", updated.netHost)
+        assertEquals("4321", updated.masterCode)
+        assertEquals("1803PT", updated.storedBoardModel)
+        assertEquals("B", updated.storedBoardRevision)
+        assertEquals("N", updated.storedMemPlus)
+
+        val nextReq = updated.toRequest(
+            previousConnType = GateConnTypes.LOCAL_SERIAL,
+            supportsMemPlus = true,
+        )
+        assertNull(nextReq.boardModel)
+        assertNull(nextReq.boardRevision)
+        assertNull(nextReq.memPlus)
+        assertEquals(GateConnTypes.NETWORK_TCP, nextReq.connType)
+        assertEquals("192.0.2.10", nextReq.netHost)
+        assertEquals("4321", nextReq.masterCode)
+
+        val clearedBaseline = updated.withStoredBoardProfile(boardModel = "  ", boardRevision = "", memPlus = "x")
+        assertNull(clearedBaseline.storedBoardModel)
+        assertNull(clearedBaseline.storedBoardRevision)
+        assertNull(clearedBaseline.storedMemPlus)
+    }
+
+    @Test
+    fun validatesRelayEntryCodeRangesPerDecision3B() {
+        // Pair cleared is OK
+        assertTrue(
+            validateRelayEntryCodeRanges(
+                effectiveValues = mapOf("relay1EntryCodeRangeFrom" to "", "relay1EntryCodeRangeTo" to ""),
+                touchedRelays = setOf(1),
+            ).isEmpty(),
+        )
+
+        // Half-set rejected
+        val halfSet = validateRelayEntryCodeRanges(
+            effectiveValues = mapOf("relay1EntryCodeRangeFrom" to "1000", "relay1EntryCodeRangeTo" to ""),
+            touchedRelays = setOf(1),
+        )
+        assertEquals(setOf(1), halfSet.keys)
+        assertTrue(halfSet[1].orEmpty().contains("set both from and to"))
+
+        // Non-4-digit rejected
+        val nonFour = validateRelayEntryCodeRanges(
+            effectiveValues = mapOf("relay1EntryCodeRangeFrom" to "123", "relay1EntryCodeRangeTo" to "1250"),
+            touchedRelays = setOf(1),
+        )
+        assertEquals(setOf(1), nonFour.keys)
+
+        // from > to rejected
+        val reversed = validateRelayEntryCodeRanges(
+            effectiveValues = mapOf("relay2EntryCodeRangeFrom" to "2000", "relay2EntryCodeRangeTo" to "1500"),
+            touchedRelays = setOf(2),
+        )
+        assertEquals(setOf(2), reversed.keys)
+        assertTrue(reversed[2].orEmpty().contains("after to"))
+
+        // Inclusive overlap caught (endpoint touching)
+        val overlap = validateRelayEntryCodeRanges(
+            effectiveValues = mapOf(
+                "relay1EntryCodeRangeFrom" to "1000",
+                "relay1EntryCodeRangeTo" to "2000",
+                "relay2EntryCodeRangeFrom" to "2000",
+                "relay2EntryCodeRangeTo" to "3000",
+            ),
+            touchedRelays = setOf(2),
+        )
+        assertEquals(setOf(2), overlap.keys)
+        assertTrue(overlap[2].orEmpty().contains("overlaps relay 1"))
+
+        // Untouched invalid peer is tolerated
+        assertTrue(
+            validateRelayEntryCodeRanges(
+                effectiveValues = mapOf(
+                    "relay0EntryCodeRangeFrom" to "999",
+                    "relay0EntryCodeRangeTo" to "",
+                    "relay1EntryCodeRangeFrom" to "1000",
+                    "relay1EntryCodeRangeTo" to "1999",
+                ),
+                touchedRelays = setOf(1),
+            ).isEmpty(),
+        )
+
+        // Hidden relay 0 skipped for error emission, but valid hidden relay 0 still catches overlap on visible relay 1
+        val hiddenPeerOverlap = validateRelayEntryCodeRanges(
+            effectiveValues = mapOf(
+                "relay0EntryCodeRangeFrom" to "1000",
+                "relay0EntryCodeRangeTo" to "1500",
+                "relay1EntryCodeRangeFrom" to "1400",
+                "relay1EntryCodeRangeTo" to "1800",
+            ),
+            touchedRelays = setOf(0, 1),
+            visibleRelays = setOf(1, 2),
+        )
+        assertEquals(setOf(1), hiddenPeerOverlap.keys)
+        assertTrue(hiddenPeerOverlap[1].orEmpty().contains("overlaps relay 0"))
+    }
+
+    @Test
+    fun filtersRelayListsAndCapsSystemMessageByServerMaxLength() {
+        val caps4e = GateCapabilities(
+            systemFamily = GateSystemFamilies.SERIES4E,
+            supportsRelay0 = false,
+            maxRelays = 3,
+        )
+        assertEquals(listOf(1, 2), caps4e.filterRelays(listOf(0, 1, 2, 3, 4)))
+
+        val capsLimited = GateCapabilities(
+            systemFamily = GateSystemFamilies.SERIES4E,
+            supportsRelay0 = true,
+            maxRelays = 2,
+        )
+        assertEquals(listOf(0, 1), capsLimited.filterRelays(BOARD_RELAYS_BASE))
+
+        val shortMsgRow = GateSettingRowDto(
+            key = "systemMessage",
+            group = "Display (single line)",
+            name = "System message",
+            offset = 0,
+            size = 48,
+            value = "",
+            gate = "",
+            editable = true,
+            kind = "text",
+            maxLength = 27,
+        )
+        assertEquals("Must be at most 27 characters.", validateSettingValue1812(shortMsgRow, "A".repeat(28), maxRelays = 3))
+        assertNull(validateSettingValue1812(shortMsgRow, "A".repeat(27), maxRelays = 3))
+        assertEquals("A".repeat(27), sanitizeSettingTextInput("A".repeat(30), maxLength = 27))
+        assertEquals("Hi!", sanitizeSettingTextInput("Hi\n!\u007f", maxLength = 27))
+        assertEquals("HelloWorld", sanitizeSettingTextInput("Hello\tWorld", maxLength = null))
+    }
+
+    @Test
+    fun connOptionsUsePersistedLoginConnTypeSoDraftSwitchesCanSwitchBack() {
+        val transports = TransportsInfo(
+            networkEnabled = false,
+            serialEnabled = false,
+            bridgeEnabled = true,
+        )
+        val allowed = listOf(
+            GateConnTypes.DKS_CELLULAR,
+            GateConnTypes.NETWORK_TCP,
+            GateConnTypes.RS232,
+            GateConnTypes.SERIAL_BRIDGE,
+        )
+        val localSerialLogin = GateLoginDto(
+            connType = GateConnTypes.LOCAL_SERIAL,
+            capabilities = GateCapabilities(allowedConnTypes = allowed),
+        )
+        // Draft switched to another type, but persisted login.connType keeps local_serial selectable
+        val localSerialDraft = GateConnectionForm.from(localSerialLogin).copy(connType = GateConnTypes.DKS_CELLULAR)
+        assertEquals(GateConnTypes.DKS_CELLULAR, localSerialDraft.connType)
+        val localSerialOptions = GateConnTypes.selectableOptions(
+            transports = transports,
+            current = localSerialLogin.connType,
+            allowedConnTypes = localSerialLogin.capabilities.allowedConnTypes,
+        ).map { it.id }
+        assertTrue(GateConnTypes.LOCAL_SERIAL in localSerialOptions)
+        assertTrue(GateConnTypes.DKS_CELLULAR in localSerialOptions)
+
+        // Disabled direct transports stay selectable when persisted on the gate
+        for (disabledDirect in listOf(GateConnTypes.RS232, GateConnTypes.NETWORK_TCP)) {
+            val directLogin = GateLoginDto(
+                connType = disabledDirect,
+                capabilities = GateCapabilities(allowedConnTypes = allowed),
+            )
+            val directOptions = GateConnTypes.selectableOptions(
+                transports = transports,
+                current = directLogin.connType,
+                allowedConnTypes = directLogin.capabilities.allowedConnTypes,
+            ).map { it.id }
+            assertTrue(disabledDirect in directOptions)
+        }
+
+        // Unrelated gate without persisted local_serial must not offer it
+        val otherLogin = GateLoginDto(
+            connType = GateConnTypes.DKS_CELLULAR,
+            capabilities = GateCapabilities(allowedConnTypes = allowed),
+        )
+        val otherOptions = GateConnTypes.selectableOptions(
+            transports = transports,
+            current = otherLogin.connType,
+            allowedConnTypes = otherLogin.capabilities.allowedConnTypes,
+        ).map { it.id }
+        assertFalse(GateConnTypes.LOCAL_SERIAL in otherOptions)
     }
 }

@@ -192,7 +192,10 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                             linkedUnits = me.linkedUnits.associate { it.gatePhone to it.directoryCode }
                             if (groups.isEmpty()) {
                                 error = if (me.portalRelays.isNotEmpty()) {
-                                    GateConnTypes.BUZZ_UNAVAILABLE_MESSAGE
+                                    val blockedCaps = me.portalRelays.firstNotNullOfOrNull {
+                                        gateMap[it.phone]?.takeIf { gate -> !gate.capabilities.liveRelays }?.capabilities
+                                    }
+                                    GateConnTypes.residentBuzzUnavailableMessage(blockedCaps)
                                 } else {
                                     "No openable gate relays are available for your account."
                                 }

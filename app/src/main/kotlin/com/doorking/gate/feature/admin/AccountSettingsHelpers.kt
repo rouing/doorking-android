@@ -1,8 +1,6 @@
 package com.doorking.gate.feature.admin
 
 import com.doorking.gate.core.network.AiClientSessionDto
-import com.doorking.gate.core.network.ApiClientFactory
-import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BiometricKeyInfoDto
 import com.doorking.gate.core.network.FcmTokensReply
 import com.doorking.gate.core.network.MeProfileDto
@@ -37,14 +35,6 @@ internal suspend inline fun <T> safeAccountCall(block: () -> T): T? =
     } catch (_: Exception) {
         null
     }
-
-internal fun parseAccountApiError(raw: String?, code: Int, fallback: String): String {
-    if (!raw.isNullOrBlank()) {
-        val parsed = runCatching { ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw) }.getOrNull()
-        if (parsed != null && parsed.error.isNotBlank()) return parsed.error
-    }
-    return "$fallback (HTTP $code)"
-}
 
 internal fun requiresPasswordForSocialLink(session: SessionResponse?): Boolean {
     if (session == null) return false

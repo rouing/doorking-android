@@ -7,6 +7,7 @@ import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateEventStream
 import com.doorking.gate.core.network.GateStreamEvent
+import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.JobDto
 import com.doorking.gate.core.network.PortalStatusReply
 import com.doorking.gate.core.network.ResidentRowDto
@@ -38,13 +39,17 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StaffGateViewModelTest {
@@ -720,5 +725,498 @@ class StaffGateViewModelTest {
         delay(200)
         assertEquals(0, relayHits.get())
         assertTrue(vm.liveState.value.relays.isEmpty())
+    }
+
+    @Test
+    fun failedOutOfBandJobExposesBlockingConflictState() = runBlocking {
+        val jobJson = """{"state":"failed","what":"send","error":"Board changed outside app.","errorCode":"${JobDto.ERROR_CODE_OUT_OF_BAND}","log":["Checking board signature..."]}"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/gates/2145550100/job" -> json(200, jobJson)
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"4".repeat(64)}")
+        val api = ApiClientFactory.createApi(
+            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+            baseUrl = "$baseUrl/",
+        )
+        val vm = StaffGateViewModel("2145550100", api, storage, pollIntervalMs = 20L).also { activeViewModels += it }
+        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+
+        val job = vm.liveState.value.job
+        assertNotNull(job)
+        val info = parseJobProgress(job!!)
+        assertTrue(info.isOutOfBandConflict)
+        assertEquals("Board changed outside app.", info.statusLabel)
+        assertFalse(info.isComplete)
+    }
+
+    @Test
+    fun startSendSendsForceOverwriteOnlyWhenRequested(): Unit = runBlocking {
+        val sendBodies = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val sseEvents = MutableSharedFlow<GateStreamEvent>(extraBufferCapacity = 16)
+        val conflictJson =
+            """{"state":"failed","what":"send","errorCode":"BOARD_CHANGED_OUT_OF_BAND","error":"Changed outside app","startedAt":"2026-12-20T00:00:00Z","log":[]}"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/gates/2145550100/send" && request.method == "POST" -> {
+                    sendBodies += request.body.readUtf8()
+                    json(202, """{"ok":true}""")
+                }
+                request.path == "/api/gates/2145550100/job" -> json(200, conflictJson)
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+
+        val sseClient = object : GateEventStream {
+            override fun streamGateEvents(phone: String): Flow<GateStreamEvent> = sseEvents
+            override fun streamPortalEvents(phone: String): Flow<PortalStatusReply> = emptyFlow()
+        }
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"4".repeat(64)}")
+        val api = ApiClientFactory.createApi(
+            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+            baseUrl = "$baseUrl/",
+        )
+        val vm = StaffGateViewModel("2145550100", api, storage, sseClient = sseClient, pollIntervalMs = 20L)
+            .also { activeViewModels += it }
+        vm.setActive(true)
+        withTimeout(5_000) { sseEvents.subscriptionCount.first { it > 0 } }
+        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+
+        // Preview-confirmed send enters the dialog awaiting-replacement lifecycle and omits forceOverwrite.
+        vm.startSend()
+        withTimeout(5_000) { vm.liveState.first { !it.jobActionBusy && it.jobAwaitingReplacement } }
+        assertEquals(1, sendBodies.size)
+        assertTrue("Default send should confirm", sendBodies[0].contains(""""confirm":true"""))
+        assertFalse("Default send must omit forceOverwrite", sendBodies[0].contains("forceOverwrite"))
+
+        // A new out-of-band conflict arrives -> keyed sendForceOverwrite dispatches forceOverwrite:true.
+        sseEvents.emit(
+            GateStreamEvent.JobUpdate(
+                JobDto(
+                    state = "failed",
+                    what = "send",
+                    errorCode = JobDto.ERROR_CODE_OUT_OF_BAND,
+                    error = "Changed outside app",
+                    startedAt = "2026-12-20T00:01:00Z",
+                    log = emptyList(),
+                ),
+            ),
+        )
+        withTimeout(5_000) {
+            vm.liveState.first { !it.jobAwaitingReplacement && it.job?.startedAt == "2026-12-20T00:01:00Z" }
+        }
+        val conflictGen = requireNotNull(vm.liveState.value.jobConflictGeneration)
+        vm.sendForceOverwrite(conflictGen)
+        withTimeout(5_000) { while (sendBodies.size < 2) delay(15) }
+        assertTrue("Overwrite send should confirm", sendBodies[1].contains(""""confirm":true"""))
+        assertTrue("Overwrite send must include forceOverwrite:true", sendBodies[1].contains(""""forceOverwrite":true"""))
+    }
+
+    @Test
+    fun refreshRelaysSkipsGetWhenDisabledByFamilyOrBoardRevision() = runBlocking {
+        val relayHits = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path!!.startsWith("/api/gates/2145550100/relays") -> {
+                    relayHits.incrementAndGet()
+                    json(200, """{"checkedAt":"2026-12-20T00:00:00Z","relays":[],"timers":[]}""")
+                }
+                request.path == "/api/gates/2145550100/job" -> json(200, """{"state":"idle","log":[]}""")
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"4".repeat(64)}")
+        val api = ApiClientFactory.createApi(
+            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+            baseUrl = "$baseUrl/",
+        )
+        val vm = StaffGateViewModel("2145550100", api, storage, pollIntervalMs = 20L).also { activeViewModels += it }
+        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+
+        val series4eCaps = GateCapabilities(
+            systemFamily = GateSystemFamilies.SERIES4E,
+            liveRelays = false,
+            liveRelaysReason = "family",
+        )
+        vm.setGateCapabilities(GateConnTypes.DKS_CELLULAR, series4eCaps, boardRevision = "G")
+        vm.refreshRelays()
+        vm.toggleRelay(relay = 0, holdOpen = true, holdMinutes = 15)
+        assertEquals(
+            GateConnTypes.liveRelaysUnavailableMessage(GateConnTypes.DKS_CELLULAR, series4eCaps, "G"),
+            vm.uiState.value.error,
+        )
+
+        val revCaps = GateCapabilities(
+            systemFamily = GateSystemFamilies.SERIES30,
+            liveRelays = false,
+            liveRelaysReason = "boardRevision",
+        )
+        vm.setGateCapabilities(GateConnTypes.DKS_CELLULAR, revCaps, boardRevision = "A")
+        vm.refreshRelays()
+        vm.toggleRelay(relay = 0, holdOpen = true, holdMinutes = 15)
+        assertEquals("A", vm.uiState.value.boardRevision)
+        assertEquals(
+            GateConnTypes.liveRelaysUnavailableMessage(GateConnTypes.DKS_CELLULAR, revCaps, "A"),
+            vm.uiState.value.error,
+        )
+        assertTrue(vm.uiState.value.error!!.contains("board revision A"))
+
+        delay(200)
+        assertEquals(0, relayHits.get())
+    }
+
+    @Test
+    fun parseCardInputTokensAcceptsZeroThrough65405AndRejects65406() {
+        assertEquals(listOf("00000"), parseCardInputTokens("0"))
+        assertEquals(listOf("00000"), parseCardInputTokens("0000"))
+        assertEquals(listOf("00000"), parseCardInputTokens("00000"))
+        assertEquals(listOf("00042"), parseCardInputTokens("42"))
+        assertEquals(listOf("65405"), parseCardInputTokens("65405"))
+        assertTrue(parseCardInputTokens("65406").isEmpty())
+        assertEquals(
+            listOf("00000", "00100", "65405"),
+            parseCardInputTokens("0, 100 65405 65406 65407"),
+        )
+    }
+
+    @Test
+    fun jobDialogActionErrorsStayScopedAndNeverLockButtons() = runBlocking {
+        val sendHits = AtomicInteger(0)
+        val conflictJson =
+            """{"state":"failed","what":"send","errorCode":"BOARD_CHANGED_OUT_OF_BAND","error":"Board changed","startedAt":"2026-12-20T00:00:00Z","log":[]}"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/gates/2145550100/send" && request.method == "POST" -> {
+                    sendHits.incrementAndGet()
+                    json(409, """{"error":"Another job is running"}""")
+                }
+                request.path == "/api/gates/2145550100/job" -> json(200, conflictJson)
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"5".repeat(64)}")
+        val api = ApiClientFactory.createApi(
+            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+            baseUrl = "$baseUrl/",
+        )
+        val vm = StaffGateViewModel("2145550100", api, storage, pollIntervalMs = 20L).also { activeViewModels += it }
+        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+        val conflictKey = requireNotNull(vm.liveState.value.jobConflictGeneration)
+
+        // Repeated identical async 409 errors must clear jobActionBusy and never leave dialog buttons stuck.
+        vm.sendForceOverwrite(conflictKey)
+        withTimeout(5_000) { vm.liveState.first { !it.jobActionBusy && it.jobActionError == "Another job is running" } }
+        assertFalse(vm.liveState.value.jobAwaitingReplacement)
+        assertEquals(1, sendHits.get())
+        assertNull(vm.uiState.value.error)
+
+        vm.sendForceOverwrite(conflictKey)
+        withTimeout(5_000) { while (sendHits.get() < 2) delay(15) }
+        withTimeout(5_000) { vm.liveState.first { !it.jobActionBusy && it.jobActionError == "Another job is running" } }
+        assertFalse(vm.liveState.value.jobActionBusy)
+        assertFalse(vm.liveState.value.jobAwaitingReplacement)
+
+        vm.clearJobActionError()
+        assertNull(vm.liveState.value.jobActionError)
+
+        // Synchronous guard error on repeated taps also stays scoped and leaves jobActionBusy false.
+        vm.setGateCapabilities(
+            connType = GateConnTypes.DKS_CELLULAR,
+            capabilities = GateCapabilities(systemFamily = GateSystemFamilies.SERIES1812, writesEnabled = false),
+        )
+        vm.sendForceOverwrite(conflictKey)
+        assertFalse(vm.liveState.value.jobActionBusy)
+        assertFalse(vm.liveState.value.jobAwaitingReplacement)
+        assertEquals(WRITES_DISABLED_1812_NOTICE, vm.liveState.value.jobActionError)
+        vm.sendForceOverwrite(conflictKey)
+        assertFalse(vm.liveState.value.jobActionBusy)
+        assertEquals(WRITES_DISABLED_1812_NOTICE, vm.liveState.value.jobActionError)
+    }
+
+    @Test
+    fun sendForceOverwriteDispatchesOnlyWhenConflictKeyMatchesCurrentJob() = runBlocking {
+        val sendBodies = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val sseEvents = MutableSharedFlow<GateStreamEvent>(extraBufferCapacity = 16)
+        val initialConflict =
+            """{"state":"failed","what":"send","errorCode":"BOARD_CHANGED_OUT_OF_BAND","error":"Changed outside app","log":["stamp mismatch"]}"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/gates/2145550100/send" && request.method == "POST" -> {
+                    sendBodies += request.body.readUtf8()
+                    json(202, """{"ok":true}""")
+                }
+                request.path == "/api/gates/2145550100/job" -> json(200, initialConflict)
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+
+        val sseClient = object : GateEventStream {
+            override fun streamGateEvents(phone: String): Flow<GateStreamEvent> = sseEvents
+            override fun streamPortalEvents(phone: String): Flow<PortalStatusReply> = emptyFlow()
+        }
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"6".repeat(64)}")
+        val api = ApiClientFactory.createApi(
+            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+            baseUrl = "$baseUrl/",
+        )
+        val vm = StaffGateViewModel("2145550100", api, storage, sseClient = sseClient, pollIntervalMs = 20L)
+            .also { activeViewModels += it }
+        vm.setActive(true)
+        withTimeout(5_000) { sseEvents.subscriptionCount.first { it > 0 } }
+        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+        val firstKey = requireNotNull(vm.liveState.value.jobConflictGeneration)
+
+        // Replaced by a running pull -> stale conflict key must NOT dispatch.
+        val runningPull = JobDto(state = "running", what = "residents")
+        sseEvents.emit(GateStreamEvent.JobUpdate(runningPull))
+        withTimeout(5_000) { vm.liveState.first { it.job?.state == "running" } }
+        vm.sendForceOverwrite(firstKey)
+        assertEquals(0, sendBodies.size)
+        assertEquals(StaffGateViewModel.STALE_CONFLICT_MESSAGE, vm.liveState.value.jobActionError)
+
+        // Replaced by a completed pull -> stale conflict key must NOT dispatch.
+        sseEvents.emit(GateStreamEvent.JobUpdate(JobDto(state = "done", what = "residents")))
+        withTimeout(5_000) { vm.liveState.first { it.job?.state == "done" } }
+        vm.sendForceOverwrite(firstKey)
+        assertEquals(0, sendBodies.size)
+        assertEquals(StaffGateViewModel.STALE_CONFLICT_MESSAGE, vm.liveState.value.jobActionError)
+
+        // Distinct out-of-band conflict with null timestamps after intermediate snapshots -> new key required.
+        val secondConflict = JobDto(
+            state = "failed",
+            what = "send",
+            errorCode = JobDto.ERROR_CODE_OUT_OF_BAND,
+            error = "Changed outside app",
+            log = listOf("stamp mismatch"),
+        )
+        sseEvents.emit(GateStreamEvent.JobUpdate(secondConflict))
+        withTimeout(5_000) { vm.liveState.first { it.job?.state == "failed" && it.jobConflictGeneration != null } }
+        val secondKey = requireNotNull(vm.liveState.value.jobConflictGeneration)
+        assertTrue("Distinct conflict must get a new generation even with null timestamps", firstKey != secondKey)
+
+        vm.sendForceOverwrite(firstKey)
+        assertEquals(0, sendBodies.size)
+        assertEquals(StaffGateViewModel.STALE_CONFLICT_MESSAGE, vm.liveState.value.jobActionError)
+
+        // Matching current conflict dispatches forceOverwrite: true.
+        vm.sendForceOverwrite(secondKey)
+        withTimeout(5_000) { while (sendBodies.isEmpty()) delay(15) }
+        assertEquals(1, sendBodies.size)
+        assertTrue(sendBodies[0].contains(""""forceOverwrite":true"""))
+    }
+
+    @Test
+    fun jobDialogRecoveryStaysDisabledAfter202UntilReplacementSnapshotArrives(): Unit = runBlocking {
+        val pullHits = AtomicInteger(0)
+        val sendHits = AtomicInteger(0)
+        val conflictJob = JobDto(
+            state = "failed",
+            what = "send",
+            errorCode = JobDto.ERROR_CODE_OUT_OF_BAND,
+            error = "Changed outside app",
+            startedAt = "2026-12-20T00:00:00Z",
+            log = listOf("mismatch"),
+        )
+        val conflictJson =
+            """{"state":"failed","what":"send","errorCode":"BOARD_CHANGED_OUT_OF_BAND","error":"Changed outside app","startedAt":"2026-12-20T00:00:00Z","log":["mismatch"]}"""
+        val currentJobJson = AtomicReference(conflictJson)
+        val sseEvents = MutableSharedFlow<GateStreamEvent>(extraBufferCapacity = 16)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/gates/2145550100/pull" && request.method == "POST" -> {
+                    pullHits.incrementAndGet()
+                    json(202, """{"ok":true}""")
+                }
+                request.path == "/api/gates/2145550100/send" && request.method == "POST" -> {
+                    sendHits.incrementAndGet()
+                    json(202, """{"ok":true}""")
+                }
+                request.path == "/api/gates/2145550100/job" -> json(200, currentJobJson.get())
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+
+        val sseClient = object : GateEventStream {
+            override fun streamGateEvents(phone: String): Flow<GateStreamEvent> = sseEvents
+            override fun streamPortalEvents(phone: String): Flow<PortalStatusReply> = emptyFlow()
+        }
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"7".repeat(64)}")
+        val api = ApiClientFactory.createApi(
+            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+            baseUrl = "$baseUrl/",
+        )
+        val vm = StaffGateViewModel("2145550100", api, storage, sseClient = sseClient, pollIntervalMs = 20L)
+            .also { activeViewModels += it }
+        vm.setActive(true)
+        withTimeout(5_000) { sseEvents.subscriptionCount.first { it > 0 } }
+        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+        val conflictKey = requireNotNull(vm.liveState.value.jobConflictGeneration)
+
+        // Accepted 202 pull awaits a replacement snapshot.
+        vm.startPull("residents", fromJobDialog = true)
+        withTimeout(5_000) { vm.liveState.first { !it.jobActionBusy && it.jobAwaitingReplacement } }
+        assertEquals(1, pullHits.get())
+
+        // Repeated identical stale snapshots via SSE replay and explicit refresh must NOT unlock recovery.
+        sseEvents.emit(GateStreamEvent.JobUpdate(conflictJob))
+        vm.refreshJob()
+        delay(80)
+        assertTrue(vm.liveState.value.jobAwaitingReplacement)
+
+        // Duplicate recovery starts while awaiting replacement are ignored.
+        vm.startPull("residents", fromJobDialog = true)
+        vm.sendForceOverwrite(conflictKey)
+        delay(50)
+        assertEquals(1, pullHits.get())
+        assertEquals(0, sendHits.get())
+
+        // Replacement snapshot arrives -> unlocks awaiting state.
+        val replacementJson = """{"state":"running","what":"residents","startedAt":"2026-12-20T00:01:00Z","log":["starting"]}"""
+        currentJobJson.set(replacementJson)
+        sseEvents.emit(
+            GateStreamEvent.JobUpdate(
+                JobDto(
+                    state = "running",
+                    what = "residents",
+                    startedAt = "2026-12-20T00:01:00Z",
+                    log = listOf("starting"),
+                ),
+            ),
+        )
+        withTimeout(5_000) { vm.liveState.first { !it.jobAwaitingReplacement && it.job?.state == "running" } }
+    }
+
+    @Test
+    fun sseReplacementBeforeHttp202DoesNotReArmAwaitingLock() = runBlocking {
+        val sendStarted = CountDownLatch(1)
+        val allowSendResponse = CountDownLatch(1)
+        val sseEvents = MutableSharedFlow<GateStreamEvent>(extraBufferCapacity = 16)
+        val conflictJson =
+            """{"state":"failed","what":"send","errorCode":"BOARD_CHANGED_OUT_OF_BAND","error":"Changed outside app","startedAt":"2026-12-20T00:00:00Z","log":[]}"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/gates/2145550100/send" && request.method == "POST" -> {
+                    sendStarted.countDown()
+                    allowSendResponse.await(5, TimeUnit.SECONDS)
+                    json(202, """{"ok":true}""")
+                }
+                request.path == "/api/gates/2145550100/job" -> json(200, conflictJson)
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+
+        val sseClient = object : GateEventStream {
+            override fun streamGateEvents(phone: String): Flow<GateStreamEvent> = sseEvents
+            override fun streamPortalEvents(phone: String): Flow<PortalStatusReply> = emptyFlow()
+        }
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"8".repeat(64)}")
+        val api = ApiClientFactory.createApi(
+            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+            baseUrl = "$baseUrl/",
+        )
+        val vm = StaffGateViewModel("2145550100", api, storage, sseClient = sseClient, pollIntervalMs = 20L)
+            .also { activeViewModels += it }
+        vm.setActive(true)
+        withTimeout(5_000) { sseEvents.subscriptionCount.first { it > 0 } }
+        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+        val conflictKey = requireNotNull(vm.liveState.value.jobConflictGeneration)
+
+        try {
+            vm.sendForceOverwrite(conflictKey)
+            assertTrue(sendStarted.await(5, TimeUnit.SECONDS))
+            assertTrue(vm.liveState.value.jobActionBusy)
+
+            // SSE delivers replacement job before the POST /send 202 response returns.
+            sseEvents.emit(
+                GateStreamEvent.JobUpdate(
+                    JobDto(state = "running", what = "send", startedAt = "2026-12-20T00:00:05Z"),
+                ),
+            )
+            withTimeout(5_000) { vm.liveState.first { it.job?.state == "running" } }
+
+            // Now HTTP 202 completes — must clear jobActionBusy WITHOUT re-arming jobAwaitingReplacement.
+            allowSendResponse.countDown()
+            withTimeout(5_000) { vm.liveState.first { !it.jobActionBusy } }
+            assertFalse(vm.liveState.value.jobAwaitingReplacement)
+            assertEquals("running", vm.liveState.value.job?.state)
+        } finally {
+            allowSendResponse.countDown()
+        }
+    }
+
+    @Test
+    fun refreshFailureWhileAwaitingReplacementSurfacesErrorWithoutUnlockingStaleOverwrite(): Unit = runBlocking {
+        val sendHits = AtomicInteger(0)
+        val conflictJson =
+            """{"state":"failed","what":"send","errorCode":"BOARD_CHANGED_OUT_OF_BAND","error":"Changed outside app","startedAt":"2026-12-20T00:00:00Z","log":[]}"""
+        val jobReply = AtomicReference(200 to conflictJson)
+        val sseEvents = MutableSharedFlow<GateStreamEvent>(extraBufferCapacity = 16)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/gates/2145550100/send" && request.method == "POST" -> {
+                    sendHits.incrementAndGet()
+                    json(202, """{"ok":true}""")
+                }
+                request.path == "/api/gates/2145550100/job" -> {
+                    val (code, body) = jobReply.get()
+                    json(code, body)
+                }
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+
+        val sseClient = object : GateEventStream {
+            override fun streamGateEvents(phone: String): Flow<GateStreamEvent> = sseEvents
+            override fun streamPortalEvents(phone: String): Flow<PortalStatusReply> = emptyFlow()
+        }
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"9".repeat(64)}")
+        val api = ApiClientFactory.createApi(
+            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+            baseUrl = "$baseUrl/",
+        )
+        val vm = StaffGateViewModel("2145550100", api, storage, sseClient = sseClient, pollIntervalMs = 20L)
+            .also { activeViewModels += it }
+        vm.setActive(true)
+        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+        val conflictKey = requireNotNull(vm.liveState.value.jobConflictGeneration)
+
+        vm.sendForceOverwrite(conflictKey)
+        withTimeout(5_000) { vm.liveState.first { !it.jobActionBusy && it.jobAwaitingReplacement } }
+        assertEquals(1, sendHits.get())
+
+        // Refresh fails while awaiting replacement -> surfaces error, stays locked.
+        jobReply.set(500 to """{"error":"boom"}""")
+        vm.refreshJob()
+        withTimeout(5_000) {
+            vm.liveState.first { it.jobActionError == StaffGateViewModel.REFRESH_WHILE_AWAITING_ERROR }
+        }
+        assertTrue(vm.liveState.value.jobAwaitingReplacement)
+        vm.sendForceOverwrite(conflictKey)
+        delay(50)
+        assertEquals(1, sendHits.get())
+
+        // Refresh returns stale job -> clears refresh error while staying locked.
+        jobReply.set(200 to conflictJson)
+        vm.refreshJob()
+        withTimeout(5_000) { vm.liveState.first { it.jobActionError == null } }
+        assertTrue(vm.liveState.value.jobAwaitingReplacement)
+
+        // Refresh returns replacement job -> unlocks recovery state.
+        jobReply.set(200 to """{"state":"done","what":"send","startedAt":"2026-12-20T00:00:05Z","log":[]}""")
+        vm.refreshJob()
+        withTimeout(5_000) { vm.liveState.first { !it.jobAwaitingReplacement && it.job?.state == "done" } }
     }
 }

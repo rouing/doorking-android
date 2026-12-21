@@ -10,6 +10,7 @@ import com.doorking.gate.core.auth.normalizeServerUrl
 import com.doorking.gate.core.auth.serverOriginOf
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthEventBus
+import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.wear.ui.WearGateViewModel
@@ -516,6 +517,157 @@ class WearGateRepositoryTest {
 
         assertEquals(WearLoadResult.Unlinked, repo.loadGateData())
         assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun residentSeries4eGateOffersNoRelaysAndUsesFamilyCopy() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/gates" -> jsonResponse(
+                    """{"gates":[{"phoneNumber":"2145550100","siteName":"Cedar Entry","systemFamily":"series4e","capabilities":{"liveRelays":false,"liveRelaysReason":"family","systemFamily":"series4e"}}]}""",
+                )
+                "/api/portal/gates/2145550100/me" -> jsonResponse(
+                    """
+                    {
+                      "gate":{"phoneNumber":"2145550100","siteName":"Cedar Entry","systemFamily":"series4e","capabilities":{"liveRelays":false,"liveRelaysReason":"family","systemFamily":"series4e"}},
+                      "units":[{"directoryCode":"101","name":"Resident"}],
+                      "unit":{"directoryCode":"101","name":"Resident","entryCode":"4829"},
+                      "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},
+                      "reroll":{"usedToday":0,"maxPerDay":1,"remainingToday":1}
+                    }
+                    """.trimIndent(),
+                )
+                "/api/portal/gates/2145550100/status" -> jsonResponse(
+                    """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":false}""",
+                )
+                "/api/portal/gates/2145550100/activity" -> jsonResponse("""{"rows":[]}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val (repo, _, _) = newRepo(token = "wear_test_token_${"1".repeat(48)}", lastGatePhone = "2145550100")
+        val loaded = repo.loadGateData() as WearLoadResult.Loaded
+        assertTrue(loaded.snapshot.relays.isEmpty())
+        assertEquals("Unavailable", loaded.snapshot.statusText)
+        assertEquals("Live relay control is not supported on Series 4E gates.", loaded.snapshot.relaysUnavailableReason)
+        assertFalse(loaded.snapshot.relaysUnavailableReason.contains("System Settings", ignoreCase = true))
+        assertFalse(loaded.snapshot.relaysUnavailableReason.contains("revision", ignoreCase = true))
+    }
+
+    @Test
+    fun residentBoardRevisionBlockedGateHidesRevisionDetails() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/gates" -> jsonResponse(
+                    """{"gates":[{"phoneNumber":"2145550100","siteName":"Oakridge","systemFamily":"series30","boardRevision":"C","capabilities":{"liveRelays":false,"liveRelaysReason":"boardRevision","systemFamily":"series30"}}]}""",
+                )
+                "/api/portal/gates/2145550100/me" -> jsonResponse(
+                    """
+                    {
+                      "gate":{"phoneNumber":"2145550100","siteName":"Oakridge","systemFamily":"series30","capabilities":{"liveRelays":false,"liveRelaysReason":"boardRevision","systemFamily":"series30"}},
+                      "units":[{"directoryCode":"101","name":"Resident"}],
+                      "unit":{"directoryCode":"101","name":"Resident","entryCode":"4829"},
+                      "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},
+                      "reroll":{"usedToday":0,"maxPerDay":1,"remainingToday":1}
+                    }
+                    """.trimIndent(),
+                )
+                "/api/portal/gates/2145550100/status" -> jsonResponse(
+                    """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":false}""",
+                )
+                "/api/portal/gates/2145550100/activity" -> jsonResponse("""{"rows":[]}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val (repo, _, _) = newRepo(token = "wear_test_token_${"2".repeat(48)}", lastGatePhone = "2145550100")
+        val loaded = repo.loadGateData() as WearLoadResult.Loaded
+        assertTrue(loaded.snapshot.relays.isEmpty())
+        assertEquals("Unavailable", loaded.snapshot.statusText)
+        assertEquals("Live relay control is not available on this gate.", loaded.snapshot.relaysUnavailableReason)
+        assertFalse(loaded.snapshot.relaysUnavailableReason.contains("System Settings", ignoreCase = true))
+        assertFalse(loaded.snapshot.relaysUnavailableReason.contains("revision", ignoreCase = true))
+        assertFalse(loaded.snapshot.relaysUnavailableReason.contains(" C"))
+    }
+
+    @Test
+    fun staffSeries4eAndBoardRevisionGatesUseReasonBasedStaffCopy() = runBlocking {
+        // Series 4E staff fallback
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/gates" -> jsonResponse(
+                    """{"gates":[{"phoneNumber":"2145550100","siteName":"Cedar Entry","connType":"dks_cellular","systemFamily":"series4e","capabilities":{"liveRelays":false,"liveRelaysReason":"family","systemFamily":"series4e"}}]}""",
+                )
+                "/api/portal/gates/2145550100/me" -> MockResponse().setResponseCode(404)
+                "/api/portal/gates/2145550100/activity" -> jsonResponse("""{"rows":[]}""")
+                "/api/gates/2145550100/data" -> jsonResponse("""{"transactions":{"rows":[]}}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val (repo4e, _, _) = newRepo(token = "wear_test_token_${"3".repeat(48)}", lastGatePhone = "2145550100")
+        val loaded4e = repo4e.loadGateData() as WearLoadResult.Loaded
+        assertTrue(loaded4e.snapshot.relays.isEmpty())
+        assertEquals("Live relay control is not supported on Series 4E gates.", loaded4e.snapshot.relaysUnavailableReason)
+
+        // Board revision staff fallback
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/gates" -> jsonResponse(
+                    """{"gates":[{"phoneNumber":"2145550100","siteName":"Oakridge","connType":"dks_cellular","systemFamily":"series30","boardRevision":"C","capabilities":{"liveRelays":false,"liveRelaysReason":"boardRevision","systemFamily":"series30"}}]}""",
+                )
+                "/api/portal/gates/2145550100/me" -> MockResponse().setResponseCode(404)
+                "/api/portal/gates/2145550100/activity" -> jsonResponse("""{"rows":[]}""")
+                "/api/gates/2145550100/data" -> jsonResponse("""{"transactions":{"rows":[]}}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val (repoRev, _, _) = newRepo(token = "wear_test_token_${"4".repeat(48)}", lastGatePhone = "2145550100")
+        val loadedRev = repoRev.loadGateData() as WearLoadResult.Loaded
+        assertTrue(loadedRev.snapshot.relays.isEmpty())
+        assertEquals(
+            "Live relay control is not supported on board revision C. Check Gate Connection in System Settings if the board revision is wrong.",
+            loadedRev.snapshot.relaysUnavailableReason,
+        )
+    }
+
+    @Test
+    fun staffFallbackFiltersRelay0WhenUnsupportedAndDropsOutOfBoundsRelays() = runBlocking {
+        // Direct filterWearRelays check
+        val items = (0..5).map { WearRelayItem(gatePhone = "2145550100", relay = it, name = "Relay $it") }
+        val caps = GateCapabilities(systemFamily = GateSystemFamilies.SERIES30, supportsRelay0 = false, maxRelays = 3)
+        assertEquals(listOf(1, 2), filterWearRelays(items, caps).map { it.relay })
+
+        // End-to-end staff fallback check
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/gates" -> jsonResponse(
+                    """{"gates":[{"phoneNumber":"2145550100","siteName":"Oakridge","connType":"dks_cellular","systemFamily":"series30","capabilities":{"liveRelays":true,"systemFamily":"series30","supportsRelay0":false,"maxRelays":3}}]}""",
+                )
+                "/api/portal/gates/2145550100/me" -> MockResponse().setResponseCode(404)
+                "/api/portal/gates/2145550100/activity" -> jsonResponse("""{"rows":[]}""")
+                "/api/gates/2145550100/relays" -> jsonResponse(
+                    """
+                    {
+                      "relays": [
+                        { "relay": 0, "name": "Relay 0", "code": "0", "state": "Released" },
+                        { "relay": 1, "name": "Relay 1", "code": "0", "state": "Released" },
+                        { "relay": 2, "name": "Relay 2", "code": "0", "state": "Released" },
+                        { "relay": 3, "name": "Relay 3", "code": "0", "state": "Released" },
+                        { "relay": 5, "name": "Relay 5", "code": "0", "state": "Released" }
+                      ]
+                    }
+                    """.trimIndent(),
+                )
+                "/api/gates/2145550100/data" -> jsonResponse("""{"transactions":{"rows":[]}}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val (repo, _, _) = newRepo(token = "wear_test_token_${"5".repeat(48)}", lastGatePhone = "2145550100")
+        val loaded = repo.loadGateData() as WearLoadResult.Loaded
+        assertEquals(listOf(1, 2), loaded.snapshot.relays.map { it.relay })
     }
 
     private fun createViewModel(

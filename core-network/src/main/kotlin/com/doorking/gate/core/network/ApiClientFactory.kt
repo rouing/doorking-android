@@ -12,6 +12,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.ResponseBody.Companion.asResponseBody
 import retrofit2.HttpException
+import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.util.concurrent.TimeUnit
@@ -170,13 +171,23 @@ object ApiClientFactory {
             .create(DoorkingApi::class.java)
     }
 
+    fun parseApiErrorResponse(raw: String?): ApiErrorResponse? {
+        if (raw.isNullOrBlank()) return null
+        return runCatching { json.decodeFromString<ApiErrorResponse>(raw) }.getOrNull()
+    }
+
+    fun parseApiError(raw: String?, code: Int, fallback: String): String =
+        formatApiError(parseApiErrorResponse(raw), code, fallback)
+
+    fun formatApiError(parsed: ApiErrorResponse?, code: Int, fallback: String): String {
+        if (parsed != null && parsed.error.isNotBlank()) return parsed.error
+        return "$fallback (HTTP $code)"
+    }
+
     fun parseErrorMessage(error: Throwable): String {
         if (error is HttpException) {
-            val raw = error.errorBodyText()
-            if (!raw.isNullOrBlank()) {
-                val parsed = runCatching { json.decodeFromString<ApiErrorResponse>(raw) }.getOrNull()
-                if (parsed != null && parsed.error.isNotBlank()) return parsed.error
-            }
+            val parsed = parseApiErrorResponse(error.errorBodyText())
+            if (parsed != null && parsed.error.isNotBlank()) return parsed.error
             return "Server returned HTTP ${error.code()}"
         }
         return error.message?.takeIf { it.isNotBlank() } ?: "Unable to reach server"
@@ -189,3 +200,6 @@ fun HttpException.errorBodyText(): String? = runCatching {
         body.source().peek().asResponseBody(body.contentType()).string()
     }
 }.getOrNull()
+
+fun Response<*>.parseApiError(fallback: String): String =
+    ApiClientFactory.parseApiError(errorBody()?.string(), code(), fallback)

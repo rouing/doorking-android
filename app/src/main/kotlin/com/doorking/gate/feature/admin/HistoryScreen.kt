@@ -52,8 +52,8 @@ import androidx.compose.ui.unit.dp
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ALERT_CATEGORY_META
 import com.doorking.gate.core.network.ApiClientFactory
-import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.network.HistoryEventDto
 import com.doorking.gate.core.network.HistoryReply
 import com.doorking.gate.core.network.LoginAuditEntryDto
@@ -197,9 +197,7 @@ fun HistoryScreen(
                         runCatchingNonFatal {
                             val res = api.revertHistory(gatePhone, ev.id)
                             if (!res.isSuccessful) {
-                                val raw = res.errorBody()?.string().orEmpty()
-                                val msg = runCatching { ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw).error }.getOrNull()
-                                error(msg ?: "Revert failed (HTTP ${res.code()})")
+                                error(res.parseApiError("Revert failed"))
                             }
                         }
                             .onSuccess { onMessage("Reverted in working copy."); onMutated(); load() }
@@ -229,7 +227,9 @@ fun HistoryScreen(
                         scope.launch {
                             runCatchingNonFatal {
                                 val res = api.restorePullArchive(gatePhone, pull.id)
-                                if (!res.isSuccessful) error("Restore failed (HTTP ${res.code()})")
+                                if (!res.isSuccessful) {
+                                    error(res.parseApiError("Restore failed"))
+                                }
                             }
                                 .onSuccess { onMessage("Restored pull #${pull.id} into working copy."); onMutated(); load() }
                                 .onFailure { error = it.message ?: "Restore failed" }

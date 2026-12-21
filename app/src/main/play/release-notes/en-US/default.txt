@@ -1,3 +1,5 @@
-• Updated all text inputs and password fields across the app to Material 3 filled boxes for cleaner contrast in light and dark mode.
-• Restored portrait orientation lock on phones for consistent one-handed gate control.
-• Includes full DoorKing 1812 (Access Plus) and Series 30/4E support across phone, widgets, Quick Settings, Android Auto, and Wear OS.
+• Added DoorKing Series 4E (1803PC/1815/1817/1818) support with board model, revision, and MemPLUS profiles.
+• Screens, widgets, Android Auto, and Wear OS now adapt to gate capabilities and explain why live relays are unavailable.
+• Manage recorded relay holds with Remove record in Gate Connection.
+• Send protection detects outside board changes with Pull or admin Overwrite options.
+• Added inline Relay 0–2 code range checks and updated card numbers to 00000–65405.

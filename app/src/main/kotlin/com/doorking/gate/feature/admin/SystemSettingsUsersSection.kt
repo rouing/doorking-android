@@ -53,6 +53,7 @@ import com.doorking.gate.core.network.GateSsoProviderDto
 import com.doorking.gate.core.network.GateUserDto
 import com.doorking.gate.core.network.ShareGateRequest
 import com.doorking.gate.core.network.UpdateGateUserRequest
+import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.NO_BORDER
@@ -633,7 +634,7 @@ internal fun GateUserShareForm(
                         scope.launch {
                             runCatchingNonFatal {
                                 val res = api.shareGate(gatePhone, ShareGateRequest(shareUser.trim(), shareRole))
-                                if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Share failed"))
+                                if (!res.isSuccessful) error(res.parseApiError("Share failed"))
                             }
                                 .onSuccess {
                                     shareUser = ""

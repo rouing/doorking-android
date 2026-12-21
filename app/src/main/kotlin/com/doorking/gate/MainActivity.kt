@@ -70,13 +70,12 @@ import com.doorking.gate.core.auth.BiometricUnlockManager
 import com.doorking.gate.core.auth.ThemeMode
 import com.doorking.gate.core.auth.shouldRequireBiometricUnlock
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
-import com.doorking.gate.core.network.ApiClientFactory
-import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.AuthEvent
 import com.doorking.gate.core.network.GateInfoDto
 import com.doorking.gate.core.network.PendingPasskeyApprovalDto
 import com.doorking.gate.core.network.RespondPasskeyApprovalRequest
 import com.doorking.gate.core.network.normalizeConsoleAuthCode
+import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.push.DoorkingFirebaseMessagingService
 import com.doorking.gate.core.push.FirebaseHelper
 import com.doorking.gate.core.ui.components.ErrorBanner
@@ -375,12 +374,7 @@ class MainActivity : FragmentActivity() {
                                         onRespond = { body ->
                                             val res = container.api.respondPasskeyApproval(activeApproval.id, body)
                                             if (!res.isSuccessful) {
-                                                val raw = res.errorBody()?.string().orEmpty()
-                                                val parsed = runCatching {
-                                                    ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw)
-                                                }.getOrNull()
-                                                val msg = parsed?.error?.takeIf { it.isNotBlank() }
-                                                    ?: "Request failed (HTTP ${res.code()})"
+                                                val msg = res.parseApiError("Request failed")
                                                 if (res.code() == 404 || res.code() == 410) {
                                                     pendingApprovals = pendingApprovals.filterNot { it.id == activeApproval.id }
                                                 }

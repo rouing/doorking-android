@@ -46,6 +46,7 @@ import com.doorking.gate.core.network.AlertChannelPref
 import com.doorking.gate.core.network.ChangePasswordRequest
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.PasskeyApprovalCodeReply
+import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.components.PillTone
@@ -203,7 +204,7 @@ internal fun AccountEmailSection(
                     scope.launch {
                         runCatchingNonFatal {
                             val res = api.resendEmailVerification()
-                            if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Could not resend link"))
+                            if (!res.isSuccessful) error(res.parseApiError("Could not resend link"))
                         }
                             .onSuccess { onMessage("Confirmation link sent again.") }
                             .onFailure { onError(it.message ?: "Could not resend link") }
@@ -244,7 +245,7 @@ internal fun AccountEmailSection(
                     }
                     runCatchingNonFatal {
                         val res = api.updateMe(body)
-                        if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Email save failed"))
+                        if (!res.isSuccessful) error(res.parseApiError("Email save failed"))
                         res.body()
                     }
                         .onSuccess { updated ->
@@ -304,7 +305,7 @@ internal fun AccountPhoneSection(
                     val body = buildJsonObject { put("phone", JsonPrimitive(phone.trim())) }
                     runCatchingNonFatal {
                         val res = api.updateMe(body)
-                        if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Save failed"))
+                        if (!res.isSuccessful) error(res.parseApiError("Save failed"))
                         res.body()
                     }
                         .onSuccess { updated ->
@@ -374,7 +375,7 @@ internal fun AccountPasswordSection(
                 scope.launch {
                     runCatchingNonFatal {
                         val res = api.changePassword(ChangePasswordRequest(currentPw, newPw))
-                        if (!res.isSuccessful) error(parseAccountApiError(res.errorBody()?.string(), res.code(), "Password update failed"))
+                        if (!res.isSuccessful) error(res.parseApiError("Password update failed"))
                     }
                         .onSuccess {
                             currentPw = ""

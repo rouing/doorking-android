@@ -27,6 +27,7 @@ import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.CreateApiKeyRequest
 import com.doorking.gate.core.network.CreateWebhookRequest
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.ui.components.BubbleCard
 import kotlinx.coroutines.launch
 
@@ -85,7 +86,7 @@ internal fun ApiKeyCreateForm(
                                 else -> null
                             }
                             val res = api.createApiKey(gatePhone, CreateApiKeyRequest(keyName.trim(), keyRole, 0, selectedScopes))
-                            if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Create failed"))
+                            if (!res.isSuccessful) error(res.parseApiError("Create failed"))
                             res.body()!!
                         }
                             .onSuccess { created ->
@@ -158,7 +159,7 @@ internal fun WebhookAddForm(
                 scope.launch {
                     runCatchingNonFatal {
                         val res = api.createWebhook(gatePhone, CreateWebhookRequest(whName.trim(), whUrl.trim(), DEFAULT_WEBHOOK_EVENTS))
-                        if (!res.isSuccessful) error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Add webhook failed"))
+                        if (!res.isSuccessful) error(res.parseApiError("Add webhook failed"))
                     }
                         .onSuccess {
                             whName = ""

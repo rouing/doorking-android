@@ -55,6 +55,7 @@ import com.doorking.gate.core.network.GateDomainRecordDto
 import com.doorking.gate.core.network.GateDomainReply
 import com.doorking.gate.core.network.GateDomainVerifyReply
 import com.doorking.gate.core.network.GateDomainWriteRequest
+import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.formatLocalDate
@@ -240,7 +241,7 @@ internal fun GateCustomDomainSectionContent(
             runCatchingNonFatal {
                 val res = api.setGateDomain(gatePhone, GateDomainWriteRequest(domain = targetDomain))
                 if (!res.isSuccessful) {
-                    error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Save custom domain failed"))
+                    error(res.parseApiError("Save custom domain failed"))
                 }
                 res.body() ?: error("Empty response saving custom domain")
             }
@@ -321,7 +322,7 @@ internal fun GateCustomDomainSectionContent(
                             runCatchingNonFatal {
                                 val res = api.deleteGateDomain(gatePhone)
                                 if (!res.isSuccessful) {
-                                    error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Failed to remove custom domain"))
+                                    error(res.parseApiError("Failed to remove custom domain"))
                                 }
                             }
                                 .onSuccess {
@@ -449,7 +450,7 @@ internal fun GateCustomDomainSectionContent(
                                     if (parsed != null && (!parsed.error.isNullOrBlank() || parsed.domain != null)) {
                                         parsed
                                     } else {
-                                        error(parseSystemApiError(rawErr, res.code(), "DNS verification failed"))
+                                        error(ApiClientFactory.parseApiError(rawErr, res.code(), "DNS verification failed"))
                                     }
                                 }
                             }

@@ -221,6 +221,15 @@ interface DoorkingApi {
     @POST("api/gates")
     suspend fun addGate(@Body body: AddGateRequest): Response<OkResponse>
 
+    @GET("api/gate-capabilities")
+    suspend fun getGateCapabilities(
+        @Query("systemFamily") systemFamily: String? = null,
+        @Query("connType") connType: String? = null,
+        @Query("boardModel") boardModel: String? = null,
+        @Query("boardRevision") boardRevision: String? = null,
+        @Query("memPlus") memPlus: String? = null,
+    ): GateCapabilitiesReply
+
     @DELETE("api/gates/{phone}")
     suspend fun leaveGate(@Path("phone") phone: String): OkResponse
 
@@ -348,7 +357,7 @@ interface DoorkingApi {
     @POST("api/gates/{phone}/send")
     suspend fun startSend(
         @Path("phone") phone: String,
-        @Body body: ConfirmRequest = ConfirmRequest(true),
+        @Body body: StartSendRequest = StartSendRequest(confirm = true),
     ): OkResponse
 
     @DELETE("api/gates/{phone}/working-copy")
@@ -368,6 +377,12 @@ interface DoorkingApi {
         @Path("phone") phone: String,
         @Path("relay") relay: Int,
     ): Response<RelaysReply>
+
+    @DELETE("api/gates/{phone}/relays/{relay}/hold-record")
+    suspend fun removeRelayHoldRecord(
+        @Path("phone") phone: String,
+        @Path("relay") relay: Int,
+    ): RelayHoldsReply
 
     @GET("api/gates/{phone}/history")
     suspend fun getHistory(@Path("phone") phone: String): HistoryReply

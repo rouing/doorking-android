@@ -475,7 +475,7 @@ internal fun PortalGateTab(
         if (!liveRelaysAvailable) {
             item(key = "buzz_unavailable", contentType = "note") {
                 Text(
-                    text = GateConnTypes.BUZZ_UNAVAILABLE_MESSAGE,
+                    text = GateConnTypes.residentBuzzUnavailableMessage(me.gate.capabilities),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth(),

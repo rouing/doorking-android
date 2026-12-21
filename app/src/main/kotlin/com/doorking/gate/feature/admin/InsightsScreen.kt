@@ -52,7 +52,6 @@ import com.doorking.gate.core.media.MediaItemEntry
 import com.doorking.gate.core.media.MediaViewerDialog
 import com.doorking.gate.core.network.AccessAuditReply
 import com.doorking.gate.core.network.ApiClientFactory
-import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
@@ -157,10 +156,7 @@ fun InsightsScreen(
                 okHttpClient.newCall(request).execute().use { response ->
                     val raw = response.body?.string().orEmpty()
                     if (!response.isSuccessful) {
-                        val parsedErr = runCatching {
-                            ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw).error
-                        }.getOrNull()
-                        error(parsedErr?.takeIf { it.isNotBlank() } ?: "Failed to load insights (HTTP ${response.code})")
+                        error(ApiClientFactory.parseApiError(raw, response.code, "Failed to load insights"))
                     }
                     val parsedAudit = ApiClientFactory.json.decodeFromString<AccessAuditReply>(raw)
                     val root = runCatching { ApiClientFactory.json.parseToJsonElement(raw).jsonObject }.getOrNull()

@@ -85,7 +85,13 @@ class Staff1812Test {
         supportsDeviceTypes = true,
         supportsResidentTimeZones = true,
         entryCodeDigits = 5,
-        allowedConnTypes = GateSystemFamilies.SERIES1812_ALLOWED_CONN_TYPES,
+        allowedConnTypes = listOf(
+            GateConnTypes.DKS_CELLULAR,
+            GateConnTypes.IM_SERVER_MODEM,
+            GateConnTypes.NETWORK_TCP,
+            GateConnTypes.RS232,
+            GateConnTypes.LOCAL_SERIAL,
+        ),
     )
 
     private fun createVm(gatePhone: String = "5550101812"): StaffGateViewModel {

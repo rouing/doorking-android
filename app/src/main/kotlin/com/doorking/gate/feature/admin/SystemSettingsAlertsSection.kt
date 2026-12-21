@@ -56,6 +56,7 @@ import com.doorking.gate.core.network.GateAlertSettings
 import com.doorking.gate.core.network.GatePrefsDto
 import com.doorking.gate.core.network.RepeatedDeniedRule
 import com.doorking.gate.core.network.TestAlertRequest
+import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
@@ -110,7 +111,7 @@ internal fun GateAlertsSectionContent(
                 val body = buildJsonObject { put("alerts", encoded) }
                 val res = api.updatePrefs(gatePhone, body)
                 if (!res.isSuccessful) {
-                    error(parseSystemApiError(res.errorBody()?.string(), res.code(), "Save failed"))
+                    error(res.parseApiError("Save failed"))
                 }
                 res.body()
             }

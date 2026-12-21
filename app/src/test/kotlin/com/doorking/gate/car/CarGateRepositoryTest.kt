@@ -472,7 +472,7 @@ class CarGateRepositoryTest {
 
         val (storage, api) = createClient()
         val state = CarGateRepository.fetchState(storage, api)
-        assertEquals(CarGateUiState.NoBuzzableGates(GateConnTypes.BUZZ_UNAVAILABLE_MESSAGE), state)
+        assertEquals(CarGateUiState.NoBuzzableGates(GateConnTypes.residentBuzzUnavailableMessage()), state)
 
         val staleTile = CarRelayTile(
             key = "2145550100:0",
@@ -487,9 +487,112 @@ class CarGateRepositoryTest {
             liveRelaysUnavailable = true,
         )
         assertEquals(
-            CarBuzzResult.Failed(GateConnTypes.BUZZ_UNAVAILABLE_MESSAGE),
+            CarBuzzResult.Failed(GateConnTypes.residentBuzzUnavailableMessage()),
             CarGateRepository.buzz(api, staleTile),
         )
         assertEquals(0, buzzCalls.get())
+    }
+
+    @Test
+    fun series4eGateHasNoBuzzableTilesAndUsesFamilyCopy() = runTest {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/session" -> json(
+                    """
+                    {
+                      "loggedIn": true,
+                      "user": "jordan@example.com",
+                      "isResidentOnly": true,
+                      "hasPortalUnit": true,
+                      "gate": { "phoneNumber": "2145550100", "siteName": "Cedar Entry", "role": "resident", "systemFamily": "series4e" }
+                    }
+                    """.trimIndent(),
+                )
+                "/api/portal/gates/2145550100/me" -> json(
+                    """
+                    {
+                      "gate": {
+                        "phoneNumber": "2145550100",
+                        "siteName": "Cedar Entry",
+                        "systemFamily": "series4e",
+                        "connType": "dks_cellular",
+                        "capabilities": { "liveRelays": false, "liveRelaysReason": "family", "systemFamily": "series4e" }
+                      },
+                      "unit": { "directoryCode": "101", "name": "Jordan Rivera" },
+                      "portal": {
+                        "enabled": true,
+                        "buzzEnabled": true,
+                        "buzzRelays": [0],
+                        "buzzRelayLabels": [{ "relay": 0, "name": "Main Gate" }]
+                      },
+                      "reroll": { "usedToday": 0, "maxPerDay": 1, "remainingToday": 1 }
+                    }
+                    """.trimIndent(),
+                )
+                "/api/portal/gates/2145550100/status" ->
+                    json("""{"available":true,"cooldownSeconds":0,"liveRelaysSupported":false}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val (storage, api) = createClient()
+        val state = CarGateRepository.fetchState(storage, api)
+        assertTrue(state is CarGateUiState.NoBuzzableGates)
+        val reason = (state as CarGateUiState.NoBuzzableGates).reason
+        assertEquals("Live relay control is not supported on Series 4E gates.", reason)
+        assertFalse(reason.contains("System Settings", ignoreCase = true))
+        assertFalse(reason.contains("revision", ignoreCase = true))
+    }
+
+    @Test
+    fun boardRevisionBlockedGateHasNoBuzzableTilesAndHidesRevisionDetails() = runTest {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/session" -> json(
+                    """
+                    {
+                      "loggedIn": true,
+                      "user": "jordan@example.com",
+                      "isResidentOnly": true,
+                      "hasPortalUnit": true,
+                      "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Condos", "role": "resident", "systemFamily": "series30", "boardRevision": "C" }
+                    }
+                    """.trimIndent(),
+                )
+                "/api/portal/gates/2145550100/me" -> json(
+                    """
+                    {
+                      "gate": {
+                        "phoneNumber": "2145550100",
+                        "siteName": "Oakridge Condos",
+                        "systemFamily": "series30",
+                        "connType": "dks_cellular",
+                        "capabilities": { "liveRelays": false, "liveRelaysReason": "boardRevision", "systemFamily": "series30" }
+                      },
+                      "unit": { "directoryCode": "101", "name": "Jordan Rivera" },
+                      "portal": {
+                        "enabled": true,
+                        "buzzEnabled": true,
+                        "buzzRelays": [0],
+                        "buzzRelayLabels": [{ "relay": 0, "name": "Main Gate" }]
+                      },
+                      "reroll": { "usedToday": 0, "maxPerDay": 1, "remainingToday": 1 }
+                    }
+                    """.trimIndent(),
+                )
+                "/api/portal/gates/2145550100/status" ->
+                    json("""{"available":true,"cooldownSeconds":0,"liveRelaysSupported":false}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val (storage, api) = createClient()
+        val state = CarGateRepository.fetchState(storage, api)
+        assertTrue(state is CarGateUiState.NoBuzzableGates)
+        val reason = (state as CarGateUiState.NoBuzzableGates).reason
+        assertEquals("Live relay control is not available on this gate.", reason)
+        assertFalse(reason.contains("System Settings", ignoreCase = true))
+        assertFalse(reason.contains("revision", ignoreCase = true))
+        assertFalse(reason.contains(" C"))
     }
 }

@@ -8,8 +8,8 @@ import com.doorking.gate.AppContainer
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
-import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BulkResidentsRequest
+import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.network.CameraSettingsDto
 import com.doorking.gate.core.network.ConflictDecisionRequest
 import com.doorking.gate.core.network.DoorkingApi
@@ -33,6 +33,7 @@ import com.doorking.gate.core.network.SnapshotMinuteDto
 import com.doorking.gate.core.network.SnapshotRunDto
 import com.doorking.gate.core.network.SnapshotRunRequest
 import com.doorking.gate.core.network.SseHttpException
+import com.doorking.gate.core.network.StartSendRequest
 import com.doorking.gate.core.network.TransactionRowDto
 import com.doorking.gate.core.network.changedRelayNameSettings
 import com.doorking.gate.core.network.normalize1812RelayName
@@ -62,6 +63,10 @@ data class StaffLiveState(
     val relayTimers: List<RelayTimerDto> = emptyList(),
     val relaysCheckedAt: String = "",
     val relaysBusy: Boolean = false,
+    val jobActionBusy: Boolean = false,
+    val jobActionError: String? = null,
+    val jobConflictGeneration: Long? = null,
+    val jobAwaitingReplacement: Boolean = false,
 )
 
 data class StaffGateUiState(
@@ -86,6 +91,7 @@ data class StaffGateUiState(
     val connType: String = GateConnTypes.DEFAULT,
     val capabilities: GateCapabilities = GateCapabilities(),
     val openableRelays: List<Int>? = null,
+    val boardRevision: String? = null,
     val editBusy: Boolean = false,
     val bannerMessage: String? = null,
     val error: String? = null,
@@ -132,6 +138,8 @@ class StaffGateViewModel(
     private var expectingJobStart: Boolean = false
     private var hasLoadedOnce: Boolean = false
     private var lastJobRefreshMs: Long = Long.MIN_VALUE
+    private var conflictGenerationCounter: Long = 0L
+    private var jobReplacementSeq: Long = 0L
 
     init {
         loadAll(initial = true)
@@ -153,7 +161,7 @@ class StaffGateViewModel(
             } else if (sseDisabled) {
                 sseFallbackPollingAllowed = true
             }
-            val resumeJob = _liveState.value.job?.state == "running"
+            val resumeJob = _liveState.value.job?.state == "running" || expectingJobStart
             val resumeSnap = _uiState.value.snapRun?.state == "running"
             if (resumeJob && sseFallbackPollingAllowed) startJobPolling()
             if (resumeSnap) startSnapPolling()
@@ -176,16 +184,19 @@ class StaffGateViewModel(
         connType: String,
         capabilities: GateCapabilities,
         openableRelays: List<Int>? = _uiState.value.openableRelays,
+        boardRevision: String? = _uiState.value.boardRevision,
     ) {
         val current = _uiState.value
         if (current.connType == connType &&
             current.capabilities == capabilities &&
-            current.openableRelays == openableRelays
+            current.openableRelays == openableRelays &&
+            current.boardRevision == boardRevision
         ) return
         _uiState.value = current.copy(
             connType = connType,
             capabilities = capabilities,
             openableRelays = openableRelays,
+            boardRevision = boardRevision,
         )
         if (!capabilities.liveRelays || connType == GateConnTypes.LOCAL_SERIAL) {
             _liveState.value = _liveState.value.copy(
@@ -270,8 +281,12 @@ class StaffGateViewModel(
                     .onSuccess { b ->
                         hasLoadedOnce = true
                         lastJobRefreshMs = clockMs()
-                        expectingJobStart = false
-                        _liveState.value = _liveState.value.copy(job = b.job)
+                        if (b.job != null) {
+                            applyJobSnapshot(b.job)
+                        } else if (!_liveState.value.jobAwaitingReplacement) {
+                            expectingJobStart = false
+                            _liveState.value = _liveState.value.copy(job = null, jobConflictGeneration = null)
+                        }
                         _uiState.value = _uiState.value.copy(
                             loading = false,
                             refreshing = false,
@@ -339,24 +354,110 @@ class StaffGateViewModel(
         }
     }
 
-    fun startPull(what: String) {
+    fun clearJobActionError() {
+        if (_liveState.value.jobActionError != null) {
+            _liveState.value = _liveState.value.copy(jobActionError = null)
+        }
+    }
+
+    private fun applyJobSnapshot(
+        incoming: JobDto,
+        fromExplicitRefresh: Boolean = false,
+    ): JobDto? {
+        val currentLive = _liveState.value
+        val prevJob = currentLive.job
+        val sameSnapshot = prevJob == incoming
+        val isOutOfBandConflict = incoming.state == "failed" && incoming.errorCode == JobDto.ERROR_CODE_OUT_OF_BAND
+        val newConflictGeneration = when {
+            !isOutOfBandConflict -> null
+            sameSnapshot && currentLive.jobConflictGeneration != null -> currentLive.jobConflictGeneration
+            else -> ++conflictGenerationCounter
+        }
+        val nextAwaiting: Boolean
+        val nextError: String?
+        if (!sameSnapshot) {
+            jobReplacementSeq += 1L
+            expectingJobStart = false
+            nextAwaiting = false
+            nextError = if (currentLive.jobAwaitingReplacement || currentLive.jobActionError in AWAITING_REFRESH_ERRORS) {
+                null
+            } else {
+                currentLive.jobActionError
+            }
+        } else {
+            nextAwaiting = currentLive.jobAwaitingReplacement
+            nextError = if (fromExplicitRefresh && currentLive.jobActionError in AWAITING_REFRESH_ERRORS) {
+                null
+            } else {
+                currentLive.jobActionError
+            }
+        }
+        _liveState.value = currentLive.copy(
+            job = incoming,
+            jobConflictGeneration = newConflictGeneration,
+            jobAwaitingReplacement = nextAwaiting,
+            jobActionError = nextError,
+        )
+        return prevJob
+    }
+
+    fun startPull(what: String, fromJobDialog: Boolean = false) {
+        if (fromJobDialog && (_liveState.value.jobActionBusy || _liveState.value.jobAwaitingReplacement)) return
         if (!_uiState.value.supportsServerInitiated) {
-            _uiState.value = _uiState.value.copy(error = GateConnTypes.LOCAL_SERIAL_SYNC_BANNER)
+            val msg = GateConnTypes.LOCAL_SERIAL_SYNC_BANNER
+            if (fromJobDialog) {
+                _liveState.value = _liveState.value.copy(
+                    jobActionBusy = false,
+                    jobAwaitingReplacement = false,
+                    jobActionError = msg,
+                )
+            } else {
+                _uiState.value = _uiState.value.copy(error = msg)
+            }
             return
         }
+        val originReplacementSeq = jobReplacementSeq
+        if (fromJobDialog) {
+            _liveState.value = _liveState.value.copy(
+                jobActionBusy = true,
+                jobAwaitingReplacement = false,
+                jobActionError = null,
+            )
+        }
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(error = null)
+            if (!fromJobDialog) {
+                _uiState.value = _uiState.value.copy(error = null)
+            }
             runCatchingNonFatal {
                 val res = api.startPull(gatePhone, PullRequest(what))
-                if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Pull failed"))
+                if (!res.isSuccessful) error(res.parseApiError("Pull failed"))
             }
                 .onSuccess {
-                    expectingJobStart = true
+                    val supersededDuringRequest = jobReplacementSeq != originReplacementSeq
+                    if (!supersededDuringRequest) {
+                        expectingJobStart = true
+                    }
+                    if (fromJobDialog) {
+                        _liveState.value = _liveState.value.copy(
+                            jobActionBusy = false,
+                            jobAwaitingReplacement = !supersededDuringRequest,
+                            jobActionError = null,
+                        )
+                    }
                     _uiState.value = _uiState.value.copy(bannerMessage = "Pulling $what from gate…")
-                    if (sseFallbackPollingAllowed) startJobPolling()
+                    if (!supersededDuringRequest && sseFallbackPollingAllowed) startJobPolling()
                 }
                 .onFailure { err ->
-                    _uiState.value = _uiState.value.copy(error = err.message ?: "Could not start pull")
+                    val msg = err.message ?: "Could not start pull"
+                    if (fromJobDialog) {
+                        _liveState.value = _liveState.value.copy(
+                            jobActionBusy = false,
+                            jobAwaitingReplacement = false,
+                            jobActionError = msg,
+                        )
+                    } else {
+                        _uiState.value = _uiState.value.copy(error = msg)
+                    }
                 }
         }
     }
@@ -381,25 +482,86 @@ class StaffGateViewModel(
         _uiState.value = _uiState.value.copy(sendPreview = null)
     }
 
+    fun sendForceOverwrite(expectedConflictGeneration: Long) {
+        startSendInternal(
+            forceOverwrite = true,
+            expectedConflictGeneration = expectedConflictGeneration,
+        )
+    }
+
     fun startSend() {
+        startSendInternal(
+            forceOverwrite = false,
+            expectedConflictGeneration = null,
+        )
+    }
+
+    private fun startSendInternal(
+        forceOverwrite: Boolean,
+        expectedConflictGeneration: Long?,
+    ) {
+        if (_liveState.value.jobActionBusy || _liveState.value.jobAwaitingReplacement) return
+        if (forceOverwrite) {
+            val currentConflictGeneration = _liveState.value.jobConflictGeneration
+            if (expectedConflictGeneration == null || currentConflictGeneration == null || currentConflictGeneration != expectedConflictGeneration) {
+                _uiState.value = _uiState.value.copy(sendPreview = null)
+                _liveState.value = _liveState.value.copy(
+                    jobActionBusy = false,
+                    jobActionError = STALE_CONFLICT_MESSAGE,
+                )
+                return
+            }
+        }
         if (!_uiState.value.supportsServerInitiated) {
-            _uiState.value = _uiState.value.copy(error = GateConnTypes.LOCAL_SERIAL_SYNC_BANNER, sendPreview = null)
+            _uiState.value = _uiState.value.copy(sendPreview = null)
+            _liveState.value = _liveState.value.copy(
+                jobActionBusy = false,
+                jobAwaitingReplacement = false,
+                jobActionError = GateConnTypes.LOCAL_SERIAL_SYNC_BANNER,
+            )
             return
         }
         if (!_uiState.value.capabilities.writesEnabled) {
-            _uiState.value = _uiState.value.copy(error = WRITES_DISABLED_1812_NOTICE, sendPreview = null)
+            _uiState.value = _uiState.value.copy(sendPreview = null)
+            _liveState.value = _liveState.value.copy(
+                jobActionBusy = false,
+                jobAwaitingReplacement = false,
+                jobActionError = WRITES_DISABLED_1812_NOTICE,
+            )
             return
         }
+        val originReplacementSeq = jobReplacementSeq
+        _liveState.value = _liveState.value.copy(
+            jobActionBusy = true,
+            jobAwaitingReplacement = false,
+            jobActionError = null,
+        )
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(error = null, sendPreview = null)
-            runCatchingNonFatal { api.startSend(gatePhone) }
+            _uiState.value = _uiState.value.copy(sendPreview = null)
+            val request = StartSendRequest(
+                confirm = true,
+                forceOverwrite = if (forceOverwrite) true else null,
+            )
+            runCatchingNonFatal { api.startSend(gatePhone, request) }
                 .onSuccess {
-                    expectingJobStart = true
+                    val supersededDuringRequest = jobReplacementSeq != originReplacementSeq
+                    if (!supersededDuringRequest) {
+                        expectingJobStart = true
+                    }
+                    _liveState.value = _liveState.value.copy(
+                        jobActionBusy = false,
+                        jobAwaitingReplacement = !supersededDuringRequest,
+                        jobActionError = null,
+                    )
                     _uiState.value = _uiState.value.copy(bannerMessage = "Sending changes to gate…")
-                    if (sseFallbackPollingAllowed) startJobPolling()
+                    if (!supersededDuringRequest && sseFallbackPollingAllowed) startJobPolling()
                 }
                 .onFailure { err ->
-                    _uiState.value = _uiState.value.copy(error = ApiClientFactory.parseErrorMessage(err))
+                    _liveState.value = _liveState.value.copy(
+                        jobActionBusy = false,
+                        jobAwaitingReplacement = false,
+                        jobActionError = ApiClientFactory.parseErrorMessage(err),
+                    )
                 }
         }
     }
@@ -423,7 +585,7 @@ class StaffGateViewModel(
             _uiState.value = _uiState.value.copy(error = null)
             runCatchingNonFatal {
                 val res = api.decideConflict(gatePhone, ConflictDecisionRequest(kind = kind, key = key, choice = take))
-                if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not resolve conflict"))
+                if (!res.isSuccessful) error(res.parseApiError("Could not resolve conflict"))
             }
                 .onSuccess { loadAll(initial = false) }
                 .onFailure { err -> _uiState.value = _uiState.value.copy(error = err.message ?: "Conflict update failed") }
@@ -455,8 +617,13 @@ class StaffGateViewModel(
 
     fun toggleRelay(relay: Int, holdOpen: Boolean, holdMinutes: Int) {
         if (!_uiState.value.supportsLiveRelays) {
-            _uiState.value = _uiState.value.copy(
-                error = GateConnTypes.liveRelaysUnavailableMessage(_uiState.value.connType),
+            val state = _uiState.value
+            _uiState.value = state.copy(
+                error = GateConnTypes.liveRelaysUnavailableMessage(
+                    state.connType,
+                    state.capabilities,
+                    state.boardRevision,
+                ),
             )
             return
         }
@@ -471,7 +638,7 @@ class StaffGateViewModel(
             }
             runCatchingNonFatal {
                 val res = api.setRelays(gatePhone, body)
-                if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Relay change failed"))
+                if (!res.isSuccessful) error(res.parseApiError("Relay change failed"))
                 res.body()
             }
                 .onSuccess { reply ->
@@ -503,7 +670,7 @@ class StaffGateViewModel(
             _uiState.value = _uiState.value.copy(error = null)
             runCatchingNonFatal {
                 val res = api.cancelRelayTimer(gatePhone, relay)
-                if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not cancel timer"))
+                if (!res.isSuccessful) error(res.parseApiError("Could not cancel timer"))
                 res.body()
             }
                 .onSuccess { reply ->
@@ -538,7 +705,7 @@ class StaffGateViewModel(
                 _uiState.value = _uiState.value.copy(error = null)
                 runCatchingNonFatal {
                     val res = api.saveSettings(gatePhone, patch)
-                    if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not rename relay"))
+                    if (!res.isSuccessful) error(res.parseApiError("Could not rename relay"))
                     runCatchingNonFatal { api.getPrefs(gatePhone) }.getOrNull()
                 }
                     .onSuccess { reloadedPrefs ->
@@ -579,7 +746,7 @@ class StaffGateViewModel(
             }
             runCatchingNonFatal {
                 val res = api.updatePrefs(gatePhone, body)
-                if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not rename relay"))
+                if (!res.isSuccessful) error(res.parseApiError("Could not rename relay"))
                 res.body()
             }
                 .onSuccess { updated ->
@@ -604,7 +771,7 @@ class StaffGateViewModel(
             _uiState.value = _uiState.value.copy(error = null)
             runCatchingNonFatal {
                 val res = api.runSnapshots(gatePhone, SnapshotRunRequest(minute = minute))
-                if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not fetch clip"))
+                if (!res.isSuccessful) error(res.parseApiError("Could not fetch clip"))
             }
                 .onSuccess {
                     _uiState.value = _uiState.value.copy(
@@ -625,7 +792,7 @@ class StaffGateViewModel(
             val isVideo = _uiState.value.cameras?.mode == "video"
             runCatchingNonFatal {
                 val res = api.runSnapshots(gatePhone, SnapshotRunRequest(minute = null))
-                if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not start camera download"))
+                if (!res.isSuccessful) error(res.parseApiError("Could not start camera download"))
             }
                 .onSuccess {
                     _uiState.value = _uiState.value.copy(
@@ -648,7 +815,7 @@ class StaffGateViewModel(
             )
             runCatchingNonFatal {
                 val res = api.stopSnapshots(gatePhone)
-                if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not stop camera download"))
+                if (!res.isSuccessful) error(res.parseApiError("Could not stop camera download"))
             }
                 .onSuccess {
                     _uiState.value = _uiState.value.copy(bannerMessage = "Stopping camera download…")
@@ -794,7 +961,7 @@ class StaffGateViewModel(
                 } else {
                     api.updateResident(gatePhone, existing.directoryCode, payload)
                 }
-                if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Save failed"))
+                if (!res.isSuccessful) error(res.parseApiError("Save failed"))
                 val targetCode = existing?.directoryCode ?: directoryCode.trim()
                 if (targetCode.isNotBlank() && note.trim() != existing?.note.orEmpty().trim()) {
                     runCatchingNonFatal { api.saveResidentNote(gatePhone, targetCode, ResidentNoteRequest(note.trim())) }
@@ -858,7 +1025,7 @@ class StaffGateViewModel(
             _uiState.value = _uiState.value.copy(editBusy = true, error = null)
             runCatchingNonFatal {
                 val res = api.deleteResident(gatePhone, directoryCode)
-                if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Delete failed"))
+                if (!res.isSuccessful) error(res.parseApiError("Delete failed"))
             }
                 .onSuccess {
                     _uiState.value = _uiState.value.copy(editBusy = false, bannerMessage = "Deleted unit $directoryCode in working copy.")
@@ -880,14 +1047,14 @@ class StaffGateViewModel(
                 adminPhone = _uiState.value.prefs.adminPhone.ifBlank { null },
             ),
         )
-        if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not generate PDF"))
+        if (!res.isSuccessful) error(res.parseApiError("Could not generate PDF"))
         val bytes = withContext(Dispatchers.IO) { res.body()?.bytes() } ?: error("Empty PDF response")
         "ResidentInstructions-${row.directoryCode}.pdf" to bytes
     }
 
     suspend fun suggestEntryCode(): Result<String> = runCatchingNonFatal {
         val res = api.suggestEntryCode(gatePhone)
-        if (!res.isSuccessful) error(parseError(res.errorBody()?.string(), res.code(), "Could not suggest entry code"))
+        if (!res.isSuccessful) error(res.parseApiError("Could not suggest entry code"))
         val reply = res.body() ?: error("Empty entry code suggestion response")
         reply.code.takeIf { it.isNotBlank() } ?: error("Server returned an empty entry code")
     }
@@ -904,8 +1071,8 @@ class StaffGateViewModel(
         lastJobRefreshMs = clockMs()
         viewModelScope.launch {
             val fetchSnaps = _uiState.value.cameras != null
-            val (job, snapReply) = coroutineScope {
-                val jobDeferred = async { runCatchingNonFatal { api.getJob(gatePhone) }.getOrNull() }
+            val (jobResult, snapReply) = coroutineScope {
+                val jobDeferred = async { runCatchingNonFatal { api.getJob(gatePhone) } }
                 val snapDeferred = if (fetchSnaps) {
                     async { runCatchingNonFatal { api.getSnapshots(gatePhone) }.getOrNull() }
                 } else {
@@ -913,15 +1080,22 @@ class StaffGateViewModel(
                 }
                 jobDeferred.await() to snapDeferred?.await()
             }
-            if (job != null) {
-                val prevState = _liveState.value.job?.state
-                _liveState.value = _liveState.value.copy(job = job)
-                if (job.state == "running") {
-                    if (active && sseFallbackPollingAllowed && jobPoll?.isActive != true) startJobPolling()
-                } else if (prevState == "running" && job.state == "done") {
-                    loadAll(initial = false)
+            jobResult
+                .onSuccess { job ->
+                    val prevState = applyJobSnapshot(job, fromExplicitRefresh = true)?.state
+                    if (job.state == "running") {
+                        if (active && sseFallbackPollingAllowed && jobPoll?.isActive != true) startJobPolling()
+                    } else if (prevState == "running" && job.state == "done") {
+                        loadAll(initial = false)
+                    }
                 }
-            }
+                .onFailure {
+                    if (_liveState.value.jobAwaitingReplacement) {
+                        _liveState.value = _liveState.value.copy(
+                            jobActionError = REFRESH_WHILE_AWAITING_ERROR,
+                        )
+                    }
+                }
             if (snapReply != null) {
                 _uiState.value = _uiState.value.copy(
                     snapshots = snapReply.snapshots,
@@ -972,10 +1146,8 @@ class StaffGateViewModel(
                         }
                         when (event) {
                             is GateStreamEvent.JobUpdate -> {
-                                expectingJobStart = false
                                 lastJobRefreshMs = clockMs()
-                                val prevState = _liveState.value.job?.state
-                                _liveState.value = _liveState.value.copy(job = event.job)
+                                val prevState = applyJobSnapshot(event.job)?.state
                                 if (prevState == "running" && event.job.state == "done") {
                                     loadAll(initial = false)
                                 }
@@ -1057,6 +1229,7 @@ class StaffGateViewModel(
         jobPoll?.cancel()
         jobPoll = viewModelScope.launch {
             var consecutiveErrors = 0
+            var staleAwaitingPolls = 0
             while (isActive && active) {
                 val job = try {
                     api.getJob(gatePhone)
@@ -1068,8 +1241,19 @@ class StaffGateViewModel(
                 if (job != null) {
                     consecutiveErrors = 0
                     lastJobRefreshMs = clockMs()
-                    val prevState = _liveState.value.job?.state
-                    _liveState.value = _liveState.value.copy(job = job)
+                    val prevState = applyJobSnapshot(job)?.state
+                    if (_liveState.value.jobAwaitingReplacement) {
+                        staleAwaitingPolls += 1
+                        if (staleAwaitingPolls >= MAX_STALE_AWAITING_POLLS) {
+                            _liveState.value = _liveState.value.copy(
+                                jobActionError = POLL_WHILE_AWAITING_ERROR,
+                            )
+                            break
+                        }
+                        delay(pollIntervalMs)
+                        continue
+                    }
+                    staleAwaitingPolls = 0
                     if (job.state != "running") {
                         if (job.state == "done" && prevState == "running") loadAll(initial = false)
                         break
@@ -1078,9 +1262,15 @@ class StaffGateViewModel(
                 } else {
                     consecutiveErrors += 1
                     if (consecutiveErrors >= MAX_POLL_ERRORS) {
-                        _uiState.value = _uiState.value.copy(
-                            error = "Lost connection while checking gate progress. Tap Refresh to retry.",
-                        )
+                        if (_liveState.value.jobAwaitingReplacement) {
+                            _liveState.value = _liveState.value.copy(
+                                jobActionError = POLL_WHILE_AWAITING_ERROR,
+                            )
+                        } else {
+                            _uiState.value = _uiState.value.copy(
+                                error = "Lost connection while checking gate progress. Tap Refresh to retry.",
+                            )
+                        }
                         break
                     }
                     val backoffMs = (pollIntervalMs * (1L shl (consecutiveErrors - 1)))
@@ -1089,14 +1279,6 @@ class StaffGateViewModel(
                 }
             }
         }
-    }
-
-    private fun parseError(raw: String?, code: Int, fallback: String): String {
-        if (!raw.isNullOrBlank()) {
-            val parsed = runCatching { ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw) }.getOrNull()
-            if (parsed != null && parsed.error.isNotBlank()) return parsed.error
-        }
-        return "$fallback (HTTP $code)"
     }
 
     private data class LoadedGateBundle(
@@ -1113,9 +1295,20 @@ class StaffGateViewModel(
 
     companion object {
         private const val MAX_POLL_ERRORS = 5
+        private const val MAX_STALE_AWAITING_POLLS = 15
         private const val MAX_SSE_ERRORS = 5
         private const val MIN_SSE_HEALTHY_MS = 3_000L
         private const val MAX_POLL_BACKOFF_MS = 30_000L
+        internal const val STALE_CONFLICT_MESSAGE =
+            "That conflict is no longer current. Review the latest job status before trying again."
+        internal const val REFRESH_WHILE_AWAITING_ERROR =
+            "Could not refresh job status. Tap Refresh to retry, or close this dialog."
+        internal const val POLL_WHILE_AWAITING_ERROR =
+            "Lost connection while checking for the new job. Tap Refresh to retry, or close this dialog."
+        private val AWAITING_REFRESH_ERRORS = setOf(
+            REFRESH_WHILE_AWAITING_ERROR,
+            POLL_WHILE_AWAITING_ERROR,
+        )
         private val SSE_STOP_HTTP_CODES = setOf(404, 405, 401, 403)
         private val TRACE_COOKIE = AtomicInteger(0)
 

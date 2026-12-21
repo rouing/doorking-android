@@ -1146,4 +1146,75 @@ class GateWidgetRepositoryTest {
             },
         )
     }
+
+    @Test
+    fun series4eGateOffersNoRelayActionsAndShowsFamilyUnavailableCopy() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/session" -> json(
+                    200,
+                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Cedar Entry","role":"resident","systemFamily":"series4e"}}""",
+                )
+                request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
+                    200,
+                    """{"gate":{"phoneNumber":"2145550100","siteName":"Cedar Entry","systemFamily":"series4e","capabilities":{"liveRelays":false,"liveRelaysReason":"family","systemFamily":"series4e"}},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
+                )
+                request.path == "/api/portal/gates/2145550100/status" -> json(
+                    200,
+                    """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":false}""",
+                )
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"6".repeat(64)}")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+
+        val snap = GateWidgetRepository.fetchSnapshot(storage, api)
+        assertTrue(snap.signedIn)
+        assertFalse(snap.canBuzz)
+        assertTrue(snap.liveRelaysUnavailable)
+        assertTrue(snap.relays.isEmpty())
+        assertEquals("Unavailable", snap.statusText)
+        assertEquals("Live relay control is not supported on Series 4E gates.", snap.subtitle)
+        assertFalse(snap.subtitle.contains("System Settings", ignoreCase = true))
+        assertFalse(snap.subtitle.contains("revision", ignoreCase = true))
+    }
+
+    @Test
+    fun boardRevisionBlockedGateOffersNoRelayActionsAndHidesRevisionDetails() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/session" -> json(
+                    200,
+                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident","systemFamily":"series30","boardRevision":"C"}}""",
+                )
+                request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
+                    200,
+                    """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","systemFamily":"series30","capabilities":{"liveRelays":false,"liveRelaysReason":"boardRevision","systemFamily":"series30"}},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
+                )
+                request.path == "/api/portal/gates/2145550100/status" -> json(
+                    200,
+                    """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":false}""",
+                )
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"7".repeat(64)}")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+
+        val snap = GateWidgetRepository.fetchSnapshot(storage, api)
+        assertTrue(snap.signedIn)
+        assertFalse(snap.canBuzz)
+        assertTrue(snap.liveRelaysUnavailable)
+        assertTrue(snap.relays.isEmpty())
+        assertEquals("Unavailable", snap.statusText)
+        assertEquals("Live relay control is not available on this gate.", snap.subtitle)
+        assertFalse(snap.subtitle.contains("System Settings", ignoreCase = true))
+        assertFalse(snap.subtitle.contains("revision", ignoreCase = true))
+        assertFalse(snap.subtitle.contains(" C"))
+    }
 }

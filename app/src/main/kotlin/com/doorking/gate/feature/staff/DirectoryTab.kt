@@ -165,13 +165,13 @@ private fun securityLevelLabel(level: Int): String = when (level) {
     else -> "${level.toString().padStart(2, '0')} · Level ${level.toString().padStart(2, '0')}"
 }
 
-private fun parseCardInputTokens(raw: String): List<String> =
+internal fun parseCardInputTokens(raw: String): List<String> =
     raw.split(CARD_SPLIT_REGEX)
         .map { it.filter(Char::isDigit) }
         .filter { it.isNotEmpty() }
         .mapNotNull { digits ->
             val n = digits.toIntOrNull()
-            if (n != null && n in 1..65407) n.toString() else null
+            if (n != null && n in 0..65405) n.toString().padStart(5, '0') else null
         }
 
 data class ResidentSaveInput(
@@ -304,7 +304,7 @@ fun DirectoryTab(
         }
     }
 
-    if (showBulkLevelDialog && !state.isSeries1812 && onBulkAction != null && selectedCodes.isNotEmpty()) {
+    if (showBulkLevelDialog && state.capabilities.supportsSecurityLevels && onBulkAction != null && selectedCodes.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { showBulkLevelDialog = false },
             title = { Text("Set security level (${selectedCodes.size} selected)") },
@@ -527,7 +527,7 @@ fun DirectoryTab(
                         style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.weight(1f),
                     )
-                    if (!state.isSeries1812) {
+                    if (state.capabilities.supportsSecurityLevels) {
                         FilledTonalButton(
                             enabled = !state.editBusy,
                             onClick = { showBulkLevelDialog = true },
@@ -743,12 +743,14 @@ fun DirectoryTab(
                             if (!state.isSeries1812 && row.cards.isNotEmpty()) {
                                 StatusPill(text = "${row.cards.size} card${if (row.cards.size == 1) "" else "s"}", tone = PillTone.Neutral)
                             }
-                            val secLvl = row.securityLevel?.content?.toIntOrNull()
-                            if (secLvl != null && secLvl != 1) {
-                                StatusPill(
-                                    text = if (secLvl == 0) "Disabled" else "Lvl ${secLvl.toString().padStart(2, '0')}",
-                                    tone = if (secLvl == 0) PillTone.Error else PillTone.Neutral,
-                                )
+                            if (state.capabilities.supportsSecurityLevels) {
+                                val secLvl = row.securityLevel?.content?.toIntOrNull()
+                                if (secLvl != null && secLvl != 1) {
+                                    StatusPill(
+                                        text = if (secLvl == 0) "Disabled" else "Lvl ${secLvl.toString().padStart(2, '0')}",
+                                        tone = if (secLvl == 0) PillTone.Error else PillTone.Neutral,
+                                    )
+                                }
                             }
                             if (state.isSeries1812) {
                                 if (row.deviceOnly == true || isDeviceOnlySlot1812(row.directoryCode)) {
@@ -1146,7 +1148,11 @@ private fun ResidentEditorSheet(
     var hidden by remember(existing) { mutableStateOf(existing?.hidden ?: false) }
     var cards by remember(existing) {
         mutableStateOf(
-            existing?.cards.orEmpty().map { c -> c.trimStart('0').ifEmpty { c } },
+            existing?.cards.orEmpty().map { c ->
+                val digits = c.filter(Char::isDigit)
+                val n = digits.toIntOrNull()
+                if (n != null && n in 0..65405) n.toString().padStart(5, '0') else c
+            },
         )
     }
     var cardInput by remember(existing) { mutableStateOf("") }
@@ -1272,33 +1278,35 @@ private fun ResidentEditorSheet(
             )
         }
 
-        ExposedDropdownMenuBox(
-            expanded = securityMenuOpen,
-            onExpandedChange = { securityMenuOpen = it },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            TextField(
-                value = securityLevelLabel(securityLevel),
-                onValueChange = {},
-                readOnly = true,
-                label = { Text("Security level") },
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = securityMenuOpen) },
-                modifier = Modifier
-                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                    .fillMaxWidth(),
-            )
-            ExposedDropdownMenu(
+        if (capabilities.supportsSecurityLevels) {
+            ExposedDropdownMenuBox(
                 expanded = securityMenuOpen,
-                onDismissRequest = { securityMenuOpen = false },
+                onExpandedChange = { securityMenuOpen = it },
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                (0..30).forEach { lvl ->
-                    DropdownMenuItem(
-                        text = { Text(securityLevelLabel(lvl)) },
-                        onClick = {
-                            securityLevel = lvl
-                            securityMenuOpen = false
-                        },
-                    )
+                TextField(
+                    value = securityLevelLabel(securityLevel),
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Security level") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = securityMenuOpen) },
+                    modifier = Modifier
+                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                        .fillMaxWidth(),
+                )
+                ExposedDropdownMenu(
+                    expanded = securityMenuOpen,
+                    onDismissRequest = { securityMenuOpen = false },
+                ) {
+                    (0..30).forEach { lvl ->
+                        DropdownMenuItem(
+                            text = { Text(securityLevelLabel(lvl)) },
+                            onClick = {
+                                securityLevel = lvl
+                                securityMenuOpen = false
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -1312,55 +1320,57 @@ private fun ResidentEditorSheet(
             )
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "Assigned Cards / Remotes (${cards.size}/$MAX_CARDS_PER_ENTRY)",
-                style = MaterialTheme.typography.titleSmall,
-            )
-            if (cards.isNotEmpty()) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    cards.forEach { card ->
-                        val devName = deviceLabelForCard(devices, card)
-                        InputChip(
-                            selected = true,
-                            onClick = { cards = cards.filterNot { it == card } },
-                            label = { Text("#$card · $devName") },
-                            trailingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Remove card $card",
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            },
-                        )
+        if (capabilities.supportsCards || cards.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Assigned Cards / Remotes (${cards.size}/$MAX_CARDS_PER_ENTRY)",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                if (cards.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        cards.forEach { card ->
+                            val devName = deviceLabelForCard(devices, card)
+                            InputChip(
+                                selected = true,
+                                onClick = { cards = cards.filterNot { it == card } },
+                                label = { Text("#$card · $devName") },
+                                trailingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Remove card $card",
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                },
+                            )
+                        }
                     }
                 }
-            }
-            if (cards.size < MAX_CARDS_PER_ENTRY) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextField(
-                        value = cardInput,
-                        onValueChange = { cardInput = it.filter { ch -> ch.isDigit() || ch == ',' || ch == ' ' } },
-                        label = { Text("Card / remote # (1–65407)") },
-                        placeholder = { Text("e.g. 12345 or 100, 101") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-                        modifier = Modifier.weight(1f),
-                    )
-                    FilledTonalButton(
-                        enabled = parseCardInputTokens(cardInput).isNotEmpty(),
-                        onClick = { addCardsFromInput() },
+                if (capabilities.supportsCards && cards.size < MAX_CARDS_PER_ENTRY) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                        Text("Add")
+                        TextField(
+                            value = cardInput,
+                            onValueChange = { cardInput = it.filter { ch -> ch.isDigit() || ch == ',' || ch == ' ' } },
+                            label = { Text("Card / remote # (00000–65405)") },
+                            placeholder = { Text("e.g. 00042 or 00100, 00101") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+                            modifier = Modifier.weight(1f),
+                        )
+                        FilledTonalButton(
+                            enabled = parseCardInputTokens(cardInput).isNotEmpty(),
+                            onClick = { addCardsFromInput() },
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                            Text("Add")
+                        }
                     }
                 }
             }
@@ -1403,7 +1413,12 @@ private fun ResidentEditorSheet(
             }
             Button(
                 onClick = {
-                    val finalCards = (cards + parseCardInputTokens(cardInput)).distinct().take(MAX_CARDS_PER_ENTRY)
+                    val finalCards = if (capabilities.supportsCards) {
+                        (cards + parseCardInputTokens(cardInput)).distinct().take(MAX_CARDS_PER_ENTRY)
+                    } else {
+                        cards
+                    }
+                    val finalSecurityLevel = if (capabilities.supportsSecurityLevels) securityLevel else null
                     onSave(
                         directoryCode,
                         name,
@@ -1411,7 +1426,7 @@ private fun ResidentEditorSheet(
                         phone,
                         entryCode,
                         note,
-                        securityLevel,
+                        finalSecurityLevel,
                         if (isVendor) null else hidden,
                         finalCards,
                         if (isVendor) null else portalEnabled,

@@ -2,10 +2,10 @@ package com.doorking.gate.car
 
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.network.ApiClientFactory
-import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BoardInfoDto
 import com.doorking.gate.core.network.BuzzRequest
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.PortalStatusReply
@@ -18,6 +18,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 data class CarRelayTile(
     val key: String,
@@ -36,6 +37,7 @@ data class CarRelayTile(
     val connType: String = GateConnTypes.DEFAULT,
     val boardInfo: BoardInfoDto? = null,
     val tapToActOnly: Boolean = false,
+    val capabilities: GateCapabilities? = null,
 )
 
 sealed interface CarGateUiState {
@@ -126,6 +128,7 @@ object CarGateRepository {
         }
 
         val liveRelaysBlocked = AtomicBoolean(false)
+        val blockedCapabilities = AtomicReference<GateCapabilities?>(null)
         val perGateResults = coroutineScope {
             candidatePhones.map { phone ->
                 async {
@@ -162,6 +165,7 @@ object CarGateRepository {
                     }
                     if (!GateConnTypes.liveRelaysAvailable(portalMe.gate.capabilities, status)) {
                         liveRelaysBlocked.set(true)
+                        blockedCapabilities.compareAndSet(null, portalMe.gate.capabilities)
                         return@async null
                     }
                     if (!portalMe.portal.buzzEnabled || portalMe.portal.buzzRelayLabels.isEmpty()) {
@@ -203,6 +207,7 @@ object CarGateRepository {
                             connType = connType,
                             boardInfo = portalMe.gate.boardInfo,
                             tapToActOnly = tapToActOnly,
+                            capabilities = portalMe.gate.capabilities,
                         )
                     }
                     gateName to gateTiles
@@ -220,7 +225,7 @@ object CarGateRepository {
         if (tiles.isEmpty()) {
             return CarGateUiState.NoBuzzableGates(
                 if (liveRelaysBlocked.get()) {
-                    GateConnTypes.BUZZ_UNAVAILABLE_MESSAGE
+                    GateConnTypes.residentBuzzUnavailableMessage(blockedCapabilities.get())
                 } else {
                     "Buzz Me In is not enabled for your account on any gate."
                 },
@@ -357,7 +362,7 @@ object CarGateRepository {
             return CarBuzzResult.RequiresPhonePasskey
         }
         if (tile.liveRelaysUnavailable) {
-            return CarBuzzResult.Failed(GateConnTypes.BUZZ_UNAVAILABLE_MESSAGE)
+            return CarBuzzResult.Failed(GateConnTypes.residentBuzzUnavailableMessage(tile.capabilities))
         }
         return runCatching {
             val res = api.portalBuzz(
@@ -367,14 +372,12 @@ object CarGateRepository {
             )
             if (!res.isSuccessful) {
                 val raw = res.errorBody()?.string().orEmpty()
-                val parsed = runCatching {
-                    ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw)
-                }.getOrNull()
+                val parsed = ApiClientFactory.parseApiErrorResponse(raw)
                 if (res.code() == 403 && parsed?.stepUp == true) {
                     return CarBuzzResult.RequiresPhonePasskey
                 }
                 val isBusy = res.code() == 409 || res.code() == 429 || res.code() == 503
-                return CarBuzzResult.Failed(parsed?.error ?: "Failed (HTTP ${res.code()})", isBusy = isBusy)
+                return CarBuzzResult.Failed(ApiClientFactory.formatApiError(parsed, res.code(), "Failed"), isBusy = isBusy)
             }
             val body = res.body()
             val alreadyOpen = body?.alreadyOpen == true

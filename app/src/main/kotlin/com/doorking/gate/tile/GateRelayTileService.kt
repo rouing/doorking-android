@@ -12,7 +12,6 @@ import com.doorking.gate.DoorkingApp
 import com.doorking.gate.core.push.FirebaseHelper
 import com.doorking.gate.R
 import com.doorking.gate.core.network.ApiClientFactory
-import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BuzzRequest
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateSystemFamilies
@@ -338,19 +337,16 @@ abstract class BaseGateRelayTileService(private val slotIndex: Int) : TileServic
                                     params = mapOf("surface" to "tile", "result" to "error"),
                                 )
                                 val raw = res.errorBody()?.string().orEmpty()
-                                val parsed = runCatching {
-                                    ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw)
-                                }.getOrNull()
+                                val parsed = ApiClientFactory.parseApiErrorResponse(raw)
                                 traceOutcome = when {
                                     res.code() == 403 && parsed?.stepUp == true -> "step_up"
                                     res.code() == 409 || res.code() == 429 || res.code() == 503 -> "busy"
                                     else -> "error"
                                 }
-                                val errText = parsed?.error?.takeIf { it.isNotBlank() }
-                                val msg = when {
-                                    res.code() == 403 && parsed?.stepUp == true -> "Confirm in app"
-                                    errText != null -> errText
-                                    else -> "Failed (HTTP ${res.code()})"
+                                val msg = if (res.code() == 403 && parsed?.stepUp == true) {
+                                    "Confirm in app"
+                                } else {
+                                    ApiClientFactory.formatApiError(parsed, res.code(), "Failed")
                                 }
                                 false to msg
                             } else {

@@ -2,7 +2,6 @@ package com.doorking.gate.widget
 
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.network.ApiClientFactory
-import com.doorking.gate.core.network.ApiErrorResponse
 import com.doorking.gate.core.network.BuzzRequest
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateConnTypes
@@ -180,7 +179,7 @@ object GateWidgetRepository {
                 signedIn = true,
                 gatePhone = phone,
                 gateName = portalMe.gate.siteName.ifBlank { phone },
-                subtitle = GateConnTypes.BUZZ_UNAVAILABLE_MESSAGE,
+                subtitle = GateConnTypes.residentBuzzUnavailableMessage(portalMe.gate.capabilities),
                 statusText = "Unavailable",
                 statusTone = GateWidgetSnapshot.TONE_NEUTRAL,
                 canBuzz = false,
@@ -263,10 +262,8 @@ object GateWidgetRepository {
             )
             if (!res.isSuccessful) {
                 val raw = res.errorBody()?.string().orEmpty()
-                val parsed = runCatching {
-                    ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw)
-                }.getOrNull()
-                val msg = parsed?.error?.takeIf { it.isNotBlank() } ?: "Failed (HTTP ${res.code()})"
+                val parsed = ApiClientFactory.parseApiErrorResponse(raw)
+                val msg = ApiClientFactory.formatApiError(parsed, res.code(), "Failed")
                 val outcomeCode = when {
                     res.code() == 403 && parsed?.stepUp == true -> "step_up"
                     res.code() == 409 || res.code() == 429 || res.code() == 503 -> "busy"
