@@ -1,5 +1,6 @@
-• Added DoorKing Series 4E (1803PC/1815/1817/1818) support with board model, revision, and MemPLUS profiles.
-• Screens, widgets, Android Auto, and Wear OS now adapt to gate capabilities and explain why live relays are unavailable.
+• Added Series 4E (1803PC/1815/1817/1818) support with board model, revision, and MemPLUS profiles.
+• App, widgets, Android Auto, and Wear OS adapt to gate capabilities and explain unavailable live relays.
 • Manage recorded relay holds with Remove record in Gate Connection.
-• Send protection detects outside board changes with Pull or admin Overwrite options.
-• Added inline Relay 0–2 code range checks and updated card numbers to 00000–65405.
+• Send protection flags outside board changes with Pull or admin Overwrite options.
+• Wear OS supports independent watch sessions with improved reliability.
+• Updated bridge provisioning to use the server host directly.
