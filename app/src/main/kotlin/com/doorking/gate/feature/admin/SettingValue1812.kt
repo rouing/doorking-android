@@ -10,7 +10,10 @@ private val ALL_BULLETS_REGEX = Regex("^•+$")
 private val INT_REGEX = Regex("^-?\\d+$")
 private val DIGITS_ONLY_REGEX = Regex("^\\d+$")
 private val TIME_RANGE_REGEX = Regex("^(\\d{2}):(\\d{2})-(\\d{2}):(\\d{2})$")
+private val TIME_REGEX = Regex("^(\\d{1,2}):(\\d{2})$")
 private val DATE_REGEX = Regex("^(\\d{2})-(\\d{2})$")
+private val MONTH_DAY_REGEX = Regex("^(\\d{1,2})/(\\d{1,2})$")
+private val BIT_MASK_REGEX = Regex("^[01]+$")
 
 val DAY_MASK_LETTERS_1812 = listOf('S', 'M', 'T', 'W', 'T', 'F', 'S')
 val DAY_MASK_NAMES_1812 = listOf(
@@ -216,6 +219,49 @@ fun validateDate1812(value: String): String? {
     return null
 }
 
+// Validate a 24-hour "HH:MM" time string (or blank).
+fun validateTime1812(value: String): String? {
+    val trimmed = value.trim()
+    if (trimmed.isEmpty()) return null
+    val match = TIME_REGEX.matchEntire(trimmed) ?: return "Use HH:MM format (00:00–23:59)."
+    val hour = match.groupValues[1].toInt()
+    val minute = match.groupValues[2].toInt()
+    if (hour !in 0..23 || minute !in 0..59) return "Time must be between 00:00 and 23:59."
+    return null
+}
+
+// Validate a "M/D" month/day string (or blank).
+fun validateMonthDay1812(value: String): String? {
+    val trimmed = value.trim()
+    if (trimmed.isEmpty()) return null
+    val match = MONTH_DAY_REGEX.matchEntire(trimmed) ?: return "Use M/D format (for example, 7/4)."
+    val month = match.groupValues[1].toInt()
+    val day = match.groupValues[2].toInt()
+    if (month !in 1..12 || day !in 1..31) return "Month must be 1–12 and day must be 1–31."
+    return null
+}
+
+// Validate a binary bitMask string of '0'/'1' characters (or blank).
+fun validateBitMask1812(value: String): String? {
+    if (value.isEmpty()) return null
+    if (!BIT_MASK_REGEX.matches(value)) return "Use only 0 and 1 characters."
+    return null
+}
+
+// Validate a comma-separated list of floor numbers in 1..64 (or blank).
+fun validateFloorMask1812(value: String): String? {
+    val trimmed = value.trim()
+    if (trimmed.isEmpty()) return null
+    for (part in trimmed.split(',')) {
+        val token = part.trim()
+        if (token.isEmpty()) continue
+        if (!INT_REGEX.matches(token)) return "Floors must be numbers from 1 to 64."
+        val floor = token.toIntOrNull() ?: return "Floors must be numbers from 1 to 64."
+        if (floor !in 1..64) return "Floor $floor is out of range (1–64)."
+    }
+    return null
+}
+
 // Maximum numeric value for a given 1812 device type.
 fun deviceNumberMax1812(devType: String): Long = when (devType) {
     "card", "transmitter" -> 65535L
@@ -268,6 +314,8 @@ fun validateSettingValue1812(
 ): String? {
     if (!setting.editable) return null
     if (setting.secret && isMaskedSecret(value)) return null
+    // Unedited raw board bytes stay valid so unrelated saves are not blocked.
+    if (value == setting.value && value.startsWith("? (")) return null
     val kind = setting.kind ?: return null
     return when (kind) {
         "text" -> {
@@ -278,6 +326,7 @@ fun validateSettingValue1812(
             val trimmed = value.trim()
             if (trimmed.isEmpty()) return null
             if (!INT_REGEX.matches(trimmed)) return "Enter a whole number."
+            if (value == setting.value) return null
             val num = trimmed.toIntOrNull() ?: return "Enter a whole number."
             val min = setting.min
             val max = setting.max
@@ -297,9 +346,13 @@ fun validateSettingValue1812(
             else "Choose one of the listed options."
         }
         "timeRange" -> validateTimeRange1812(value)
+        "time" -> validateTime1812(value)
         "dayMask" -> validateDayMask1812(value)
         "relayMask" -> validateRelayMask1812(value, maxRelays)
         "date" -> validateDate1812(value)
+        "monthDay" -> validateMonthDay1812(value)
+        "bitMask" -> validateBitMask1812(value)
+        "floorMask" -> validateFloorMask1812(value)
         "device" -> validateDevice1812(value)
         else -> null
     }

@@ -99,6 +99,7 @@ fun SchemaSettingFieldCard(
                 )
             }
             "number" -> {
+                val rawBoardValue = value.startsWith("? (")
                 val rangeHint = buildString {
                     val min = setting.min
                     val max = setting.max
@@ -109,8 +110,8 @@ fun SchemaSettingFieldCard(
                 TextField(
                     value = value,
                     onValueChange = { raw ->
-                        val cleaned = raw.filter { it.isDigit() || it == '-' }
-                        onValueChange(cleaned)
+                        val next = if (rawBoardValue) raw else raw.filter { it.isDigit() || it == '-' }
+                        onValueChange(next)
                     },
                     enabled = !disabled,
                     singleLine = true,
@@ -119,7 +120,11 @@ fun SchemaSettingFieldCard(
                         val msg = validationError ?: rangeHint.ifBlank { null }
                         if (msg != null) Text(msg)
                     },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = if (rawBoardValue) {
+                        KeyboardOptions.Default
+                    } else {
+                        KeyboardOptions(keyboardType = KeyboardType.Number)
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -219,6 +224,58 @@ fun SchemaSettingFieldCard(
                     value = value,
                     onValueChange = { onValueChange(it.take(5)) },
                     placeholder = { Text("MM-DD") },
+                    enabled = !disabled,
+                    singleLine = true,
+                    isError = validationError != null,
+                    supportingText = { if (validationError != null) Text(validationError) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            "time" -> {
+                TimePickerField(
+                    label = setting.name,
+                    value = value,
+                    onValueChange = onValueChange,
+                    enabled = !disabled,
+                    allowClear = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (validationError != null) {
+                    Text(
+                        text = validationError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            "monthDay" -> {
+                TextField(
+                    value = value,
+                    onValueChange = { onValueChange(it.take(5)) },
+                    placeholder = { Text("M/D") },
+                    enabled = !disabled,
+                    singleLine = true,
+                    isError = validationError != null,
+                    supportingText = { if (validationError != null) Text(validationError) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            "bitMask" -> {
+                TextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    enabled = !disabled,
+                    singleLine = true,
+                    isError = validationError != null,
+                    supportingText = { if (validationError != null) Text(validationError) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            "floorMask" -> {
+                TextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    placeholder = { Text("1,2,3") },
                     enabled = !disabled,
                     singleLine = true,
                     isError = validationError != null,

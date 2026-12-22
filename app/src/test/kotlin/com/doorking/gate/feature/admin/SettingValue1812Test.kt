@@ -104,6 +104,49 @@ class SettingValue1812Test {
     }
 
     @Test
+    fun `time, monthDay, bitMask, and floorMask validation`() {
+        assertNull(validateSettingValue1812(row(kind = "time"), ""))
+        assertNull(validateSettingValue1812(row(kind = "time"), "8:05"))
+        assertNull(validateSettingValue1812(row(kind = "time"), "23:59"))
+        assertNotNull(validateSettingValue1812(row(kind = "time"), "24:00"))
+        assertNotNull(validateSettingValue1812(row(kind = "time"), "12:60"))
+        assertNotNull(validateSettingValue1812(row(kind = "time"), "0800"))
+
+        assertNull(validateSettingValue1812(row(kind = "monthDay"), ""))
+        assertNull(validateSettingValue1812(row(kind = "monthDay"), "7/4"))
+        assertNull(validateSettingValue1812(row(kind = "monthDay"), "12/31"))
+        assertNotNull(validateSettingValue1812(row(kind = "monthDay"), "0/10"))
+        assertNotNull(validateSettingValue1812(row(kind = "monthDay"), "13/1"))
+        assertNotNull(validateSettingValue1812(row(kind = "monthDay"), "7/32"))
+        assertNotNull(validateSettingValue1812(row(kind = "monthDay"), "07-04"))
+
+        assertNull(validateSettingValue1812(row(kind = "bitMask"), ""))
+        assertNull(validateSettingValue1812(row(kind = "bitMask"), "0101010"))
+        assertNotNull(validateSettingValue1812(row(kind = "bitMask"), "0120"))
+
+        assertNull(validateSettingValue1812(row(kind = "floorMask"), ""))
+        assertNull(validateSettingValue1812(row(kind = "floorMask"), "1, 16, 64"))
+        assertNotNull(validateSettingValue1812(row(kind = "floorMask"), "0,1"))
+        assertNotNull(validateSettingValue1812(row(kind = "floorMask"), "65"))
+        assertNotNull(validateSettingValue1812(row(kind = "floorMask"), "1,two"))
+    }
+
+    @Test
+    fun `unedited raw board bytes and integers pass validation`() {
+        val rawNum = row(kind = "number", value = "? (0xFF)", min = 1, max = 10)
+        assertNull(validateSettingValue1812(rawNum, "? (0xFF)"))
+        assertNotNull(validateSettingValue1812(rawNum, "? (0xFE)"))
+
+        val outOfRangeNum = row(kind = "number", value = "99", min = 1, max = 10)
+        assertNull(validateSettingValue1812(outOfRangeNum, "99"))
+        assertNotNull(validateSettingValue1812(outOfRangeNum, "98"))
+
+        val rawTime = row(kind = "time", value = "? (0xAA)")
+        assertNull(validateSettingValue1812(rawTime, "? (0xAA)"))
+        assertNotNull(validateSettingValue1812(rawTime, "? (0xAB)"))
+    }
+
+    @Test
     fun `device round-trip and per-type number bounds`() {
         assertEquals(DeviceValue1812("card", "12345"), parseDevice1812("card:12345"))
         assertEquals("access_code:00042", formatDevice1812("access_code", "00042"))
