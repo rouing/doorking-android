@@ -3,7 +3,6 @@ package com.doorking.gate.core.network
 import app.cash.turbine.test
 import com.doorking.gate.core.auth.DEFAULT_SERVER_URL
 import com.doorking.gate.core.auth.normalizeServerUrl
-import com.doorking.gate.core.auth.resolveStoredServerUrl
 import com.doorking.gate.core.auth.serverOriginOf
 import com.doorking.gate.core.auth.stripDefaultPort
 import com.doorking.gate.fakes.FakeSessionStorage
@@ -634,39 +633,6 @@ class AuthInterceptorTest {
         assertNull(serverOriginOf(""))
         assertNull(serverOriginOf("   "))
 
-        // Upgrader migration: absent/blank KEY_SERVER_URL with saved KEY_TOKEN_SERVER_ORIGIN preserves prior server
-        assertEquals(
-            "https://hoa.example.com",
-            resolveStoredServerUrl(
-                storedServerUrl = null,
-                tokenServerOrigin = "https://hoa.example.com:443",
-                defaultServerUrl = DEFAULT_SERVER_URL,
-            ),
-        )
-        assertEquals(
-            "https://hoa.example.com:8443",
-            resolveStoredServerUrl(
-                storedServerUrl = "  ",
-                tokenServerOrigin = "https://hoa.example.com:8443",
-                defaultServerUrl = DEFAULT_SERVER_URL,
-            ),
-        )
-        assertEquals(
-            "https://custom.example.org",
-            resolveStoredServerUrl(
-                storedServerUrl = "https://custom.example.org/",
-                tokenServerOrigin = "https://hoa.example.com:443",
-                defaultServerUrl = DEFAULT_SERVER_URL,
-            ),
-        )
-        assertEquals(
-            "",
-            resolveStoredServerUrl(
-                storedServerUrl = null,
-                tokenServerOrigin = null,
-                defaultServerUrl = "",
-            ),
-        )
     }
 
     @Test

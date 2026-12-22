@@ -9,6 +9,7 @@ import com.doorking.gate.core.network.GateEventStream
 import com.doorking.gate.core.network.GateStreamEvent
 import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.JobDto
+import com.doorking.gate.core.network.JobErrorCode
 import com.doorking.gate.core.network.PortalStatusReply
 import com.doorking.gate.core.network.ResidentRowDto
 import com.doorking.gate.core.network.SseHttpException
@@ -81,6 +82,17 @@ class StaffGateViewModelTest {
         .addHeader("Content-Type", "application/json")
         .setBody(body)
 
+    private val enabledSeries30Caps = GateCapabilities.EMPTY_RESTRICTED.copy(
+        systemFamily = GateSystemFamilies.SERIES30,
+        liveRelays = true,
+        fullImageSync = true,
+        incrementalTransactions = true,
+        serverInitiated = true,
+        maxRelays = 19,
+        writesEnabled = true,
+        supportsRelay0 = true,
+    )
+
     @Test
     fun loadsStaffGatePreviewsSendAndControlsRelay() = runBlocking {
         server.dispatcher = object : Dispatcher() {
@@ -117,6 +129,7 @@ class StaffGateViewModelTest {
         )
 
         val vm = StaffGateViewModel("2145550100", api, storage, pollIntervalMs = 20L).also { activeViewModels += it }
+        vm.setGateCapabilities(GateConnTypes.DKS_CELLULAR, enabledSeries30Caps)
         val loaded = withTimeout(5_000) { vm.uiState.first { !it.loading } }
         assertEquals(1, loaded.residentsReply?.rows?.size)
         assertEquals(1, loaded.transactions.size)
@@ -713,7 +726,7 @@ class StaffGateViewModelTest {
         )
         val vm = StaffGateViewModel("2145550100", api, storage, pollIntervalMs = 20L).also { activeViewModels += it }
         withTimeout(5_000) { vm.uiState.first { !it.loading } }
-        vm.setGateCapabilities(GateConnTypes.IM_SERVER_MODEM, GateCapabilities(liveRelays = false))
+        vm.setGateCapabilities(GateConnTypes.IM_SERVER_MODEM, GateCapabilities.EMPTY_RESTRICTED.copy(liveRelays = false))
 
         vm.refreshRelays()
         vm.cancelRelayTimer(0)
@@ -729,7 +742,7 @@ class StaffGateViewModelTest {
 
     @Test
     fun failedOutOfBandJobExposesBlockingConflictState() = runBlocking {
-        val jobJson = """{"state":"failed","what":"send","error":"Board changed outside app.","errorCode":"${JobDto.ERROR_CODE_OUT_OF_BAND}","log":["Checking board signature..."]}"""
+        val jobJson = """{"state":"failed","what":"send","error":"Board changed outside app.","errorCode":"${JobErrorCode.BOARD_CHANGED_OUT_OF_BAND.name}","log":["Checking board signature..."]}"""
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/api/gates/2145550100/job" -> json(200, jobJson)
@@ -783,6 +796,7 @@ class StaffGateViewModelTest {
         )
         val vm = StaffGateViewModel("2145550100", api, storage, sseClient = sseClient, pollIntervalMs = 20L)
             .also { activeViewModels += it }
+        vm.setGateCapabilities(GateConnTypes.DKS_CELLULAR, enabledSeries30Caps)
         vm.setActive(true)
         withTimeout(5_000) { sseEvents.subscriptionCount.first { it > 0 } }
         withTimeout(5_000) { vm.uiState.first { !it.loading } }
@@ -800,7 +814,7 @@ class StaffGateViewModelTest {
                 JobDto(
                     state = "failed",
                     what = "send",
-                    errorCode = JobDto.ERROR_CODE_OUT_OF_BAND,
+                    errorCode = JobErrorCode.BOARD_CHANGED_OUT_OF_BAND,
                     error = "Changed outside app",
                     startedAt = "2026-12-20T00:01:00Z",
                     log = emptyList(),
@@ -840,7 +854,7 @@ class StaffGateViewModelTest {
         val vm = StaffGateViewModel("2145550100", api, storage, pollIntervalMs = 20L).also { activeViewModels += it }
         withTimeout(5_000) { vm.uiState.first { !it.loading } }
 
-        val series4eCaps = GateCapabilities(
+        val series4eCaps = GateCapabilities.EMPTY_RESTRICTED.copy(
             systemFamily = GateSystemFamilies.SERIES4E,
             liveRelays = false,
             liveRelaysReason = "family",
@@ -853,7 +867,7 @@ class StaffGateViewModelTest {
             vm.uiState.value.error,
         )
 
-        val revCaps = GateCapabilities(
+        val revCaps = GateCapabilities.EMPTY_RESTRICTED.copy(
             systemFamily = GateSystemFamilies.SERIES30,
             liveRelays = false,
             liveRelaysReason = "boardRevision",
@@ -909,6 +923,7 @@ class StaffGateViewModelTest {
             baseUrl = "$baseUrl/",
         )
         val vm = StaffGateViewModel("2145550100", api, storage, pollIntervalMs = 20L).also { activeViewModels += it }
+        vm.setGateCapabilities(GateConnTypes.DKS_CELLULAR, enabledSeries30Caps)
         withTimeout(5_000) { vm.uiState.first { !it.loading } }
         val conflictKey = requireNotNull(vm.liveState.value.jobConflictGeneration)
 
@@ -931,7 +946,11 @@ class StaffGateViewModelTest {
         // Synchronous guard error on repeated taps also stays scoped and leaves jobActionBusy false.
         vm.setGateCapabilities(
             connType = GateConnTypes.DKS_CELLULAR,
-            capabilities = GateCapabilities(systemFamily = GateSystemFamilies.SERIES1812, writesEnabled = false),
+            capabilities = GateCapabilities.EMPTY_RESTRICTED.copy(
+                systemFamily = GateSystemFamilies.SERIES1812,
+                serverInitiated = true,
+                writesEnabled = false,
+            ),
         )
         vm.sendForceOverwrite(conflictKey)
         assertFalse(vm.liveState.value.jobActionBusy)
@@ -971,6 +990,7 @@ class StaffGateViewModelTest {
         )
         val vm = StaffGateViewModel("2145550100", api, storage, sseClient = sseClient, pollIntervalMs = 20L)
             .also { activeViewModels += it }
+        vm.setGateCapabilities(GateConnTypes.DKS_CELLULAR, enabledSeries30Caps)
         vm.setActive(true)
         withTimeout(5_000) { sseEvents.subscriptionCount.first { it > 0 } }
         withTimeout(5_000) { vm.uiState.first { !it.loading } }
@@ -995,7 +1015,7 @@ class StaffGateViewModelTest {
         val secondConflict = JobDto(
             state = "failed",
             what = "send",
-            errorCode = JobDto.ERROR_CODE_OUT_OF_BAND,
+            errorCode = JobErrorCode.BOARD_CHANGED_OUT_OF_BAND,
             error = "Changed outside app",
             log = listOf("stamp mismatch"),
         )
@@ -1022,7 +1042,7 @@ class StaffGateViewModelTest {
         val conflictJob = JobDto(
             state = "failed",
             what = "send",
-            errorCode = JobDto.ERROR_CODE_OUT_OF_BAND,
+            errorCode = JobErrorCode.BOARD_CHANGED_OUT_OF_BAND,
             error = "Changed outside app",
             startedAt = "2026-12-20T00:00:00Z",
             log = listOf("mismatch"),
@@ -1058,6 +1078,7 @@ class StaffGateViewModelTest {
         )
         val vm = StaffGateViewModel("2145550100", api, storage, sseClient = sseClient, pollIntervalMs = 20L)
             .also { activeViewModels += it }
+        vm.setGateCapabilities(GateConnTypes.DKS_CELLULAR, enabledSeries30Caps)
         vm.setActive(true)
         withTimeout(5_000) { sseEvents.subscriptionCount.first { it > 0 } }
         withTimeout(5_000) { vm.uiState.first { !it.loading } }
@@ -1128,6 +1149,7 @@ class StaffGateViewModelTest {
         )
         val vm = StaffGateViewModel("2145550100", api, storage, sseClient = sseClient, pollIntervalMs = 20L)
             .also { activeViewModels += it }
+        vm.setGateCapabilities(GateConnTypes.DKS_CELLULAR, enabledSeries30Caps)
         vm.setActive(true)
         withTimeout(5_000) { sseEvents.subscriptionCount.first { it > 0 } }
         withTimeout(5_000) { vm.uiState.first { !it.loading } }
@@ -1189,6 +1211,7 @@ class StaffGateViewModelTest {
         )
         val vm = StaffGateViewModel("2145550100", api, storage, sseClient = sseClient, pollIntervalMs = 20L)
             .also { activeViewModels += it }
+        vm.setGateCapabilities(GateConnTypes.DKS_CELLULAR, enabledSeries30Caps)
         vm.setActive(true)
         withTimeout(5_000) { vm.uiState.first { !it.loading } }
         val conflictKey = requireNotNull(vm.liveState.value.jobConflictGeneration)

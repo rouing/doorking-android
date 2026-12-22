@@ -14,8 +14,7 @@ import com.doorking.gate.car.CarRelayTile
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateConnTypes
-import com.doorking.gate.core.network.GateSystemFamilies
-import com.doorking.gate.core.network.maxRelayIndexFor
+import com.doorking.gate.core.network.GateRelayFilter
 
 /** An authorized gate entrance relay available to the signed-in user. */
 @AppFunctionSerializable(isDescribedByKDoc = true)
@@ -117,16 +116,6 @@ object GateAppFunctionLogic {
             is CarGateUiState.NoBuzzableGates -> throw GateAppFunctionException.ElementNotFound(state.reason)
             is CarGateUiState.Error -> throw GateAppFunctionException.SystemUnknown(state.message)
             is CarGateUiState.Ready -> state.relays
-        }
-    }
-
-    // Throws InvalidArgument when a relay index falls outside the valid range for the given gate family.
-    fun validateRelayIndexForFamily(relay: Int, systemFamily: String?) {
-        val maxIndex = maxRelayIndexFor(systemFamily)
-        if (relay !in 0..maxIndex) {
-            throw GateAppFunctionException.InvalidArgument(
-                "Relay $relay is out of range for ${GateSystemFamilies.normalize(systemFamily)} (allowed 0..$maxIndex).",
-            )
         }
     }
 
@@ -246,7 +235,12 @@ object GateAppFunctionLogic {
                 openAppIntent = openAppIntentProvider(),
             )
         }
-        validateRelayIndexForFamily(tile.relay, tile.systemFamily)
+        val allowedRelays = tile.capabilities?.let { GateRelayFilter.filter(it, listOf(tile.relay)) }
+        if (allowedRelays != null && tile.relay !in allowedRelays) {
+            throw GateAppFunctionException.InvalidArgument(
+                "Relay ${tile.relay} is not available on ${tile.gateName}.",
+            )
+        }
         if (tile.liveRelaysUnavailable) {
             throw GateAppFunctionException.InvalidArgument(
                 GateConnTypes.residentBuzzUnavailableMessage(tile.capabilities),
@@ -263,7 +257,7 @@ object GateAppFunctionLogic {
                 gateName = tile.gateName,
                 relayName = tile.relayName,
                 opened = true,
-                alreadyOpen = outcome.message.contains("already open", ignoreCase = true),
+                alreadyOpen = outcome.alreadyOpen,
                 message = outcome.message,
             )
             CarBuzzResult.RequiresPhonePasskey -> OpenGateResult(

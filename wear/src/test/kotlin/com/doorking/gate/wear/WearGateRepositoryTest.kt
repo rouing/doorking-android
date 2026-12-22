@@ -32,6 +32,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.encodeToString
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -196,12 +197,12 @@ class WearGateRepositoryTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                 "/api/gates" -> jsonResponse(
-                    """{"gates":[{"phoneNumber":"2145550100","siteName":"Main Gate","role":"resident"}]}""",
+                    """{"gates":[{"phoneNumber":"2145550100","siteName":"Main Gate","role":"resident",${gateWire()}}]}""",
                 )
                 "/api/portal/gates/2145550100/me" -> jsonResponse(
                     """
                     {
-                      "gate":{"phoneNumber":"2145550100","siteName":"Main Gate"},
+                      "gate":{"phoneNumber":"2145550100","siteName":"Main Gate",${gateWire(openableRelays = null)}},
                       "units":[{"directoryCode":"101","name":"Resident"}],
                       "unit":{"directoryCode":"101","name":"Resident","entryCode":"4829"},
                       "portal":{
@@ -216,7 +217,7 @@ class WearGateRepositoryTest {
                     """.trimIndent(),
                 )
                 "/api/portal/gates/2145550100/status" -> jsonResponse(
-                    """{"available":true,"cooldownSeconds":0}""",
+                    """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""",
                 )
                 "/api/portal/gates/2145550100/activity" -> jsonResponse(
                     """
@@ -292,7 +293,7 @@ class WearGateRepositoryTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                 "/api/gates" -> jsonResponse(
-                    """{"gates":[{"phoneNumber":"2145550101","siteName":"North Gate","role":"admin"}]}""",
+                    """{"gates":[{"phoneNumber":"2145550101","siteName":"North Gate","role":"admin",${gateWire(openableRelays = "[1]")}}]}""",
                 )
                 "/api/portal/gates/2145550101/me" -> MockResponse().setResponseCode(404)
                 "/api/portal/gates/2145550101/status" -> MockResponse().setResponseCode(404)
@@ -321,13 +322,15 @@ class WearGateRepositoryTest {
     }
 
     @Test
-    fun staffWearTapArmsOneMinuteHoldTimer() = runTest {
-        var capturedBody: String? = null
+    fun staffWearTapPulsesRelayViaServerEndpoint() = runTest {
+        var capturedPath: String? = null
+        var capturedMethod: String? = null
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.path == "/api/gates/2145550101/relays" && request.method == "PUT" -> {
-                    capturedBody = request.body.readUtf8()
-                    jsonResponse("""{"ok":true}""")
+                request.path == "/api/gates/2145550101/relays/1/pulse" && request.method == "POST" -> {
+                    capturedPath = request.path
+                    capturedMethod = request.method
+                    jsonResponse("""{"ok":true,"relay":1,"pulseSeconds":4,"alreadyOpen":false}""")
                 }
                 else -> MockResponse().setResponseCode(404)
             }
@@ -342,12 +345,65 @@ class WearGateRepositoryTest {
         )
 
         assertEquals(
-            WearBuzzResult.Opened(message = "Staff Gate open (auto-closes in 1 min)"),
+            WearBuzzResult.Opened(message = "Staff Gate opened", alreadyOpen = false),
             result,
         )
-        val body = ApiClientFactory.json.decodeFromString<kotlinx.serialization.json.JsonObject>(capturedBody!!)
-        assertEquals("true", body["1"]?.toString())
-        assertEquals("1", body["holdMinutes"]?.toString())
+        assertEquals("POST", capturedMethod)
+        assertEquals("/api/gates/2145550101/relays/1/pulse", capturedPath)
+    }
+
+    @Test
+    fun loadGateData401DoesNotClearConcurrentlyRotatedToken() = runTest {
+        val cache = InMemoryWearSnapshotCache()
+        cache.write(WearGateSnapshot(linked = true, gatePhone = "2145550100", gateName = "Main Gate"))
+        val (repo, storage, _) = newRepo(
+            token = "dks_${"a".repeat(64)}",
+            lastGatePhone = "2145550100",
+            cache = cache,
+        )
+        val rotatedToken = "dks_${"b".repeat(64)}"
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path == "/api/gates") {
+                    runBlocking { storage.saveSessionToken(rotatedToken) }
+                    return MockResponse()
+                        .setResponseCode(401)
+                        .addHeader("Content-Type", "application/json")
+                        .setBody("""{"error":"Session expired"}""")
+                }
+                return MockResponse().setResponseCode(404)
+            }
+        }
+
+        val result = repo.loadGateData()
+
+        assertTrue(result is WearLoadResult.Error)
+        assertEquals(rotatedToken, storage.currentSessionToken())
+        assertTrue(cache.read().linked)
+    }
+
+    @Test
+    fun loadGateData401ClearsUnchangedToken() = runTest {
+        val cache = InMemoryWearSnapshotCache()
+        cache.write(WearGateSnapshot(linked = true, gatePhone = "2145550100", gateName = "Main Gate"))
+        val (repo, storage, _) = newRepo(
+            token = "dks_${"a".repeat(64)}",
+            lastGatePhone = "2145550100",
+            cache = cache,
+        )
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                MockResponse()
+                    .setResponseCode(401)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"error":"Session expired"}""")
+        }
+
+        val result = repo.loadGateData()
+
+        assertEquals(WearLoadResult.Unlinked, result)
+        assertNull(storage.currentSessionToken())
+        assertFalse(cache.read().linked)
     }
 
     @Test
@@ -442,13 +498,13 @@ class WearGateRepositoryTest {
                 "/api/gates" -> {
                     gatesRequests.incrementAndGet()
                     jsonResponse(
-                        """{"gates":[{"phoneNumber":"2145550100","siteName":"Main Gate","role":"resident"}]}""",
+                        """{"gates":[{"phoneNumber":"2145550100","siteName":"Main Gate","role":"resident",${gateWire()}}]}""",
                     )
                 }
                 "/api/portal/gates/2145550100/me" -> jsonResponse(
                     """
                     {
-                      "gate":{"phoneNumber":"2145550100","siteName":"Main Gate"},
+                      "gate":{"phoneNumber":"2145550100","siteName":"Main Gate",${gateWire(openableRelays = null)}},
                       "units":[{"directoryCode":"101","name":"Resident"}],
                       "unit":{"directoryCode":"101","name":"Resident","entryCode":"4829"},
                       "portal":{
@@ -463,7 +519,7 @@ class WearGateRepositoryTest {
                     """.trimIndent(),
                 )
                 "/api/portal/gates/2145550100/status" -> jsonResponse(
-                    """{"available":true,"cooldownSeconds":0}""",
+                    """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""",
                 )
                 "/api/portal/gates/2145550100/activity" -> jsonResponse(
                     """{"rows":[],"showSnapshots":false}""",
@@ -524,12 +580,12 @@ class WearGateRepositoryTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                 "/api/gates" -> jsonResponse(
-                    """{"gates":[{"phoneNumber":"2145550100","siteName":"Cedar Entry","systemFamily":"series4e","capabilities":{"liveRelays":false,"liveRelaysReason":"family","systemFamily":"series4e"}}]}""",
+                    """{"gates":[{"phoneNumber":"2145550100","siteName":"Cedar Entry",${gateWire("series4e", liveRelays = false, liveRelaysReason = "family")}}]}""",
                 )
                 "/api/portal/gates/2145550100/me" -> jsonResponse(
                     """
                     {
-                      "gate":{"phoneNumber":"2145550100","siteName":"Cedar Entry","systemFamily":"series4e","capabilities":{"liveRelays":false,"liveRelaysReason":"family","systemFamily":"series4e"}},
+                      "gate":{"phoneNumber":"2145550100","siteName":"Cedar Entry",${gateWire("series4e", liveRelays = false, liveRelaysReason = "family", openableRelays = null)}},
                       "units":[{"directoryCode":"101","name":"Resident"}],
                       "unit":{"directoryCode":"101","name":"Resident","entryCode":"4829"},
                       "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},
@@ -559,12 +615,12 @@ class WearGateRepositoryTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                 "/api/gates" -> jsonResponse(
-                    """{"gates":[{"phoneNumber":"2145550100","siteName":"Oakridge","systemFamily":"series30","boardRevision":"C","capabilities":{"liveRelays":false,"liveRelaysReason":"boardRevision","systemFamily":"series30"}}]}""",
+                    """{"gates":[{"phoneNumber":"2145550100","siteName":"Oakridge","boardRevision":"C",${gateWire("series30", liveRelays = false, liveRelaysReason = "boardRevision")}}]}""",
                 )
                 "/api/portal/gates/2145550100/me" -> jsonResponse(
                     """
                     {
-                      "gate":{"phoneNumber":"2145550100","siteName":"Oakridge","systemFamily":"series30","capabilities":{"liveRelays":false,"liveRelaysReason":"boardRevision","systemFamily":"series30"}},
+                      "gate":{"phoneNumber":"2145550100","siteName":"Oakridge",${gateWire("series30", liveRelays = false, liveRelaysReason = "boardRevision", openableRelays = null)}},
                       "units":[{"directoryCode":"101","name":"Resident"}],
                       "unit":{"directoryCode":"101","name":"Resident","entryCode":"4829"},
                       "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},
@@ -596,7 +652,7 @@ class WearGateRepositoryTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                 "/api/gates" -> jsonResponse(
-                    """{"gates":[{"phoneNumber":"2145550100","siteName":"Cedar Entry","connType":"dks_cellular","systemFamily":"series4e","capabilities":{"liveRelays":false,"liveRelaysReason":"family","systemFamily":"series4e"}}]}""",
+                    """{"gates":[{"phoneNumber":"2145550100","siteName":"Cedar Entry",${gateWire("series4e", liveRelays = false, liveRelaysReason = "family")}}]}""",
                 )
                 "/api/portal/gates/2145550100/me" -> MockResponse().setResponseCode(404)
                 "/api/portal/gates/2145550100/activity" -> jsonResponse("""{"rows":[]}""")
@@ -614,7 +670,7 @@ class WearGateRepositoryTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                 "/api/gates" -> jsonResponse(
-                    """{"gates":[{"phoneNumber":"2145550100","siteName":"Oakridge","connType":"dks_cellular","systemFamily":"series30","boardRevision":"C","capabilities":{"liveRelays":false,"liveRelaysReason":"boardRevision","systemFamily":"series30"}}]}""",
+                    """{"gates":[{"phoneNumber":"2145550100","siteName":"Oakridge","boardRevision":"C",${gateWire("series30", liveRelays = false, liveRelaysReason = "boardRevision")}}]}""",
                 )
                 "/api/portal/gates/2145550100/me" -> MockResponse().setResponseCode(404)
                 "/api/portal/gates/2145550100/activity" -> jsonResponse("""{"rows":[]}""")
@@ -636,14 +692,18 @@ class WearGateRepositoryTest {
     fun staffFallbackFiltersRelay0WhenUnsupportedAndDropsOutOfBoundsRelays() = runBlocking {
         // Direct filterWearRelays check
         val items = (0..5).map { WearRelayItem(gatePhone = "2145550100", relay = it, name = "Relay $it") }
-        val caps = GateCapabilities(systemFamily = GateSystemFamilies.SERIES30, supportsRelay0 = false, maxRelays = 3)
+        val caps = GateCapabilities.EMPTY_RESTRICTED.copy(
+            systemFamily = GateSystemFamilies.SERIES30,
+            supportsRelay0 = false,
+            maxRelays = 3,
+        )
         assertEquals(listOf(1, 2), filterWearRelays(items, caps).map { it.relay })
 
         // End-to-end staff fallback check
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                 "/api/gates" -> jsonResponse(
-                    """{"gates":[{"phoneNumber":"2145550100","siteName":"Oakridge","connType":"dks_cellular","systemFamily":"series30","capabilities":{"liveRelays":true,"systemFamily":"series30","supportsRelay0":false,"maxRelays":3}}]}""",
+                    """{"gates":[{"phoneNumber":"2145550100","siteName":"Oakridge",${gateWire("series30", maxRelays = 3, supportsRelay0 = false, openableRelays = "[0,1,2,3,5]")}}]}""",
                 )
                 "/api/portal/gates/2145550100/me" -> MockResponse().setResponseCode(404)
                 "/api/portal/gates/2145550100/activity" -> jsonResponse("""{"rows":[]}""")
@@ -687,6 +747,28 @@ class WearGateRepositoryTest {
                 ) as T
         }
         return ViewModelProvider(store, factory)[WearGateViewModel::class.java]
+    }
+
+    private fun gateWire(
+        family: String = "series30",
+        connType: String = "dks_cellular",
+        liveRelays: Boolean = true,
+        liveRelaysReason: String? = null,
+        maxRelays: Int = 19,
+        supportsRelay0: Boolean = true,
+        openableRelays: String? = "[0,1]",
+    ): String {
+        val caps = ApiClientFactory.json.encodeToString(
+            GateCapabilities.EMPTY_RESTRICTED.copy(
+                systemFamily = family,
+                liveRelays = liveRelays,
+                liveRelaysReason = liveRelaysReason,
+                maxRelays = maxRelays,
+                supportsRelay0 = supportsRelay0,
+            ),
+        )
+        val openable = if (openableRelays != null) """"openableRelays":$openableRelays,""" else ""
+        return """"connType":"$connType","systemFamily":"$family",$openable"capabilities":$caps"""
     }
 
     private fun jsonResponse(body: String): MockResponse =

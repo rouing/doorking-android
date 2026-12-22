@@ -20,6 +20,11 @@ class ApiModelsTest {
 
     private val json = ApiClientFactory.json
 
+    private fun gateWireFields(family: String = "series30"): String {
+        val caps = GateCapabilities.EMPTY_RESTRICTED.copy(systemFamily = family)
+        return """"connType":"network_tcp","systemFamily":"$family","capabilities":${json.encodeToString(caps)}"""
+    }
+
     @Test
     fun bridgeAdminStatusHandlesStringAndIntUsbIdsPlusBleActiveAndClock() {
         val rawStr = """
@@ -254,39 +259,26 @@ class ApiModelsTest {
     }
 
     @Test
-    fun gateDtosLeaveSystemFamilyNullWhenAbsent() {
-        val gate = json.decodeFromString<GateInfoDto>("""{"phoneNumber":"5550100"}""")
-        assertNull(gate.systemFamily)
-        assertNull(gate.boardInfo)
-        assertEquals(19, gate.capabilities.maxRelays)
-        assertEquals(3, gate.capabilities.builtInRelays)
-        assertEquals(3000, gate.capabilities.maxDirectorySlots)
-        assertEquals(131072, gate.capabilities.imageSizeBytes)
-        assertTrue(gate.capabilities.writesEnabled)
-        assertTrue(gate.capabilities.supportsTracker)
-        assertTrue(gate.capabilities.supportsElevators)
-        assertTrue(gate.capabilities.supportsApb)
-        assertTrue(gate.capabilities.supportsAreaCodes)
-        assertTrue(gate.capabilities.supportsDirDigits)
-        assertTrue(gate.capabilities.supportsHiddenDirectory)
-        assertFalse(gate.capabilities.supportsFlashCodes)
-        assertFalse(gate.capabilities.supportsCallForward)
-        assertFalse(gate.capabilities.supportsDnd)
-        assertFalse(gate.capabilities.supportsBoardEmail)
-        assertFalse(gate.capabilities.supportsDeviceTypes)
-        assertFalse(gate.capabilities.supportsResidentTimeZones)
-        assertEquals(4, gate.capabilities.entryCodeDigits)
-        assertNull(gate.capabilities.allowedConnTypes)
-        assertNull(GateCapabilities().allowedConnTypes)
+    fun gateSummariesRejectMissingServerCapabilitiesOrRelayAllowlist() {
+        val reply = json.parseToJsonElement(
+            """{"phoneNumber":"5550100",${gateWireFields("future-family")},"openableRelays":[1]}""",
+        ) as JsonObject
+        val gate = json.decodeFromString<GateInfoDto>(reply.toString())
+        assertEquals("future-family", gate.systemFamily)
+        assertEquals(listOf(1), gate.openableRelays)
+        for (field in listOf("systemFamily", "connType", "capabilities", "openableRelays")) {
+            val incomplete = JsonObject(reply - field)
+            assertThrows(field, SerializationException::class.java) {
+                json.decodeFromString<GateInfoDto>(incomplete.toString())
+            }
+        }
+        val withoutCapabilities = JsonObject(reply - "capabilities").toString()
+        assertThrows(SerializationException::class.java) { json.decodeFromString<PortalGateDto>(withoutCapabilities) }
+        assertThrows(SerializationException::class.java) { json.decodeFromString<GateLoginDto>(withoutCapabilities) }
+    }
 
-        val portalGate = json.decodeFromString<PortalGateDto>("""{"phoneNumber":"5550100"}""")
-        assertEquals(GateSystemFamilies.SERIES30, portalGate.systemFamily)
-        assertNull(portalGate.boardInfo)
-
-        val login = json.decodeFromString<GateLoginDto>("""{"dksUser":"demo"}""")
-        assertEquals(GateSystemFamilies.SERIES30, login.systemFamily)
-        assertNull(login.boardInfo)
-
+    @Test
+    fun residentAndTransactionMetadataCanBeAbsent() {
         val residents = json.decodeFromString<ResidentsReply>("""{"rows":[{"directoryCode":"001"}]}""")
         assertEquals(GateSystemFamilies.SERIES30, residents.systemFamily)
         assertNull(residents.rows.first().slotIndex)
@@ -308,6 +300,7 @@ class ApiModelsTest {
               "phoneNumber": "5550199",
               "connType": "network_tcp",
               "systemFamily": "series1812",
+              "openableRelays": [0, 1],
               "boardInfo": { "boardId": 1971, "fwRev": 11, "compatSuffix": "A1" },
               "capabilities": {
                 "liveRelays": true,
@@ -326,6 +319,8 @@ class ApiModelsTest {
                 "supportsAreaCodes": false,
                 "supportsDirDigits": false,
                 "supportsHiddenDirectory": false,
+                "supportsCards": true,
+                "supportsSecurityLevels": false,
                 "supportsFlashCodes": true,
                 "supportsCallForward": true,
                 "supportsDnd": true,
@@ -333,7 +328,14 @@ class ApiModelsTest {
                 "supportsDeviceTypes": true,
                 "supportsResidentTimeZones": true,
                 "entryCodeDigits": 5,
-                "allowedConnTypes": ["dks_cellular", "im_server_modem", "network_tcp", "rs232", "local_serial"]
+                "allowedConnTypes": ["dks_cellular", "im_server_modem", "network_tcp", "rs232", "local_serial"],
+                "areaCodeModes": [],
+                "supportsOutsideLineDigit": false,
+                "supportsDownloadStamps": false,
+                "supportsMemPlus": false,
+                "supportsRelay0": true,
+                "serialBauds": [9600, 19200],
+                "localRelays": false
               }
             }
             """.trimIndent(),
@@ -384,6 +386,7 @@ class ApiModelsTest {
 
         val defaultReq = json.encodeToString(AddGateRequest(masterCode = "1234"))
         assertFalse(defaultReq.contains("systemFamily"))
+        assertFalse(defaultReq.contains("\"modelNumber\""))
 
         val req1812 = json.encodeToString(AddGateRequest(masterCode = "1234", systemFamily = GateSystemFamilies.SERIES1812))
         assertTrue(req1812.contains("\"systemFamily\":\"series1812\""))
@@ -494,29 +497,12 @@ class ApiModelsTest {
 
     @Test
     fun relayAndFirmwareHelpersMatchContract() {
-        val trackerBoth = GatePrefsDto(tracker = GateTrackerDto(enabled = true, tracker1 = true, tracker2 = true))
-        assertEquals((0..7).toList(), openableRelaysFor(trackerBoth, GateSystemFamilies.SERIES1812))
-        assertEquals(listOf(0) + (3..10).toList() + (11..18).toList(), openableRelaysFor(trackerBoth, GateSystemFamilies.SERIES30))
-        assertEquals(listOf(0, 1, 2), openableRelaysFor(null, null))
-
-        assertEquals(8, relayCountFor(GateSystemFamilies.SERIES1812))
-        assertEquals(7, maxRelayIndexFor(GateSystemFamilies.SERIES1812))
-        assertEquals(19, relayCountFor(GateSystemFamilies.SERIES30))
-        assertEquals(18, maxRelayIndexFor(GateSystemFamilies.SERIES30))
         assertEquals(1500, defaultNetPortFor(GateSystemFamilies.SERIES1812))
         assertEquals(1040, defaultNetPortFor(GateSystemFamilies.SERIES30))
         assertEquals(15, relayNameMaxLength(GateSystemFamilies.SERIES1812))
         assertEquals(24, relayNameMaxLength(GateSystemFamilies.SERIES30))
         assertTrue(isUnknownRelay(RelayStateCodes.UNKNOWN))
         assertFalse(isUnknownRelay(RelayStateCodes.RELEASED))
-
-        assertNull(boardFirmwareNotice(null))
-        assertNull(boardFirmwareNotice(BoardInfoDto(1971, 15, "")))
-        val fw5 = boardFirmwareNotice(BoardInfoDto(1971, 5, ""))!!
-        assertTrue(fw5.contains("SMTP port is limited to 25"))
-        assertTrue(fw5.contains("speaker during dialing must stay on"))
-        assertTrue(boardFirmwareNotice(BoardInfoDto(1971, 11, ""))!!.contains("firmware 12 or newer"))
-        assertTrue(boardFirmwareNotice(BoardInfoDto(1971, 21, ""))!!.contains("above 20"))
 
         assertEquals(
             "Requires firmware 12 or newer (board is on 11).",
@@ -541,19 +527,19 @@ class ApiModelsTest {
     }
 
     @Test
-    fun series4eLabelsBadgesNormalizationAndAllowedConnTypes() {
-        assertEquals(GateSystemFamilies.SERIES30, GateSystemFamilies.DEFAULT)
+    fun knownFamilyLabelsNormalizeWithoutRelabelingUnknownFamilies() {
         assertEquals(GateSystemFamilies.SERIES4E, GateSystemFamilies.normalize("SERIES4E"))
         assertEquals(GateSystemFamilies.SERIES4E, GateSystemFamilies.normalize("  Series4e "))
         assertEquals(GateSystemFamilies.SERIES1812, GateSystemFamilies.normalize("SERIES1812"))
-        assertEquals(GateSystemFamilies.SERIES30, GateSystemFamilies.normalize("unknown"))
-        assertEquals(GateSystemFamilies.SERIES30, GateSystemFamilies.normalize(null))
+        assertEquals(" Future Family ", GateSystemFamilies.normalize(" Future Family "))
+        assertNull(GateSystemFamilies.normalize(null))
         assertTrue(GateSystemFamilies.isSeries4e("series4e"))
         assertTrue(GateSystemFamilies.isSeries4e("Series4E"))
         assertFalse(GateSystemFamilies.isSeries4e("series30"))
         assertTrue(GateSystemFamilies.isSeries1812("SERIES1812"))
 
-        assertEquals("Series 30", GateSystemFamilies.labelFor(null))
+        assertEquals("Unknown system family", GateSystemFamilies.labelFor(null))
+        assertEquals("Future Family", GateSystemFamilies.labelFor("Future Family"))
         assertEquals("Series 4E (1803PC/1815/1817/1818)", GateSystemFamilies.labelFor(GateSystemFamilies.SERIES4E))
         assertEquals("Series 1812", GateSystemFamilies.labelFor(GateSystemFamilies.SERIES1812))
 
@@ -563,58 +549,125 @@ class ApiModelsTest {
     }
 
     @Test
-    fun wave3CapabilityAndDtoDefaultsStayNonHidingExceptSupportsMemPlus() {
-        val caps = json.decodeFromString<GateCapabilities>("""{}""")
-        assertEquals(listOf(10, 255), caps.areaCodeModes)
-        assertTrue(caps.supportsOutsideLineDigit)
-        assertTrue(caps.supportsDownloadStamps)
-        assertFalse(caps.supportsMemPlus)
-        assertTrue(caps.supportsRelay0)
-        assertEquals(GateConnTypes.SERIAL_BAUDS, caps.serialBauds)
-        assertTrue(caps.localRelays)
-        assertNull(caps.liveRelaysReason)
+    fun missingCapabilitiesOrPortalStatusCannotEnableGateOperations() {
+        assertThrows(SerializationException::class.java) { json.decodeFromString<GateCapabilities>("{}") }
+        val caps = GateCapabilities.EMPTY_RESTRICTED
+        val live = caps.copy(liveRelays = true, serverInitiated = true)
+        val liveStatus = PortalStatusReply(liveRelaysSupported = true)
+        assertFalse(GateConnTypes.liveRelaysAvailable(caps, liveStatus))
+        assertFalse(GateConnTypes.liveRelaysAvailable(null, liveStatus))
+        assertFalse(GateConnTypes.liveRelaysAvailable(null, null))
+        assertTrue(GateConnTypes.liveRelaysAvailable(live, null))
+        assertFalse(GateConnTypes.liveRelaysAvailable(live, json.decodeFromString<PortalStatusReply>("{}")))
+        assertTrue(GateConnTypes.liveRelaysAvailable(live, liveStatus))
+        assertFalse(GateConnTypes.supportsServerInitiated(GateConnTypes.NETWORK_TCP, null))
+        assertTrue(GateConnTypes.supportsServerInitiated(GateConnTypes.NETWORK_TCP, live))
+    }
 
-        val capsReply = json.decodeFromString<GateCapabilitiesReply>(
-            """{"capabilities":{"systemFamily":"series4e","liveRelays":false,"liveRelaysReason":"family","supportsMemPlus":true}}""",
+    @Test
+    fun capabilitiesReplyDecodesServerSelectedConnectionType() {
+        val caps = GateCapabilities.EMPTY_RESTRICTED.copy(
+            systemFamily = GateSystemFamilies.SERIES4E,
+            liveRelaysReason = "family",
+            supportsMemPlus = true,
         )
+        val capsReply = json.decodeFromString<GateCapabilitiesReply>(
+            """{"connType":"im_server_modem","capabilities":${json.encodeToString(caps)}}""",
+        )
+        assertEquals(GateConnTypes.IM_SERVER_MODEM, capsReply.connType)
         assertEquals(GateSystemFamilies.SERIES4E, capsReply.capabilities.systemFamily)
         assertFalse(capsReply.capabilities.liveRelays)
         assertEquals("family", capsReply.capabilities.liveRelaysReason)
         assertTrue(capsReply.capabilities.supportsMemPlus)
-
-        val gate = json.decodeFromString<GateInfoDto>("""{"phoneNumber":"5550101"}""")
-        assertNull(gate.boardModel)
-        assertNull(gate.boardRevision)
-        assertNull(gate.memPlus)
-
-        val login = json.decodeFromString<GateLoginDto>("""{"dksUser":"demo"}""")
-        assertNull(login.boardModel)
-        assertNull(login.boardRevision)
-        assertNull(login.memPlus)
-        assertNull(login.profileCheck)
-        assertEquals(emptyList<RelayHoldDto>(), login.relayHolds)
-
-        val session = json.decodeFromString<SessionResponse>("""{"loggedIn":true}""")
-        assertEquals(emptyList<BoardModelOptionDto>(), session.boardModels)
-        assertEquals(emptyList<String>(), session.boardRevisions)
-
-        val preview = json.decodeFromString<SendPreviewDto>("""{}""")
-        assertEquals(emptyList<SendChangeDto>(), preview.profileBlockers)
-
-        val job = json.decodeFromString<JobDto>("""{"state":"failed"}""")
-        assertNull(job.errorCode)
-        assertEquals("BOARD_CHANGED_OUT_OF_BAND", JobDto.ERROR_CODE_OUT_OF_BAND)
-
-        val row = json.decodeFromString<GateSettingRowDto>(
-            """{"key":"k","group":"g","name":"n","offset":0,"size":1,"value":"0","gate":"0","editable":true}""",
-        )
-        assertNull(row.requires)
     }
 
     @Test
-    fun wave3DtosDecodePopulatedProfileHoldsBlockersSessionAndErrorCode() {
+    fun jobErrorCodeRecognizesOnlyThePublishedCodeAndKeepsMissingSeparate() {
+        assertEquals(
+            JobErrorCode.BOARD_CHANGED_OUT_OF_BAND,
+            json.decodeFromString<JobDto>("""{"errorCode":"BOARD_CHANGED_OUT_OF_BAND"}""").errorCode,
+        )
+        assertEquals(
+            JobErrorCode.UNKNOWN,
+            json.decodeFromString<JobDto>("""{"errorCode":"SERVER_ADDED_A_CODE"}""").errorCode,
+        )
+        assertNull(json.decodeFromString<JobDto>("""{"errorCode":null}""").errorCode)
+        assertNull(json.decodeFromString<JobDto>("{}").errorCode)
+    }
+
+    @Test
+    fun auditDecodesDailyTrafficAndUnknownCardSnapshotMetadata() {
+        val reply = json.decodeFromString<AccessAuditReply>(
+            """{"traffic":{"byDay":[{"date":"2026-12-21","admits":7,"denies":2}]},
+                "unknownCards":[{"cardNumber":"9001","lastMinute":"2026-12-21T12:00","hasSnapshot":true}]}""",
+        )
+        assertEquals(AuditTrafficDayDto("2026-12-21", 7, 2), reply.traffic?.byDay?.single())
+        val card = reply.unknownCards.single()
+        assertEquals("2026-12-21T12:00", card.lastMinute)
+        assertTrue(card.hasSnapshot)
+        assertNull(json.decodeFromString<AccessAuditReply>("{}").traffic)
+    }
+
+    @Test
+    fun firmwareNoticeTextComesFromTheServer() {
+        val board = json.decodeFromString<BoardInfoDto>(
+            """{"boardId":1971,"fwRev":15,"notices":[{"severity":"warning","code":"firmware",
+                "message":"Check your board firmware."}]}""",
+        )
+        assertEquals(BoardNoticeDto("warning", "firmware", "Check your board firmware."), board.notices.single())
+    }
+
+    @Test
+    fun sparsePrefsEncodingKeepsOnlyEditedKeysAndSkipsNulls() {
+        val encoded = ApiClientFactory.patchJson.encodeToString(
+            GatePrefsPatchDto(
+                requireStrongAdmin = false,
+                residentPortal = ResidentPortalPrefsPatchDto(
+                    enabled = false,
+                    showSnapshots = false,
+                ),
+            ),
+        )
+        assertEquals(
+            """{"requireStrongAdmin":false,"residentPortal":{"enabled":false,"showSnapshots":false}}""",
+            encoded,
+        )
+
+        val alertsEncoded = ApiClientFactory.patchJson.encodeToString(
+            GatePrefsPatchDto(
+                alerts = GateAlertSettingsPatchDto(
+                    repeatedDenied = RepeatedDeniedRulePatchDto(
+                        enabled = true,
+                        threshold = 3,
+                        windowMinutes = 10,
+                    ),
+                ),
+            ),
+        )
+        assertEquals(
+            """{"alerts":{"repeatedDenied":{"enabled":true,"threshold":3,"windowMinutes":10}}}""",
+            alertsEncoded,
+        )
+
+        val configEncoded = ApiClientFactory.patchJson.encodeToString(
+            GatePrefsPatchDto(
+                gateConfig = GateConfigPatchDto(
+                    siteName = "",
+                    antiPassBack = "N",
+                ),
+            ),
+        )
+        assertEquals(
+            """{"gateConfig":{"siteName":"","antiPassBack":"N"}}""",
+            configEncoded,
+        )
+    }
+
+    @Test
+    fun wave3DtosDecodePopulatedProfileHoldsBlockersAndSession() {
         val gate = json.decodeFromString<GateInfoDto>(
-            """{"phoneNumber":"5550102","systemFamily":"series4e","boardModel":"1818","boardRevision":"C","memPlus":"N"}""",
+            """{"phoneNumber":"5550102",${gateWireFields("series4e")},"openableRelays":[1],
+                "boardModel":"1818","boardRevision":"C","memPlus":"N"}""",
         )
         assertEquals("1818", gate.boardModel)
         assertEquals("C", gate.boardRevision)
@@ -624,6 +677,7 @@ class ApiModelsTest {
             """
             {
               "dksUser": "demo",
+              ${gateWireFields()},
               "boardModel": "1835",
               "boardRevision": "Y",
               "memPlus": null,
@@ -673,9 +727,6 @@ class ApiModelsTest {
         assertEquals(1, preview.profileBlockers.size)
         assertEquals("101", preview.profileBlockers.single().key)
 
-        val job = json.decodeFromString<JobDto>("""{"state":"failed","errorCode":"BOARD_CHANGED_OUT_OF_BAND"}""")
-        assertEquals(JobDto.ERROR_CODE_OUT_OF_BAND, job.errorCode)
-
         val row = json.decodeFromString<GateSettingRowDto>(
             """{"key":"outsideLine","group":"g","name":"n","offset":0,"size":1,"value":"9","gate":"9","editable":true,"requires":"supportsOutsideLineDigit"}""",
         )
@@ -684,33 +735,7 @@ class ApiModelsTest {
 
     @Test
     fun supportsRequirementAndFilterRelaysCoverAllCapabilities() {
-        val allFalse = GateCapabilities(
-            liveRelays = false,
-            fullImageSync = false,
-            incrementalTransactions = false,
-            serverInitiated = false,
-            writesEnabled = false,
-            supportsAreaCodes = false,
-            supportsDirDigits = false,
-            supportsTracker = false,
-            supportsElevators = false,
-            supportsApb = false,
-            supportsCards = false,
-            supportsSecurityLevels = false,
-            supportsHiddenDirectory = false,
-            supportsFlashCodes = false,
-            supportsCallForward = false,
-            supportsDnd = false,
-            supportsBoardEmail = false,
-            supportsDeviceTypes = false,
-            supportsResidentTimeZones = false,
-            supportsOutsideLineDigit = false,
-            supportsDownloadStamps = false,
-            supportsMemPlus = false,
-            supportsRelay0 = false,
-            localRelays = false,
-            maxRelays = 4,
-        )
+        val allFalse = GateCapabilities.EMPTY_RESTRICTED.copy(maxRelays = 4)
         val names = listOf(
             "liveRelays", "fullImageSync", "incrementalTransactions", "serverInitiated",
             "writesEnabled", "supportsAreaCodes", "supportsDirDigits", "supportsTracker",
@@ -728,7 +753,7 @@ class ApiModelsTest {
         assertTrue(allFalse.supportsRequirement("   "))
         assertTrue(allFalse.supportsRequirement("unknownFutureCapability"))
 
-        val allTrue = GateCapabilities(
+        val allTrue = GateCapabilities.EMPTY_RESTRICTED.copy(
             liveRelays = true,
             fullImageSync = true,
             incrementalTransactions = true,
@@ -786,29 +811,17 @@ class ApiModelsTest {
                 allowedConnTypes = listOf(GateConnTypes.IM_SERVER_MODEM),
             ).map { it.id }.contains(GateConnTypes.LOCAL_SERIAL),
         )
-        val expectedUnfiltered = listOf(
-            GateConnTypes.DKS_CELLULAR,
-            GateConnTypes.DKS_DATA_IP,
-            GateConnTypes.DKS_VOIP,
-            GateConnTypes.IM_SERVER_MODEM,
-            GateConnTypes.NETWORK_TCP,
-            GateConnTypes.RS232,
-            GateConnTypes.SERIAL_BRIDGE,
-        )
         assertEquals(
-            expectedUnfiltered,
+            listOf(GateConnTypes.DKS_CELLULAR),
             GateConnTypes.selectableOptions(
                 allTransports,
                 current = GateConnTypes.DKS_CELLULAR,
                 allowedConnTypes = emptyList(),
             ).map { it.id },
         )
-        assertEquals(
-            expectedUnfiltered,
-            GateConnTypes.selectableOptions(allTransports, allowedConnTypes = null).map { it.id },
-        )
+        assertTrue(GateConnTypes.selectableOptions(allTransports).isEmpty())
 
-        val revCaps = GateCapabilities(liveRelays = false, liveRelaysReason = "boardRevision")
+        val revCaps = GateCapabilities.EMPTY_RESTRICTED.copy(liveRelaysReason = "boardRevision")
         assertEquals(
             "Live relay control is not supported on board revision K. Check Gate Connection in System Settings if the board revision is wrong.",
             GateConnTypes.liveRelaysUnavailableMessage(GateConnTypes.RS232, revCaps, "k"),
@@ -817,7 +830,7 @@ class ApiModelsTest {
             "Live relay control is not supported on this board revision. Check Gate Connection in System Settings if the board revision is wrong.",
             GateConnTypes.liveRelaysUnavailableMessage(GateConnTypes.RS232, revCaps, "   "),
         )
-        val familyCaps = GateCapabilities(
+        val familyCaps = GateCapabilities.EMPTY_RESTRICTED.copy(
             systemFamily = GateSystemFamilies.SERIES4E,
             liveRelays = false,
             liveRelaysReason = "family",
@@ -826,7 +839,7 @@ class ApiModelsTest {
             "Live relay control is not supported on Series 4E gates.",
             GateConnTypes.liveRelaysUnavailableMessage(GateConnTypes.IM_SERVER_MODEM, familyCaps),
         )
-        val connCaps = GateCapabilities(liveRelays = false, liveRelaysReason = "connection")
+        val connCaps = GateCapabilities.EMPTY_RESTRICTED.copy(liveRelaysReason = "connection")
         assertEquals(
             GateConnTypes.LOCAL_SERIAL_LIVE_RELAYS_UNAVAILABLE_MESSAGE,
             GateConnTypes.liveRelaysUnavailableMessage(GateConnTypes.LOCAL_SERIAL, connCaps),

@@ -3,6 +3,7 @@ package com.doorking.gate.feature.admin
 import com.doorking.gate.core.network.AiClientSessionDto
 import com.doorking.gate.core.network.BiometricKeyInfoDto
 import com.doorking.gate.core.network.FcmTokensReply
+import com.doorking.gate.core.network.GateInfoDto
 import com.doorking.gate.core.network.MeProfileDto
 import com.doorking.gate.core.network.PasskeyInfoDto
 import com.doorking.gate.core.network.SessionResponse
@@ -25,6 +26,7 @@ internal data class AccountLoadBundle(
     val aiClients: List<AiClientSessionDto>,
     val ssoIdentities: List<SsoIdentityDto>,
     val socialAccounts: SocialAccountsResponse?,
+    val gatesByPhone: Map<String, GateInfoDto> = emptyMap(),
 )
 
 internal suspend inline fun <T> safeAccountCall(block: () -> T): T? =

@@ -70,12 +70,11 @@ import com.doorking.gate.core.network.BoardInfoDto
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GatePrefsDto
+import com.doorking.gate.core.network.GateRelayFilter
 import com.doorking.gate.core.network.GateSettingRowDto
 import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.GateTrackerDto
 import com.doorking.gate.core.network.SERIES1812_RELAY_COUNT
-import com.doorking.gate.core.network.boardFirmwareNotices
-import com.doorking.gate.core.network.openableRelaysFor
 import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.network.relayNameMaxLength
 import com.doorking.gate.core.ui.components.BubbleCard
@@ -120,7 +119,7 @@ fun BoardSettingsScreen(
     serverUrl: String = "",
     okHttpClient: OkHttpClient? = null,
     systemFamily: String = GateSystemFamilies.SERIES30,
-    capabilities: GateCapabilities = GateCapabilities(),
+    capabilities: GateCapabilities = GateCapabilities.EMPTY_RESTRICTED,
     openableRelays: List<Int>? = null,
     onDraftChange: (SettingsDraftActions?) -> Unit,
     onMessage: (String) -> Unit = {},
@@ -145,10 +144,8 @@ fun BoardSettingsScreen(
     val visibleFields = remember(fields, capabilities) {
         fields.filter { capabilities.supportsRequirement(it.requires) }
     }
-    val availableRelays = remember(tracker, effectiveFamily, capabilities, openableRelays) {
-        capabilities.filterRelays(
-            openableRelaysFor(GatePrefsDto(tracker = tracker), effectiveFamily, openableRelays),
-        )
+    val availableRelays = remember(capabilities, openableRelays) {
+        GateRelayFilter.filter(capabilities, openableRelays.orEmpty())
     }
     val allNamedRelays = remember(availableRelays, is1812, effectiveMaxRelays, capabilities) {
         val raw = if (is1812) (0 until effectiveMaxRelays).toList()
@@ -175,7 +172,7 @@ fun BoardSettingsScreen(
     }
     var activeGroup1812 by remember(gatePhone) { mutableStateOf(SERIES1812_SETTING_GROUPS.first()) }
     val resolvedGroup1812 = if (activeGroup1812 in groups1812) activeGroup1812 else groups1812.firstOrNull().orEmpty()
-    val fwNotices = remember(boardInfo) { boardFirmwareNotices(boardInfo) }
+    val fwNotices = remember(boardInfo) { boardInfo?.notices.orEmpty().map { it.message } }
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
     val edits = remember { mutableStateMapOf<String, String>() }

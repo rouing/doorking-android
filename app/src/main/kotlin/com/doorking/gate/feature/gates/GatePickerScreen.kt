@@ -120,7 +120,6 @@ import kotlinx.coroutines.launch
 
 private val MEMORY_SIZE_OPTIONS = listOf("1000", "2000", "3000")
 private val AREA_CODE_OPTIONS = listOf("10 Area Codes", "255 Area Codes")
-private val MODEL_NUMBER_OPTIONS = listOf("1833/1835/1837/1838", "1834")
 private val YES_NO_OPTIONS = listOf("N", "Y")
 private val SYSTEM_FAMILY_OPTIONS = listOf(
     GateSystemFamilies.SERIES30,
@@ -221,8 +220,6 @@ fun GatePickerScreen(
                     siteName = "Site",
                     memorySize = "3000",
                     areaCodes = "255 Area Codes",
-                    modelNumber = "1833/1835/1837/1838",
-                    antiPassBack = "N",
                     interface1816 = "N",
                 ),
                 transports = session?.transports,
@@ -696,7 +693,6 @@ private fun AddGateSheetContent(
     var siteName by remember { mutableStateOf(defaults.siteName) }
     var memorySize by remember { mutableStateOf(defaults.memorySize.ifBlank { "3000" }) }
     var areaCodes by remember { mutableStateOf(defaults.areaCodes.ifBlank { "255 Area Codes" }) }
-    var modelNumber by remember { mutableStateOf(defaults.modelNumber.ifBlank { "1833/1835/1837/1838" }) }
     var antiPassBack by remember { mutableStateOf(defaults.antiPassBack.ifBlank { "N" }) }
     var interface1816 by remember { mutableStateOf(defaults.interface1816.ifBlank { "N" }) }
 
@@ -760,8 +756,7 @@ private fun AddGateSheetContent(
             siteName = siteName.trim(),
             memorySize = memorySize,
             areaCodes = areaCodes,
-            modelNumber = modelNumber,
-            antiPassBack = if (capabilities.supportsApb) antiPassBack else "N",
+            antiPassBack = antiPassBack,
             interface1816 = interface1816,
         ),
     )
@@ -977,17 +972,6 @@ private fun AddGateSheetContent(
                         modifier = Modifier.weight(1.2f),
                     )
                 }
-            }
-
-            if (boardModel == null) {
-                CompactDropdown(
-                    label = "Model",
-                    value = modelNumber,
-                    options = MODEL_NUMBER_OPTIONS,
-                    onSelect = { modelNumber = it },
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -983,10 +983,26 @@ class AdminFeaturesTest {
         assertEquals("/api/gates/2145550100/logo?slot=banner_dark", delReq.path)
     }
 
+    private fun capsJson(
+        systemFamily: String = GateSystemFamilies.SERIES30,
+        serverInitiated: Boolean = true,
+        supportsMemPlus: Boolean = false,
+        serialBauds: List<Int> = GateConnTypes.SERIAL_BAUDS,
+    ): String = ApiClientFactory.json.encodeToString(
+        GateCapabilities.serializer(),
+        GateCapabilities.EMPTY_RESTRICTED.copy(
+            systemFamily = systemFamily,
+            fullImageSync = true,
+            serverInitiated = serverInitiated,
+            supportsMemPlus = supportsMemPlus,
+            serialBauds = serialBauds,
+        ),
+    )
+
     @Test
     fun gateConnectionFormMapsLoginAndBuildsPerTypeUpdates() {
         val soapLogin = ApiClientFactory.json.decodeFromString<GateLoginDto>(
-            """{"dksUser":"op","dksPasswordSet":true,"connType":"dks_voip","dksPhone":"2145550199"}""",
+            """{"dksUser":"op","dksPasswordSet":true,"connType":"dks_voip","systemFamily":"series30","capabilities":${capsJson()},"dksPhone":"2145550199"}""",
         )
         val soap = GateConnectionForm.from(soapLogin)
         assertEquals("2145550199", soap.dksPhone)
@@ -1014,7 +1030,7 @@ class AdminFeaturesTest {
         assertEquals("Enter the gate's network host or IP address.", tcp.copy(netHost = "").validationError())
 
         val serialLogin = ApiClientFactory.json.decodeFromString<GateLoginDto>(
-            """{"connType":"rs232","serialDevice":"/dev/ttyS0"}""",
+            """{"connType":"rs232","systemFamily":"series30","capabilities":${capsJson()},"serialDevice":"/dev/ttyS0"}""",
         )
         val serial = GateConnectionForm.from(serialLogin)
         assertTrue(serial.isDirect)
@@ -1027,7 +1043,7 @@ class AdminFeaturesTest {
         assertEquals("Enter the serial device.", serial.copy(serialDevice = "").validationError())
 
         val localSerialLogin = ApiClientFactory.json.decodeFromString<GateLoginDto>(
-            """{"connType":"local_serial","serialBaud":9600,"capabilities":{"liveRelays":false,"fullImageSync":true,"incrementalTransactions":false,"serverInitiated":false}}""",
+            """{"connType":"local_serial","systemFamily":"series30","serialBaud":9600,"capabilities":${capsJson(serverInitiated = false)}}""",
         )
         val localSerial = GateConnectionForm.from(localSerialLogin)
         assertEquals(GateConnTypes.LOCAL_SERIAL, localSerial.connType)
@@ -1052,7 +1068,7 @@ class AdminFeaturesTest {
     @Test
     fun gateConnectionFormCoercesLocalSerialBaudAndDiffsProfileInputs() {
         val login = ApiClientFactory.json.decodeFromString<GateLoginDto>(
-            """{"connType":"local_serial","systemFamily":"series4e","serialBaud":19200,"boardModel":"1803PC","boardRevision":"A","memPlus":"Y","capabilities":{"liveRelays":false,"fullImageSync":true,"incrementalTransactions":false,"serverInitiated":false,"supportsMemPlus":true,"serialBauds":[9600]}}""",
+            """{"connType":"local_serial","systemFamily":"series4e","serialBaud":19200,"boardModel":"1803PC","boardRevision":"A","memPlus":"Y","capabilities":${capsJson(systemFamily = GateSystemFamilies.SERIES4E, serverInitiated = false, supportsMemPlus = true, serialBauds = listOf(9600))}}""",
         )
         val form = GateConnectionForm.from(login)
         assertEquals(9600, form.serialBaud)
@@ -1101,7 +1117,7 @@ class AdminFeaturesTest {
     @Test
     fun gateConnectionFormWithStoredBoardProfilePreservesUnsavedConnectionEdits() {
         val login = ApiClientFactory.json.decodeFromString<GateLoginDto>(
-            """{"connType":"local_serial","systemFamily":"series4e","serialBaud":9600,"boardModel":"1803PC","boardRevision":"A","memPlus":"Y","capabilities":{"liveRelays":false,"fullImageSync":true,"incrementalTransactions":false,"serverInitiated":false,"supportsMemPlus":true,"serialBauds":[9600]}}""",
+            """{"connType":"local_serial","systemFamily":"series4e","serialBaud":9600,"boardModel":"1803PC","boardRevision":"A","memPlus":"Y","capabilities":${capsJson(systemFamily = GateSystemFamilies.SERIES4E, serverInitiated = false, supportsMemPlus = true, serialBauds = listOf(9600))}}""",
         )
         val edited = GateConnectionForm.from(login).copy(
             connType = GateConnTypes.NETWORK_TCP,
@@ -1216,14 +1232,14 @@ class AdminFeaturesTest {
 
     @Test
     fun filtersRelayListsAndCapsSystemMessageByServerMaxLength() {
-        val caps4e = GateCapabilities(
+        val caps4e = GateCapabilities.EMPTY_RESTRICTED.copy(
             systemFamily = GateSystemFamilies.SERIES4E,
             supportsRelay0 = false,
             maxRelays = 3,
         )
         assertEquals(listOf(1, 2), caps4e.filterRelays(listOf(0, 1, 2, 3, 4)))
 
-        val capsLimited = GateCapabilities(
+        val capsLimited = GateCapabilities.EMPTY_RESTRICTED.copy(
             systemFamily = GateSystemFamilies.SERIES4E,
             supportsRelay0 = true,
             maxRelays = 2,
@@ -1264,7 +1280,8 @@ class AdminFeaturesTest {
         )
         val localSerialLogin = GateLoginDto(
             connType = GateConnTypes.LOCAL_SERIAL,
-            capabilities = GateCapabilities(allowedConnTypes = allowed),
+            systemFamily = GateSystemFamilies.SERIES30,
+            capabilities = GateCapabilities.EMPTY_RESTRICTED.copy(allowedConnTypes = allowed),
         )
         // Draft switched to another type, but persisted login.connType keeps local_serial selectable
         val localSerialDraft = GateConnectionForm.from(localSerialLogin).copy(connType = GateConnTypes.DKS_CELLULAR)
@@ -1281,7 +1298,8 @@ class AdminFeaturesTest {
         for (disabledDirect in listOf(GateConnTypes.RS232, GateConnTypes.NETWORK_TCP)) {
             val directLogin = GateLoginDto(
                 connType = disabledDirect,
-                capabilities = GateCapabilities(allowedConnTypes = allowed),
+                systemFamily = GateSystemFamilies.SERIES30,
+                capabilities = GateCapabilities.EMPTY_RESTRICTED.copy(allowedConnTypes = allowed),
             )
             val directOptions = GateConnTypes.selectableOptions(
                 transports = transports,
@@ -1294,7 +1312,8 @@ class AdminFeaturesTest {
         // Unrelated gate without persisted local_serial must not offer it
         val otherLogin = GateLoginDto(
             connType = GateConnTypes.DKS_CELLULAR,
-            capabilities = GateCapabilities(allowedConnTypes = allowed),
+            systemFamily = GateSystemFamilies.SERIES30,
+            capabilities = GateCapabilities.EMPTY_RESTRICTED.copy(allowedConnTypes = allowed),
         )
         val otherOptions = GateConnTypes.selectableOptions(
             transports = transports,

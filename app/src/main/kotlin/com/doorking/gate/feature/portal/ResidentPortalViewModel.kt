@@ -7,11 +7,12 @@ import androidx.lifecycle.viewModelScope
 import com.doorking.gate.AppContainer
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
-import com.doorking.gate.core.network.BuzzRequest
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.CreateResidentRequestBody
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateEventStream
+import com.doorking.gate.core.network.PortalBuzzClient
+import com.doorking.gate.core.network.PortalBuzzResult
 import com.doorking.gate.core.network.PortalCodeRequest
 import com.doorking.gate.core.network.PortalMeReply
 import com.doorking.gate.core.network.PortalReportRequest
@@ -222,27 +223,11 @@ class ResidentPortalViewModel(
             var outcome = "error"
             try {
                 _uiState.value = _uiState.value.copy(buzzingRelay = relay, error = null, bannerMessage = null)
-                runCatchingNonFatal {
-                    val res = api.portalBuzz(gatePhone, BuzzRequest(relay = relay, code = unitCode))
-                    if (!res.isSuccessful) {
-                        val raw = res.errorBody()?.string()
-                        val parsed = ApiClientFactory.parseApiErrorResponse(raw)
-                        outcome = when {
-                            res.code() == 403 && parsed?.stepUp == true -> "step_up"
-                            res.code() == 409 || res.code() == 429 || res.code() == 503 -> "busy"
-                            else -> "error"
-                        }
-                        error(ApiClientFactory.formatApiError(parsed, res.code(), "Could not open gate"))
-                    }
-                    res.body()
-                }
-                    .onSuccess { body ->
-                        val alreadyOpen = body?.alreadyOpen == true
-                        outcome = if (alreadyOpen) "already_open" else "opened"
-                        val msg = if (alreadyOpen) "$relayName is already open." else "$relayName opened!"
-                        val nextStatus = body?.cooldownSeconds?.let { cd ->
-                            _status.value.copy(available = true, cooldownSeconds = cd.coerceAtLeast(0))
-                        } ?: _status.value
+                when (val result = PortalBuzzClient(api).buzz(gatePhone, relay, unitCode, interactiveStepUp = true)) {
+                    is PortalBuzzResult.Opened -> {
+                        outcome = if (result.alreadyOpen) "already_open" else "opened"
+                        val msg = if (result.alreadyOpen) "$relayName is already open." else "$relayName opened!"
+                        val nextStatus = _status.value.copy(available = true, cooldownSeconds = result.cooldownSeconds.coerceAtLeast(0))
                         _status.value = nextStatus
                         _uiState.value = _uiState.value.copy(
                             buzzingRelay = null,
@@ -252,12 +237,28 @@ class ResidentPortalViewModel(
                         syncCooldownTicker(nextStatus)
                         loadAll(initial = false)
                     }
-                    .onFailure { err ->
+                    PortalBuzzResult.RequiresStepUp -> {
+                        outcome = "step_up"
                         _uiState.value = _uiState.value.copy(
                             buzzingRelay = null,
-                            error = err.message ?: "Could not open gate",
+                            error = "Verify your identity before opening the gate.",
                         )
                     }
+                    is PortalBuzzResult.Busy -> {
+                        outcome = "busy"
+                        _uiState.value = _uiState.value.copy(
+                            buzzingRelay = null,
+                            error = result.message,
+                        )
+                    }
+                    is PortalBuzzResult.Failed -> {
+                        outcome = "error"
+                        _uiState.value = _uiState.value.copy(
+                            buzzingRelay = null,
+                            error = result.message,
+                        )
+                    }
+                }
             } finally {
                 perfTrace?.putAttribute("outcome", outcome)
                 perfTrace?.stop()

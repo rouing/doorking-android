@@ -89,6 +89,7 @@ import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.BiometricKeyInfoDto
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.FcmTokenInfoDto
+import com.doorking.gate.core.network.GateInfoDto
 import com.doorking.gate.core.network.MeProfileDto
 import com.doorking.gate.core.network.PasskeyApprovalCodeReply
 import com.doorking.gate.core.network.PasskeyInfoDto
@@ -160,6 +161,7 @@ fun AccountSettingsScreen(
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
     var profile by remember { mutableStateOf<MeProfileDto?>(null) }
+    var gatesByPhone by remember { mutableStateOf<Map<String, GateInfoDto>>(emptyMap()) }
     var passkeys by remember { mutableStateOf<List<PasskeyInfoDto>>(emptyList()) }
     var biometricKeys by remember { mutableStateOf<List<BiometricKeyInfoDto>>(emptyList()) }
     var biometricKeyBusyId by remember { mutableStateOf<String?>(null) }
@@ -215,10 +217,16 @@ fun AccountSettingsScreen(
         resolvePrivacyPolicyUrl(sessionState?.serverUrl.orEmpty()).takeIf { isValidExternalBrowserUrl(it) }
     }
 
-    suspend fun syncTilesFromProfile(me: MeProfileDto) {
+    suspend fun syncTilesFromProfile(
+        me: MeProfileDto,
+        knownGates: Map<String, GateInfoDto> = gatesByPhone,
+    ) {
+        val existingTapToAct = GateRelayTileManager.loadSlots(context)
+            .associate { (it.gatePhone to it.relay) to it.tapToActOnly }
         val visibleTiles = buildList {
             me.portalRelays.forEach { group ->
                 val unitCode = me.linkedUnits.firstOrNull { it.gatePhone == group.phone }?.directoryCode
+                val serverManualOnly = knownGates[group.phone]?.capabilities?.manualRelayRefreshOnly
                 group.relays.filter { !it.hidden }.forEach { opt ->
                     add(
                         GateRelayTileConfig(
@@ -229,6 +237,7 @@ fun AccountSettingsScreen(
                             unitCode = unitCode,
                             systemFamily = group.systemFamily,
                             connType = group.connType,
+                            tapToActOnly = serverManualOnly ?: existingTapToAct[group.phone to opt.relay] ?: false,
                         ),
                     )
                 }
@@ -339,6 +348,9 @@ fun AccountSettingsScreen(
                 val socialDef = async {
                     safeAccountCall { api.getSocialAccounts() }
                 }
+                val gatesDef = async {
+                    safeAccountCall { api.listGates().gates.associateBy { it.phoneNumber } } ?: emptyMap()
+                }
                 AccountLoadBundle(
                     me = meDef.await(),
                     passkeys = pksDef.await(),
@@ -348,12 +360,16 @@ fun AccountSettingsScreen(
                     aiClients = aiDef.await(),
                     ssoIdentities = ssoDef.await(),
                     socialAccounts = socialDef.await(),
+                    gatesByPhone = gatesDef.await(),
                 )
             }
         }
             .onSuccess { bundle ->
                 profile = bundle.me
-                syncTilesFromProfile(bundle.me)
+                if (bundle.gatesByPhone.isNotEmpty()) {
+                    gatesByPhone = bundle.gatesByPhone
+                }
+                syncTilesFromProfile(bundle.me, gatesByPhone)
                 passkeys = bundle.passkeys
                 biometricKeys = bundle.biometricKeys
                 if (bundle.fcm != null) {
@@ -917,7 +933,9 @@ fun AccountSettingsScreen(
                                     val count = WearPhoneSyncHelper.pushSessionToWatches(
                                         context = context,
                                         sessionStore = sessionStorage,
+                                        api = api,
                                         gateName = activeGateName,
+                                        forceRefresh = true,
                                     )
                                     FirebaseHelper.logProductEvent(
                                         context = context,
@@ -1037,6 +1055,7 @@ fun AccountSettingsScreen(
                                                         unitCode = unitCode,
                                                         systemFamily = group.systemFamily,
                                                         connType = group.connType,
+                                                        tapToActOnly = gatesByPhone[group.phone]?.capabilities?.manualRelayRefreshOnly == true,
                                                     )
                                                     if (!ok) onMessage("Add the 1×1 Relay widget from your home screen widget picker.")
                                                 }
@@ -2029,6 +2048,7 @@ fun AccountSettingsScreen(
                                                 WearPhoneSyncHelper.pushSessionToWatches(
                                                     context.applicationContext,
                                                     sessionStorage,
+                                                    api,
                                                 )
                                             }
                                             onMessage(

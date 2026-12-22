@@ -137,7 +137,8 @@ class DoorkingAuthInterceptor(
             if (clearingSession.compareAndSet(false, true)) {
                 scope.launch {
                     try {
-                        if (sessionStorage.currentSessionToken() != null) {
+                        // Only clear if the failing token is still the active session token (protects against late 401s after rotation).
+                        if (sessionStorage.currentSessionToken() == token) {
                             sessionStorage.clearSessionToken()
                             runCatching { onSessionCleared() }
                             authEvents.emit(AuthEvent.SessionExpired)

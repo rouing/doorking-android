@@ -53,15 +53,17 @@ import com.doorking.gate.core.network.AlertExtraRecipient
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateAlertSettings
+import com.doorking.gate.core.network.GateAlertSettingsPatchDto
 import com.doorking.gate.core.network.GatePrefsDto
-import com.doorking.gate.core.network.RepeatedDeniedRule
+import com.doorking.gate.core.network.GatePrefsPatchDto
+import com.doorking.gate.core.network.RepeatedDeniedRulePatchDto
 import com.doorking.gate.core.network.TestAlertRequest
 import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 
 private const val MAX_ALERT_RECIPIENTS = 10
 internal val ALERT_EMAIL_REGEX = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
@@ -102,13 +104,15 @@ internal fun GateAlertsSectionContent(
     val thresholdValid = parsedThreshold != null && parsedThreshold in 2..20
     val windowValid = parsedWindow != null && parsedWindow in 1..120
 
-    fun saveAlerts(nextAlerts: GateAlertSettings, successMessage: String) {
+    fun saveAlerts(patch: GateAlertSettingsPatchDto, successMessage: String) {
         saving = true
         onError(null)
         scope.launch {
             runCatchingNonFatal {
-                val encoded = ApiClientFactory.json.encodeToJsonElement(GateAlertSettings.serializer(), nextAlerts)
-                val body = buildJsonObject { put("alerts", encoded) }
+                val body = ApiClientFactory.patchJson.encodeToJsonElement(
+                    GatePrefsPatchDto.serializer(),
+                    GatePrefsPatchDto(alerts = patch),
+                ).jsonObject
                 val res = api.updatePrefs(gatePhone, body)
                 if (!res.isSuccessful) {
                     error(res.parseApiError("Save failed"))
@@ -152,7 +156,7 @@ internal fun GateAlertsSectionContent(
                 }
                 recipientDialogIndex = null
                 saveAlerts(
-                    nextAlerts = current.copy(extraRecipients = nextRecipients),
+                    patch = GateAlertSettingsPatchDto(extraRecipients = nextRecipients),
                     successMessage = if (existing == null) "Recipient added." else "Recipient updated.",
                 )
             },
@@ -179,7 +183,7 @@ internal fun GateAlertsSectionContent(
                             deleteRecipientIndex = null
                             val nextRecipients = recipients.filterIndexed { i, _ -> i != idx }
                             saveAlerts(
-                                nextAlerts = current.copy(extraRecipients = nextRecipients),
+                                patch = GateAlertSettingsPatchDto(extraRecipients = nextRecipients),
                                 successMessage = "Removed ${target.email}.",
                             )
                         },
@@ -233,8 +237,8 @@ internal fun GateAlertsSectionContent(
             val threshold = parsedThreshold ?: return@Button
             val window = parsedWindow ?: return@Button
             saveAlerts(
-                nextAlerts = current.copy(
-                    repeatedDenied = RepeatedDeniedRule(
+                patch = GateAlertSettingsPatchDto(
+                    repeatedDenied = RepeatedDeniedRulePatchDto(
                         enabled = repeatedEnabled,
                         threshold = threshold,
                         windowMinutes = window,

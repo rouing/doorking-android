@@ -3,8 +3,10 @@ package com.doorking.gate.ai
 import com.doorking.gate.car.CarRelayTile
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthEventBus
+import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.fakes.FakeSessionStorage
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -19,6 +21,33 @@ import org.junit.Test
 class GateAppFunctionLogicTest {
 
     private lateinit var server: MockWebServer
+
+    private fun capsJson(
+        family: String = "series30",
+        liveRelays: Boolean = true,
+        liveRelaysReason: String? = null,
+        maxRelays: Int = 19,
+        supportsRelay0: Boolean = true,
+    ): String = ApiClientFactory.json.encodeToString(
+        GateCapabilities.EMPTY_RESTRICTED.copy(
+            systemFamily = family,
+            liveRelays = liveRelays,
+            liveRelaysReason = liveRelaysReason,
+            maxRelays = maxRelays,
+            supportsRelay0 = supportsRelay0,
+        ),
+    )
+
+    private fun gateWire(
+        family: String = "series30",
+        connType: String = "dks_cellular",
+        liveRelays: Boolean = true,
+        liveRelaysReason: String? = null,
+        openableRelays: String? = "[0,1]",
+    ): String {
+        val openablePart = if (openableRelays != null) """"openableRelays":$openableRelays,""" else ""
+        return """"connType":"$connType","systemFamily":"$family",$openablePart"capabilities":${capsJson(family, liveRelays, liveRelaysReason)}"""
+    }
 
     @Before
     fun setUp() {
@@ -86,19 +115,19 @@ class GateAppFunctionLogicTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                 "/api/session" -> MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":true,"user":"alice","gate":{"phoneNumber":"2145550100","siteName":"Oakridge Condos","role":"resident"}}""")
+                    .setBody("""{"loggedIn":true,"user":"alice","gate":{"phoneNumber":"2145550100","siteName":"Oakridge Condos","role":"resident",${gateWire()}}}""")
                 "/api/gates" -> MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"gates":[{"phoneNumber":"2145550100","siteName":"Oakridge Condos","role":"resident"}]}""")
+                    .setBody("""{"gates":[{"phoneNumber":"2145550100","siteName":"Oakridge Condos","role":"resident",${gateWire()}}]}""")
                 "/api/portal/gates/2145550100/me" -> MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge Condos"},"unit":{"directoryCode":"101","name":"Alice"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelayLabels":[{"relay":0,"name":"Entry"},{"relay":1,"name":"Exit"}]},"reroll":{"remainingToday":1}}""")
+                    .setBody("""{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge Condos",${gateWire(openableRelays = null)}},"unit":{"directoryCode":"101","name":"Alice"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelayLabels":[{"relay":0,"name":"Entry"},{"relay":1,"name":"Exit"}]},"reroll":{"remainingToday":1}}""")
                 "/api/portal/gates/2145550100/status" -> MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"available":true,"cooldownSeconds":0}""")
+                    .setBody("""{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                 "/api/portal/gates/2145550100/buzz" -> MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"ok":true,"alreadyOpen":false}""")
+                    .setBody("""{"ok":true,"alreadyOpen":false,"cooldownSeconds":0}""")
                 else -> MockResponse().setResponseCode(404)
             }
         }
@@ -195,10 +224,10 @@ class GateAppFunctionLogicTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                 "/api/session" -> MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":true,"user":"alice","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Cedar Entry","role":"resident","systemFamily":"series4e"}}""")
+                    .setBody("""{"loggedIn":true,"user":"alice","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Cedar Entry","role":"resident",${gateWire("series4e", liveRelays = false, liveRelaysReason = "family")}}}""")
                 "/api/portal/gates/2145550100/me" -> MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"gate":{"phoneNumber":"2145550100","siteName":"Cedar Entry","systemFamily":"series4e","capabilities":{"liveRelays":false,"liveRelaysReason":"family","systemFamily":"series4e"}},"unit":{"directoryCode":"101","name":"Alice"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelayLabels":[{"relay":0,"name":"Entry"}]},"reroll":{"remainingToday":1}}""")
+                    .setBody("""{"gate":{"phoneNumber":"2145550100","siteName":"Cedar Entry",${gateWire("series4e", liveRelays = false, liveRelaysReason = "family", openableRelays = null)}},"unit":{"directoryCode":"101","name":"Alice"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelayLabels":[{"relay":0,"name":"Entry"}]},"reroll":{"remainingToday":1}}""")
                 "/api/portal/gates/2145550100/status" -> MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
                     .setBody("""{"available":true,"cooldownSeconds":0,"liveRelaysSupported":false}""")
@@ -232,10 +261,10 @@ class GateAppFunctionLogicTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                 "/api/session" -> MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":true,"user":"alice","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge Condos","role":"resident","systemFamily":"series30","boardRevision":"C"}}""")
+                    .setBody("""{"loggedIn":true,"user":"alice","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge Condos","role":"resident","boardRevision":"C",${gateWire("series30", liveRelays = false, liveRelaysReason = "boardRevision")}}}""")
                 "/api/portal/gates/2145550100/me" -> MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge Condos","systemFamily":"series30","capabilities":{"liveRelays":false,"liveRelaysReason":"boardRevision","systemFamily":"series30"}},"unit":{"directoryCode":"101","name":"Alice"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelayLabels":[{"relay":0,"name":"Entry"}]},"reroll":{"remainingToday":1}}""")
+                    .setBody("""{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge Condos",${gateWire("series30", liveRelays = false, liveRelaysReason = "boardRevision", openableRelays = null)}},"unit":{"directoryCode":"101","name":"Alice"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelayLabels":[{"relay":0,"name":"Entry"}]},"reroll":{"remainingToday":1}}""")
                 "/api/portal/gates/2145550100/status" -> MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
                     .setBody("""{"available":true,"cooldownSeconds":0,"liveRelaysSupported":false}""")

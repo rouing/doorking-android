@@ -71,7 +71,9 @@ import com.doorking.gate.core.network.formatBoardVariant
 import com.doorking.gate.core.network.formatClaimCode
 import com.doorking.gate.core.network.requireFirmwareSize
 import com.doorking.gate.core.network.formatKeySource
-import com.doorking.gate.core.network.isValidBridgeServerUrl
+import com.doorking.gate.core.network.bridgeProvisionServerField
+import com.doorking.gate.core.network.hostOf
+import com.doorking.gate.core.network.isValidBridgeHost
 import com.doorking.gate.core.network.isValidLanTarget
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
@@ -111,7 +113,7 @@ private data class DiscoveredLanBridge(
 )
 
 private data class ProvisionConfigDraft(
-    val serverUrl: String = "",
+    val serverHost: String = "",
     val hostname: String = "",
     val ethUseStatic: Boolean = false,
     val ethIp: String = "",
@@ -122,9 +124,13 @@ private data class ProvisionConfigDraft(
     val wifiPass: String = "",
     val wifiClear: Boolean = false,
 ) {
-    fun toConfigureJson(wifiAllowed: Boolean): String = buildJsonObject {
+    fun toConfigureJson(wifiAllowed: Boolean, features: List<String>): String = buildJsonObject {
         put("op", "configure")
-        if (serverUrl.trim().isNotEmpty()) put("serverUrl", serverUrl.trim())
+        val trimmedHost = serverHost.trim()
+        if (isValidBridgeHost(trimmedHost)) {
+            val (field, value) = bridgeProvisionServerField(trimmedHost, features)
+            put(field, value)
+        }
         if (hostname.trim().isNotEmpty()) put("hostname", hostname.trim())
         put("ethUseStatic", ethUseStatic)
         if (ethUseStatic) {
@@ -144,8 +150,9 @@ private data class ProvisionConfigDraft(
     }.toString()
 
     fun hasChangesComparedTo(info: BridgeProvisionInfo, wifiAllowed: Boolean): Boolean {
-        val curServer = info.server?.url?.trim().orEmpty()
-        if (curServer.isEmpty() || serverUrl.trim() != curServer) return true
+        val curServer = hostOf(info.server?.host) ?: hostOf(info.server?.url).orEmpty()
+        val nextServer = hostOf(serverHost) ?: serverHost.trim()
+        if (curServer.isEmpty() || nextServer != curServer) return true
         val curHost = info.network?.hostname?.trim().orEmpty()
         if (hostname.trim() != curHost) return true
         val curStatic = info.network?.ipv4Mode == "static"
@@ -160,9 +167,11 @@ private data class ProvisionConfigDraft(
     }
 }
 
-private fun makeProvisionDraft(info: BridgeProvisionInfo, defaultServerUrl: String): ProvisionConfigDraft =
+private fun makeProvisionDraft(info: BridgeProvisionInfo, defaultServerHost: String): ProvisionConfigDraft =
     ProvisionConfigDraft(
-        serverUrl = defaultServerUrl.trim().ifBlank { info.server?.url.orEmpty() },
+        serverHost = hostOf(defaultServerHost)
+            ?: hostOf(info.server?.host)
+            ?: hostOf(info.server?.url).orEmpty(),
         hostname = info.network?.hostname.orEmpty(),
         ethUseStatic = info.network?.ipv4Mode == "static",
     )
@@ -176,7 +185,7 @@ private fun makeProvisionDraft(info: BridgeProvisionInfo, defaultServerUrl: Stri
 internal fun BridgeProvisionSheet(
     api: DoorkingApi,
     gatePhone: String?,
-    defaultServerUrl: String,
+    defaultServerHost: String,
     initialHost: String = "",
     prefillUsername: String = "",
     prefillPassword: String = "",
@@ -232,7 +241,7 @@ internal fun BridgeProvisionSheet(
                     ProvisionCarrier.LAN -> LanProvisionTab(
                         api = api,
                         gatePhone = gatePhone,
-                        defaultServerUrl = defaultServerUrl,
+                        defaultServerHost = defaultServerHost,
                         initialHost = initialHost,
                         prefillUsername = prefillUsername,
                         prefillPassword = prefillPassword,
@@ -244,7 +253,7 @@ internal fun BridgeProvisionSheet(
                     ProvisionCarrier.BLUETOOTH -> BleProvisionTab(
                         api = api,
                         gatePhone = gatePhone,
-                        defaultServerUrl = defaultServerUrl,
+                        defaultServerHost = defaultServerHost,
                         prefillUsername = prefillUsername,
                         prefillPassword = prefillPassword,
                         defaultAssign = defaultAssign,
@@ -264,7 +273,7 @@ internal fun BridgeProvisionSheet(
 private fun LanProvisionTab(
     api: DoorkingApi,
     gatePhone: String?,
-    defaultServerUrl: String,
+    defaultServerHost: String,
     initialHost: String,
     prefillUsername: String,
     prefillPassword: String,
@@ -400,7 +409,7 @@ private fun LanProvisionTab(
             info = activeInfo,
             api = api,
             gatePhone = gatePhone,
-            defaultServerUrl = defaultServerUrl,
+            defaultServerHost = defaultServerHost,
             defaultAssign = defaultAssign,
             wifiAllowed = lanWifiAllowed,
             wifiUnavailableNote = if (activeInfo.boardVariant != BridgeBoardVariants.P4_ETH &&
@@ -440,7 +449,7 @@ private fun LanProvisionTab(
 private fun BleProvisionTab(
     api: DoorkingApi,
     gatePhone: String?,
-    defaultServerUrl: String,
+    defaultServerHost: String,
     prefillUsername: String,
     prefillPassword: String,
     defaultAssign: Boolean,
@@ -587,7 +596,7 @@ private fun BleProvisionTab(
             info = activeInfo,
             api = api,
             gatePhone = gatePhone,
-            defaultServerUrl = defaultServerUrl,
+            defaultServerHost = defaultServerHost,
             defaultAssign = defaultAssign,
             wifiAllowed = bleWifiAllowed,
             wifiUnavailableNote = null,
@@ -624,7 +633,7 @@ private fun ProvisionInfoAndControls(
     info: BridgeProvisionInfo,
     api: DoorkingApi,
     gatePhone: String?,
-    defaultServerUrl: String,
+    defaultServerHost: String,
     defaultAssign: Boolean,
     wifiAllowed: Boolean,
     wifiUnavailableNote: String?,
@@ -724,8 +733,8 @@ private fun ProvisionInfoAndControls(
         return
     }
 
-    var draft by remember(info.deviceId, info.firmware, info.server?.url, info.network?.hostname, info.network?.ipv4Mode) {
-        mutableStateOf(makeProvisionDraft(info, defaultServerUrl))
+    var draft by remember(info.deviceId, info.firmware, info.server?.host, info.server?.url, info.network?.hostname, info.network?.ipv4Mode) {
+        mutableStateOf(makeProvisionDraft(info, defaultServerHost))
     }
     var claimName by remember(info.deviceId, gatePhone) {
         mutableStateOf(if (!gatePhone.isNullOrBlank()) "Bridge $gatePhone" else "Main Gate Bridge")
@@ -735,19 +744,28 @@ private fun ProvisionInfoAndControls(
     }
     var assign by remember(info.deviceId, defaultAssign) { mutableStateOf(defaultAssign) }
 
-    val serverUrlValid = isValidBridgeServerUrl(draft.serverUrl)
-    val currentPayload = draft.toConfigureJson(wifiAllowed)
+    val serverHostValid = isValidBridgeHost(draft.serverHost.trim())
+    val currentPayload = draft.toConfigureJson(wifiAllowed, info.features)
     val needsConfigure = !matchesLastSavedPayload(currentPayload) &&
         draft.hasChangesComparedTo(info, wifiAllowed)
 
     BubbleCard {
         Text("Bridge Settings", style = MaterialTheme.typography.titleSmall)
         TextField(
-            value = draft.serverUrl,
-            onValueChange = { draft = draft.copy(serverUrl = it.trim()) },
-            label = { Text("Server WebSocket URL (wss://)") },
+            value = draft.serverHost,
+            onValueChange = { draft = draft.copy(serverHost = it.trim()) },
+            label = { Text("Server host") },
+            placeholder = { Text("gate.example.com") },
             enabled = !busy,
-            isError = draft.serverUrl.isNotEmpty() && !serverUrlValid,
+            isError = !serverHostValid,
+            supportingText = if (!serverHostValid) {
+                {
+                    Text(
+                        if (draft.serverHost.isBlank()) "Bridge server host not configured"
+                        else "Enter a valid hostname (optional :443).",
+                    )
+                }
+            } else null,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
             modifier = Modifier.fillMaxWidth(),
@@ -846,7 +864,7 @@ private fun ProvisionInfoAndControls(
         }
 
         Button(
-            enabled = !busy && serverUrlValid,
+            enabled = !busy && serverHostValid,
             onClick = {
                 scope.launch {
                     runBusy {
@@ -898,7 +916,7 @@ private fun ProvisionInfoAndControls(
                     onCheckedChange = { assign = it },
                 )
                 Button(
-                    enabled = !busy && claimName.isNotBlank() && formatClaimCode(claimCode) != null && (!needsConfigure || serverUrlValid),
+                    enabled = !busy && claimName.isNotBlank() && formatClaimCode(claimCode) != null && (!needsConfigure || serverHostValid),
                     onClick = {
                         scope.launch {
                             runBusy {

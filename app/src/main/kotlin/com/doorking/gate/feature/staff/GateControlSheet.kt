@@ -60,13 +60,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConnTypes
+import com.doorking.gate.core.network.GateRelayFilter
 import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.JobDto
+import com.doorking.gate.core.network.JobErrorCode
 import com.doorking.gate.core.network.RelayStateCodes
 import com.doorking.gate.core.network.SendPreviewDto
 import com.doorking.gate.core.network.normalize1812RelayName
 import com.doorking.gate.core.network.isUnknownRelay
-import com.doorking.gate.core.network.openableRelaysFor
 import com.doorking.gate.core.network.relayNameMaxLength
 import com.doorking.gate.feature.admin.SERIES1812_TCP_EMAIL_PAUSE_NOTE
 import com.doorking.gate.core.ui.components.BubbleCard
@@ -480,7 +481,7 @@ fun parseJobProgress(job: JobDto): JobProgressInfo {
     }
 
     if (job.state == "failed") {
-        val outOfBand = job.errorCode == JobDto.ERROR_CODE_OUT_OF_BAND
+        val outOfBand = job.errorCode == JobErrorCode.BOARD_CHANGED_OUT_OF_BAND
         return JobProgressInfo(
             percent = latestPercent,
             statusLabel = job.error?.takeIf { it.isNotBlank() } ?: if (outOfBand) {
@@ -798,10 +799,8 @@ fun LiveRelaysSheetContent(
         relayNameMaxLength(state.capabilities.systemFamily)
     }
     val canRenameRelays = isAdmin && onRenameRelay != null
-    val shownRelays = remember(state.prefs.tracker, state.capabilities, state.openableRelays) {
-        state.capabilities.filterRelays(
-            openableRelaysFor(state.prefs, state.capabilities.systemFamily, state.openableRelays),
-        )
+    val shownRelays = remember(state.capabilities, state.openableRelays) {
+        GateRelayFilter.filter(state.capabilities, state.openableRelays.orEmpty())
     }
 
     Column(

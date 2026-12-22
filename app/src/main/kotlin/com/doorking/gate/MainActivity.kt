@@ -72,6 +72,7 @@ import com.doorking.gate.core.auth.shouldRequireBiometricUnlock
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.AuthEvent
 import com.doorking.gate.core.network.GateInfoDto
+import com.doorking.gate.core.network.LogoutRequest
 import com.doorking.gate.core.network.PendingPasskeyApprovalDto
 import com.doorking.gate.core.network.RespondPasskeyApprovalRequest
 import com.doorking.gate.core.network.normalizeConsoleAuthCode
@@ -85,7 +86,6 @@ import com.doorking.gate.feature.admin.bridge.BridgeConsoleApproveDialog
 import com.doorking.gate.navigation.DoorkingNavRoot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -245,12 +245,7 @@ class MainActivity : FragmentActivity() {
                                     pendingConsoleApproveCode = code
                                 }
                             }
-                            var firstTick = true
                             resumeTick.collect {
-                                if (firstTick) {
-                                    firstTick = false
-                                    delay(500L)
-                                }
                                 fetchPendingApprovals()
                             }
                         }
@@ -352,7 +347,7 @@ class MainActivity : FragmentActivity() {
                                                 )
                                             }
                                             val bioKeyId = container.sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
-                                            runCatching { container.api.signOut(bioKeyId) }
+                                            runCatching { container.api.signOut(LogoutRequest(bioKeyId)) }
                                             container.sessionStorage.clearSessionToken()
                                             container.authEvents.emit(AuthEvent.SessionExpired)
                                             app.biometricUnlocked.value = false

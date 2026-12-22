@@ -3,9 +3,11 @@ package com.doorking.gate.car
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthEventBus
 import com.doorking.gate.core.network.DoorkingAuthInterceptor
+import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.fakes.FakeSessionStorage
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.encodeToString
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -37,6 +39,32 @@ class CarGateRepositoryTest {
         .setResponseCode(code)
         .addHeader("Content-Type", "application/json")
         .setBody(body)
+
+    private fun gateWire(
+        family: String = "series30",
+        connType: String = "dks_cellular",
+        liveRelays: Boolean = true,
+        liveRelaysReason: String? = null,
+        fullImageSync: Boolean = true,
+        incrementalTransactions: Boolean = true,
+        maxRelays: Int = 19,
+        supportsRelay0: Boolean = true,
+        includeOpenable: Boolean = true,
+    ): String {
+        val caps = ApiClientFactory.json.encodeToString(
+            GateCapabilities.EMPTY_RESTRICTED.copy(
+                systemFamily = family,
+                liveRelays = liveRelays,
+                liveRelaysReason = liveRelaysReason,
+                fullImageSync = fullImageSync,
+                incrementalTransactions = incrementalTransactions,
+                maxRelays = maxRelays,
+                supportsRelay0 = supportsRelay0,
+            ),
+        )
+        val openable = if (includeOpenable) """"openableRelays":[0,1,2],""" else ""
+        return """"connType":"$connType","systemFamily":"$family",$openable"capabilities":$caps"""
+    }
 
     private fun createClient(token: String? = "dks_testtoken"): Pair<FakeSessionStorage, com.doorking.gate.core.network.DoorkingApi> {
         val baseUrl = server.url("/").toString().trimEnd('/')
@@ -77,18 +105,18 @@ class CarGateRepositoryTest {
                       "user": "jordan@example.com",
                       "isResidentOnly": true,
                       "hasPortalUnit": true,
-                      "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Condos", "role": "resident" }
+                      "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Condos", "role": "resident", ${gateWire()} }
                     }
                     """.trimIndent(),
                 )
                 "/api/gates" -> {
                     listGatesCalls.incrementAndGet()
-                    json("""{"gates":[{"phoneNumber":"2145550100","siteName":"Oakridge Condos","role":"resident"}]}""")
+                    json("""{"gates":[{"phoneNumber":"2145550100","siteName":"Oakridge Condos","role":"resident",${gateWire()}}]}""")
                 }
                 "/api/portal/gates/2145550100/me" -> json(
                     """
                     {
-                      "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Condos" },
+                      "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Condos", ${gateWire(includeOpenable = false)} },
                       "unit": { "directoryCode": "101", "name": "Jordan Rivera" },
                       "portal": {
                         "enabled": true,
@@ -103,7 +131,7 @@ class CarGateRepositoryTest {
                     }
                     """.trimIndent(),
                 )
-                "/api/portal/gates/2145550100/status" -> json("""{"available":true,"cooldownSeconds":0}""")
+                "/api/portal/gates/2145550100/status" -> json("""{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                 "/api/portal/gates/2145550100/buzz" -> json("""{"ok":true,"alreadyOpen":false,"cooldownSeconds":25}""")
                 else -> MockResponse().setResponseCode(404)
             }
@@ -205,14 +233,14 @@ class CarGateRepositoryTest {
                       "user": "jordan@example.com",
                       "isResidentOnly": true,
                       "hasPortalUnit": true,
-                      "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Condos", "role": "resident" }
+                      "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Condos", "role": "resident", ${gateWire()} }
                     }
                     """.trimIndent(),
                 )
                 "/api/portal/gates/2145550100/me" -> json(
                     """
                     {
-                      "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Condos" },
+                      "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Condos", ${gateWire(includeOpenable = false)} },
                       "unit": { "directoryCode": "101", "name": "Jordan Rivera" },
                       "portal": {
                         "enabled": true,
@@ -224,7 +252,7 @@ class CarGateRepositoryTest {
                     }
                     """.trimIndent(),
                 )
-                "/api/portal/gates/2145550100/status" -> json("""{"available":true,"cooldownSeconds":18}""")
+                "/api/portal/gates/2145550100/status" -> json("""{"available":true,"cooldownSeconds":18,"liveRelaysSupported":true}""")
                 else -> MockResponse().setResponseCode(404)
             }
         }
@@ -239,8 +267,8 @@ class CarGateRepositoryTest {
     fun refreshStatusesOnlyCallsPortalStatusOncePerDistinctGateAndUpdatesTiles() = runTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
-                "/api/portal/gates/2145550100/status" -> json("""{"available":true,"cooldownSeconds":24}""")
-                "/api/portal/gates/2145550200/status" -> json("""{"available":false,"busyReason":"pulling","percent":60,"cooldownSeconds":0}""")
+                "/api/portal/gates/2145550100/status" -> json("""{"available":true,"cooldownSeconds":24,"liveRelaysSupported":true}""")
+                "/api/portal/gates/2145550200/status" -> json("""{"available":false,"busyReason":"pulling","percent":60,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                 else -> MockResponse().setResponseCode(404)
             }
         }
@@ -378,7 +406,7 @@ class CarGateRepositoryTest {
 
     @Test
     fun refreshStatusesOnlyPreservesPasskeyRequirement() = runTest {
-        server.enqueue(json("""{"available":true,"cooldownSeconds":0}"""))
+        server.enqueue(json("""{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}"""))
 
         val (_, api) = createClient()
         val initial = CarGateUiState.Ready(
@@ -436,7 +464,7 @@ class CarGateRepositoryTest {
                       "user": "jordan@example.com",
                       "isResidentOnly": true,
                       "hasPortalUnit": true,
-                      "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Condos", "role": "resident" }
+                      "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Condos", "role": "resident", ${gateWire(connType = "im_server_modem", liveRelays = false, fullImageSync = false)} }
                     }
                     """.trimIndent(),
                 )
@@ -446,8 +474,7 @@ class CarGateRepositoryTest {
                       "gate": {
                         "phoneNumber": "2145550100",
                         "siteName": "Oakridge Condos",
-                        "connType": "im_server_modem",
-                        "capabilities": { "liveRelays": false, "fullImageSync": false, "incrementalTransactions": true }
+                        ${gateWire(connType = "im_server_modem", liveRelays = false, fullImageSync = false, includeOpenable = false)}
                       },
                       "unit": { "directoryCode": "101", "name": "Jordan Rivera" },
                       "portal": {
@@ -504,7 +531,7 @@ class CarGateRepositoryTest {
                       "user": "jordan@example.com",
                       "isResidentOnly": true,
                       "hasPortalUnit": true,
-                      "gate": { "phoneNumber": "2145550100", "siteName": "Cedar Entry", "role": "resident", "systemFamily": "series4e" }
+                      "gate": { "phoneNumber": "2145550100", "siteName": "Cedar Entry", "role": "resident", ${gateWire(family = "series4e", liveRelays = false, liveRelaysReason = "family")} }
                     }
                     """.trimIndent(),
                 )
@@ -514,9 +541,7 @@ class CarGateRepositoryTest {
                       "gate": {
                         "phoneNumber": "2145550100",
                         "siteName": "Cedar Entry",
-                        "systemFamily": "series4e",
-                        "connType": "dks_cellular",
-                        "capabilities": { "liveRelays": false, "liveRelaysReason": "family", "systemFamily": "series4e" }
+                        ${gateWire(family = "series4e", liveRelays = false, liveRelaysReason = "family", includeOpenable = false)}
                       },
                       "unit": { "directoryCode": "101", "name": "Jordan Rivera" },
                       "portal": {
@@ -555,7 +580,7 @@ class CarGateRepositoryTest {
                       "user": "jordan@example.com",
                       "isResidentOnly": true,
                       "hasPortalUnit": true,
-                      "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Condos", "role": "resident", "systemFamily": "series30", "boardRevision": "C" }
+                      "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Condos", "role": "resident", "boardRevision": "C", ${gateWire(family = "series30", liveRelays = false, liveRelaysReason = "boardRevision")} }
                     }
                     """.trimIndent(),
                 )
@@ -565,9 +590,7 @@ class CarGateRepositoryTest {
                       "gate": {
                         "phoneNumber": "2145550100",
                         "siteName": "Oakridge Condos",
-                        "systemFamily": "series30",
-                        "connType": "dks_cellular",
-                        "capabilities": { "liveRelays": false, "liveRelaysReason": "boardRevision", "systemFamily": "series30" }
+                        ${gateWire(family = "series30", liveRelays = false, liveRelaysReason = "boardRevision", includeOpenable = false)}
                       },
                       "unit": { "directoryCode": "101", "name": "Jordan Rivera" },
                       "portal": {

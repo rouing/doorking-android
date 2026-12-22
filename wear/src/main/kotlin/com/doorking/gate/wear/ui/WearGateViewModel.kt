@@ -169,7 +169,7 @@ class WearGateViewModel(
                 }
             ) {
                 is WearBuzzResult.Opened -> {
-                    val cooldown = res.cooldownSeconds ?: 0
+                    val cooldown = res.cooldownSeconds
                     if (cooldown > 0) {
                         _cooldownState.value = WearCooldownState(
                             cooldownSeconds = cooldown,

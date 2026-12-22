@@ -3,6 +3,7 @@ package com.doorking.gate.feature.portal
 import androidx.lifecycle.viewModelScope
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthEventBus
+import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateEventStream
 import com.doorking.gate.core.network.GateStreamEvent
 import com.doorking.gate.core.network.PortalStatusReply
@@ -63,6 +64,13 @@ class ResidentPortalViewModelTest {
         mainThread.close()
     }
 
+    private val portalGateWireFields = """"connType":"network_tcp","systemFamily":"series30","capabilities":${
+        ApiClientFactory.json.encodeToString(
+            GateCapabilities.serializer(),
+            GateCapabilities.EMPTY_RESTRICTED.copy(systemFamily = "series30", liveRelays = true),
+        )
+    }"""
+
     private fun json(code: Int, body: String) = MockResponse()
         .setResponseCode(code)
         .addHeader("Content-Type", "application/json")
@@ -77,7 +85,7 @@ class ResidentPortalViewModelTest {
                     200,
                     """
                     {
-                      "gate":{"phoneNumber":"2145550100","siteName":"Oakridge Estates","adminPhone":"2145550199","grantAccessDigit":"9"},
+                      "gate":{"phoneNumber":"2145550100","siteName":"Oakridge Estates","adminPhone":"2145550199","grantAccessDigit":"9",$portalGateWireFields},
                       "units":[{"directoryCode":"101","name":"Smith"}],
                       "unit":{"directoryCode":"101","name":"Smith","phone":"2145550177","entryCode":"4821","hidden":false,"cards":[{"number":"1234","device":"Fob"}],"email":"smith@unit.test"},
                       "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"pulseSeconds":2,"maxRerollsPerDay":1,"allowRequests":true,"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},
@@ -87,14 +95,14 @@ class ResidentPortalViewModelTest {
                 )
                 request.path == "/api/portal/gates/2145550100/status" -> {
                     statusCalls.incrementAndGet()
-                    json(200, """{"available":true,"cooldownSeconds":0}""")
+                    json(200, """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                 }
                 request.path!!.startsWith("/api/portal/gates/2145550100/activity") && request.method == "GET" -> json(
                     200,
                     """{"rows":[{"ts":1700000000000,"date":"11/22","time":"12:00","eventType":"Portal Open","access":"Admit","source":"portal","txKey":"portal:1"}],"showSnapshots":false}""",
                 )
                 request.path == "/api/portal/gates/2145550100/requests" -> json(200, """{"requests":[]}""")
-                request.path == "/api/portal/gates/2145550100/buzz" -> json(200, """{"ok":true,"alreadyOpen":false}""")
+                request.path == "/api/portal/gates/2145550100/buzz" -> json(200, """{"ok":true,"alreadyOpen":false,"cooldownSeconds":0}""")
                 request.path == "/api/portal/gates/2145550100/reroll-code" -> json(
                     200,
                     """{"entryCode":"7391","remainingToday":0,"nextScheduledSend":"2026-11-23T08:00:00Z"}""",
@@ -141,7 +149,7 @@ class ResidentPortalViewModelTest {
                     200,
                     """
                     {
-                      "gate":{"phoneNumber":"2145550100","siteName":"Oakridge Estates","adminPhone":"2145550199","grantAccessDigit":"9"},
+                      "gate":{"phoneNumber":"2145550100","siteName":"Oakridge Estates","adminPhone":"2145550199","grantAccessDigit":"9",$portalGateWireFields},
                       "units":[{"directoryCode":"101","name":"Smith"}],
                       "unit":{"directoryCode":"101","name":"Smith","phone":"2145550177","entryCode":"4821","hidden":false,"cards":[],"email":"smith@unit.test"},
                       "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"pulseSeconds":2,"maxRerollsPerDay":1,"allowRequests":true,"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},
@@ -152,9 +160,9 @@ class ResidentPortalViewModelTest {
                 request.path == "/api/portal/gates/2145550100/status" -> {
                     val call = statusCalls.incrementAndGet()
                     if (call <= 2) {
-                        json(200, """{"available":true,"cooldownSeconds":4}""")
+                        json(200, """{"available":true,"cooldownSeconds":4,"liveRelaysSupported":true}""")
                     } else {
-                        json(200, """{"available":true,"cooldownSeconds":0}""")
+                        json(200, """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                     }
                 }
                 request.path!!.startsWith("/api/portal/gates/2145550100/activity") -> json(200, """{"rows":[],"showSnapshots":false}""")
@@ -203,14 +211,14 @@ class ResidentPortalViewModelTest {
     @Test
     fun resyncsPeriodicallyDuringLongCooldownAndPollsFastWhenBusy() = runBlocking {
         val statusCalls = AtomicInteger(0)
-        val statusBody = AtomicReference("""{"available":true,"cooldownSeconds":40}""")
+        val statusBody = AtomicReference("""{"available":true,"cooldownSeconds":40,"liveRelaysSupported":true}""")
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
                     200,
                     """
                     {
-                      "gate":{"phoneNumber":"2145550100","siteName":"Oakridge Estates","adminPhone":"2145550199","grantAccessDigit":"9"},
+                      "gate":{"phoneNumber":"2145550100","siteName":"Oakridge Estates","adminPhone":"2145550199","grantAccessDigit":"9",$portalGateWireFields},
                       "units":[{"directoryCode":"101","name":"Smith"}],
                       "unit":{"directoryCode":"101","name":"Smith","phone":"2145550177","entryCode":"4821","hidden":false,"cards":[],"email":"smith@unit.test"},
                       "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"pulseSeconds":2,"maxRerollsPerDay":1,"allowRequests":true,"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},
@@ -254,7 +262,7 @@ class ResidentPortalViewModelTest {
         assertEquals(2, statusCalls.get())
 
         // Periodic cooldown resync eventually runs and picks up busy state.
-        statusBody.set("""{"available":false,"percent":50,"cooldownSeconds":0}""")
+        statusBody.set("""{"available":false,"percent":50,"cooldownSeconds":0,"liveRelaysSupported":true}""")
         withTimeout(5_000) { vm.status.first { !it.available } }
 
         // Once busy, fast pollIntervalMs (20ms) polling runs until gate becomes available again.
@@ -262,7 +270,7 @@ class ResidentPortalViewModelTest {
         delay(100L)
         assertTrue(statusCalls.get() >= busyCallsBefore + 2)
 
-        statusBody.set("""{"available":true,"cooldownSeconds":0}""")
+        statusBody.set("""{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
         withTimeout(5_000) { vm.status.first { it.available && it.cooldownSeconds == 0 } }
         val idleCalls = statusCalls.get()
         delay(100L)
@@ -280,7 +288,7 @@ class ResidentPortalViewModelTest {
                     200,
                     """
                     {
-                      "gate":{"phoneNumber":"2145550100","siteName":"Oakridge Estates","adminPhone":"2145550199","grantAccessDigit":"9"},
+                      "gate":{"phoneNumber":"2145550100","siteName":"Oakridge Estates","adminPhone":"2145550199","grantAccessDigit":"9",$portalGateWireFields},
                       "units":[{"directoryCode":"101","name":"Smith"}],
                       "unit":{"directoryCode":"101","name":"Smith","phone":"2145550177","entryCode":"4821","hidden":false,"cards":[],"email":"smith@unit.test"},
                       "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"pulseSeconds":2,"maxRerollsPerDay":1,"allowRequests":true,"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},
@@ -290,7 +298,7 @@ class ResidentPortalViewModelTest {
                 )
                 request.path == "/api/portal/gates/2145550100/status" -> {
                     statusCalls.incrementAndGet()
-                    json(200, """{"available":true,"cooldownSeconds":0}""")
+                    json(200, """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                 }
                 request.path!!.startsWith("/api/portal/gates/2145550100/activity") -> json(200, """{"rows":[],"showSnapshots":false}""")
                 request.path == "/api/portal/gates/2145550100/requests" -> json(200, """{"requests":[]}""")
@@ -332,11 +340,11 @@ class ResidentPortalViewModelTest {
             while (!sseSubscribed.get()) delay(10L)
         }
 
-        sseFlow.tryEmit(PortalStatusReply(available = false, busyReason = "pulling", percent = 65, phase = "Receive", cooldownSeconds = 0))
+        sseFlow.tryEmit(PortalStatusReply(available = false, busyReason = "pulling", percent = 65, phase = "Receive", cooldownSeconds = 0, liveRelaysSupported = true))
         val busy = withTimeout(5_000) { vm.status.first { !it.available && it.percent == 65 } }
         assertFalse(busy.available)
 
-        sseFlow.tryEmit(PortalStatusReply(available = true, cooldownSeconds = 3))
+        sseFlow.tryEmit(PortalStatusReply(available = true, cooldownSeconds = 3, liveRelaysSupported = true))
         val ready = withTimeout(5_000) { vm.status.first { it.available && it.cooldownSeconds == 0 } }
         assertEquals(0, ready.cooldownSeconds)
 
@@ -360,7 +368,7 @@ class ResidentPortalViewModelTest {
                     200,
                     """
                     {
-                      "gate":{"phoneNumber":"2145550100","siteName":"Oakridge Estates","adminPhone":"2145550199","grantAccessDigit":"9"},
+                      "gate":{"phoneNumber":"2145550100","siteName":"Oakridge Estates","adminPhone":"2145550199","grantAccessDigit":"9",$portalGateWireFields},
                       "units":[{"directoryCode":"101","name":"Smith"}],
                       "unit":{"directoryCode":"101","name":"Smith","phone":"2145550177","entryCode":"4821","hidden":false,"cards":[],"email":"smith@unit.test"},
                       "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"pulseSeconds":2,"maxRerollsPerDay":1,"allowRequests":true,"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},
@@ -371,9 +379,9 @@ class ResidentPortalViewModelTest {
                 request.path == "/api/portal/gates/2145550100/status" -> {
                     val n = statusCalls.incrementAndGet()
                     if (n == 1) {
-                        json(200, """{"available":false,"busyReason":"pulling","percent":30,"cooldownSeconds":0}""")
+                        json(200, """{"available":false,"busyReason":"pulling","percent":30,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                     } else {
-                        json(200, """{"available":true,"cooldownSeconds":0}""")
+                        json(200, """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                     }
                 }
                 request.path!!.startsWith("/api/portal/gates/2145550100/activity") -> json(200, """{"rows":[],"showSnapshots":false}""")
@@ -422,7 +430,7 @@ class ResidentPortalViewModelTest {
                     200,
                     """
                     {
-                      "gate":{"phoneNumber":"2145550100","siteName":"Oakridge Estates","adminPhone":"2145550199","grantAccessDigit":"9"},
+                      "gate":{"phoneNumber":"2145550100","siteName":"Oakridge Estates","adminPhone":"2145550199","grantAccessDigit":"9",$portalGateWireFields},
                       "units":[{"directoryCode":"101","name":"Smith"}],
                       "unit":{"directoryCode":"101","name":"Smith","phone":"2145550177","entryCode":"4821","hidden":false,"cards":[],"email":"smith@unit.test"},
                       "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"pulseSeconds":2,"maxRerollsPerDay":1,"allowRequests":true,"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},
@@ -433,9 +441,9 @@ class ResidentPortalViewModelTest {
                 request.path == "/api/portal/gates/2145550100/status" -> {
                     val n = statusCalls.incrementAndGet()
                     if (n == 1) {
-                        json(200, """{"available":false,"busyReason":"pulling","percent":40,"cooldownSeconds":0}""")
+                        json(200, """{"available":false,"busyReason":"pulling","percent":40,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                     } else {
-                        json(200, """{"available":true,"cooldownSeconds":0}""")
+                        json(200, """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                     }
                 }
                 request.path!!.startsWith("/api/portal/gates/2145550100/activity") -> json(200, """{"rows":[],"showSnapshots":false}""")
@@ -517,7 +525,7 @@ class ResidentPortalViewModelTest {
                         200,
                         """
                         {
-                          "gate":{"phoneNumber":"2145550100","siteName":"Oakridge Estates","adminPhone":"2145550199","grantAccessDigit":"9"},
+                          "gate":{"phoneNumber":"2145550100","siteName":"Oakridge Estates","adminPhone":"2145550199","grantAccessDigit":"9",$portalGateWireFields},
                           "units":[{"directoryCode":"101","name":"Smith"}],
                           "unit":{"directoryCode":"101","name":"Smith","phone":"2145550177","entryCode":"4821","hidden":${hiddenFlag.get()},"cards":[],"email":"smith@unit.test"},
                           "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"pulseSeconds":2,"maxRerollsPerDay":1,"allowRequests":true,"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},

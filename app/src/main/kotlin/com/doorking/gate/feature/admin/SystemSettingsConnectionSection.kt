@@ -46,8 +46,8 @@ import com.doorking.gate.core.network.JobDto
 import com.doorking.gate.core.network.ProfileCheckDto
 import com.doorking.gate.core.network.RelayHoldDto
 import com.doorking.gate.core.network.TransportsInfo
-import com.doorking.gate.core.network.boardFirmwareNotices
 import com.doorking.gate.core.network.defaultNetPortFor
+import com.doorking.gate.core.network.normalizeBoardProfile
 import com.doorking.gate.core.network.errorBodyText
 import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.ui.components.BoardProfileFields
@@ -59,6 +59,7 @@ import com.doorking.gate.feature.gates.DksSystemPhoneField
 import com.doorking.gate.feature.gates.NetworkTargetFields
 import com.doorking.gate.feature.gates.SerialTargetFields
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.booleanOrNull
@@ -133,16 +134,12 @@ internal data class GateConnectionForm(
         previousConnType: String?,
         supportsMemPlus: Boolean = false,
     ): GateLoginUpdateRequest {
-        val storedModel = storedBoardModel?.trim()?.ifBlank { null }
-        val nextModel = boardModel?.trim()?.ifBlank { null }
-        val storedRev = storedBoardRevision?.trim()?.ifBlank { null }
-        val nextRev = if (nextModel == null) null else boardRevision?.trim()?.ifBlank { null }
-        val storedMem = storedMemPlus?.trim()?.uppercase()?.takeIf { it == "Y" || it == "N" }
-        val nextMem = memPlus?.trim()?.uppercase()?.takeIf { it == "Y" || it == "N" }
+        val stored = normalizeBoardProfile(storedBoardModel, storedBoardRevision, storedMemPlus)
+        val next = normalizeBoardProfile(boardModel, boardRevision, memPlus)
 
-        val diffModel: String? = if (nextModel != storedModel) nextModel ?: "" else null
-        val diffRevision: String? = if (nextRev != storedRev) nextRev ?: "" else null
-        val diffMemPlus: String? = if (supportsMemPlus && nextMem != storedMem) nextMem ?: "" else null
+        val diffModel: String? = if (next.boardModel != stored.boardModel) next.boardModel ?: "" else null
+        val diffRevision: String? = if (next.boardRevision != stored.boardRevision) next.boardRevision ?: "" else null
+        val diffMemPlus: String? = if (supportsMemPlus && next.memPlus != stored.memPlus) next.memPlus ?: "" else null
 
         val base = GateLoginUpdateRequest(
             masterCode = masterCode.trim().ifEmpty { null },
@@ -171,11 +168,14 @@ internal data class GateConnectionForm(
         boardModel: String?,
         boardRevision: String?,
         memPlus: String?,
-    ): GateConnectionForm = copy(
-        storedBoardModel = boardModel?.trim()?.ifBlank { null },
-        storedBoardRevision = boardRevision?.trim()?.ifBlank { null },
-        storedMemPlus = memPlus?.trim()?.uppercase()?.takeIf { it == "Y" || it == "N" },
-    )
+    ): GateConnectionForm {
+        val normalized = normalizeBoardProfile(boardModel, boardRevision, memPlus)
+        return copy(
+            storedBoardModel = normalized.boardModel,
+            storedBoardRevision = normalized.boardRevision,
+            storedMemPlus = normalized.memPlus,
+        )
+    }
 
     private fun parsedNetPort(): Int? = netPort.trim().toIntOrNull()?.takeIf { it in 1..65535 }
 
@@ -188,13 +188,11 @@ internal data class GateConnectionForm(
             } else {
                 allowedBauds.maxOrNull() ?: GateConnTypes.DEFAULT_SERIAL_BAUD
             }
-            val storedModel = login?.boardModel?.trim()?.ifBlank { null }
-            val rawStoredRev = login?.boardRevision?.trim()?.ifBlank { null }
-            val storedMem = if (login?.capabilities?.supportsMemPlus == true) {
-                login.memPlus?.trim()?.uppercase()?.takeIf { it == "Y" || it == "N" }
-            } else {
-                null
-            }
+            val normalized = normalizeBoardProfile(
+                boardModel = login?.boardModel,
+                boardRevision = login?.boardRevision,
+                memPlus = if (login?.capabilities?.supportsMemPlus == true) login.memPlus else null,
+            )
             return GateConnectionForm(
                 connType = login?.connType ?: GateConnTypes.DEFAULT,
                 dksUser = login?.dksUser.orEmpty(),
@@ -206,12 +204,12 @@ internal data class GateConnectionForm(
                 serialBaud = effectiveBaud,
                 bridgeDevice = login?.bridge?.id.orEmpty(),
                 bridgeDeviceSaved = login?.bridge?.id.orEmpty(),
-                boardModel = storedModel,
-                boardRevision = if (storedModel == null) null else rawStoredRev,
-                memPlus = storedMem,
-                storedBoardModel = storedModel,
-                storedBoardRevision = rawStoredRev,
-                storedMemPlus = storedMem,
+                boardModel = normalized.boardModel,
+                boardRevision = normalized.boardRevision,
+                memPlus = normalized.memPlus,
+                storedBoardModel = normalized.boardModel,
+                storedBoardRevision = normalized.boardRevision,
+                storedMemPlus = normalized.memPlus,
             )
         }
     }
@@ -261,6 +259,7 @@ private fun BridgeSelector(
 internal fun GateLoginSectionContent(
     gatePhone: String,
     api: DoorkingApi,
+    mutationScope: CoroutineScope,
     login: GateLoginDto?,
     transports: TransportsInfo?,
     boardModels: List<BoardModelOptionDto> = emptyList(),
@@ -281,9 +280,8 @@ internal fun GateLoginSectionContent(
     var removingHoldRelay by remember(gatePhone) { mutableStateOf<Int?>(null) }
     var busy by remember(gatePhone) { mutableStateOf(false) }
     var checking by remember(gatePhone) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     val effectiveFamily = login?.systemFamily ?: GateSystemFamilies.SERIES30
-    val loginCaps = login?.capabilities ?: GateCapabilities()
+    val loginCaps = login?.capabilities ?: GateCapabilities.EMPTY_RESTRICTED
     val allowedBauds = remember(loginCaps.serialBauds) {
         loginCaps.serialBauds.ifEmpty { GateConnTypes.SERIAL_BAUDS }
     }
@@ -293,7 +291,7 @@ internal fun GateLoginSectionContent(
             .map { it.model }
     }
     val boardSummary = formatBoardSummary(login?.boardInfo)
-    val fwNotices = remember(login?.boardInfo) { boardFirmwareNotices(login?.boardInfo) }
+    val fwNotices = remember(login?.boardInfo) { login?.boardInfo?.notices.orEmpty().map { it.message } }
     val mismatchNotice = remember(effectiveFamily, login?.profileCheck) {
         formatProfileMismatchNotice(effectiveFamily, login?.profileCheck)
     }
@@ -326,7 +324,7 @@ internal fun GateLoginSectionContent(
                         confirmRemoveHold = null
                         removingHoldRelay = target.relay
                         onError(null)
-                        scope.launch {
+                        mutationScope.launch {
                             try {
                                 val reply = api.removeRelayHoldRecord(gatePhone, target.relay)
                                 onRelayHoldsChanged(reply.relayHolds)
@@ -600,7 +598,7 @@ internal fun GateLoginSectionContent(
                     propagateIfChanged(reloaded)
                 }
                 busy = true
-                scope.launch {
+                mutationScope.launch {
                     try {
                         val res = api.updateGateLogin(gatePhone, request)
                         if (!res.isSuccessful) {

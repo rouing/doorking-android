@@ -19,7 +19,7 @@ class GatePicker1812Test {
     )
 
     @Test
-    fun `series30 request omits systemFamily and defaults net port to 1040`() {
+    fun `series30 request sets systemFamily and defaults net port to 1040`() {
         val form = AddGateForm(
             phoneNumber = "5551234567",
             masterCode = "1234",
@@ -29,7 +29,7 @@ class GatePicker1812Test {
         assertEquals(GateSystemFamilies.SERIES30, form.systemFamily)
         assertEquals("1040", form.netPort)
         assertNull(form.validationError())
-        assertNull(form.toRequest().systemFamily)
+        assertEquals(GateSystemFamilies.SERIES30, form.toRequest().systemFamily)
     }
 
     @Test
@@ -49,7 +49,7 @@ class GatePicker1812Test {
 
     @Test
     fun `validation rejects disallowed conn types for 1812`() {
-        val caps1812 = GateCapabilities(
+        val caps1812 = GateCapabilities.EMPTY_RESTRICTED.copy(
             systemFamily = GateSystemFamilies.SERIES1812,
             allowedConnTypes = allowed1812,
         )

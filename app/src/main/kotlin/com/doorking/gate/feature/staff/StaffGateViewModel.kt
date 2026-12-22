@@ -21,6 +21,7 @@ import com.doorking.gate.core.network.GateStreamEvent
 import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.InstructionsPdfRequest
 import com.doorking.gate.core.network.JobDto
+import com.doorking.gate.core.network.JobErrorCode
 import com.doorking.gate.core.network.PullRequest
 import com.doorking.gate.core.network.RelayDto
 import com.doorking.gate.core.network.RelayTimerDto
@@ -37,7 +38,6 @@ import com.doorking.gate.core.network.StartSendRequest
 import com.doorking.gate.core.network.TransactionRowDto
 import com.doorking.gate.core.network.changedRelayNameSettings
 import com.doorking.gate.core.network.normalize1812RelayName
-import com.doorking.gate.core.network.isManualRelayRefreshOnly
 import com.doorking.gate.core.push.FirebaseHelper
 import com.doorking.gate.core.push.PerfTraceHandle
 import kotlinx.coroutines.CancellationException
@@ -89,7 +89,7 @@ data class StaffGateUiState(
     val sendPreview: SendPreviewDto? = null,
     val sendPreviewBusy: Boolean = false,
     val connType: String = GateConnTypes.DEFAULT,
-    val capabilities: GateCapabilities = GateCapabilities(),
+    val capabilities: GateCapabilities = GateCapabilities.EMPTY_RESTRICTED,
     val openableRelays: List<Int>? = null,
     val boardRevision: String? = null,
     val editBusy: Boolean = false,
@@ -106,7 +106,7 @@ data class StaffGateUiState(
         get() = GateSystemFamilies.isSeries1812(capabilities.systemFamily)
 
     val isManualRelayRefreshOnly: Boolean
-        get() = isManualRelayRefreshOnly(capabilities.systemFamily, connType)
+        get() = capabilities.manualRelayRefreshOnly
 }
 
 class StaffGateViewModel(
@@ -367,7 +367,7 @@ class StaffGateViewModel(
         val currentLive = _liveState.value
         val prevJob = currentLive.job
         val sameSnapshot = prevJob == incoming
-        val isOutOfBandConflict = incoming.state == "failed" && incoming.errorCode == JobDto.ERROR_CODE_OUT_OF_BAND
+        val isOutOfBandConflict = incoming.state == "failed" && incoming.errorCode == JobErrorCode.BOARD_CHANGED_OUT_OF_BAND
         val newConflictGeneration = when {
             !isOutOfBandConflict -> null
             sameSnapshot && currentLive.jobConflictGeneration != null -> currentLive.jobConflictGeneration

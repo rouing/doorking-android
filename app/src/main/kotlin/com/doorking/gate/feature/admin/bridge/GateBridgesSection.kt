@@ -49,8 +49,9 @@ import com.doorking.gate.core.network.GithubBridgeOtaVariant
 import com.doorking.gate.core.network.formatBoardVariant
 import com.doorking.gate.core.network.formatClaimCode
 import com.doorking.gate.core.network.formatKeySource
+import com.doorking.gate.core.network.hostOf
 import com.doorking.gate.core.network.isNewerSemver
-import com.doorking.gate.core.network.isValidBridgeServerUrl
+import com.doorking.gate.core.network.isValidBridgeHost
 import com.doorking.gate.core.network.normalizeBridgeDeviceId
 import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.ui.components.BubbleCard
@@ -58,19 +59,13 @@ import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.theme.LocalDoorkingColors
-import java.net.URI
 import kotlinx.coroutines.launch
 
 internal const val BRIDGE_NAME_MAX = 64
 
-/** The server's advertised bridge URL, else `wss://<host>/api/bridge/v1` derived from the app's server URL. */
-internal fun defaultBridgeServerUrl(bridgeUrl: String?, serverUrl: String): String {
-    bridgeUrl?.trim()?.takeIf(::isValidBridgeServerUrl)?.let { return it }
-    val uri = runCatchingNonFatal { URI(serverUrl.trim()) }.getOrNull() ?: return ""
-    val host = uri.host?.takeIf { it.isNotEmpty() } ?: return ""
-    val port = if (uri.port in 1..65535) ":${uri.port}" else ""
-    return "wss://$host$port/api/bridge/v1"
-}
+// Only use a server-published DC-1 host; never guess wss://<host>/api/bridge/v1.
+internal fun defaultBridgeServerHost(bridgeHost: String?): String =
+    bridgeHost?.trim()?.let(::hostOf)?.takeIf(::isValidBridgeHost).orEmpty()
 
 /** Returns matching GitHub variant info when a newer firmware version is available for [bridge]. */
 internal fun bridgeUpdateVariant(
@@ -113,7 +108,7 @@ fun GateBridgesSectionContent(
     gatePhone: String,
     api: DoorkingApi,
     serverUrl: String,
-    bridgeUrl: String? = null,
+    bridgeHost: String? = null,
     gateConnType: String? = null,
     onMessage: (String) -> Unit,
     onGateChanged: suspend () -> Unit = {},
@@ -139,7 +134,7 @@ fun GateBridgesSectionContent(
     var useTarget by remember { mutableStateOf<BridgeDeviceInfo?>(null) }
     var oneClickPrompt by remember { mutableStateOf<OneClickUpdatePrompt?>(null) }
     var updatingBridgeId by remember { mutableStateOf<String?>(null) }
-    val lanServerUrl = remember(bridgeUrl, serverUrl) { defaultBridgeServerUrl(bridgeUrl, serverUrl) }
+    val lanServerHost = remember(bridgeHost) { defaultBridgeServerHost(bridgeHost) }
 
     suspend fun reload() {
         bridgeCall({ error = it }) { api.listBridges(gatePhone) }?.let { reply ->
@@ -252,7 +247,7 @@ fun GateBridgesSectionContent(
         BridgeProvisionSheet(
             api = api,
             gatePhone = gatePhone,
-            defaultServerUrl = lanServerUrl,
+            defaultServerHost = lanServerHost,
             defaultAssign = gateConnType == GateConnTypes.SERIAL_BRIDGE && bridges.none { it.active },
             onDismiss = { showProvision = false },
             onClaimed = { _, assigned ->
@@ -412,7 +407,7 @@ fun GateBridgesSectionContent(
             gatePhone = gatePhone,
             bridge = target.bridge,
             api = api,
-            serverUrl = lanServerUrl,
+            serverHost = lanServerHost,
             lockRegistry = resolvedLocks,
             initialTab = target.initialTab,
             initialOtaTargetVersion = target.otaTargetVersion,

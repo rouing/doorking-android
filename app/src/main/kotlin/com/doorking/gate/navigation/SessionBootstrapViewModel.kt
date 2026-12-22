@@ -40,6 +40,7 @@ import com.doorking.gate.core.network.GoogleNonceRequest
 import com.doorking.gate.core.network.InviteCheckRequest
 import com.doorking.gate.core.network.InviteCheckResponse
 import com.doorking.gate.core.network.LoginRequest
+import com.doorking.gate.core.network.LogoutRequest
 import com.doorking.gate.core.network.NativeSsoExchangeRequest
 import com.doorking.gate.core.network.PasskeyAssertionRequest
 import com.doorking.gate.core.network.PasskeyRegistrationRequest
@@ -275,7 +276,7 @@ class SessionBootstrapViewModel(
         _ssoError.value = null
         val bioKeyId = sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
         runCatching { onBeforeSignOut() }
-        runCatching { api.signOut(bioKeyId) }
+        runCatching { api.signOut(LogoutRequest(bioKeyId)) }
         sessionStorage.clearSessionToken()
         withContext(Dispatchers.IO) { runCatching { onWatchSignOut() } }
         _pendingGateSlug.value = targetLink.gateSlug
@@ -672,7 +673,7 @@ class SessionBootstrapViewModel(
         if (!invite.isNullOrBlank() && !sessionStorage.currentSessionToken().isNullOrBlank()) {
             val bioKeyId = sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
             runCatching { onBeforeSignOut() }
-            runCatching { api.signOut(bioKeyId) }
+            runCatching { api.signOut(LogoutRequest(bioKeyId)) }
             sessionStorage.clearSessionToken()
         }
         sessionStorage.setServerUrl(serverUrl)
@@ -714,7 +715,7 @@ class SessionBootstrapViewModel(
         if (!invite.isNullOrBlank() && !sessionStorage.currentSessionToken().isNullOrBlank()) {
             val bioKeyId = sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
             runCatching { onBeforeSignOut() }
-            runCatching { api.signOut(bioKeyId) }
+            runCatching { api.signOut(LogoutRequest(bioKeyId)) }
             sessionStorage.clearSessionToken()
         }
         sessionStorage.setServerUrl(serverUrl)
@@ -865,7 +866,7 @@ class SessionBootstrapViewModel(
         if (!sessionStorage.currentSessionToken().isNullOrBlank()) {
             val bioKeyId = sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
             runCatching { onBeforeSignOut() }
-            runCatching { api.signOut(bioKeyId) }
+            runCatching { api.signOut(LogoutRequest(bioKeyId)) }
             sessionStorage.clearSessionToken()
         }
         sessionStorage.setServerUrl(serverUrl)
@@ -1171,7 +1172,7 @@ class SessionBootstrapViewModel(
         viewModelScope.launch {
             val bioKeyId = sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
             runCatching { onBeforeSignOut() }
-            runCatching { api.signOut(bioKeyId) }
+            runCatching { api.signOut(LogoutRequest(bioKeyId)) }
             sessionStorage.clearSessionToken()
             launch(Dispatchers.IO) { runCatching { onWatchSignOut() } }
             val info = if (sessionStorage.currentServerUrl().isNotBlank()) {
@@ -1307,6 +1308,7 @@ class SessionBootstrapViewModel(
                         WearPhoneSyncHelper.pushSessionToWatches(
                             context = container.appContext,
                             sessionStore = container.sessionStorage,
+                            api = container.api,
                             gateName = gateName,
                         )
                     },

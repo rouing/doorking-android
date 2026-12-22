@@ -262,7 +262,11 @@ class AndroidBridgeBleSession private constructor(
             throw BridgeBleException("invalid_json")
         }
         val wifiAllowed = info.boardVariant != BridgeBoardVariants.P4_ETH && "wifi" in info.features
-        BridgeLanClient.checkConfigureFields(parsed, wifiAllowed = wifiAllowed)
+        BridgeLanClient.checkConfigureFields(
+            parsed,
+            wifiAllowed = wifiAllowed,
+            supportsServerHost = "serverHost" in info.features,
+        )
         val reply = sendControlJson(jsonText = payloadJson)
         val restarts = (reply["restart"] as? JsonPrimitive)?.booleanOrNull == true ||
             (reply["restarting"] as? JsonPrimitive)?.booleanOrNull == true

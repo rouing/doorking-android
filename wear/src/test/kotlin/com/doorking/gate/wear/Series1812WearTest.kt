@@ -7,14 +7,15 @@ import com.doorking.gate.core.auth.normalizeServerUrl
 import com.doorking.gate.core.auth.serverOriginOf
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthEventBus
+import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateSystemFamilies
-import com.doorking.gate.core.network.isManualRelayRefreshOnly
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -85,13 +86,30 @@ class Series1812WearTest {
         .addHeader("Content-Type", "application/json")
         .setBody(body)
 
+    private fun capsJson(
+        family: String = GateSystemFamilies.SERIES1812,
+        maxRelays: Int = 8,
+        supportsRelay0: Boolean = true,
+        manualRelayRefreshOnly: Boolean = false,
+    ): String = ApiClientFactory.json.encodeToString(
+        GateCapabilities.EMPTY_RESTRICTED.copy(
+            systemFamily = family,
+            liveRelays = true,
+            maxRelays = maxRelays,
+            supportsRelay0 = supportsRelay0,
+            manualRelayRefreshOnly = manualRelayRefreshOnly,
+        ),
+    )
+
     @Test
-    fun manualRelayRefreshOnlyFor1812NetworkTcp() {
-        assertTrue(isManualRelayRefreshOnly(GateSystemFamilies.SERIES1812, GateConnTypes.NETWORK_TCP))
-        assertFalse(isManualRelayRefreshOnly(GateSystemFamilies.SERIES1812, GateConnTypes.DKS_CELLULAR))
-        assertFalse(isManualRelayRefreshOnly(GateSystemFamilies.SERIES1812, GateConnTypes.RS232))
-        assertFalse(isManualRelayRefreshOnly(GateSystemFamilies.SERIES30, GateConnTypes.NETWORK_TCP))
-        assertFalse(isManualRelayRefreshOnly(null, GateConnTypes.NETWORK_TCP))
+    fun manualRelayRefreshOnlyReadsServerCapabilityFlag() {
+        assertFalse(GateCapabilities.EMPTY_RESTRICTED.manualRelayRefreshOnly)
+        assertTrue(
+            ApiClientFactory.json.decodeFromString(
+                GateCapabilities.serializer(),
+                capsJson(manualRelayRefreshOnly = true),
+            ).manualRelayRefreshOnly,
+        )
     }
 
     @Test
@@ -106,12 +124,14 @@ class Series1812WearTest {
     }
 
     @Test
-    fun filterWearRelaysCaps1812ToEightRelays() {
+    fun filterWearRelaysCapsByCapabilities() {
         val relays = (0..10).map {
             WearRelayItem(gatePhone = "2145550100", relay = it, name = "Relay $it")
         }
-        assertEquals((0..7).toList(), filterWearRelaysForFamily(relays, GateSystemFamilies.SERIES1812).map { it.relay })
-        assertEquals((0..10).toList(), filterWearRelaysForFamily(relays, GateSystemFamilies.SERIES30).map { it.relay })
+        val caps1812 = GateCapabilities.EMPTY_RESTRICTED.copy(systemFamily = GateSystemFamilies.SERIES1812, maxRelays = 8, supportsRelay0 = true)
+        val caps30 = GateCapabilities.EMPTY_RESTRICTED.copy(systemFamily = GateSystemFamilies.SERIES30, maxRelays = 19, supportsRelay0 = true)
+        assertEquals((0..7).toList(), filterWearRelays(relays, caps1812).map { it.relay })
+        assertEquals((0..10).toList(), filterWearRelays(relays, caps30).map { it.relay })
     }
 
     @Test
@@ -127,7 +147,9 @@ class Series1812WearTest {
                           "phoneNumber": "2145550100",
                           "siteName": "North 1812",
                           "connType": "network_tcp",
-                          "systemFamily": "series1812"
+                          "systemFamily": "series1812",
+                          "openableRelays": [0, 1, 2, 3, 4, 5, 6, 7],
+                          "capabilities": ${capsJson(manualRelayRefreshOnly = true)}
                         }
                       ]
                     }
@@ -175,7 +197,9 @@ class Series1812WearTest {
                           "phoneNumber": "2145550100",
                           "siteName": "North 1812",
                           "connType": "dks_cellular",
-                          "systemFamily": "series1812"
+                          "systemFamily": "series1812",
+                          "openableRelays": [0, 1, 2, 3, 4, 5, 6, 7],
+                          "capabilities": ${capsJson()}
                         }
                       ]
                     }
@@ -211,13 +235,15 @@ class Series1812WearTest {
     }
 
     @Test
-    fun staffBuzzRelaySendsRelayBooleanMapBody() = runBlocking {
-        var recordedBody: String? = null
+    fun staffBuzzRelayCallsPulseEndpoint() = runBlocking {
+        var recordedPath: String? = null
+        var recordedMethod: String? = null
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.method == "PUT" && request.path == "/api/gates/2145550100/relays" -> {
-                    recordedBody = request.body.readUtf8()
-                    json("""{"ok":true}""")
+                request.method == "POST" && request.path == "/api/gates/2145550100/relays/3/pulse" -> {
+                    recordedPath = request.path
+                    recordedMethod = request.method
+                    json("""{"ok":true,"relay":3,"pulseSeconds":4,"alreadyOpen":false}""")
                 }
                 else -> json("""{"error":"not found"}""", 404)
             }
@@ -229,8 +255,9 @@ class Series1812WearTest {
         val repo = WearGateRepository(storage, api, TestWearSnapshotCache())
 
         val result = repo.buzzRelay(gatePhone = "2145550100", relay = 3, isPortal = false, relayLabel = "Service Door")
-        assertTrue(result is WearBuzzResult.Opened)
-        assertEquals("""{"3":true,"holdMinutes":1}""", recordedBody)
+        assertEquals(WearBuzzResult.Opened(message = "Service Door opened", alreadyOpen = false), result)
+        assertEquals("POST", recordedMethod)
+        assertEquals("/api/gates/2145550100/relays/3/pulse", recordedPath)
     }
 
     @Test
@@ -246,7 +273,9 @@ class Series1812WearTest {
                           "phoneNumber": "2145550100",
                           "siteName": "North 1812",
                           "connType": "network_tcp",
-                          "systemFamily": "series1812"
+                          "systemFamily": "series1812",
+                          "openableRelays": [0, 7],
+                          "capabilities": ${capsJson(manualRelayRefreshOnly = true)}
                         }
                       ]
                     }
@@ -259,7 +288,8 @@ class Series1812WearTest {
                         "phoneNumber": "2145550100",
                         "siteName": "North 1812",
                         "connType": "network_tcp",
-                        "systemFamily": "series1812"
+                        "systemFamily": "series1812",
+                        "capabilities": ${capsJson(manualRelayRefreshOnly = true)}
                       },
                       "unit": { "directoryCode": "24", "name": "Jordan" },
                       "portal": {
@@ -278,7 +308,7 @@ class Series1812WearTest {
                 )
                 "/api/portal/gates/2145550100/status" -> {
                     statusCalls.incrementAndGet()
-                    json("""{"available":true,"cooldownSeconds":0}""")
+                    json("""{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                 }
                 "/api/portal/gates/2145550100/activity" -> json("""{"rows":[]}""")
                 else -> json("""{"error":"not found"}""", 404)
@@ -310,7 +340,8 @@ class Series1812WearTest {
                           "siteName": "North 1812",
                           "connType": "network_tcp",
                           "systemFamily": "series1812",
-                          "openableRelays": [0, 1]
+                          "openableRelays": [0, 1],
+                          "capabilities": ${capsJson(manualRelayRefreshOnly = true)}
                         }
                       ]
                     }
@@ -350,7 +381,8 @@ class Series1812WearTest {
                           "siteName": "North 1812",
                           "connType": "network_tcp",
                           "systemFamily": "series1812",
-                          "openableRelays": []
+                          "openableRelays": [],
+                          "capabilities": ${capsJson(manualRelayRefreshOnly = true)}
                         }
                       ]
                     }

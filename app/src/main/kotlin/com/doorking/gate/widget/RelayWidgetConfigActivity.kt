@@ -58,9 +58,8 @@ import com.doorking.gate.core.auth.shouldRequireBiometricUnlock
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateInfoDto
-import com.doorking.gate.core.network.GateSystemFamilies
+import com.doorking.gate.core.network.GateRelayFilter
 import com.doorking.gate.core.network.PortalGateRelaysDto
-import com.doorking.gate.core.network.relayCountFor
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
@@ -183,10 +182,16 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                             groups = me.portalRelays
                                 .filterNot { it.phone in noLiveRelayPhones }
                                 .mapNotNull { group ->
-                                    val family = gateMap[group.phone]?.systemFamily ?: group.systemFamily
-                                    val validRelays = group.relays
-                                        .filter { isValidRelayForFamily(it.relay, family) }
-                                        .take(relayCountFor(family))
+                                    val gate = gateMap[group.phone]
+                                    val validRelays = if (gate != null) {
+                                        val allowed = GateRelayFilter.filter(
+                                            gate.capabilities,
+                                            group.relays.map { it.relay },
+                                        ).toHashSet()
+                                        group.relays.filter { it.relay in allowed }
+                                    } else {
+                                        group.relays
+                                    }
                                     if (validRelays.isEmpty()) null else group.copy(relays = validRelays)
                                 }
                             linkedUnits = me.linkedUnits.associate { it.gatePhone to it.directoryCode }
@@ -287,6 +292,7 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                                                                         unitCode = linkedUnits[group.phone],
                                                                         systemFamily = gateInfo?.systemFamily ?: group.systemFamily,
                                                                         connType = gateInfo?.connType ?: group.connType,
+                                                                        tapToActOnly = gateInfo?.capabilities?.manualRelayRefreshOnly == true,
                                                                     )
                                                                 }
                                                             }.onSuccess {

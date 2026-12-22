@@ -61,7 +61,6 @@ import com.doorking.gate.R
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateSystemFamilies
-import com.doorking.gate.core.network.isManualRelayRefreshOnly
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -189,8 +188,8 @@ class RelaySingleWidget : GlanceAppWidget() {
             unitCode: String?,
             systemFamily: String = GateSystemFamilies.SERIES30,
             connType: String = GateConnTypes.DEFAULT,
+            tapToActOnly: Boolean = false,
         ) {
-            val tapToActOnly = isManualRelayRefreshOnly(systemFamily, connType)
             val manager = GlanceAppWidgetManager(context)
             val glanceId = manager.getGlanceIdBy(appWidgetId)
             updateAppWidgetState(context, glanceId) { prefs ->
@@ -595,11 +594,7 @@ class BuzzSingleRelayWorker(
             runCatching {
                 val glanceId = manager.getGlanceIdBy(appWidgetId)
                 updateAppWidgetState(applicationContext, glanceId) { prefs ->
-                    tapToActOnly = prefs[RelaySingleWidget.KEY_TAP_TO_ACT_ONLY] == true ||
-                        isManualRelayRefreshOnly(
-                            prefs[RelaySingleWidget.KEY_SYSTEM_FAMILY],
-                            prefs[RelaySingleWidget.KEY_CONN_TYPE],
-                        )
+                    tapToActOnly = prefs[RelaySingleWidget.KEY_TAP_TO_ACT_ONLY] == true
                 }
             }.onFailure { if (it is CancellationException) throw it }
 
@@ -609,11 +604,10 @@ class BuzzSingleRelayWorker(
                 relay = relay,
                 relayName = relayName,
                 unitCode = unitCode,
-                noInteractiveStepUp = "1",
             )
             when (outcome) {
                 is WidgetBuzzOutcome.Opened -> {
-                    val cooldownSeconds = (outcome.cooldownSeconds ?: 0).coerceAtLeast(0)
+                    val cooldownSeconds = outcome.cooldownSeconds.coerceAtLeast(0)
                     val cooldownUntilMs = if (cooldownSeconds > 0) {
                         System.currentTimeMillis() + cooldownSeconds * 1_000L
                     } else {
@@ -841,6 +835,7 @@ internal data class PendingPinConfig(
     val unitCode: String? = null,
     val systemFamily: String = GateSystemFamilies.SERIES30,
     val connType: String = GateConnTypes.DEFAULT,
+    val tapToActOnly: Boolean = false,
     val createdAtMs: Long = System.currentTimeMillis(),
 )
 
@@ -861,6 +856,7 @@ object RelayWidgetPinHelper {
         unitCode: String?,
         systemFamily: String = GateSystemFamilies.SERIES30,
         connType: String = GateConnTypes.DEFAULT,
+        tapToActOnly: Boolean = false,
     ): Boolean {
         val token = UUID.randomUUID().toString()
         val config = PendingPinConfig(
@@ -871,6 +867,7 @@ object RelayWidgetPinHelper {
             unitCode = unitCode?.ifBlank { null },
             systemFamily = systemFamily,
             connType = connType,
+            tapToActOnly = tapToActOnly,
         )
         val manager = withContext(Dispatchers.IO) {
             val mgr = runCatching { AppWidgetManager.getInstance(context) }
@@ -1006,6 +1003,7 @@ class RelayWidgetPinCallbackReceiver : BroadcastReceiver() {
                             unitCode = config.unitCode?.ifBlank { null },
                             systemFamily = config.systemFamily,
                             connType = config.connType,
+                            tapToActOnly = config.tapToActOnly,
                         )
                     }
                 }.onFailure { if (it is CancellationException) throw it }

@@ -2,6 +2,7 @@ package com.doorking.gate.core.network
 
 import com.doorking.gate.core.wear.WearSessionSyncPayload
 import com.doorking.gate.core.wear.WearSyncProtocol
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
@@ -10,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -37,7 +39,7 @@ class ApiModelsTest {
               "isResidentOnly": true,
               "hasPortalUnit": true,
               "mustChangePassword": false,
-              "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Estates", "addedAt": "2026-01-01T00:00:00Z", "role": "resident" },
+              "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Estates", "addedAt": "2026-01-01T00:00:00Z", "role": "resident", ${capsWireFields()}, "openableRelays": [0, 1, 2] },
               "unknownFutureField": 42
             }
         """.trimIndent()
@@ -52,7 +54,7 @@ class ApiModelsTest {
     fun decodesPortalMePayload() {
         val raw = """
             {
-              "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Estates", "adminPhone": "2145550199", "grantAccessDigit": "9" },
+              "gate": { "phoneNumber": "2145550100", "siteName": "Oakridge Estates", "adminPhone": "2145550199", "grantAccessDigit": "9", ${capsWireFields()} },
               "units": [{ "directoryCode": "101", "name": "Smith" }],
               "unit": { "directoryCode": "101", "name": "Smith", "phone": "2145550177", "entryCode": "4821", "hidden": false, "cards": [{ "number": "1234", "device": "Fob" }], "email": "smith@unit.test" },
               "portal": { "enabled": true, "buzzEnabled": true, "buzzRelays": [0], "pulseSeconds": 2, "maxRerollsPerDay": 1, "buzzRelayLabels": [{ "relay": 0, "name": "Main Gate" }] },
@@ -378,7 +380,9 @@ class ApiModelsTest {
                 "role": "admin",
                 "logoUrl": "$logoPath",
                 "logoMode": "replace_name",
-                "logoSlug": "oak-ridge"
+                "logoSlug": "oak-ridge",
+                ${capsWireFields()},
+                "openableRelays": [0, 1, 2]
               },
               "branding": {
                 "siteName": "Oak Ridge",
@@ -402,7 +406,8 @@ class ApiModelsTest {
                 "phoneNumber": "2145550100",
                 "siteName": "Oak Ridge",
                 "logoUrl": "$logoPath",
-                "logoMode": "with_name"
+                "logoMode": "with_name",
+                ${capsWireFields()}
               },
               "logoUrl": "$logoPath",
               "logoMode": "replace_name",
@@ -695,7 +700,9 @@ class ApiModelsTest {
                 "bannerDarkUrl": "$bannerDark",
                 "logoMode": "replace_name",
                 "logoSlug": "oak-ridge",
-                "customDomain": "gate.oakridge.example"
+                "customDomain": "gate.oakridge.example",
+                ${capsWireFields()},
+                "openableRelays": [0, 1, 2]
               }
             }
         """.trimIndent()
@@ -753,7 +760,8 @@ class ApiModelsTest {
                 "siteName": "Oak Ridge",
                 "bannerUrl": "$banner",
                 "bannerDarkUrl": "$bannerDark",
-                "logoMode": "replace_name"
+                "logoMode": "replace_name",
+                ${capsWireFields()}
               },
               "unit": { "directoryCode": "101", "name": "Smith" },
               "portal": { "enabled": true },
@@ -871,28 +879,35 @@ class ApiModelsTest {
         assertEquals("social_resident", exchangeReply.authClass)
     }
 
-    @Test
-    fun gatePayloadsDefaultConnTypeAndCapabilitiesWhenMissing() {
-        val gate = json.decodeFromString<GateInfoDto>("""{"phoneNumber":"2145550100"}""")
-        assertEquals(GateConnTypes.DKS_CELLULAR, gate.connType)
-        assertEquals(GateCapabilities(), gate.capabilities)
-        assertTrue(gate.capabilities.liveRelays)
+    private fun capsJson(
+        liveRelays: Boolean = true,
+        fullImageSync: Boolean = true,
+        incrementalTransactions: Boolean = false,
+        systemFamily: String = "series30",
+        serverInitiated: Boolean = true,
+    ): String = """{"liveRelays":$liveRelays,"fullImageSync":$fullImageSync,"incrementalTransactions":$incrementalTransactions,"serverInitiated":$serverInitiated,"systemFamily":"$systemFamily","maxRelays":19,"builtInRelays":2,"maxDirectorySlots":3000,"imageSizeBytes":0,"writesEnabled":true,"supportsTracker":true,"supportsElevators":true,"supportsApb":true,"supportsAreaCodes":true,"supportsDirDigits":true,"supportsHiddenDirectory":true,"supportsCards":true,"supportsSecurityLevels":true,"supportsFlashCodes":true,"supportsCallForward":true,"supportsDnd":true,"supportsBoardEmail":true,"supportsDeviceTypes":false,"supportsResidentTimeZones":false,"entryCodeDigits":4,"allowedConnTypes":["dks_cellular","dks_data_ip","dks_voip","im_server_modem","network_tcp","rs232","serial_bridge"],"areaCodeModes":[10,255],"supportsOutsideLineDigit":true,"supportsDownloadStamps":true,"supportsMemPlus":false,"supportsRelay0":true,"serialBauds":[9600,19200],"localRelays":false}"""
 
-        val login = json.decodeFromString<GateLoginDto>("""{"dksUser":"op","dksPasswordSet":true}""")
-        assertEquals(GateConnTypes.DKS_CELLULAR, login.connType)
-        assertTrue(login.capabilities.liveRelays)
-
-        val status = json.decodeFromString<PortalStatusReply>("""{"available":true,"cooldownSeconds":0}""")
-        assertTrue(status.liveRelaysSupported)
-    }
+    private fun capsWireFields(
+        connType: String = "network_tcp",
+        systemFamily: String = "series30",
+        liveRelays: Boolean = true,
+        fullImageSync: Boolean = true,
+        incrementalTransactions: Boolean = false,
+        serverInitiated: Boolean = true,
+    ): String = """"connType":"$connType","systemFamily":"$systemFamily","capabilities":${
+        capsJson(
+            liveRelays = liveRelays,
+            fullImageSync = fullImageSync,
+            incrementalTransactions = incrementalTransactions,
+            systemFamily = systemFamily,
+            serverInitiated = serverInitiated,
+        )
+    }"""
 
     @Test
     fun decodesImServerModemConnTypeAndCapabilities() {
         val gate = json.decodeFromString<GateInfoDto>(
-            """
-            {"phoneNumber":"2145550100","connType":"im_server_modem",
-             "capabilities":{"liveRelays":false,"fullImageSync":false,"incrementalTransactions":true}}
-            """.trimIndent(),
+            """{"phoneNumber":"2145550100","connType":"im_server_modem","systemFamily":"series30","openableRelays":[0,1,2],"capabilities":${capsJson(liveRelays = false, fullImageSync = false, incrementalTransactions = true)}}""",
         )
         assertEquals(GateConnTypes.IM_SERVER_MODEM, gate.connType)
         assertFalse(gate.capabilities.liveRelays)
@@ -900,10 +915,7 @@ class ApiModelsTest {
         assertEquals("IM Server Modem", GateConnTypes.labelFor(gate.connType))
 
         val me = json.decodeFromString<PortalMeReply>(
-            """
-            {"gate":{"phoneNumber":"2145550100","connType":"dks_data_ip","capabilities":{"liveRelays":true,"fullImageSync":true,"incrementalTransactions":false}},
-             "unit":{"directoryCode":"101"},"portal":{},"reroll":{}}
-            """.trimIndent(),
+            """{"gate":{"phoneNumber":"2145550100","connType":"dks_data_ip","systemFamily":"series30","openableRelays":[0,1,2],"capabilities":${capsJson(liveRelays = true, fullImageSync = true, incrementalTransactions = false)}},"unit":{"directoryCode":"101"},"portal":{},"reroll":{}}""",
         )
         assertEquals(GateConnTypes.DKS_DATA_IP, me.gate.connType)
         assertTrue(me.gate.capabilities.fullImageSync)
@@ -913,21 +925,22 @@ class ApiModelsTest {
         )
         assertFalse(GateConnTypes.liveRelaysAvailable(me.gate.capabilities, status))
         assertFalse(GateConnTypes.liveRelaysAvailable(gate.capabilities, null))
-        assertTrue(GateConnTypes.liveRelaysAvailable(null, null))
+        assertFalse(GateConnTypes.liveRelaysAvailable(null, null))
     }
 
     @Test
-    fun serialBridgeIsDirectFullImageAndGatedOnBridgeEnabled() {
+    fun serialBridgeIsDirectAndGatedOnBridgeEnabled() {
         val option = GateConnTypes.optionFor(GateConnTypes.SERIAL_BRIDGE)
         assertEquals("serial_bridge", option.id)
-        assertTrue(option.isDirect)
         assertTrue(GateConnTypes.isDirect("serial_bridge"))
-        assertEquals(GateConnTypes.optionFor(GateConnTypes.RS232).capabilities, option.capabilities)
-        assertFalse(GateConnTypes.selectableOptions(TransportsInfo(serialEnabled = true)).any { it.id == "serial_bridge" })
-        assertTrue(GateConnTypes.selectableOptions(TransportsInfo(bridgeEnabled = true)).any { it.id == "serial_bridge" })
-        assertTrue(GateConnTypes.selectableOptions(null, current = "serial_bridge").any { it.id == "serial_bridge" })
-        val transports = json.decodeFromString<TransportsInfo>("""{"bridgeEnabled":true,"bridgeUrl":"wss://x.test/api/bridge/v1","radioUpdateEnabled":true}""")
+        val allTypes = GateConnTypes.options.map { it.id }
+        assertTrue(GateConnTypes.selectableOptions(TransportsInfo(bridgeEnabled = true)).isEmpty())
+        assertFalse(GateConnTypes.selectableOptions(TransportsInfo(serialEnabled = true), allowedConnTypes = allTypes).any { it.id == "serial_bridge" })
+        assertTrue(GateConnTypes.selectableOptions(TransportsInfo(bridgeEnabled = true), allowedConnTypes = allTypes).any { it.id == "serial_bridge" })
+        assertEquals(listOf("serial_bridge"), GateConnTypes.selectableOptions(null, current = "serial_bridge").map { it.id })
+        val transports = json.decodeFromString<TransportsInfo>("""{"bridgeEnabled":true,"bridgeHost":"x.test","bridgeUrl":"wss://x.test/api/bridge/v1","radioUpdateEnabled":true}""")
         assertTrue(transports.bridgeEnabled && transports.radioUpdateEnabled)
+        assertEquals("x.test", transports.bridgeHost)
         assertEquals("wss://x.test/api/bridge/v1", transports.bridgeUrl)
     }
 
@@ -938,16 +951,16 @@ class ApiModelsTest {
         assertFalse(GateConnTypes.isKnown("quantum_link"))
         assertEquals("quantum_link", GateConnTypes.optionFor("quantum_link").id)
         assertEquals("quantum_link", GateConnTypes.labelFor("quantum_link"))
-        assertFalse(GateConnTypes.optionFor("quantum_link").isDirect)
+        assertFalse(GateConnTypes.isDirect("quantum_link"))
         assertEquals("Manage this gate's connection from the web app.", GateConnTypes.UNKNOWN_TYPE_MANAGE_MESSAGE)
-        assertFalse(GateConnTypes.liveRelaysAvailable("quantum_link", GateCapabilities(), null))
-        assertTrue(GateConnTypes.liveRelaysAvailable("rs232", GateCapabilities(), null))
+        assertFalse(GateConnTypes.liveRelaysAvailable("quantum_link", GateCapabilities.EMPTY_RESTRICTED.copy(liveRelays = true), null))
+        assertTrue(GateConnTypes.liveRelaysAvailable("rs232", GateCapabilities.EMPTY_RESTRICTED.copy(liveRelays = true), null))
     }
 
     @Test
     fun decodesBridgeFieldsAndFormatsHelpers() {
         val login = json.decodeFromString<GateLoginDto>(
-            """{"connType":"serial_bridge","bridge":{"id":"0123456789abcdef","name":"Bridge","state":"assigned","online":true,"boardVariant":"p4-eth","features":["ota"],"future":1}}""",
+            """{${capsWireFields(connType = "serial_bridge")},"bridge":{"id":"0123456789abcdef","name":"Bridge","state":"assigned","online":true,"boardVariant":"p4-eth","features":["ota"],"future":1}}""",
         )
         assertEquals("0123456789abcdef", login.bridge?.id)
         assertTrue(login.bridge!!.online)
@@ -1014,13 +1027,10 @@ class ApiModelsTest {
 
     @Test
     fun directConnTypesExposeMetadataAndSelectableFiltering() {
-        val fullImage = GateCapabilities(liveRelays = true, fullImageSync = true, incrementalTransactions = false)
         for (id in listOf(GateConnTypes.NETWORK_TCP, GateConnTypes.RS232)) {
             val option = GateConnTypes.optionFor(id)
             assertEquals(id, option.id)
-            assertTrue(option.isDirect)
             assertTrue(GateConnTypes.isDirect(id))
-            assertEquals(fullImage, option.capabilities)
         }
         assertEquals("Network (TCP)", GateConnTypes.labelFor("network_tcp"))
         assertEquals("RS-232 Direct", GateConnTypes.labelFor("rs232"))
@@ -1031,23 +1041,26 @@ class ApiModelsTest {
         assertEquals(listOf(9600, 19200), GateConnTypes.SERIAL_BAUDS)
 
         val soapOnly = listOf("dks_cellular", "dks_data_ip", "dks_voip", "im_server_modem")
-        assertEquals(soapOnly, GateConnTypes.selectableOptions(null).map { it.id })
-        assertEquals(soapOnly, GateConnTypes.selectableOptions(TransportsInfo()).map { it.id })
+        val allTypes = GateConnTypes.options.map { it.id }
+        assertTrue(GateConnTypes.selectableOptions(null).isEmpty())
+        assertEquals(listOf(GateConnTypes.RS232), GateConnTypes.selectableOptions(null, current = GateConnTypes.RS232).map { it.id })
+        assertEquals(soapOnly, GateConnTypes.selectableOptions(null, allowedConnTypes = allTypes).map { it.id })
+        assertEquals(soapOnly, GateConnTypes.selectableOptions(TransportsInfo(), allowedConnTypes = allTypes).map { it.id })
         assertEquals(
             soapOnly + "network_tcp",
-            GateConnTypes.selectableOptions(TransportsInfo(networkEnabled = true)).map { it.id },
+            GateConnTypes.selectableOptions(TransportsInfo(networkEnabled = true), allowedConnTypes = allTypes).map { it.id },
         )
         assertEquals(
             soapOnly + "rs232",
-            GateConnTypes.selectableOptions(TransportsInfo(serialEnabled = true)).map { it.id },
+            GateConnTypes.selectableOptions(TransportsInfo(serialEnabled = true), allowedConnTypes = allTypes).map { it.id },
         )
         assertEquals(
             soapOnly + "rs232",
-            GateConnTypes.selectableOptions(null, current = GateConnTypes.RS232).map { it.id },
+            GateConnTypes.selectableOptions(null, current = GateConnTypes.RS232, allowedConnTypes = allTypes).map { it.id },
         )
 
         val gate = json.decodeFromString<GateInfoDto>(
-            """{"phoneNumber":"9001234567","connType":"rs232","capabilities":{"liveRelays":true,"fullImageSync":true,"incrementalTransactions":false}}""",
+            """{"phoneNumber":"9001234567",${capsWireFields(connType = "rs232")},"openableRelays":[0,1,2]}""",
         )
         assertTrue(GateConnTypes.liveRelaysAvailable(gate.capabilities, null))
     }
@@ -1086,8 +1099,7 @@ class ApiModelsTest {
 
         val login = json.decodeFromString<GateLoginDto>(
             """
-            {"dksUser":"","dksPasswordSet":false,"connType":"network_tcp",
-             "capabilities":{"liveRelays":true,"fullImageSync":true,"incrementalTransactions":false},
+            {"dksUser":"","dksPasswordSet":false,${capsWireFields(connType = "network_tcp")},
              "netHost":"gate.example.test","netPort":1041}
             """.trimIndent(),
         )
@@ -1102,8 +1114,7 @@ class ApiModelsTest {
     fun localSerialConnTypeDecodesCleanlyAndMarksServerInitiatedFalse() {
         val gate = json.decodeFromString<GateInfoDto>(
             """
-            {"phoneNumber":"9000001","siteName":"Shop Gate","connType":"local_serial",
-             "capabilities":{"liveRelays":false,"fullImageSync":true,"incrementalTransactions":false,"serverInitiated":false}}
+            {"phoneNumber":"9000001","siteName":"Shop Gate",${capsWireFields(connType = "local_serial", liveRelays = false, serverInitiated = false)},"openableRelays":[0,1,2]}
             """.trimIndent(),
         )
         assertEquals(GateConnTypes.LOCAL_SERIAL, gate.connType)
@@ -1118,21 +1129,31 @@ class ApiModelsTest {
         assertFalse(gate.supportsServerInitiated)
         assertFalse(GateConnTypes.liveRelaysAvailable(gate.capabilities, null))
 
-        // Even if capabilities are omitted for a local_serial gate, supportsServerInitiated must be false.
-        val minimalLocal = json.decodeFromString<GateInfoDto>("""{"phoneNumber":"9000002","connType":"local_serial"}""")
-        assertEquals(GateConnTypes.LOCAL_SERIAL, minimalLocal.connType)
-        assertFalse(minimalLocal.supportsServerInitiated)
-
-        // Older servers omit serverInitiated on server-initiated connection types -> treated as true.
-        val legacyCellular = json.decodeFromString<GateInfoDto>(
-            """{"phoneNumber":"2145550100","connType":"dks_cellular","capabilities":{"liveRelays":true,"fullImageSync":false,"incrementalTransactions":false}}""",
+        // Even if serverInitiated is true for a local_serial gate, supportsServerInitiated must be false.
+        val localWithFlag = json.decodeFromString<GateInfoDto>(
+            """{"phoneNumber":"9000002",${capsWireFields(connType = "local_serial", liveRelays = false, serverInitiated = true)},"openableRelays":[]}""",
         )
-        assertTrue(legacyCellular.capabilities.serverInitiated)
-        assertTrue(legacyCellular.supportsServerInitiated)
+        assertEquals(GateConnTypes.LOCAL_SERIAL, localWithFlag.connType)
+        assertFalse(localWithFlag.supportsServerInitiated)
+
+        // Fail-closed decoding rejects missing required capabilities fields; explicit serverInitiated=true decodes cleanly.
+        assertThrows(SerializationException::class.java) {
+            json.decodeFromString<GateInfoDto>(
+                """{"phoneNumber":"2145550100","connType":"dks_cellular","systemFamily":"series30","openableRelays":[],"capabilities":{"liveRelays":true,"fullImageSync":false,"incrementalTransactions":false}}""",
+            )
+        }
+        val cellular = json.decodeFromString<GateInfoDto>(
+            """{"phoneNumber":"2145550100",${capsWireFields(connType = "dks_cellular", fullImageSync = false)},"openableRelays":[0,1,2]}""",
+        )
+        assertTrue(cellular.capabilities.serverInitiated)
+        assertTrue(cellular.supportsServerInitiated)
 
         // Add Gate never offers local_serial on mobile; Gate Login includes it only when already current.
         val allTransports = TransportsInfo(networkEnabled = true, serialEnabled = true)
-        assertFalse(GateConnTypes.selectableOptions(allTransports).any { it.id == GateConnTypes.LOCAL_SERIAL })
+        assertFalse(
+            GateConnTypes.selectableOptions(allTransports, allowedConnTypes = GateConnTypes.options.map { it.id })
+                .any { it.id == GateConnTypes.LOCAL_SERIAL },
+        )
         assertTrue(
             GateConnTypes.selectableOptions(null, current = GateConnTypes.LOCAL_SERIAL)
                 .any { it.id == GateConnTypes.LOCAL_SERIAL },

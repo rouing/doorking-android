@@ -9,6 +9,8 @@ import com.google.android.gms.wearable.WearableListenerService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -26,17 +28,27 @@ class WearSyncListenerService : WearableListenerService() {
                 val payload = WearSyncProtocol.decodeSyncPayload(messageEvent.data) ?: return
                 app.appScope.launch(Dispatchers.IO) {
                     withContext(NonCancellable) {
-                        app.sessionStorage.setServerUrl(payload.serverUrl)
-                        app.sessionStorage.saveSessionToken(payload.sessionToken)
-                        app.sessionStorage.setCrashlyticsEnabled(payload.diagnosticsOptIn)
-                        WearFirebaseHelper.setDiagnosticsOptIn(
-                            applicationContext,
-                            payload.diagnosticsOptIn,
-                        )
-                        if (payload.lastGatePhone.isNotBlank()) {
-                            app.sessionStorage.setLastGatePhone(payload.lastGatePhone)
+                        val applied = syncMutex.withLock {
+                            if (payload.syncedAtMs > 0L && payload.syncedAtMs < lastSyncedAtMs) {
+                                return@withLock false
+                            }
+                            if (payload.syncedAtMs > lastSyncedAtMs) {
+                                lastSyncedAtMs = payload.syncedAtMs
+                            }
+                            app.sessionStorage.setServerUrl(payload.serverUrl)
+                            app.sessionStorage.saveSessionToken(payload.sessionToken)
+                            app.sessionStorage.setCrashlyticsEnabled(payload.diagnosticsOptIn)
+                            WearFirebaseHelper.setDiagnosticsOptIn(
+                                applicationContext,
+                                payload.diagnosticsOptIn,
+                            )
+                            if (payload.lastGatePhone.isNotBlank()) {
+                                app.sessionStorage.setLastGatePhone(payload.lastGatePhone)
+                            }
+                            app.repository.seedLinkedGate(payload.lastGatePhone, payload.gateName)
+                            true
                         }
-                        app.repository.seedLinkedGate(payload.lastGatePhone, payload.gateName)
+                        if (!applied) return@withContext
                         runCatching { app.repository.loadGateData() }
                         app.notifySessionUpdated()
                     }
@@ -45,14 +57,22 @@ class WearSyncListenerService : WearableListenerService() {
             WearSyncProtocol.PATH_SIGN_OUT -> {
                 app.appScope.launch(Dispatchers.IO) {
                     withContext(NonCancellable) {
-                        app.sessionStorage.setCrashlyticsEnabled(false)
-                        WearFirebaseHelper.setDiagnosticsOptIn(applicationContext, false)
-                        app.repository.handleSignOut()
+                        syncMutex.withLock {
+                            lastSyncedAtMs = 0L
+                            app.sessionStorage.setCrashlyticsEnabled(false)
+                            WearFirebaseHelper.setDiagnosticsOptIn(applicationContext, false)
+                            app.repository.handleSignOut()
+                        }
                         app.notifySessionUpdated()
                     }
                 }
             }
         }
+    }
+
+    private companion object {
+        val syncMutex = Mutex()
+        var lastSyncedAtMs = 0L
     }
 
     override fun onDataChanged(dataEvents: DataEventBuffer) {

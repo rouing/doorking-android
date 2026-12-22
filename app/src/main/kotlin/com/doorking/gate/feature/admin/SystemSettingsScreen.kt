@@ -63,8 +63,10 @@ import com.doorking.gate.core.network.GateEmailSettingsReply
 import com.doorking.gate.core.network.GateEmailTestReply
 import com.doorking.gate.core.network.GateLoginDto
 import com.doorking.gate.core.network.GatePrefsDto
+import com.doorking.gate.core.network.GatePrefsPatchDto
+import com.doorking.gate.core.network.GateRelayFilter
 import com.doorking.gate.core.network.GateSystemFamilies
-import com.doorking.gate.core.network.openableRelaysFor
+import com.doorking.gate.core.network.ResidentPortalPrefsPatchDto
 import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.network.GateSsoListReply
 import com.doorking.gate.core.network.GateUserDto
@@ -86,9 +88,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 
 internal suspend inline fun <T> safeSystemCall(block: () -> T): T? =
     try {
@@ -120,7 +120,7 @@ fun SystemSettingsScreen(
     transports: TransportsInfo? = null,
     boardModels: List<BoardModelOptionDto> = emptyList(),
     boardRevisions: List<String> = emptyList(),
-    capabilities: GateCapabilities = GateCapabilities(),
+    capabilities: GateCapabilities = GateCapabilities.EMPTY_RESTRICTED,
     openableRelays: List<Int>? = null,
     initialConnType: String? = null,
     initialBoardRevision: String? = null,
@@ -142,7 +142,11 @@ fun SystemSettingsScreen(
     var emailTesting by remember(gatePhone) { mutableStateOf(false) }
     var emailTestResult by remember(gatePhone) { mutableStateOf<GateEmailTestReply?>(null) }
     var apiKeys by remember { mutableStateOf<List<ApiKeyInfoDto>>(emptyList()) }
+    var apiKeyScopes by remember { mutableStateOf<List<String>>(emptyList()) }
+    var apiKeyScopesError by remember { mutableStateOf<String?>(null) }
     var webhooks by remember { mutableStateOf<List<WebhookInfoDto>>(emptyList()) }
+    var availableWebhookEvents by remember { mutableStateOf<List<String>>(emptyList()) }
+    var webhookEventsError by remember { mutableStateOf<String?>(null) }
     var reports by remember { mutableStateOf<List<SuspiciousReportDto>>(emptyList()) }
     var requests by remember { mutableStateOf<List<ResidentRequestDto>>(emptyList()) }
     var prefs by remember { mutableStateOf(GatePrefsDto()) }
@@ -192,8 +196,8 @@ fun SystemSettingsScreen(
     val effectiveCaps = login?.capabilities ?: capabilities
     val pendingRequests = remember(requests) { requests.filter { it.status == "pending" } }
     val openReports = remember(reports) { reports.filter { it.status == "open" } }
-    val gateRelays = remember(prefs, effectiveFamily, effectiveCaps, openableRelays) {
-        effectiveCaps.filterRelays(openableRelaysFor(prefs, effectiveFamily, openableRelays))
+    val gateRelays = remember(effectiveCaps, openableRelays) {
+        GateRelayFilter.filter(effectiveCaps, openableRelays.orEmpty())
     }
 
     val scope = rememberCoroutineScope()
@@ -355,7 +359,15 @@ fun SystemSettingsScreen(
     }
 
     suspend fun refreshWebhooks() {
-        safeSystemCall { api.getWebhooks(gatePhone).webhooks }?.let { webhooks = it }
+        runCatchingNonFatal { api.getWebhooks(gatePhone) }
+            .onSuccess { reply ->
+                webhooks = reply.webhooks
+                availableWebhookEvents = reply.availableEvents
+                webhookEventsError = null
+            }
+            .onFailure { err ->
+                webhookEventsError = ApiClientFactory.parseErrorMessage(err)
+            }
     }
 
     suspend fun refreshRequests() {
@@ -401,7 +413,8 @@ fun SystemSettingsScreen(
                             }
                         }
                         val keysDef = async { safeSystemCall { api.getApiKeys(gatePhone).apiKeys } ?: emptyList() }
-                        val webhooksDef = async { safeSystemCall { api.getWebhooks(gatePhone).webhooks } ?: emptyList() }
+                        val versionDef = async { runCatchingNonFatal { api.getVersion() } }
+                        val webhooksDef = async { runCatchingNonFatal { api.getWebhooks(gatePhone) } }
                         val reportsDef = async { safeSystemCall { api.getSuspiciousReports(gatePhone).reports } ?: emptyList() }
                         val requestsDef = async { safeSystemCall { api.getAdminResidentRequests(gatePhone).requests } ?: emptyList() }
                         val camsDef = async { safeSystemCall { api.getCameras(gatePhone).settings } }
@@ -416,7 +429,26 @@ fun SystemSettingsScreen(
                         gateEmail = emailDef.await()
                         emailSyncVersion++
                         apiKeys = keysDef.await()
-                        webhooks = webhooksDef.await()
+                        versionDef.await()
+                            .onSuccess { reply ->
+                                apiKeyScopes = reply.apiKeyScopes
+                                apiKeyScopesError = null
+                            }
+                            .onFailure { err ->
+                                apiKeyScopes = emptyList()
+                                apiKeyScopesError = ApiClientFactory.parseErrorMessage(err)
+                            }
+                        webhooksDef.await()
+                            .onSuccess { reply ->
+                                webhooks = reply.webhooks
+                                availableWebhookEvents = reply.availableEvents
+                                webhookEventsError = null
+                            }
+                            .onFailure { err ->
+                                webhooks = emptyList()
+                                availableWebhookEvents = emptyList()
+                                webhookEventsError = ApiClientFactory.parseErrorMessage(err)
+                            }
                         reports = reportsDef.await()
                         requests = requestsDef.await()
                         cameras = camsDef.await()
@@ -591,6 +623,7 @@ fun SystemSettingsScreen(
                         GateLoginSectionContent(
                             gatePhone = gatePhone,
                             api = api,
+                            mutationScope = scope,
                             login = login,
                             transports = transports,
                             boardModels = boardModels,
@@ -621,7 +654,7 @@ fun SystemSettingsScreen(
                                 gatePhone = gatePhone,
                                 api = api,
                                 serverUrl = serverUrl,
-                                bridgeUrl = transports?.bridgeUrl,
+                                bridgeHost = transports?.bridgeHost,
                                 gateConnType = login?.connType,
                                 onMessage = onMessage,
                                 onGateChanged = { refreshLogin() },
@@ -809,60 +842,12 @@ fun SystemSettingsScreen(
                         expanded = openPortal,
                         onToggle = { openPortal = !openPortal },
                     ) {
-                        SwitchRow(
-                            title = "Require strong sign-in for admin actions",
-                            checked = prefs.requireStrongAdmin,
-                            onCheckedChange = { next ->
-                                scope.launch {
-                                    val body = buildJsonObject { put("requireStrongAdmin", JsonPrimitive(next)) }
-                                    runCatchingNonFatal {
-                                        val res = api.updatePrefs(gatePhone, body)
-                                        if (!res.isSuccessful) error(res.parseApiError("Save failed"))
-                                    }
-                                        .onSuccess { refreshPrefs(); onReloadGate() }
-                                        .onFailure { error = it.message ?: ApiClientFactory.parseErrorMessage(it) }
-                                }
-                            },
-                        )
-
-                        val portalCfg = prefs.residentPortal
-                        val portalEnabled = portalCfg?.enabled == true
-                        val buzzEnabled = portalCfg?.buzzEnabled == true
-                        val activeBuzzRelays = (portalCfg?.buzzRelays ?: DEFAULT_BUZZ_RELAYS).ifEmpty { DEFAULT_BUZZ_RELAYS }
-                        val autoSendReroll = portalCfg?.autoSendReroll == true
-                        val autoSendVisibility = portalCfg?.autoSendVisibility == true
-                        val allowSocialLogin = portalCfg?.allowSocialLogin != false
-
-                        fun savePortalPatch(
-                            nextEnabled: Boolean = portalEnabled,
-                            nextBuzzEnabled: Boolean = buzzEnabled,
-                            nextBuzzRelays: List<Int> = activeBuzzRelays,
-                            nextAutoSendReroll: Boolean = autoSendReroll,
-                            nextAutoSendVisibility: Boolean = autoSendVisibility,
-                            nextAllowSocialLogin: Boolean = allowSocialLogin,
-                        ) {
+                        fun savePrefsPatch(patch: GatePrefsPatchDto) {
                             scope.launch {
-                                val body = buildJsonObject {
-                                    put(
-                                        "residentPortal",
-                                        buildJsonObject {
-                                            put("enabled", JsonPrimitive(nextEnabled))
-                                            put("buzzEnabled", JsonPrimitive(nextBuzzEnabled))
-                                            put(
-                                                "buzzRelays",
-                                                JsonArray(nextBuzzRelays.distinct().sorted().map { JsonPrimitive(it) }),
-                                            )
-                                            put("pulseSeconds", JsonPrimitive(portalCfg?.pulseSeconds ?: 4))
-                                            put("maxRerollsPerDay", JsonPrimitive(portalCfg?.maxRerollsPerDay ?: 2))
-                                            put("autoSendReroll", JsonPrimitive(nextAutoSendReroll))
-                                            put("autoSendVisibility", JsonPrimitive(nextAutoSendVisibility))
-                                            put("showSnapshots", JsonPrimitive(portalCfg?.showSnapshots == true))
-                                            put("allowRequests", JsonPrimitive(portalCfg?.allowRequests != false))
-                                            put("requirePasskeyForBuzz", JsonPrimitive(portalCfg?.requirePasskeyForBuzz == true))
-                                            put("allowSocialLogin", JsonPrimitive(nextAllowSocialLogin))
-                                        },
-                                    )
-                                }
+                                val body = ApiClientFactory.patchJson.encodeToJsonElement(
+                                    GatePrefsPatchDto.serializer(),
+                                    patch,
+                                ).jsonObject
                                 runCatchingNonFatal {
                                     val res = api.updatePrefs(gatePhone, body)
                                     if (!res.isSuccessful) error(res.parseApiError("Save failed"))
@@ -872,10 +857,30 @@ fun SystemSettingsScreen(
                             }
                         }
 
+                        fun savePortalPatch(patch: ResidentPortalPrefsPatchDto) {
+                            savePrefsPatch(GatePrefsPatchDto(residentPortal = patch))
+                        }
+
+                        SwitchRow(
+                            title = "Require strong sign-in for admin actions",
+                            checked = prefs.requireStrongAdmin,
+                            onCheckedChange = { next ->
+                                savePrefsPatch(GatePrefsPatchDto(requireStrongAdmin = next))
+                            },
+                        )
+
+                        val portalCfg = prefs.residentPortal
+                        val portalEnabled = portalCfg?.enabled == true
+                        val buzzEnabled = portalCfg?.buzzEnabled == true
+                        val activeBuzzRelays = portalCfg?.buzzRelays.orEmpty()
+                        val autoSendReroll = portalCfg?.autoSendReroll == true
+                        val autoSendVisibility = portalCfg?.autoSendVisibility == true
+                        val allowSocialLogin = portalCfg?.allowSocialLogin != false
+
                         SwitchRow(
                             title = "Enable Resident Portal",
                             checked = portalEnabled,
-                            onCheckedChange = { savePortalPatch(nextEnabled = it) },
+                            onCheckedChange = { savePortalPatch(ResidentPortalPrefsPatchDto(enabled = it)) },
                         )
                         if (portalEnabled) {
                             if (!effectiveCaps.liveRelays) {
@@ -899,7 +904,7 @@ fun SystemSettingsScreen(
                                 SwitchRow(
                                     title = "Allow residents to Buzz Me In",
                                     checked = buzzEnabled,
-                                    onCheckedChange = { savePortalPatch(nextBuzzEnabled = it) },
+                                    onCheckedChange = { savePortalPatch(ResidentPortalPrefsPatchDto(buzzEnabled = it)) },
                                 )
                                 if (buzzEnabled) {
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -919,7 +924,11 @@ fun SystemSettingsScreen(
                                                     selected = selected,
                                                     onClick = {
                                                         val next = if (selected) activeBuzzRelays.filterNot { it == relay } else activeBuzzRelays + relay
-                                                        savePortalPatch(nextBuzzRelays = next.ifEmpty { listOfNotNull(gateRelays.firstOrNull()) })
+                                                        savePortalPatch(
+                                                            ResidentPortalPrefsPatchDto(
+                                                                buzzRelays = next.distinct().sorted().ifEmpty { listOfNotNull(gateRelays.firstOrNull()) },
+                                                            ),
+                                                        )
                                                     },
                                                     label = { Text(label) },
                                                 )
@@ -931,19 +940,19 @@ fun SystemSettingsScreen(
                             SwitchRow(
                                 title = "Auto-send on code regeneration",
                                 checked = autoSendReroll,
-                                onCheckedChange = { savePortalPatch(nextAutoSendReroll = it) },
+                                onCheckedChange = { savePortalPatch(ResidentPortalPrefsPatchDto(autoSendReroll = it)) },
                             )
                             if (effectiveCaps.supportsHiddenDirectory) {
                                 SwitchRow(
                                     title = "Auto-send on directory visibility change",
                                     checked = autoSendVisibility,
-                                    onCheckedChange = { savePortalPatch(nextAutoSendVisibility = it) },
+                                    onCheckedChange = { savePortalPatch(ResidentPortalPrefsPatchDto(autoSendVisibility = it)) },
                                 )
                             }
                             SwitchRow(
                                 title = "Allow resident social sign-in",
                                 checked = allowSocialLogin,
-                                onCheckedChange = { savePortalPatch(nextAllowSocialLogin = it) },
+                                onCheckedChange = { savePortalPatch(ResidentPortalPrefsPatchDto(allowSocialLogin = it)) },
                             )
                         }
                     }
@@ -1128,6 +1137,8 @@ fun SystemSettingsScreen(
                         ApiKeyCreateForm(
                             gatePhone = gatePhone,
                             api = api,
+                            availableScopes = apiKeyScopes,
+                            scopesError = apiKeyScopesError,
                             onCreatedKeyChange = { createdKey = it },
                             onError = { error = it },
                             onCreated = { refreshApiKeys() },
@@ -1171,6 +1182,8 @@ fun SystemSettingsScreen(
                         WebhookAddForm(
                             gatePhone = gatePhone,
                             api = api,
+                            availableEvents = availableWebhookEvents,
+                            eventsError = webhookEventsError,
                             onError = { error = it },
                             onMessage = onMessage,
                             onAdded = { refreshWebhooks() },

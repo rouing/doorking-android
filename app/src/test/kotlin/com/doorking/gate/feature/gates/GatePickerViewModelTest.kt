@@ -72,6 +72,46 @@ class GatePickerViewModelTest {
         mainThread.close()
     }
 
+    private fun capsJson(
+        systemFamily: String = GateSystemFamilies.SERIES30,
+        allowedConnTypes: List<String> = emptyList(),
+        liveRelays: Boolean = false,
+        fullImageSync: Boolean = false,
+        incrementalTransactions: Boolean = false,
+        supportsApb: Boolean = false,
+        supportsMemPlus: Boolean = false,
+        supportsRelay0: Boolean = false,
+        serialBauds: List<Int> = emptyList(),
+    ): String = ApiClientFactory.json.encodeToString(
+        GateCapabilities.serializer(),
+        GateCapabilities.EMPTY_RESTRICTED.copy(
+            systemFamily = systemFamily,
+            allowedConnTypes = allowedConnTypes,
+            liveRelays = liveRelays,
+            fullImageSync = fullImageSync,
+            incrementalTransactions = incrementalTransactions,
+            supportsApb = supportsApb,
+            supportsMemPlus = supportsMemPlus,
+            supportsRelay0 = supportsRelay0,
+            serialBauds = serialBauds,
+        ),
+    )
+
+    private fun gateWireFields(
+        connType: String = GateConnTypes.DKS_CELLULAR,
+        systemFamily: String = GateSystemFamilies.SERIES30,
+        liveRelays: Boolean = false,
+        fullImageSync: Boolean = false,
+        incrementalTransactions: Boolean = false,
+    ): String = """"connType":"$connType","systemFamily":"$systemFamily","openableRelays":[0,1,2],"capabilities":${
+        capsJson(
+            systemFamily = systemFamily,
+            liveRelays = liveRelays,
+            fullImageSync = fullImageSync,
+            incrementalTransactions = incrementalTransactions,
+        )
+    }"""
+
     private fun jsonResponse(code: Int, body: String): MockResponse =
         MockResponse()
             .setResponseCode(code)
@@ -84,7 +124,7 @@ class GatePickerViewModelTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                 "/api/gates" -> jsonResponse(
                     200,
-                    """{"gates":[{"phoneNumber":"2145550100","siteName":"Oakridge Estates","role":"admin"}]}""",
+                    """{"gates":[{"phoneNumber":"2145550100","siteName":"Oakridge Estates","role":"admin",${gateWireFields()}}]}""",
                 )
                 "/api/gate-add" -> jsonResponse(200, """{"job":null}""")
                 "/api/session/gate" -> jsonResponse(200, """{"ok":true}""")
@@ -124,7 +164,7 @@ class GatePickerViewModelTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/api/gates" && request.method == "GET" -> {
                     val body = if (added.get() > 0) {
-                        """{"gates":[{"phoneNumber":"2145550200","siteName":"North Gate","role":"admin"}]}"""
+                        """{"gates":[{"phoneNumber":"2145550200","siteName":"North Gate","role":"admin",${gateWireFields()}}]}"""
                     } else {
                         """{"gates":[]}"""
                     }
@@ -187,7 +227,7 @@ class GatePickerViewModelTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/api/gates" && request.method == "GET" -> jsonResponse(
                     200,
-                    """{"gates":[{"phoneNumber":"2145550300","siteName":"Modem Gate","role":"admin","connType":"im_server_modem","capabilities":{"liveRelays":false,"fullImageSync":false,"incrementalTransactions":true}}]}""",
+                    """{"gates":[{"phoneNumber":"2145550300","siteName":"Modem Gate","role":"admin",${gateWireFields(connType = GateConnTypes.IM_SERVER_MODEM, incrementalTransactions = true)}}]}""",
                 )
                 request.path == "/api/gates" && request.method == "POST" -> {
                     postedBody.set(request.body.readUtf8())
@@ -235,7 +275,7 @@ class GatePickerViewModelTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/api/gates" && request.method == "GET" -> jsonResponse(
                     200,
-                    """{"gates":[{"phoneNumber":"9001234567","siteName":"Lobby","role":"admin","connType":"network_tcp","capabilities":{"liveRelays":true,"fullImageSync":true,"incrementalTransactions":false}}]}""",
+                    """{"gates":[{"phoneNumber":"9001234567","siteName":"Lobby","role":"admin",${gateWireFields(connType = GateConnTypes.NETWORK_TCP, liveRelays = true, fullImageSync = true)}}]}""",
                 )
                 request.path == "/api/gates" && request.method == "POST" -> {
                     postedBodies.add(request.body.readUtf8())
@@ -415,7 +455,7 @@ class GatePickerViewModelTest {
 
     @Test
     fun addGateFormCarriesSeries4eTopLevelProfileAndHonorsCapabilities() {
-        val caps4e = GateCapabilities(
+        val caps4e = GateCapabilities.EMPTY_RESTRICTED.copy(
             systemFamily = GateSystemFamilies.SERIES4E,
             allowedConnTypes = listOf(GateConnTypes.IM_SERVER_MODEM, GateConnTypes.RS232),
             supportsApb = false,
@@ -441,7 +481,7 @@ class GatePickerViewModelTest {
         assertEquals("1803PC", req.boardModel)
         assertEquals("B", req.boardRevision)
         assertEquals("Y", req.memPlus)
-        assertEquals("N", req.gateConfig.antiPassBack)
+        assertEquals("Y", req.gateConfig.antiPassBack)
 
         val json = ApiClientFactory.json.encodeToString(AddGateRequest.serializer(), req)
         assertTrue(json.contains(""""systemFamily":"series4e""""))
@@ -453,6 +493,8 @@ class GatePickerViewModelTest {
         assertFalse(gateConfigJson!!.containsKey("boardModel"))
         assertFalse(gateConfigJson.containsKey("boardRevision"))
         assertFalse(gateConfigJson.containsKey("memPlus"))
+        assertFalse(gateConfigJson.containsKey("modelNumber"))
+        assertFalse(json.contains("\"modelNumber\""))
 
         // Omitting Not set fields and clearing revision when model is null
         val unset = form.copy(boardModel = null, boardRevision = "B", memPlus = null)
@@ -468,9 +510,24 @@ class GatePickerViewModelTest {
     }
 
     @Test
-    fun fetchCapabilitiesForFamilyChangeSkipsSecondRequestForFirstAllowedTypeAndRefetchesOthers() = runBlocking {
+    fun fetchCapabilitiesForFamilyChangeUsesFallbackConnTypeInOneRequestAndPreservesStep1OnStep2Error() = runBlocking {
         val seenQueries = CopyOnWriteArrayList<String>()
+        val omitStep1ConnType = AtomicInteger(0)
         val failStep2 = AtomicInteger(0)
+        val caps4e = capsJson(
+            systemFamily = GateSystemFamilies.SERIES4E,
+            allowedConnTypes = listOf(GateConnTypes.IM_SERVER_MODEM, GateConnTypes.RS232),
+            supportsMemPlus = true,
+            serialBauds = listOf(9600),
+            liveRelays = false,
+        )
+        val caps4eRs232 = capsJson(
+            systemFamily = GateSystemFamilies.SERIES4E,
+            allowedConnTypes = listOf(GateConnTypes.IM_SERVER_MODEM, GateConnTypes.RS232),
+            supportsMemPlus = true,
+            serialBauds = listOf(9600),
+            liveRelays = true,
+        )
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/api/gates" -> jsonResponse(200, """{"gates":[]}""")
@@ -478,18 +535,19 @@ class GatePickerViewModelTest {
                 request.path.orEmpty().startsWith("/api/gate-capabilities") -> {
                     val path = request.path.orEmpty()
                     seenQueries.add(path)
-                    if (failStep2.get() == 1 && path.contains("connType=rs232")) {
-                        jsonResponse(500, """{"error":"conn lookup failed"}""")
-                    } else if (path.contains("connType=rs232")) {
-                        jsonResponse(
-                            200,
-                            """{"capabilities":{"systemFamily":"series4e","allowedConnTypes":["im_server_modem","rs232"],"supportsApb":false,"supportsMemPlus":true,"supportsRelay0":false,"serialBauds":[9600],"liveRelays":true}}""",
-                        )
-                    } else {
-                        jsonResponse(
-                            200,
-                            """{"capabilities":{"systemFamily":"series4e","allowedConnTypes":["im_server_modem","rs232"],"supportsApb":false,"supportsMemPlus":true,"supportsRelay0":false,"serialBauds":[9600],"liveRelays":false}}""",
-                        )
+                    when {
+                        failStep2.get() == 1 && !path.contains("fallbackConnType=true") && path.contains("connType=im_server_modem") ->
+                            jsonResponse(500, """{"error":"conn lookup failed"}""")
+                        omitStep1ConnType.get() == 1 && path.contains("fallbackConnType=true") ->
+                            jsonResponse(200, """{"capabilities":$caps4e}""")
+                        path.contains("fallbackConnType=true") && path.contains("connType=rs232") ->
+                            jsonResponse(200, """{"connType":"rs232","capabilities":$caps4eRs232}""")
+                        path.contains("fallbackConnType=true") ->
+                            jsonResponse(200, """{"connType":"im_server_modem","capabilities":$caps4e}""")
+                        path.contains("connType=rs232") ->
+                            jsonResponse(200, """{"capabilities":$caps4eRs232}""")
+                        else ->
+                            jsonResponse(200, """{"capabilities":$caps4e}""")
                     }
                 }
                 else -> jsonResponse(404, """{"error":"not found"}""")
@@ -504,7 +562,7 @@ class GatePickerViewModelTest {
         val vm = newViewModel(api, storage, 20L)
         withTimeout(5_000) { vm.uiState.first { !it.loading } }
 
-        // When disallowed current connType resolves to allowed[0], only 1 request is made.
+        // Disallowed current connType resolves via 1-RTT fallbackConnType=true.
         val resolvedFirst = AtomicReference<String?>(null)
         vm.fetchCapabilitiesForFamilyChange(
             nextFamily = GateSystemFamilies.SERIES4E,
@@ -512,14 +570,15 @@ class GatePickerViewModelTest {
             transports = null,
         ) { resolvedFirst.set(it) }
         withTimeout(5_000) {
-            vm.uiState.first { it.capabilities.systemFamily == GateSystemFamilies.SERIES4E }
+            vm.uiState.first { it.capabilities.systemFamily == GateSystemFamilies.SERIES4E && !it.resolvingFamily }
         }
         delay(60L)
         assertEquals(GateConnTypes.IM_SERVER_MODEM, resolvedFirst.get())
         assertEquals(1, seenQueries.size)
-        assertFalse(seenQueries[0].contains("connType="))
+        assertTrue(seenQueries[0].contains("connType=dks_cellular"))
+        assertTrue(seenQueries[0].contains("fallbackConnType=true"))
 
-        // Keeping a non-first allowed connType (rs232) triggers a second request.
+        // Keeping an allowed non-first connType (rs232) also resolves in 1 RTT.
         seenQueries.clear()
         val resolvedRs232 = AtomicReference<String?>(null)
         vm.fetchCapabilitiesForFamilyChange(
@@ -528,19 +587,21 @@ class GatePickerViewModelTest {
             transports = null,
         ) { resolvedRs232.set(it) }
         withTimeout(5_000) {
-            vm.uiState.first { it.capabilities.liveRelays && seenQueries.size >= 2 }
+            vm.uiState.first { it.capabilities.liveRelays && !it.resolvingFamily }
         }
+        delay(60L)
         assertEquals(GateConnTypes.RS232, resolvedRs232.get())
-        assertEquals(2, seenQueries.size)
-        assertFalse(seenQueries[0].contains("connType="))
-        assertTrue(seenQueries[1].contains("connType=rs232"))
+        assertEquals(1, seenQueries.size)
+        assertTrue(seenQueries[0].contains("connType=rs232"))
+        assertTrue(seenQueries[0].contains("fallbackConnType=true"))
 
-        // If step 2 fails, step-1 family capabilities remain applied and error is surfaced.
+        // If step 1 omits connType and step 2 fails, step-1 family capabilities remain applied and error is surfaced.
         seenQueries.clear()
+        omitStep1ConnType.set(1)
         failStep2.set(1)
         vm.fetchCapabilitiesForFamilyChange(
             nextFamily = GateSystemFamilies.SERIES4E,
-            currentConnType = GateConnTypes.RS232,
+            currentConnType = GateConnTypes.DKS_CELLULAR,
             transports = null,
         ) {}
         val afterFail = withTimeout(5_000) {
@@ -570,7 +631,7 @@ class GatePickerViewModelTest {
                         releaseInFlight.await(5, TimeUnit.SECONDS)
                         jsonResponse(
                             200,
-                            """{"capabilities":{"systemFamily":"series4e","allowedConnTypes":["im_server_modem"],"supportsMemPlus":true}}""",
+                            """{"capabilities":${capsJson(systemFamily = GateSystemFamilies.SERIES4E, allowedConnTypes = listOf(GateConnTypes.IM_SERVER_MODEM), supportsMemPlus = true)}}""",
                         )
                     }
                 }
@@ -590,7 +651,7 @@ class GatePickerViewModelTest {
         withTimeout(5_000) { vm.uiState.first { it.capabilitiesError == "boom" } }
 
         vm.resetCapabilities()
-        assertEquals(GateCapabilities(), vm.uiState.value.capabilities)
+        assertEquals(GateCapabilities.EMPTY_RESTRICTED, vm.uiState.value.capabilities)
         assertNull(vm.uiState.value.capabilitiesError)
 
         // Start a slow fetch, wait until it is in flight, then reset; the stale response must be ignored.
@@ -599,12 +660,12 @@ class GatePickerViewModelTest {
         vm.resetCapabilities()
         releaseInFlight.countDown()
         delay(100L)
-        assertEquals(GateCapabilities(), vm.uiState.value.capabilities)
+        assertEquals(GateCapabilities.EMPTY_RESTRICTED, vm.uiState.value.capabilities)
         assertNull(vm.uiState.value.capabilitiesError)
     }
 
     @Test
-    fun failedCapabilitiesFetchKeepsConnTypesSelectableAndAllowsSubmit() = runBlocking {
+    fun failedCapabilitiesFetchFailsClosedForConnTypeSelectionAndAllowsSubmit() = runBlocking {
         val addHits = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
@@ -630,15 +691,14 @@ class GatePickerViewModelTest {
 
         vm.fetchCapabilities(GateSystemFamilies.SERIES30, GateConnTypes.DKS_CELLULAR)
         val afterFail = withTimeout(5_000) { vm.uiState.first { it.capabilitiesError == "caps unavailable" } }
-        assertNull(afterFail.capabilities.allowedConnTypes)
+        assertTrue(afterFail.capabilities.allowedConnTypes.isEmpty())
 
         val selectable = GateConnTypes.selectableOptions(
             transports = TransportsInfo(networkEnabled = true, serialEnabled = true, bridgeEnabled = true),
             current = GateConnTypes.DKS_CELLULAR,
             allowedConnTypes = afterFail.capabilities.allowedConnTypes,
         ).map { it.id }
-        assertTrue(GateConnTypes.DKS_DATA_IP in selectable)
-        assertTrue(GateConnTypes.NETWORK_TCP in selectable)
+        assertEquals(listOf(GateConnTypes.DKS_CELLULAR), selectable)
 
         val started = CountDownLatch(1)
         vm.startAddGate(
@@ -675,22 +735,24 @@ class GatePickerViewModelTest {
                     path.startsWith("/api/gate-capabilities") -> {
                         seenQueries.add(path)
                         when {
-                            path.contains("systemFamily=series4e") && path.contains("connType=dks_cellular") ->
-                                jsonResponse(400, """{"error":"cellular not supported on 4E"}""")
-                            path.contains("systemFamily=series4e") && !path.contains("connType=") -> {
+                            path.contains("systemFamily=series4e") &&
+                                path.contains("connType=dks_cellular") &&
+                                path.contains("fallbackConnType=true") -> {
                                 step1Started.countDown()
                                 releaseStep1.await(5, TimeUnit.SECONDS)
                                 jsonResponse(
                                     200,
-                                    """{"capabilities":{"systemFamily":"series4e","allowedConnTypes":["im_server_modem","rs232"],"supportsApb":false,"supportsMemPlus":true,"supportsRelay0":true,"liveRelays":false}}""",
+                                    """{"connType":"im_server_modem","capabilities":${capsJson(systemFamily = GateSystemFamilies.SERIES4E, allowedConnTypes = listOf(GateConnTypes.IM_SERVER_MODEM, GateConnTypes.RS232), supportsMemPlus = true, supportsRelay0 = true, liveRelays = false)}}""",
                                 )
                             }
+                            path.contains("systemFamily=series4e") && path.contains("connType=dks_cellular") ->
+                                jsonResponse(400, """{"error":"cellular not supported on 4E"}""")
                             path.contains("systemFamily=series4e") &&
                                 path.contains("connType=im_server_modem") &&
                                 path.contains("boardModel=1803PC") ->
                                 jsonResponse(
                                     200,
-                                    """{"capabilities":{"systemFamily":"series4e","allowedConnTypes":["im_server_modem","rs232"],"supportsApb":false,"supportsMemPlus":true,"supportsRelay0":false,"liveRelays":true}}""",
+                                    """{"capabilities":${capsJson(systemFamily = GateSystemFamilies.SERIES4E, allowedConnTypes = listOf(GateConnTypes.IM_SERVER_MODEM, GateConnTypes.RS232), supportsMemPlus = true, supportsRelay0 = false, liveRelays = true)}}""",
                                 )
                             else -> jsonResponse(404, """{"error":"unexpected query: $path"}""")
                         }
@@ -756,13 +818,14 @@ class GatePickerViewModelTest {
         assertNull(finalState.capabilitiesError)
         assertEquals(2, seenQueries.size)
         assertTrue(seenQueries[0].contains("systemFamily=series4e"))
-        assertFalse(seenQueries[0].contains("connType="))
+        assertTrue(seenQueries[0].contains("connType=dks_cellular"))
+        assertTrue(seenQueries[0].contains("fallbackConnType=true"))
         assertTrue(seenQueries[1].contains("systemFamily=series4e"))
         assertTrue(seenQueries[1].contains("connType=im_server_modem"))
         assertTrue(seenQueries[1].contains("boardModel=1803PC"))
         assertTrue(seenQueries[1].contains("boardRevision=B"))
         assertTrue(seenQueries[1].contains("memPlus=Y"))
-        assertTrue(seenQueries.none { it.contains("connType=dks_cellular") })
+        assertTrue(seenQueries.none { it.contains("connType=dks_cellular") && !it.contains("fallbackConnType=true") })
         assertTrue(seenQueries.none { it.contains("systemFamily=series30") })
     }
 
@@ -785,12 +848,12 @@ class GatePickerViewModelTest {
                             releaseFirst4e.await(5, TimeUnit.SECONDS)
                             jsonResponse(
                                 200,
-                                """{"capabilities":{"systemFamily":"series4e","allowedConnTypes":["rs232"],"liveRelays":true}}""",
+                                """{"connType":"rs232","capabilities":${capsJson(systemFamily = GateSystemFamilies.SERIES4E, allowedConnTypes = listOf(GateConnTypes.RS232), liveRelays = true)}}""",
                             )
                         } else {
                             jsonResponse(
                                 200,
-                                """{"capabilities":{"systemFamily":"series4e","allowedConnTypes":["im_server_modem"],"liveRelays":false}}""",
+                                """{"connType":"im_server_modem","capabilities":${capsJson(systemFamily = GateSystemFamilies.SERIES4E, allowedConnTypes = listOf(GateConnTypes.IM_SERVER_MODEM), liveRelays = false)}}""",
                             )
                         }
                     }
@@ -799,7 +862,7 @@ class GatePickerViewModelTest {
                         releaseS1812.await(5, TimeUnit.SECONDS)
                         jsonResponse(
                             200,
-                            """{"capabilities":{"systemFamily":"series1812","allowedConnTypes":["dks_voip"],"liveRelays":true}}""",
+                            """{"connType":"dks_voip","capabilities":${capsJson(systemFamily = GateSystemFamilies.SERIES1812, allowedConnTypes = listOf(GateConnTypes.DKS_VOIP), liveRelays = true)}}""",
                         )
                     }
                     else -> jsonResponse(404, """{"error":"not found"}""")
@@ -863,13 +926,13 @@ class GatePickerViewModelTest {
                         releaseStep1.await(5, TimeUnit.SECONDS)
                         jsonResponse(
                             200,
-                            """{"capabilities":{"systemFamily":"series4e","allowedConnTypes":["im_server_modem"]}}""",
+                            """{"connType":"im_server_modem","capabilities":${capsJson(systemFamily = GateSystemFamilies.SERIES4E, allowedConnTypes = listOf(GateConnTypes.IM_SERVER_MODEM))}}""",
                         )
                     }
                     path.startsWith("/api/gate-capabilities") && path.contains("systemFamily=series30") ->
                         jsonResponse(
                             200,
-                            """{"capabilities":{"systemFamily":"series30","allowedConnTypes":["dks_cellular"],"supportsApb":true}}""",
+                            """{"capabilities":${capsJson(systemFamily = GateSystemFamilies.SERIES30, allowedConnTypes = listOf(GateConnTypes.DKS_CELLULAR), supportsApb = true)}}""",
                         )
                     else -> jsonResponse(404, """{"error":"not found"}""")
                 }
@@ -894,21 +957,21 @@ class GatePickerViewModelTest {
 
         vm.resetCapabilities()
         assertFalse(vm.uiState.value.resolvingFamily)
-        assertEquals(GateCapabilities(), vm.uiState.value.capabilities)
+        assertEquals(GateCapabilities.EMPTY_RESTRICTED, vm.uiState.value.capabilities)
         assertNull(vm.uiState.value.capabilitiesError)
 
         releaseStep1.countDown()
         delay(100L)
         assertEquals(0, callbackFired.get())
         assertFalse(vm.uiState.value.resolvingFamily)
-        assertEquals(GateCapabilities(), vm.uiState.value.capabilities)
+        assertEquals(GateCapabilities.EMPTY_RESTRICTED, vm.uiState.value.capabilities)
 
         // Reopening the sheet runs a normal fetch and must succeed cleanly.
         vm.fetchCapabilities(GateSystemFamilies.SERIES30, GateConnTypes.DKS_CELLULAR)
         val reopened = withTimeout(5_000) {
             vm.uiState.first {
                 it.capabilities.systemFamily == GateSystemFamilies.SERIES30 &&
-                    it.capabilities.allowedConnTypes != null
+                    it.capabilities.allowedConnTypes.isNotEmpty()
             }
         }
         assertFalse(reopened.resolvingFamily)
@@ -927,7 +990,7 @@ class GatePickerViewModelTest {
                     path.startsWith("/api/gate-capabilities") && path.contains("systemFamily=series30") ->
                         jsonResponse(
                             200,
-                            """{"capabilities":{"systemFamily":"series30","allowedConnTypes":["dks_cellular"]}}""",
+                            """{"capabilities":${capsJson(systemFamily = GateSystemFamilies.SERIES30, allowedConnTypes = listOf(GateConnTypes.DKS_CELLULAR))}}""",
                         )
                     path.startsWith("/api/gate-capabilities") && path.contains("systemFamily=series4e") ->
                         jsonResponse(500, """{"error":"family lookup failed"}""")
@@ -954,6 +1017,6 @@ class GatePickerViewModelTest {
             vm.uiState.first { it.capabilitiesError == "family lookup failed" }
         }
         assertFalse(afterFail.resolvingFamily)
-        assertNull(afterFail.capabilities.allowedConnTypes)
+        assertTrue(afterFail.capabilities.allowedConnTypes.isEmpty())
     }
 }

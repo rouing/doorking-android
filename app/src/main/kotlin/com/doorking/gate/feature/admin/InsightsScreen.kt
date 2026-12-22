@@ -51,6 +51,7 @@ import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.media.MediaItemEntry
 import com.doorking.gate.core.media.MediaViewerDialog
 import com.doorking.gate.core.network.AccessAuditReply
+import com.doorking.gate.core.network.AuditTrafficDto
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.ui.components.BubbleCard
@@ -60,37 +61,11 @@ import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.SectionCard
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.formatLocalDate
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
-import okhttp3.Request
 
 private val LOOKBACK_DAY_OPTIONS = listOf(30, 90, 180, 365)
 private val HOURLY_AXIS_LABELS = listOf("12 AM", "6 AM", "12 PM", "6 PM", "11 PM")
-
-private data class DailyTrafficEntry(
-    val date: String,
-    val admits: Int,
-    val denies: Int,
-)
-
-private data class UnknownCardSnapshotInfo(
-    val lastMinute: String,
-    val hasSnapshot: Boolean,
-)
-
-private data class LoadedInsightsPayload(
-    val audit: AccessAuditReply,
-    val dailyTraffic: List<DailyTrafficEntry>,
-    val unknownCardSnapshots: Map<String, UnknownCardSnapshotInfo>,
-)
 
 private data class InsightsMediaViewerState(
     val title: String,
@@ -124,8 +99,6 @@ fun InsightsScreen(
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
     var audit by remember { mutableStateOf<AccessAuditReply?>(null) }
-    var dailyTraffic by remember { mutableStateOf<List<DailyTrafficEntry>>(emptyList()) }
-    var unknownCardSnapshots by remember { mutableStateOf<Map<String, UnknownCardSnapshotInfo>>(emptyMap()) }
     var viewingMedia by remember { mutableStateOf<InsightsMediaViewerState?>(null) }
     var loadingSnapshotMinute by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -146,59 +119,12 @@ fun InsightsScreen(
         )
     }
 
-    suspend fun fetchInsightsPayload(targetDays: Int): LoadedInsightsPayload {
-        if (okHttpClient != null && base.isNotBlank()) {
-            return withContext(Dispatchers.IO) {
-                val request = Request.Builder()
-                    .url("$base/api/gates/$gatePhone/audit?days=$targetDays")
-                    .get()
-                    .build()
-                okHttpClient.newCall(request).execute().use { response ->
-                    val raw = response.body?.string().orEmpty()
-                    if (!response.isSuccessful) {
-                        error(ApiClientFactory.parseApiError(raw, response.code, "Failed to load insights"))
-                    }
-                    val parsedAudit = ApiClientFactory.json.decodeFromString<AccessAuditReply>(raw)
-                    val root = runCatching { ApiClientFactory.json.parseToJsonElement(raw).jsonObject }.getOrNull()
-                    val byDayArr = root?.get("traffic")?.jsonObject?.get("byDay")?.jsonArray
-                        ?: root?.get("dailyTraffic")?.jsonArray
-                    val parsedDays = byDayArr?.mapNotNull { el ->
-                        val obj = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
-                        val date = obj["date"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
-                            ?: return@mapNotNull null
-                        val admits = obj["admits"]?.jsonPrimitive?.intOrNull ?: 0
-                        val denies = obj["denies"]?.jsonPrimitive?.intOrNull ?: 0
-                        DailyTrafficEntry(date = date, admits = admits, denies = denies)
-                    }?.reversed()?.take(30).orEmpty()
-
-                    val snapMap = buildMap<String, UnknownCardSnapshotInfo> {
-                        root?.get("unknownCards")?.jsonArray?.forEach { el ->
-                            val obj = runCatching { el.jsonObject }.getOrNull() ?: return@forEach
-                            val cardNumber = obj["cardNumber"]?.jsonPrimitive?.contentOrNull ?: return@forEach
-                            val lastMinute = obj["lastMinute"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                            val hasSnapshot = obj["hasSnapshot"]?.jsonPrimitive?.booleanOrNull == true
-                            put(cardNumber, UnknownCardSnapshotInfo(lastMinute = lastMinute, hasSnapshot = hasSnapshot))
-                        }
-                    }
-                    LoadedInsightsPayload(parsedAudit, parsedDays, snapMap)
-                }
-            }
-        }
-        return LoadedInsightsPayload(
-            audit = api.getAudit(gatePhone, targetDays),
-            dailyTraffic = emptyList(),
-            unknownCardSnapshots = emptyMap(),
-        )
-    }
-
     suspend fun load(targetDays: Int, initial: Boolean = false) {
         if (initial) loading = true else refreshing = true
         error = null
-        runCatchingNonFatal { fetchInsightsPayload(targetDays) }
+        runCatchingNonFatal { api.getAudit(gatePhone, targetDays) }
             .onSuccess { payload ->
-                audit = payload.audit
-                dailyTraffic = payload.dailyTraffic
-                unknownCardSnapshots = payload.unknownCardSnapshots
+                audit = payload
                 loading = false
                 refreshing = false
             }
@@ -292,22 +218,23 @@ fun InsightsScreen(
             }
 
             if (data != null) {
+                val traffic = data.traffic ?: AuditTrafficDto()
                 item(key = "kpis", contentType = "kpis") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            KpiTile("Total Events", "${data.traffic.totalEvents}", Modifier.weight(1f))
-                            KpiTile("Admits", "${data.traffic.admits}", Modifier.weight(1f))
+                            KpiTile("Total Events", "${traffic.totalEvents}", Modifier.weight(1f))
+                            KpiTile("Admits", "${traffic.admits}", Modifier.weight(1f))
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            KpiTile("Denies", "${data.traffic.denies}", Modifier.weight(1f))
-                            KpiTile("Open Cycles", "${data.traffic.openCycles}", Modifier.weight(1f))
+                            KpiTile("Denies", "${traffic.denies}", Modifier.weight(1f))
+                            KpiTile("Open Cycles", "${traffic.openCycles}", Modifier.weight(1f))
                         }
                     }
                 }
 
-                if (data.traffic.byHour.size == 24) {
+                if (traffic.byHour.size == 24) {
                     item(key = "hourly", contentType = "hourly_chart") {
-                        val byHour = data.traffic.byHour
+                        val byHour = traffic.byHour
                         val peakCount = byHour.maxOrNull() ?: 0
                         val peakHour = byHour.indexOf(peakCount).coerceAtLeast(0)
                         val peak = peakCount.coerceAtLeast(1)
@@ -501,10 +428,9 @@ fun InsightsScreen(
                             }
                         } else {
                             items(unknownCardItems, key = { it.first }, contentType = { "unknown_card" }) { (_, item) ->
-                                val snapInfo = unknownCardSnapshots[item.cardNumber]
-                                val canViewSnapshot = snapInfo != null &&
-                                    snapInfo.hasSnapshot &&
-                                    snapInfo.lastMinute.isNotBlank() &&
+                                val minute = item.lastMinute.orEmpty()
+                                val canViewSnapshot = item.hasSnapshot &&
+                                    minute.isNotBlank() &&
                                     base.isNotBlank() &&
                                     viewerClient != null
                                 BubbleCard {
@@ -525,8 +451,7 @@ fun InsightsScreen(
                                         val formattedLastSeen = formatLocalDate(item.lastSeen)
                                         if (formattedLastSeen.isNotBlank()) StatusPill("Last $formattedLastSeen", tone = PillTone.Neutral)
                                     }
-                                    if (canViewSnapshot && snapInfo != null) {
-                                        val minute = snapInfo.lastMinute
+                                    if (canViewSnapshot) {
                                         val isLoadingThis = loadingSnapshotMinute == minute
                                         FilledTonalButton(
                                             enabled = loadingSnapshotMinute == null,
@@ -609,6 +534,7 @@ fun InsightsScreen(
                     }
 
                     else -> {
+                        val dailyTraffic = data?.traffic?.byDay?.reversed()?.take(30).orEmpty()
                         if (dailyTraffic.isEmpty()) {
                             item(key = "daily-empty", contentType = "empty") {
                                 BubbleCard { Text("No daily volume recorded in the last 30 days.") }

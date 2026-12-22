@@ -28,7 +28,6 @@ data class RegisteredKeyMaterial(
 object BiometricKeyManager {
 
     private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
-    private const val LEGACY_KEY_ALIAS = "doorking_biometric_stepup_ec_v1"
     private const val KEY_ALIAS_PREFIX = "doorking_bio_"
 
     fun aliasForKeyId(keyId: String): String = "$KEY_ALIAS_PREFIX$keyId"
@@ -70,33 +69,27 @@ object BiometricKeyManager {
     }
 
     /**
-     * Prepares a `SHA256withECDSA` `Signature` bound to the hardware private key for [keyId]
-     * (falling back to the legacy single alias only when no per-keyId alias exists yet).
-     * Returns `null` if the key does not exist or was invalidated by a new biometric enrollment.
+     * Prepares a `SHA256withECDSA` `Signature` bound to the hardware private key for [keyId].
+     * Returns `null` if [keyId] is blank, the key does not exist, or it was invalidated by a new biometric enrollment.
      */
     suspend fun initSigningCrypto(keyId: String? = null): Signature? = withContext(Dispatchers.IO) {
-        val cleanId = keyId?.trim()?.takeIf { it.isNotBlank() }
-        val candidates = buildList {
-            if (cleanId != null) add(aliasForKeyId(cleanId))
-            add(LEGACY_KEY_ALIAS)
-        }
+        val cleanId = keyId?.trim()?.takeIf { it.isNotBlank() } ?: return@withContext null
+        val alias = aliasForKeyId(cleanId)
         val ks = runCatching { KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) } }.getOrNull()
             ?: return@withContext null
-        for (alias in candidates) {
-            if (!ks.containsAlias(alias)) continue
-            try {
-                val entry = ks.getEntry(alias, null) as? KeyStore.PrivateKeyEntry ?: continue
-                val privateKey: PrivateKey = entry.privateKey
-                return@withContext Signature.getInstance("SHA256withECDSA").apply {
-                    initSign(privateKey)
-                }
-            } catch (err: Throwable) {
-                if (err is KeyPermanentlyInvalidatedException) {
-                    runCatching { ks.deleteEntry(alias) }
-                }
+        if (!ks.containsAlias(alias)) return@withContext null
+        try {
+            val entry = ks.getEntry(alias, null) as? KeyStore.PrivateKeyEntry ?: return@withContext null
+            val privateKey: PrivateKey = entry.privateKey
+            Signature.getInstance("SHA256withECDSA").apply {
+                initSign(privateKey)
             }
+        } catch (err: Throwable) {
+            if (err is KeyPermanentlyInvalidatedException) {
+                runCatching { ks.deleteEntry(alias) }
+            }
+            null
         }
-        null
     }
 
     /** Signs a server-issued UTF-8 challenge using the `Signature` unlocked by `BiometricPrompt`. */
@@ -119,7 +112,7 @@ object BiometricKeyManager {
                 }
                 val aliases = ks.aliases().toList()
                 for (alias in aliases) {
-                    if (alias == LEGACY_KEY_ALIAS || alias.startsWith(KEY_ALIAS_PREFIX)) {
+                    if (alias.startsWith(KEY_ALIAS_PREFIX)) {
                         runCatching { ks.deleteEntry(alias) }
                     }
                 }

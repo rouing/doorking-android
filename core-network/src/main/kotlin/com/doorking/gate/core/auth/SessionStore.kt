@@ -98,22 +98,11 @@ fun serverOriginOf(rawUrl: String): String? {
 
 fun resolveStoredServerUrl(
     storedServerUrl: String?,
-    tokenServerOrigin: String?,
     defaultServerUrl: String = DEFAULT_SERVER_URL,
-): String {
-    val saved = storedServerUrl?.trim().orEmpty()
-    if (saved.isNotEmpty()) {
-        return normalizeServerUrl(saved, fallback = defaultServerUrl)
-    }
-    val origin = tokenServerOrigin?.trim().orEmpty()
-    if (origin.isNotEmpty()) {
-        val migrated = stripDefaultPort(origin)
-        if (migrated.toHttpUrlOrNull() != null) {
-            return migrated
-        }
-    }
-    return normalizeServerUrl(defaultServerUrl, fallback = defaultServerUrl)
-}
+): String = normalizeServerUrl(
+    storedServerUrl?.takeUnless(String::isBlank) ?: defaultServerUrl,
+    fallback = defaultServerUrl,
+)
 
 private val Context.authDataStore: DataStore<Preferences> by preferencesDataStore(name = "doorking_auth")
 
@@ -139,7 +128,6 @@ class EncryptedSessionStore(
         scope.launch {
             val traceCookie = loadTraceCookie.getAndIncrement()
             var tracingInitialLoad = true
-            var backfilledServerUrl = false
             runCatching { Trace.beginAsyncSection("Doorking:SessionStore.initialLoad", traceCookie) }
             try {
                 dataStore.data.collect { prefs ->
@@ -157,33 +145,11 @@ class EncryptedSessionStore(
                             }
                         }
                     }
-                    val storedServerUrl = prefs[KEY_SERVER_URL]?.trim().orEmpty()
-                    val tokenOrigin = prefs[KEY_TOKEN_SERVER_ORIGIN]?.trim().orEmpty()
-                    val server = resolveStoredServerUrl(
-                        storedServerUrl = storedServerUrl,
-                        tokenServerOrigin = tokenOrigin,
-                        defaultServerUrl = defaultServerUrl,
-                    )
-                    if (!backfilledServerUrl && storedServerUrl.isEmpty() && tokenOrigin.isNotEmpty()) {
-                        val migrated = stripDefaultPort(tokenOrigin)
-                        if (migrated.toHttpUrlOrNull() != null) {
-                            backfilledServerUrl = true
-                            scope.launch {
-                                runCatching {
-                                    dataStore.edit { mutable ->
-                                        if (mutable[KEY_SERVER_URL].isNullOrBlank()) {
-                                            mutable[KEY_SERVER_URL] = migrated
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
                     val mode = prefs[KEY_THEME_MODE]?.let { name ->
                         ThemeMode.entries.firstOrNull { it.name == name }
                     } ?: ThemeMode.SYSTEM
                     _state.value = StoredAuthState(
-                        serverUrl = server,
+                        serverUrl = resolveStoredServerUrl(prefs[KEY_SERVER_URL], defaultServerUrl),
                         sessionToken = decrypted,
                         lastGatePhone = prefs[KEY_LAST_GATE],
                         themeMode = mode,

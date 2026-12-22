@@ -51,6 +51,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.doorking.gate.core.network.GateCapabilities
+import com.doorking.gate.core.network.GateConnTypes
+import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.HelpIconButton
 import com.doorking.gate.core.ui.components.PillTone
@@ -217,7 +220,14 @@ private val samplePortalState = ResidentPortalUiState(
     loading = false,
     selectedUnitCode = "101",
     me = PortalMeReply(
-        gate = PortalGateDto(phoneNumber = "2145550100", siteName = "Oakridge Condos", adminPhone = "2145550199"),
+        gate = PortalGateDto(
+            phoneNumber = "2145550100",
+            siteName = "Oakridge Condos",
+            adminPhone = "2145550199",
+            connType = GateConnTypes.DKS_CELLULAR,
+            systemFamily = GateSystemFamilies.SERIES30,
+            capabilities = GateCapabilities.EMPTY_RESTRICTED.copy(liveRelays = true, writesEnabled = true),
+        ),
         units = listOf(PortalUnitSummaryDto("101", "Jordan Rivera")),
         unit = PortalUnitDto(
             directoryCode = "101",
@@ -237,7 +247,7 @@ private val samplePortalState = ResidentPortalUiState(
         ),
         reroll = PortalRerollStatusDto(usedToday = 0, maxPerDay = 2, remainingToday = 2),
     ),
-    status = PortalStatusReply(available = true, cooldownSeconds = 0),
+    status = PortalStatusReply(available = true, cooldownSeconds = 0, liveRelaysSupported = true),
 )
 
 @Preview(name = "01 Sign In (Light)", showSystemUi = true, device = "spec:width=412dp,height=915dp,dpi=420")

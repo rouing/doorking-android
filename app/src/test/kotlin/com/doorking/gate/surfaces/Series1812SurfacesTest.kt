@@ -8,18 +8,16 @@ import com.doorking.gate.car.CarRelayTile
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthEventBus
 import com.doorking.gate.core.network.BoardInfoDto
+import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConnTypes
+import com.doorking.gate.core.network.GateRelayFilter
 import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.RelayStateCodes
 import com.doorking.gate.core.network.isUnknownRelay
-import com.doorking.gate.core.network.isManualRelayRefreshOnly
 import com.doorking.gate.fakes.FakeSessionStorage
 import com.doorking.gate.tile.GateRelayTileConfig
 import com.doorking.gate.tile.GateRelayTileManager
 import com.doorking.gate.widget.GateWidgetRepository
-import com.doorking.gate.widget.WidgetRelayEntry
-import com.doorking.gate.widget.filterWidgetRelaysForFamily
-import com.doorking.gate.widget.isValidRelayForFamily
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.Dispatcher
@@ -53,44 +51,69 @@ class Series1812SurfacesTest {
         .addHeader("Content-Type", "application/json")
         .setBody(body)
 
+    private val series1812CapsJson = """{
+                          "liveRelays": true, "fullImageSync": true, "incrementalTransactions": false,
+                          "serverInitiated": true, "systemFamily": "series1812", "maxRelays": 8,
+                          "builtInRelays": 2, "maxDirectorySlots": 100, "imageSizeBytes": 0,
+                          "writesEnabled": true, "supportsTracker": false, "supportsElevators": false,
+                          "supportsApb": false, "supportsAreaCodes": false, "supportsDirDigits": false,
+                          "supportsHiddenDirectory": false, "supportsCards": true, "supportsSecurityLevels": false,
+                          "supportsFlashCodes": false, "supportsCallForward": false, "supportsDnd": false,
+                          "supportsBoardEmail": false, "supportsDeviceTypes": false, "supportsResidentTimeZones": false,
+                          "entryCodeDigits": 4, "allowedConnTypes": ["network_tcp"], "areaCodeModes": [],
+                          "supportsOutsideLineDigit": false, "supportsDownloadStamps": false, "supportsMemPlus": false,
+                          "supportsRelay0": true, "serialBauds": [9600, 19200], "localRelays": false,
+                          "manualRelayRefreshOnly": true
+                        }"""
+
     @Test
-    fun isManualRelayRefreshOnlyFor1812NetworkTcp() {
-        assertTrue(isManualRelayRefreshOnly(GateSystemFamilies.SERIES1812, GateConnTypes.NETWORK_TCP))
-        assertFalse(isManualRelayRefreshOnly(GateSystemFamilies.SERIES1812, GateConnTypes.DKS_CELLULAR))
-        assertFalse(isManualRelayRefreshOnly(GateSystemFamilies.SERIES1812, GateConnTypes.IM_SERVER_MODEM))
-        assertFalse(isManualRelayRefreshOnly(GateSystemFamilies.SERIES1812, GateConnTypes.RS232))
-        assertFalse(isManualRelayRefreshOnly(GateSystemFamilies.SERIES1812, null))
-        assertFalse(isManualRelayRefreshOnly(GateSystemFamilies.SERIES30, GateConnTypes.NETWORK_TCP))
-        assertFalse(isManualRelayRefreshOnly(null, GateConnTypes.NETWORK_TCP))
+    fun manualRelayRefreshOnlyDecodesFromServerCapabilities() {
+        assertFalse(GateCapabilities.EMPTY_RESTRICTED.manualRelayRefreshOnly)
+        val decoded = ApiClientFactory.json.decodeFromString(GateCapabilities.serializer(), series1812CapsJson)
+        assertTrue(decoded.manualRelayRefreshOnly)
+        val defaulted = ApiClientFactory.json.decodeFromString(
+            GateCapabilities.serializer(),
+            series1812CapsJson.replace(",\n                          \"manualRelayRefreshOnly\": true", ""),
+        )
+        assertFalse(defaulted.manualRelayRefreshOnly)
     }
 
     @Test
-    fun widgetRelayMappingEnforcesFamilyBounds() {
-        assertTrue(isValidRelayForFamily(0, GateSystemFamilies.SERIES1812))
-        assertTrue(isValidRelayForFamily(7, GateSystemFamilies.SERIES1812))
-        assertFalse(isValidRelayForFamily(8, GateSystemFamilies.SERIES1812))
-        assertFalse(isValidRelayForFamily(-1, GateSystemFamilies.SERIES1812))
-        assertTrue(isValidRelayForFamily(18, GateSystemFamilies.SERIES30))
-        assertFalse(isValidRelayForFamily(19, GateSystemFamilies.SERIES30))
+    fun relayFilterEnforcesCapabilitiesAndOpenableRelays() {
+        val caps1812 = GateCapabilities.EMPTY_RESTRICTED.copy(
+            systemFamily = GateSystemFamilies.SERIES1812,
+            maxRelays = 8,
+            supportsRelay0 = true,
+        )
+        assertEquals((0..7).toList(), GateRelayFilter.filter(caps1812, (0..7).toList(), (0..10).toList()))
+        assertEquals(listOf(0, 7), GateRelayFilter.filter(caps1812, listOf(0, 7, 8)))
 
-        val entries = (0..10).map { WidgetRelayEntry(relay = it, name = "Relay $it") }
-        val filtered1812 = filterWidgetRelaysForFamily(entries, GateSystemFamilies.SERIES1812)
-        assertEquals((0..7).toList(), filtered1812.map { it.relay })
-
-        val filtered30 = filterWidgetRelaysForFamily(entries, GateSystemFamilies.SERIES30)
-        assertEquals((0..10).toList(), filtered30.map { it.relay })
+        val caps30 = GateCapabilities.EMPTY_RESTRICTED.copy(
+            systemFamily = GateSystemFamilies.SERIES30,
+            maxRelays = 19,
+            supportsRelay0 = true,
+        )
+        assertEquals((0..10).toList(), GateRelayFilter.filter(caps30, (0..18).toList(), (0..10).toList()))
+        assertEquals(emptyList<Int>(), GateRelayFilter.filter(caps30, emptyList(), (0..10).toList()))
     }
 
     @Test
-    fun tileSyncPlanFiltersInvalid1812Relays() {
+    fun tileSyncPlanFiltersNegativeRelaysAndClampsToMaxSlots() {
         val configs = listOf(
-            GateRelayTileConfig("2145550100", "West Gate", 8, "Invalid", systemFamily = GateSystemFamilies.SERIES1812),
+            GateRelayTileConfig("2145550100", "West Gate", -1, "Invalid", systemFamily = GateSystemFamilies.SERIES1812),
             GateRelayTileConfig("2145550100", "West Gate", 0, "Main", systemFamily = GateSystemFamilies.SERIES1812),
             GateRelayTileConfig("2145550100", "West Gate", 7, "Aux 7", systemFamily = GateSystemFamilies.SERIES1812),
         )
         val plan = GateRelayTileManager.computeSyncPlan(configs)!!
         assertEquals(listOf(0, 7), plan.nextSlots.map { it.relay })
         assertEquals(listOf(true, true, false, false), plan.enabledBySlot)
+
+        val overflow = (0..GateRelayTileManager.MAX_SLOTS).map { relay ->
+            GateRelayTileConfig("2145550100", "West Gate", relay, "Relay $relay", systemFamily = GateSystemFamilies.SERIES1812)
+        }
+        val clamped = GateRelayTileManager.computeSyncPlan(overflow)!!
+        assertEquals((0 until GateRelayTileManager.MAX_SLOTS).toList(), clamped.nextSlots.map { it.relay })
+        assertEquals(List(GateRelayTileManager.MAX_SLOTS) { true }, clamped.enabledBySlot)
     }
 
     @Test
@@ -103,27 +126,7 @@ class Series1812SurfacesTest {
     }
 
     @Test
-    fun appFunctionValidationEnforcesFamilyRelayBoundsAndPropagatesBoardInfo() {
-        GateAppFunctionLogic.validateRelayIndexForFamily(0, GateSystemFamilies.SERIES1812)
-        GateAppFunctionLogic.validateRelayIndexForFamily(7, GateSystemFamilies.SERIES1812)
-        GateAppFunctionLogic.validateRelayIndexForFamily(18, GateSystemFamilies.SERIES30)
-
-        var threw1812 = false
-        try {
-            GateAppFunctionLogic.validateRelayIndexForFamily(8, GateSystemFamilies.SERIES1812)
-        } catch (_: GateAppFunctionException.InvalidArgument) {
-            threw1812 = true
-        }
-        assertTrue(threw1812)
-
-        var threwSeries30 = false
-        try {
-            GateAppFunctionLogic.validateRelayIndexForFamily(19, GateSystemFamilies.SERIES30)
-        } catch (_: GateAppFunctionException.InvalidArgument) {
-            threwSeries30 = true
-        }
-        assertTrue(threwSeries30)
-
+    fun appFunctionPropagatesBoardInfo() {
         val tile = CarRelayTile(
             key = "2145550100:2",
             gatePhone = "2145550100",
@@ -156,7 +159,7 @@ class Series1812SurfacesTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                 "/api/session" -> json(
-                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge 1812","role":"resident"}}""",
+                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge 1812","role":"resident","connType":"network_tcp","systemFamily":"series1812","openableRelays":[0,1,2,3,4,5,6,7],"capabilities":$series1812CapsJson}}""",
                 )
                 "/api/portal/gates/2145550100/me" -> json(
                     """
@@ -166,6 +169,8 @@ class Series1812SurfacesTest {
                         "siteName": "Oakridge 1812",
                         "connType": "network_tcp",
                         "systemFamily": "series1812",
+                        "openableRelays": [0, 1, 2, 3, 4, 5, 6, 7],
+                        "capabilities": $series1812CapsJson,
                         "boardInfo": { "boardId": 1971, "fwRev": 15 }
                       },
                       "unit": { "directoryCode": "24", "name": "Jordan" },
@@ -185,7 +190,7 @@ class Series1812SurfacesTest {
                 )
                 "/api/portal/gates/2145550100/status" -> {
                     statusCalls.incrementAndGet()
-                    json("""{"available":true,"cooldownSeconds":0}""")
+                    json("""{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                 }
                 else -> json("""{"error":"not found"}""", 404)
             }
@@ -221,7 +226,7 @@ class Series1812SurfacesTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                 "/api/session" -> json(
-                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge 1812","role":"resident"}}""",
+                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge 1812","role":"resident","connType":"network_tcp","systemFamily":"series1812","openableRelays":[0],"capabilities":$series1812CapsJson}}""",
                 )
                 "/api/portal/gates/2145550100/me" -> json(
                     """
@@ -230,7 +235,9 @@ class Series1812SurfacesTest {
                         "phoneNumber": "2145550100",
                         "siteName": "Oakridge 1812",
                         "connType": "network_tcp",
-                        "systemFamily": "series1812"
+                        "systemFamily": "series1812",
+                        "openableRelays": [0],
+                        "capabilities": $series1812CapsJson
                       },
                       "unit": { "directoryCode": "24", "name": "Jordan" },
                       "portal": {
@@ -245,7 +252,7 @@ class Series1812SurfacesTest {
                 )
                 "/api/portal/gates/2145550100/status" -> {
                     statusCalls.incrementAndGet()
-                    json("""{"available":true,"cooldownSeconds":0}""")
+                    json("""{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                 }
                 else -> json("""{"error":"not found"}""", 404)
             }
@@ -259,8 +266,7 @@ class Series1812SurfacesTest {
             sessionStorage = storage,
             api = api,
             knownGatePhone = "2145559999",
-            knownSystemFamily = GateSystemFamilies.SERIES30,
-            knownConnType = GateConnTypes.DKS_CELLULAR,
+            knownTapToActOnly = false,
         )
         assertTrue(snap.tapToActOnly)
         assertEquals(0, statusCalls.get())

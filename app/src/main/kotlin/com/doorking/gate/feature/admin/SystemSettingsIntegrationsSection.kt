@@ -31,28 +31,13 @@ import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.ui.components.BubbleCard
 import kotlinx.coroutines.launch
 
-private val API_KEY_SCOPE_PRESETS = listOf(
-    "full" to "Full role",
-    "mcpRead" to "MCP Read-Only",
-    "mcpStaging" to "MCP Staging",
-)
-private val MCP_READ_SCOPES = listOf(
-    "gate:read", "directory:read", "transactions:read", "insights:read",
-    "history:read", "settings:read", "relays:read", "schedules:read", "cameras:read",
-)
-private val MCP_STAGING_SCOPES = listOf(
-    "gate:read", "directory:read", "directory:write", "transactions:read",
-    "insights:read", "history:read", "settings:read", "settings:write",
-    "relays:read", "schedules:read", "cameras:read", "gate:pull",
-)
-private val DEFAULT_WEBHOOK_EVENTS = listOf("send.completed", "relay.changed")
-internal val DEFAULT_BUZZ_RELAYS = listOf(0)
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ApiKeyCreateForm(
     gatePhone: String,
     api: DoorkingApi,
+    availableScopes: List<String>,
+    scopesError: String?,
     onCreatedKeyChange: (Pair<String, String>?) -> Unit,
     onError: (String?) -> Unit,
     onCreated: suspend () -> Unit,
@@ -60,8 +45,10 @@ internal fun ApiKeyCreateForm(
 ) {
     var keyName by remember(gatePhone) { mutableStateOf("") }
     var keyRole by remember(gatePhone) { mutableStateOf("readonly") }
-    var keyScopePreset by remember(gatePhone) { mutableStateOf("full") }
+    var useCustomScopes by remember(gatePhone) { mutableStateOf(false) }
+    var selectedScopes by remember(gatePhone, availableScopes) { mutableStateOf(emptySet<String>()) }
     val scope = rememberCoroutineScope()
+    val validSelection = !useCustomScopes || selectedScopes.isNotEmpty()
 
     BubbleCard(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -76,23 +63,24 @@ internal fun ApiKeyCreateForm(
                 modifier = Modifier.weight(1f),
             )
             Button(
-                enabled = keyName.isNotBlank(),
+                enabled = keyName.isNotBlank() && validSelection,
                 onClick = {
                     scope.launch {
                         runCatchingNonFatal {
-                            val selectedScopes = when (keyScopePreset) {
-                                "mcpRead" -> MCP_READ_SCOPES
-                                "mcpStaging" -> MCP_STAGING_SCOPES
-                                else -> null
+                            val scopesToSend = if (useCustomScopes) {
+                                selectedScopes.filter { it in availableScopes }
+                            } else {
+                                null
                             }
-                            val res = api.createApiKey(gatePhone, CreateApiKeyRequest(keyName.trim(), keyRole, 0, selectedScopes))
+                            val res = api.createApiKey(gatePhone, CreateApiKeyRequest(keyName.trim(), keyRole, 0, scopesToSend))
                             if (!res.isSuccessful) error(res.parseApiError("Create failed"))
                             res.body()!!
                         }
                             .onSuccess { created ->
                                 onCreatedKeyChange(created.apiKey.name to created.key)
                                 keyName = ""
-                                keyScopePreset = "full"
+                                useCustomScopes = false
+                                selectedScopes = emptySet()
                                 onCreated()
                             }
                             .onFailure { onError(it.message ?: "Create failed") }
@@ -106,24 +94,48 @@ internal fun ApiKeyCreateForm(
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            API_KEY_SCOPE_PRESETS.forEach { (presetKey, label) ->
-                FilterChip(
-                    selected = keyScopePreset == presetKey,
-                    onClick = {
-                        keyScopePreset = presetKey
-                        if (presetKey == "mcpStaging" && keyRole == "readonly") keyRole = "editor"
-                    },
-                    label = { Text(label) },
-                )
+            FilterChip(
+                selected = !useCustomScopes,
+                onClick = { useCustomScopes = false },
+                label = { Text("Full role") },
+            )
+            FilterChip(
+                selected = useCustomScopes,
+                enabled = availableScopes.isNotEmpty(),
+                onClick = { useCustomScopes = true },
+                label = { Text("Custom scopes") },
+            )
+        }
+        if (scopesError != null) {
+            Text(
+                text = "Could not load API key scopes: $scopesError",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        } else if (useCustomScopes) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                availableScopes.forEach { scopeName ->
+                    val checked = scopeName in selectedScopes
+                    FilterChip(
+                        selected = checked,
+                        onClick = {
+                            selectedScopes = if (checked) selectedScopes - scopeName else selectedScopes + scopeName
+                        },
+                        label = { Text(scopeName) },
+                    )
+                }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun WebhookAddForm(
     gatePhone: String,
     api: DoorkingApi,
+    availableEvents: List<String>,
+    eventsError: String?,
     onError: (String?) -> Unit,
     onMessage: (String) -> Unit,
     onAdded: suspend () -> Unit,
@@ -131,6 +143,7 @@ internal fun WebhookAddForm(
 ) {
     var whName by remember(gatePhone) { mutableStateOf("") }
     var whUrl by remember(gatePhone) { mutableStateOf("") }
+    var selectedEvents by remember(gatePhone, availableEvents) { mutableStateOf(emptySet<String>()) }
     val scope = rememberCoroutineScope()
 
     BubbleCard(
@@ -152,18 +165,44 @@ internal fun WebhookAddForm(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
             modifier = Modifier.fillMaxWidth(),
         )
+        when {
+            eventsError != null -> Text(
+                text = "Could not load webhook events: $eventsError",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+            availableEvents.isEmpty() -> Text(
+                text = "No webhook events are available from the server.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+            else -> FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                availableEvents.forEach { eventName ->
+                    val checked = eventName in selectedEvents
+                    FilterChip(
+                        selected = checked,
+                        onClick = {
+                            selectedEvents = if (checked) selectedEvents - eventName else selectedEvents + eventName
+                        },
+                        label = { Text(eventName) },
+                    )
+                }
+            }
+        }
         Button(
-            enabled = whName.isNotBlank() && whUrl.startsWith("https://"),
+            enabled = whName.isNotBlank() && whUrl.startsWith("https://") && selectedEvents.isNotEmpty(),
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 scope.launch {
                     runCatchingNonFatal {
-                        val res = api.createWebhook(gatePhone, CreateWebhookRequest(whName.trim(), whUrl.trim(), DEFAULT_WEBHOOK_EVENTS))
+                        val eventsToSend = selectedEvents.filter { it in availableEvents }
+                        val res = api.createWebhook(gatePhone, CreateWebhookRequest(whName.trim(), whUrl.trim(), eventsToSend))
                         if (!res.isSuccessful) error(res.parseApiError("Add webhook failed"))
                     }
                         .onSuccess {
                             whName = ""
                             whUrl = ""
+                            selectedEvents = emptySet()
                             onMessage("Webhook added.")
                             onAdded()
                         }

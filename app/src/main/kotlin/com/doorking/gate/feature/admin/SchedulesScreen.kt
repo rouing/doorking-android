@@ -84,7 +84,7 @@ fun SchedulesScreen(
     supportsServerInitiated: Boolean = true,
     systemFamily: String = GateSystemFamilies.SERIES30,
     connType: String = GateConnTypes.DEFAULT,
-    capabilities: GateCapabilities = GateCapabilities(),
+    capabilities: GateCapabilities = GateCapabilities.EMPTY_RESTRICTED,
     onMessage: (String) -> Unit = {},
 ) {
     val is1812 = GateSystemFamilies.isSeries1812(systemFamily) ||

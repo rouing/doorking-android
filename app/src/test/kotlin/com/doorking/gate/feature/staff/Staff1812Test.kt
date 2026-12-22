@@ -10,8 +10,7 @@ import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.GateTrackerDto
 import com.doorking.gate.core.network.RelayStateCodes
 import com.doorking.gate.core.network.ResidentRowDto
-import com.doorking.gate.core.network.openableRelaysFor
-import com.doorking.gate.core.network.isManualRelayRefreshOnly
+import com.doorking.gate.core.network.GateRelayFilter
 import com.doorking.gate.fakes.FakeSessionStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -69,19 +68,13 @@ class Staff1812Test {
         .addHeader("Content-Type", "application/json")
         .setBody(body)
 
-    private fun caps1812(writesEnabled: Boolean = true) = GateCapabilities(
+    private fun caps1812(writesEnabled: Boolean = true) = GateCapabilities.EMPTY_RESTRICTED.copy(
         systemFamily = GateSystemFamilies.SERIES1812,
         maxRelays = 8,
         builtInRelays = 2,
         maxDirectorySlots = 100,
         imageSizeBytes = 6144,
         writesEnabled = writesEnabled,
-        supportsTracker = false,
-        supportsElevators = false,
-        supportsApb = false,
-        supportsAreaCodes = false,
-        supportsDirDigits = false,
-        supportsHiddenDirectory = false,
         supportsDeviceTypes = true,
         supportsResidentTimeZones = true,
         entryCodeDigits = 5,
@@ -203,10 +196,8 @@ class Staff1812Test {
 
     @Test
     fun openableRelaysAndUnknownMappingFor1812() {
-        val prefsWithTracker = GatePrefsDto(
-            tracker = GateTrackerDto(enabled = true, tracker1 = true, tracker2 = true),
-        )
-        assertEquals((0..7).toList(), openableRelaysFor(prefsWithTracker, GateSystemFamilies.SERIES1812))
+        val caps = caps1812().copy(supportsRelay0 = true)
+        assertEquals((0..7).toList(), GateRelayFilter.filter(caps, (0..7).toList()))
         assertEquals("Held Open", relayStateLabel(RelayStateCodes.HELD_OPEN))
         assertEquals("Closed", relayStateLabel(RelayStateCodes.RELEASED))
         assertEquals(RelayStateCodes.UNKNOWN_LABEL, relayStateLabel(RelayStateCodes.UNKNOWN))
@@ -214,11 +205,10 @@ class Staff1812Test {
     }
 
     @Test
-    fun manualRelayRefreshOnlyFor1812NetworkTcp() {
-        assertTrue(isManualRelayRefreshOnly(GateSystemFamilies.SERIES1812, GateConnTypes.NETWORK_TCP))
-        assertFalse(isManualRelayRefreshOnly(GateSystemFamilies.SERIES1812, GateConnTypes.DKS_CELLULAR))
-        assertFalse(isManualRelayRefreshOnly(GateSystemFamilies.SERIES30, GateConnTypes.NETWORK_TCP))
-        assertFalse(isManualRelayRefreshOnly(null, GateConnTypes.NETWORK_TCP))
+    fun manualRelayRefreshOnlyReadsServerCapabilityFlag() {
+        val defaultCaps = GateCapabilities.EMPTY_RESTRICTED
+        assertFalse(defaultCaps.manualRelayRefreshOnly)
+        assertTrue(defaultCaps.copy(manualRelayRefreshOnly = true).manualRelayRefreshOnly)
     }
 
     @Test

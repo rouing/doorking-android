@@ -2,14 +2,13 @@ package com.doorking.gate.widget
 
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.network.ApiClientFactory
-import com.doorking.gate.core.network.BuzzRequest
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateConnTypes
+import com.doorking.gate.core.network.GateRelayFilter
 import com.doorking.gate.core.network.GateSystemFamilies
+import com.doorking.gate.core.network.PortalBuzzClient
+import com.doorking.gate.core.network.PortalBuzzResult
 import com.doorking.gate.core.network.ServerNotConfiguredException
-import com.doorking.gate.core.network.maxRelayIndexFor
-import com.doorking.gate.core.network.relayCountFor
-import com.doorking.gate.core.network.isManualRelayRefreshOnly
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -51,7 +50,7 @@ data class GateWidgetSnapshot(
 sealed interface WidgetBuzzOutcome {
     data class Opened(
         val message: String,
-        val cooldownSeconds: Int? = null,
+        val cooldownSeconds: Int,
         val alreadyOpen: Boolean = false,
     ) : WidgetBuzzOutcome
     data class Failed(
@@ -63,17 +62,6 @@ sealed interface WidgetBuzzOutcome {
 /**
  * Pure network/state resolver used by Glance `CoroutineWorker`s and tested directly against `MockWebServer`.
  */
-// True when a relay index falls within the valid range for the given gate system family.
-fun isValidRelayForFamily(relay: Int, systemFamily: String?): Boolean =
-    relay in 0..maxRelayIndexFor(systemFamily)
-
-// Filters and caps widget relay entries to the given gate system family's relay bounds (0..7 for 1812).
-fun filterWidgetRelaysForFamily(
-    relays: List<WidgetRelayEntry>,
-    systemFamily: String?,
-): List<WidgetRelayEntry> = relays
-    .filter { isValidRelayForFamily(it.relay, systemFamily) }
-    .take(relayCountFor(systemFamily))
 
 object GateWidgetRepository {
 
@@ -81,8 +69,7 @@ object GateWidgetRepository {
         sessionStorage: SessionStorage,
         api: DoorkingApi,
         knownGatePhone: String? = null,
-        knownSystemFamily: String? = null,
-        knownConnType: String? = null,
+        knownTapToActOnly: Boolean? = null,
     ): GateWidgetSnapshot {
         val stored = sessionStorage.awaitLoaded()
         if (stored.sessionToken.isNullOrBlank() || stored.serverUrl.isBlank()) {
@@ -128,16 +115,15 @@ object GateWidgetRepository {
             )
         }
 
-        val sessionFamily = session.gate?.takeIf { it.phoneNumber == phone }?.systemFamily
-        val listedFamily = listedGate?.takeIf { it.phoneNumber == phone }?.systemFamily
-        val knownMeta: Pair<String, String?>? = when {
-            sessionFamily != null -> sessionFamily to session.gate?.connType
-            listedFamily != null -> listedFamily to listedGate.connType
-            knownGatePhone == phone && knownSystemFamily != null -> knownSystemFamily to knownConnType
+        val sessionGate = session.gate
+        val knownManualOnly: Boolean? = when {
+            sessionGate?.phoneNumber == phone -> sessionGate.capabilities.manualRelayRefreshOnly
+            listedGate?.phoneNumber == phone -> listedGate.capabilities.manualRelayRefreshOnly
+            knownGatePhone == phone -> knownTapToActOnly
             else -> null
         }
         val canFetchPortal = session.isResidentOnly || session.hasPortalUnit
-        val canPrefetchStatus = canFetchPortal && knownMeta != null && !isManualRelayRefreshOnly(knownMeta.first, knownMeta.second)
+        val canPrefetchStatus = canFetchPortal && knownManualOnly == false
         val (portalMe, prefetchedStatus) = when {
             !canFetchPortal -> null to null
             canPrefetchStatus -> coroutineScope {
@@ -162,7 +148,7 @@ object GateWidgetRepository {
         }
         val systemFamily = portalMe?.gate?.systemFamily ?: GateSystemFamilies.SERIES30
         val connType = portalMe?.gate?.connType ?: GateConnTypes.DEFAULT
-        val tapToActOnly = portalMe != null && isManualRelayRefreshOnly(systemFamily, connType)
+        val tapToActOnly = portalMe != null && portalMe.gate.capabilities.manualRelayRefreshOnly
         val status = when {
             portalMe == null || tapToActOnly -> null
             canPrefetchStatus -> prefetchedStatus
@@ -198,7 +184,11 @@ object GateWidgetRepository {
                     name = it.name.ifBlank { "Relay ${it.relay}" },
                 )
             }
-            val relayEntries = filterWidgetRelaysForFamily(rawRelayEntries, systemFamily)
+            val allowedRelays = GateRelayFilter.filter(
+                portalMe.gate.capabilities,
+                rawRelayEntries.map { it.relay },
+            ).toHashSet()
+            val relayEntries = rawRelayEntries.filter { it.relay in allowedRelays }
             if (relayEntries.isNotEmpty()) {
                 val primaryRelay = relayEntries.first()
                 val cooldownSeconds = if (tapToActOnly) 0 else (status?.cooldownSeconds ?: 0).coerceAtLeast(0)
@@ -252,37 +242,17 @@ object GateWidgetRepository {
         relay: Int,
         relayName: String,
         unitCode: String? = null,
-        noInteractiveStepUp: String? = "1",
-    ): WidgetBuzzOutcome {
-        return try {
-            val res = api.portalBuzz(
-                phone = gatePhone,
-                body = BuzzRequest(relay = relay, code = unitCode),
-                noInteractiveStepUp = noInteractiveStepUp,
-            )
-            if (!res.isSuccessful) {
-                val raw = res.errorBody()?.string().orEmpty()
-                val parsed = ApiClientFactory.parseApiErrorResponse(raw)
-                val msg = ApiClientFactory.formatApiError(parsed, res.code(), "Failed")
-                val outcomeCode = when {
-                    res.code() == 403 && parsed?.stepUp == true -> "step_up"
-                    res.code() == 409 || res.code() == 429 || res.code() == 503 -> "busy"
-                    else -> "error"
-                }
-                WidgetBuzzOutcome.Failed(msg, outcomeCode = outcomeCode)
-            } else {
-                val body = res.body()
-                val alreadyOpen = body?.alreadyOpen == true
-                WidgetBuzzOutcome.Opened(
-                    message = if (alreadyOpen) "$relayName already open" else "$relayName opened!",
-                    cooldownSeconds = body?.cooldownSeconds?.coerceAtLeast(0),
-                    alreadyOpen = alreadyOpen,
-                )
-            }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (err: Throwable) {
-            WidgetBuzzOutcome.Failed(ApiClientFactory.parseErrorMessage(err))
-        }
+    ): WidgetBuzzOutcome = when (val result = PortalBuzzClient(api).buzz(gatePhone, relay, unitCode)) {
+        is PortalBuzzResult.Opened -> WidgetBuzzOutcome.Opened(
+            message = if (result.alreadyOpen) "$relayName already open" else "$relayName opened!",
+            cooldownSeconds = result.cooldownSeconds.coerceAtLeast(0),
+            alreadyOpen = result.alreadyOpen,
+        )
+        PortalBuzzResult.RequiresStepUp -> WidgetBuzzOutcome.Failed(
+            message = "Confirm in app",
+            outcomeCode = "step_up",
+        )
+        is PortalBuzzResult.Busy -> WidgetBuzzOutcome.Failed(result.message, outcomeCode = "busy")
+        is PortalBuzzResult.Failed -> WidgetBuzzOutcome.Failed(result.message, outcomeCode = "error")
     }
 }

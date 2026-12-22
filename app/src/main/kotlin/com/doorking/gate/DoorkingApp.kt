@@ -222,6 +222,11 @@ class DoorkingApp : Application(), SingletonImageLoader.Factory, Configuration.P
                     stored.crashlyticsEnabled,
                     syncToWatch = false,
                 )
+                appScope.launch(Dispatchers.IO) {
+                    runCatching {
+                        WearPhoneSyncHelper.drainPendingRevocations(this@DoorkingApp)
+                    }.onFailure { if (it is CancellationException) throw it }
+                }
                 runCatching {
                     GateRelayTileManager.reconcileSavedSlots(this@DoorkingApp)
                 }.onFailure { if (it is CancellationException) throw it }

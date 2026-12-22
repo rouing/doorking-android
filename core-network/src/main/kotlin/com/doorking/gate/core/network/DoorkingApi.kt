@@ -6,6 +6,7 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.HTTP
 import retrofit2.http.Header
 import retrofit2.http.Headers
 import retrofit2.http.POST
@@ -38,8 +39,14 @@ interface DoorkingApi {
     @Headers("X-Client-Auth: bearer")
     suspend fun firstSetup(@Body body: FirstSetupRequest): LoginResponse
 
-    @DELETE("api/session")
-    suspend fun signOut(@Query("biometricKeyId") biometricKeyId: String? = null): OkResponse
+    @HTTP(method = "DELETE", path = "api/session", hasBody = true)
+    suspend fun signOut(@Body body: LogoutRequest = LogoutRequest()): OkResponse
+
+    @POST("api/session/watch-token")
+    suspend fun mintWatchToken(): WatchTokenReply
+
+    @GET("api/version")
+    suspend fun getVersion(): VersionReply
 
     @PUT("api/session/gate")
     suspend fun openGate(@Body body: OpenGateRequest): OkResponse
@@ -228,6 +235,7 @@ interface DoorkingApi {
         @Query("boardModel") boardModel: String? = null,
         @Query("boardRevision") boardRevision: String? = null,
         @Query("memPlus") memPlus: String? = null,
+        @Query("fallbackConnType") fallbackConnType: Boolean? = null,
     ): GateCapabilitiesReply
 
     @DELETE("api/gates/{phone}")
@@ -371,6 +379,13 @@ interface DoorkingApi {
         @Path("phone") phone: String,
         @Body body: JsonObject,
     ): Response<RelaysReply>
+
+    @POST("api/gates/{phone}/relays/{relay}/pulse")
+    suspend fun pulseRelay(
+        @Path("phone") phone: String,
+        @Path("relay") relay: Int,
+        @Body body: PulseRelayRequest = PulseRelayRequest(),
+    ): Response<PulseRelayReply>
 
     @DELETE("api/gates/{phone}/relays/{relay}/timer")
     suspend fun cancelRelayTimer(
@@ -693,7 +708,7 @@ interface DoorkingApi {
     suspend fun portalBuzz(
         @Path("phone") phone: String,
         @Body body: BuzzRequest,
-        @Header("X-Doorking-No-Interactive-StepUp") noInteractiveStepUp: String? = null,
+        @Header(DoorkingAuthInterceptor.HEADER_NO_INTERACTIVE_STEP_UP) noInteractiveStepUp: String? = null,
     ): Response<BuzzResponse>
 
     @POST("api/portal/gates/{phone}/reroll-code")

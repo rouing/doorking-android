@@ -12,12 +12,10 @@ import com.doorking.gate.DoorkingApp
 import com.doorking.gate.core.push.FirebaseHelper
 import com.doorking.gate.R
 import com.doorking.gate.core.network.ApiClientFactory
-import com.doorking.gate.core.network.BuzzRequest
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateSystemFamilies
-import com.doorking.gate.core.network.isManualRelayRefreshOnly
-import com.doorking.gate.widget.isValidRelayForFamily
-import kotlinx.coroutines.CancellationException
+import com.doorking.gate.core.network.PortalBuzzClient
+import com.doorking.gate.core.network.PortalBuzzResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -38,6 +36,7 @@ data class GateRelayTileConfig(
     val unitCode: String? = null,
     val systemFamily: String = GateSystemFamilies.SERIES30,
     val connType: String = GateConnTypes.DEFAULT,
+    val tapToActOnly: Boolean = false,
 )
 
 /**
@@ -87,7 +86,7 @@ object GateRelayTileManager {
         allowClear: Boolean = false,
     ): TileSyncPlan? {
         val clamped = relays
-            .filter { isValidRelayForFamily(it.relay, it.systemFamily) }
+            .filter { it.relay >= 0 }
             .take(MAX_SLOTS)
         if (clamped.isEmpty() && !allowClear) return null
         val enabledBySlot = List(MAX_SLOTS) { index ->
@@ -268,8 +267,7 @@ abstract class BaseGateRelayTileService(private val slotIndex: Int) : TileServic
                     tile.subtitle = "Unlock to open"
                 } else {
                     tile.label = cfg.relayName.ifBlank { "Relay ${cfg.relay}" }
-                    val tapToActOnly = isManualRelayRefreshOnly(cfg.systemFamily, cfg.connType)
-                    tile.subtitle = if (tapToActOnly) {
+                    tile.subtitle = if (cfg.tapToActOnly) {
                         "Unknown"
                     } else {
                         cfg.gateName.ifBlank { "Tap to open" }
@@ -324,48 +322,48 @@ abstract class BaseGateRelayTileService(private val slotIndex: Int) : TileServic
                                 t.updateTile()
                             }
                         }
-                        val result = runCatching {
-                            val res = app.container.api.portalBuzz(
-                                phone = cfg.gatePhone,
-                                body = BuzzRequest(relay = cfg.relay, code = cfg.unitCode),
-                                noInteractiveStepUp = "1",
-                            )
-                            if (!res.isSuccessful) {
-                                FirebaseHelper.logProductEvent(
-                                    context = applicationContext,
-                                    eventName = "gate_buzz",
-                                    params = mapOf("surface" to "tile", "result" to "error"),
-                                )
-                                val raw = res.errorBody()?.string().orEmpty()
-                                val parsed = ApiClientFactory.parseApiErrorResponse(raw)
-                                traceOutcome = when {
-                                    res.code() == 403 && parsed?.stepUp == true -> "step_up"
-                                    res.code() == 409 || res.code() == 429 || res.code() == 503 -> "busy"
-                                    else -> "error"
-                                }
-                                val msg = if (res.code() == 403 && parsed?.stepUp == true) {
-                                    "Confirm in app"
-                                } else {
-                                    ApiClientFactory.formatApiError(parsed, res.code(), "Failed")
-                                }
-                                false to msg
-                            } else {
-                                val alreadyOpen = res.body()?.alreadyOpen == true
-                                traceOutcome = if (alreadyOpen) "already_open" else "opened"
+                        val result = when (
+                            val buzz = PortalBuzzClient(app.container.api).buzz(cfg.gatePhone, cfg.relay, cfg.unitCode)
+                        ) {
+                            is PortalBuzzResult.Opened -> {
+                                traceOutcome = if (buzz.alreadyOpen) "already_open" else "opened"
                                 FirebaseHelper.logProductEvent(
                                     context = applicationContext,
                                     eventName = "gate_buzz",
                                     params = mapOf(
                                         "surface" to "tile",
-                                        "result" to if (alreadyOpen) "already_open" else "ok",
+                                        "result" to if (buzz.alreadyOpen) "already_open" else "ok",
                                     ),
                                 )
-                                true to if (alreadyOpen) "Already open" else "Opened!"
+                                true to if (buzz.alreadyOpen) "Already open" else "Opened!"
                             }
-                        }.getOrElse { err ->
-                            if (err is CancellationException) throw err
-                            traceOutcome = "error"
-                            false to ApiClientFactory.parseErrorMessage(err)
+                            PortalBuzzResult.RequiresStepUp -> {
+                                traceOutcome = "step_up"
+                                FirebaseHelper.logProductEvent(
+                                    context = applicationContext,
+                                    eventName = "gate_buzz",
+                                    params = mapOf("surface" to "tile", "result" to "error"),
+                                )
+                                false to "Confirm in app"
+                            }
+                            is PortalBuzzResult.Busy -> {
+                                traceOutcome = "busy"
+                                FirebaseHelper.logProductEvent(
+                                    context = applicationContext,
+                                    eventName = "gate_buzz",
+                                    params = mapOf("surface" to "tile", "result" to "error"),
+                                )
+                                false to buzz.message
+                            }
+                            is PortalBuzzResult.Failed -> {
+                                traceOutcome = "error"
+                                FirebaseHelper.logProductEvent(
+                                    context = applicationContext,
+                                    eventName = "gate_buzz",
+                                    params = mapOf("surface" to "tile", "result" to "error"),
+                                )
+                                false to buzz.message
+                            }
                         }
                         uiJob.join()
                         result
@@ -385,7 +383,7 @@ abstract class BaseGateRelayTileService(private val slotIndex: Int) : TileServic
                 withContext(Dispatchers.Main) {
                     qsTile?.let { t ->
                         t.state = Tile.STATE_INACTIVE
-                        t.subtitle = if (isManualRelayRefreshOnly(cfg.systemFamily, cfg.connType)) {
+                        t.subtitle = if (cfg.tapToActOnly) {
                             "Unknown"
                         } else {
                             cfg.gateName.ifBlank { "Tap to open" }

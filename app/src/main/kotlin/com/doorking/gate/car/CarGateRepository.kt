@@ -3,16 +3,15 @@ package com.doorking.gate.car
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.BoardInfoDto
-import com.doorking.gate.core.network.BuzzRequest
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConnTypes
+import com.doorking.gate.core.network.GateRelayFilter
 import com.doorking.gate.core.network.GateSystemFamilies
+import com.doorking.gate.core.network.PortalBuzzClient
+import com.doorking.gate.core.network.PortalBuzzResult
 import com.doorking.gate.core.network.PortalStatusReply
 import com.doorking.gate.core.network.ServerNotConfiguredException
-import com.doorking.gate.core.network.isManualRelayRefreshOnly
-import com.doorking.gate.core.network.relayCountFor
-import com.doorking.gate.widget.isValidRelayForFamily
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -56,7 +55,7 @@ sealed interface CarGateUiState {
 sealed interface CarBuzzResult {
     data class Opened(
         val message: String,
-        val cooldownSeconds: Int? = null,
+        val cooldownSeconds: Int = 0,
         val alreadyOpen: Boolean = false,
     ) : CarBuzzResult
     data object RequiresPhonePasskey : CarBuzzResult
@@ -96,13 +95,12 @@ object CarGateRepository {
         }
 
         val candidatePhones = linkedSetOf<String>()
-        val gateMetaByPhone = mutableMapOf<String, Pair<String, String>>()
+        val manualOnlyByPhone = mutableMapOf<String, Boolean>()
         val sessionGatePhone = session.gate?.phoneNumber?.takeIf { it.isNotBlank() }
         if (sessionGatePhone != null) {
             candidatePhones.add(sessionGatePhone)
-            val sessionFamily = session.gate?.systemFamily
-            if (sessionFamily != null) {
-                gateMetaByPhone[sessionGatePhone] = sessionFamily to session.gate!!.connType
+            session.gate?.let { gate ->
+                manualOnlyByPhone[sessionGatePhone] = gate.capabilities.manualRelayRefreshOnly
             }
         }
         stored.lastGatePhone?.takeIf { it.isNotBlank() }?.let(candidatePhones::add)
@@ -113,10 +111,7 @@ object CarGateRepository {
                 ?.forEach { gate ->
                     if (gate.phoneNumber.isNotBlank()) {
                         candidatePhones.add(gate.phoneNumber)
-                        val family = gate.systemFamily
-                        if (family != null) {
-                            gateMetaByPhone.putIfAbsent(gate.phoneNumber, family to gate.connType)
-                        }
+                        manualOnlyByPhone.putIfAbsent(gate.phoneNumber, gate.capabilities.manualRelayRefreshOnly)
                     }
                 }
         }
@@ -132,8 +127,7 @@ object CarGateRepository {
         val perGateResults = coroutineScope {
             candidatePhones.map { phone ->
                 async {
-                    val knownMeta = gateMetaByPhone[phone]
-                    val canPrefetchStatus = knownMeta != null && !isManualRelayRefreshOnly(knownMeta.first, knownMeta.second)
+                    val canPrefetchStatus = manualOnlyByPhone[phone] == false
                     val (portalMe, prefetchedStatus) = if (canPrefetchStatus) {
                         val meDeferred = async {
                             runCatching { api.getPortalMe(phone) }
@@ -155,7 +149,7 @@ object CarGateRepository {
                     if (portalMe == null) return@async null
                     val systemFamily = portalMe.gate.systemFamily
                     val connType = portalMe.gate.connType
-                    val tapToActOnly = isManualRelayRefreshOnly(systemFamily, connType)
+                    val tapToActOnly = portalMe.gate.capabilities.manualRelayRefreshOnly
                     val status = when {
                         tapToActOnly -> null
                         canPrefetchStatus -> prefetchedStatus
@@ -171,9 +165,11 @@ object CarGateRepository {
                     if (!portalMe.portal.buzzEnabled || portalMe.portal.buzzRelayLabels.isEmpty()) {
                         return@async null
                     }
-                    val validLabels = portalMe.portal.buzzRelayLabels
-                        .filter { isValidRelayForFamily(it.relay, systemFamily) }
-                        .take(relayCountFor(systemFamily))
+                    val allowedRelays = GateRelayFilter.filter(
+                        portalMe.gate.capabilities,
+                        portalMe.portal.buzzRelayLabels.map { it.relay },
+                    ).toHashSet()
+                    val validLabels = portalMe.portal.buzzRelayLabels.filter { it.relay in allowedRelays }
                     if (validLabels.isEmpty()) {
                         return@async null
                     }
@@ -306,9 +302,14 @@ object CarGateRepository {
         gatePhone: String,
         cooldownSeconds: Int,
     ): CarGateUiState.Ready {
-        val status = PortalStatusReply(available = true, cooldownSeconds = cooldownSeconds.coerceAtLeast(0))
+        val safeCooldown = cooldownSeconds.coerceAtLeast(0)
         val updated = current.relays.map { tile ->
             if (tile.gatePhone != gatePhone) return@map tile
+            val status = PortalStatusReply(
+                available = true,
+                cooldownSeconds = safeCooldown,
+                liveRelaysSupported = !tile.liveRelaysUnavailable,
+            )
             val resolved = resolveTileStatus(tile.requirePasskey, status)
             tile.copy(
                 statusText = resolved.statusText,
@@ -364,32 +365,16 @@ object CarGateRepository {
         if (tile.liveRelaysUnavailable) {
             return CarBuzzResult.Failed(GateConnTypes.residentBuzzUnavailableMessage(tile.capabilities))
         }
-        return runCatching {
-            val res = api.portalBuzz(
-                phone = tile.gatePhone,
-                body = BuzzRequest(relay = tile.relay, code = tile.unitCode),
-                noInteractiveStepUp = "1",
+        val label = tile.relayName
+        return when (val result = PortalBuzzClient(api).buzz(tile.gatePhone, tile.relay, tile.unitCode)) {
+            is PortalBuzzResult.Opened -> CarBuzzResult.Opened(
+                message = if (result.alreadyOpen) "$label is already open" else "$label opened",
+                cooldownSeconds = result.cooldownSeconds.coerceAtLeast(0),
+                alreadyOpen = result.alreadyOpen,
             )
-            if (!res.isSuccessful) {
-                val raw = res.errorBody()?.string().orEmpty()
-                val parsed = ApiClientFactory.parseApiErrorResponse(raw)
-                if (res.code() == 403 && parsed?.stepUp == true) {
-                    return CarBuzzResult.RequiresPhonePasskey
-                }
-                val isBusy = res.code() == 409 || res.code() == 429 || res.code() == 503
-                return CarBuzzResult.Failed(ApiClientFactory.formatApiError(parsed, res.code(), "Failed"), isBusy = isBusy)
-            }
-            val body = res.body()
-            val alreadyOpen = body?.alreadyOpen == true
-            val label = tile.relayName
-            CarBuzzResult.Opened(
-                message = if (alreadyOpen) "$label is already open" else "$label opened",
-                cooldownSeconds = body?.cooldownSeconds?.coerceAtLeast(0),
-                alreadyOpen = alreadyOpen,
-            )
-        }.getOrElse { err ->
-            if (err is CancellationException) throw err
-            CarBuzzResult.Failed(ApiClientFactory.parseErrorMessage(err))
+            PortalBuzzResult.RequiresStepUp -> CarBuzzResult.RequiresPhonePasskey
+            is PortalBuzzResult.Busy -> CarBuzzResult.Failed(result.message, isBusy = true)
+            is PortalBuzzResult.Failed -> CarBuzzResult.Failed(result.message, isBusy = false)
         }
     }
 }

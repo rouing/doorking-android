@@ -120,7 +120,7 @@ class BridgeAdminHelpersTest {
         val valid = BridgeAdminConfig(
             hostname = "gate-bridge-1",
             netMode = "dhcp",
-            serverUrl = "wss://gate.example.test/api/bridge/v1",
+            serverHost = "gate.example.test",
             mdnsEnabled = true,
             mdnsHostname = "",
             dnsPrimary = "1.1.1.1",
@@ -139,7 +139,7 @@ class BridgeAdminHelpersTest {
 
         val invalid = valid.copy(
             hostname = "Bad_Host",
-            serverUrl = "https://example.test/api/bridge/v1",
+            serverHost = "https://example.test/api/bridge/v1",
             mdnsHostname = "A".repeat(33),
             dnsPrimary = "",
             dnsBackup = "8.8.8.8",
@@ -153,7 +153,7 @@ class BridgeAdminHelpersTest {
         )
         val errs = validateBridgeConfigDraft(invalid)
         assertTrue("hostname" in errs)
-        assertTrue("serverUrl" in errs)
+        assertTrue("serverHost" in errs)
         assertTrue("mdnsHostname" in errs)
         assertTrue("dnsBackup" in errs)
         assertTrue("ethPhyMode" in errs)
@@ -163,10 +163,11 @@ class BridgeAdminHelpersTest {
         assertTrue("syslogHost" in errs)
         assertTrue("syslogPort" in errs)
 
-        // serverUrl > 191 chars rejected
-        val longUrl = "wss://example.test/" + "a".repeat(180)
-        assertTrue(longUrl.length > 191)
-        assertTrue("serverUrl" in validateBridgeConfigDraft(valid.copy(serverUrl = longUrl)))
+        // DC-1 serverHost > 127 chars or non-443 port rejected
+        val longHost = "a".repeat(128)
+        assertTrue("serverHost" in validateBridgeConfigDraft(valid.copy(serverHost = longHost)))
+        assertTrue("serverHost" in validateBridgeConfigDraft(valid.copy(serverHost = "gate.example.test:8443")))
+        assertTrue(validateBridgeConfigDraft(valid.copy(serverHost = "gate.example.test:443")).isEmpty())
 
         // static IPv4 requires ip and mask without leading zeros
         val badStatic = valid.copy(netMode = "static", ip = "192.168.01.10", mask = "")
@@ -198,7 +199,7 @@ class BridgeAdminHelpersTest {
             mask = "255.255.255.0",
             gw = "192.168.1.1",
             dns = "192.168.1.1",
-            serverUrl = "wss://gate.example.test/api/bridge/v1",
+            serverHost = "gate.example.test",
             wifiSsid = "ShouldNeverBeEmitted",
             wifiPassSet = true,
             watchdogEnabled = false,
@@ -225,8 +226,15 @@ class BridgeAdminHelpersTest {
         assertNull(liveDiff.hostname)
         assertFalse(configDiffNeedsRestart(liveDiff))
 
-        // No-op diff is empty
+        // No-op diff is empty (including case/whitespace/trailing-dot/port-443 noise)
         assertTrue(buildBridgeConfigDiff(current, current).isEmpty())
+        assertTrue(buildBridgeConfigDiff(current, current.copy(serverHost = "  GATE.Example.Test.:443  ")).isEmpty())
+        val changedHostDiff = buildBridgeConfigDiff(current, current.copy(serverHost = "other.example.test"))
+        assertEquals("other.example.test", changedHostDiff.serverHost)
+        assertTrue(configDiffNeedsRestart(changedHostDiff))
+        // Pre-5B serverUrl-only baseline normalizes cleanly via effectiveServerHost
+        val legacyBaseline = current.copy(serverHost = null, serverUrl = "wss://gate.example.test/api/bridge/v1")
+        assertTrue(buildBridgeConfigDiff(legacyBaseline, legacyBaseline.copy(serverHost = "gate.example.test")).isEmpty())
 
         // Clearing gw/dns while switching dhcp -> static emits empty strings so NVS values are cleared
         val staticCleared = current.copy(netMode = "static", gw = "", dns = "")

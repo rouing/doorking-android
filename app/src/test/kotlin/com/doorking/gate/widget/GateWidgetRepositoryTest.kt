@@ -7,9 +7,11 @@ import androidx.work.ExistingWorkPolicy
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthEventBus
 import com.doorking.gate.core.network.DoorkingAuthInterceptor
+import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.StepUpCoordinator
+import kotlinx.serialization.encodeToString
 import com.doorking.gate.fakes.FakeSessionStorage
 import com.doorking.gate.tile.GateRelayTileConfig
 import com.doorking.gate.tile.GateRelayTileManager
@@ -55,6 +57,28 @@ class GateWidgetRepositoryTest {
         .addHeader("Content-Type", "application/json")
         .setBody(body)
 
+    private fun gateWire(
+        family: String = "series30",
+        connType: String = "dks_cellular",
+        liveRelays: Boolean = true,
+        liveRelaysReason: String? = null,
+        maxRelays: Int = 19,
+        supportsRelay0: Boolean = true,
+        includeOpenable: Boolean = true,
+    ): String {
+        val caps = ApiClientFactory.json.encodeToString(
+            GateCapabilities.EMPTY_RESTRICTED.copy(
+                systemFamily = family,
+                liveRelays = liveRelays,
+                liveRelaysReason = liveRelaysReason,
+                maxRelays = maxRelays,
+                supportsRelay0 = supportsRelay0,
+            ),
+        )
+        val openable = if (includeOpenable) """"openableRelays":[0,1,2],""" else ""
+        return """"connType":"$connType","systemFamily":"$family",$openable"capabilities":$caps"""
+    }
+
     @Test
     fun returnsSignedOutSnapshotWhenNoTokenStored() = runBlocking {
         val baseUrl = server.url("/").toString().trimEnd('/')
@@ -84,15 +108,15 @@ class GateWidgetRepositoryTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/api/session" -> json(
                     200,
-                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident"}}""",
+                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident",${gateWire()}}}""",
                 )
                 request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
                     200,
-                    """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge"},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
+                    """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge",${gateWire(includeOpenable = false)}},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
                 )
                 request.path == "/api/portal/gates/2145550100/status" -> json(
                     200,
-                    """{"available":true,"cooldownSeconds":0}""",
+                    """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""",
                 )
                 request.path == "/api/portal/gates/2145550100/buzz" -> json(
                     200,
@@ -127,15 +151,15 @@ class GateWidgetRepositoryTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/api/session" -> json(
                     200,
-                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident"}}""",
+                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident",${gateWire()}}}""",
                 )
                 request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
                     200,
-                    """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge"},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
+                    """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge",${gateWire(includeOpenable = false)}},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
                 )
                 request.path == "/api/portal/gates/2145550100/status" -> json(
                     200,
-                    """{"available":false,"busyReason":"pulling residents","percent":45,"cooldownSeconds":0}""",
+                    """{"available":false,"busyReason":"pulling residents","percent":45,"cooldownSeconds":0,"liveRelaysSupported":true}""",
                 )
                 request.path == "/api/portal/gates/2145550100/buzz" -> json(
                     429,
@@ -164,13 +188,13 @@ class GateWidgetRepositoryTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/api/session" -> json(
                     200,
-                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident"}}""",
+                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident",${gateWire()}}}""",
                 )
                 request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
                     200,
                     """
                     {
-                      "gate":{"phoneNumber":"2145550100","siteName":"Oakridge"},
+                      "gate":{"phoneNumber":"2145550100","siteName":"Oakridge",${gateWire(includeOpenable = false)}},
                       "unit":{"directoryCode":"101","name":"Jordan"},
                       "portal":{
                         "enabled":true,
@@ -188,7 +212,7 @@ class GateWidgetRepositoryTest {
                 )
                 request.path == "/api/portal/gates/2145550100/status" -> json(
                     200,
-                    """{"available":true,"cooldownSeconds":0}""",
+                    """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""",
                 )
                 else -> json(404, """{"error":"not found"}""")
             }
@@ -246,11 +270,12 @@ class GateWidgetRepositoryTest {
             relay = 0,
             relayName = "Main Gate",
             unitCode = "101",
-            noInteractiveStepUp = "1",
         )
         assertFalse("Background widget buzz must not trigger interactive step-up UI", stepUpPrompted)
         assertTrue(outcome is WidgetBuzzOutcome.Failed)
-        assertTrue((outcome as WidgetBuzzOutcome.Failed).message.contains("Step-up"))
+        val failed = outcome as WidgetBuzzOutcome.Failed
+        assertEquals("step_up", failed.outcomeCode)
+        assertEquals("Confirm in app", failed.message)
     }
 
     @Test
@@ -259,7 +284,7 @@ class GateWidgetRepositoryTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                 "/api/portal/gates/2145550100/buzz" -> json(
                     200,
-                    """{"ok":true,"alreadyOpen":true}""",
+                    """{"ok":true,"alreadyOpen":true,"cooldownSeconds":0}""",
                 )
                 else -> json(404, """{"error":"not found"}""")
             }
@@ -273,7 +298,8 @@ class GateWidgetRepositoryTest {
         assertTrue(outcome is WidgetBuzzOutcome.Opened)
         val opened = outcome as WidgetBuzzOutcome.Opened
         assertEquals("Main Gate already open", opened.message)
-        assertNull(opened.cooldownSeconds)
+        assertEquals(0, opened.cooldownSeconds)
+        assertTrue(opened.alreadyOpen)
     }
 
     @Test
@@ -670,15 +696,15 @@ class GateWidgetRepositoryTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/api/session" -> json(
                     200,
-                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident"}}""",
+                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident",${gateWire()}}}""",
                 )
                 request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
                     200,
-                    """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge"},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
+                    """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge",${gateWire(includeOpenable = false)}},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
                 )
                 request.path == "/api/portal/gates/2145550100/status" -> json(
                     200,
-                    """{"available":true,"cooldownSeconds":18}""",
+                    """{"available":true,"cooldownSeconds":18,"liveRelaysSupported":true}""",
                 )
                 else -> json(404, """{"error":"not found"}""")
             }
@@ -706,7 +732,7 @@ class GateWidgetRepositoryTest {
                 "/api/gates" -> {
                     requestStarted.countDown()
                     releaseServer.await(5, TimeUnit.SECONDS)
-                    json(200, """{"gates":[{"phoneNumber":"2145550100","siteName":"Oakridge"}]}""")
+                    json(200, """{"gates":[{"phoneNumber":"2145550100","siteName":"Oakridge",${gateWire()}}]}""")
                 }
                 else -> json(404, """{"error":"not found"}""")
             }
@@ -743,14 +769,14 @@ class GateWidgetRepositoryTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/api/session" -> json(
                     200,
-                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident"}}""",
+                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident",${gateWire()}}}""",
                 )
                 request.path!!.startsWith("/api/portal/gates/2145550100/me") -> {
                     requestStarted.countDown()
                     releaseServer.await(5, TimeUnit.SECONDS)
                     json(
                         200,
-                        """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge"},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
+                        """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge",${gateWire(includeOpenable = false)}},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
                     )
                 }
                 else -> json(404, """{"error":"not found"}""")
@@ -788,16 +814,16 @@ class GateWidgetRepositoryTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/api/session" -> json(
                     200,
-                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident"}}""",
+                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident",${gateWire()}}}""",
                 )
                 request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
                     200,
-                    """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge"},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
+                    """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge",${gateWire(includeOpenable = false)}},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
                 )
                 request.path == "/api/portal/gates/2145550100/status" -> {
                     requestStarted.countDown()
                     releaseServer.await(5, TimeUnit.SECONDS)
-                    json(200, """{"available":true,"cooldownSeconds":0}""")
+                    json(200, """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                 }
                 else -> json(404, """{"error":"not found"}""")
             }
@@ -846,7 +872,7 @@ class GateWidgetRepositoryTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/api/session" -> json(
                     200,
-                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident"}}""",
+                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident",${gateWire()}}}""",
                 )
                 request.path!!.startsWith("/api/portal/gates/2145550100/me") -> {
                     bothInFlight.countDown()
@@ -856,7 +882,7 @@ class GateWidgetRepositoryTest {
                     } else {
                         json(
                             200,
-                            """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge"},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
+                            """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge",${gateWire(includeOpenable = false)}},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
                         )
                     }
                 }
@@ -866,7 +892,7 @@ class GateWidgetRepositoryTest {
                         ranConcurrently.set(false)
                         json(504, """{"error":"getPortalMe did not run in parallel"}""")
                     } else {
-                        json(200, """{"available":true,"cooldownSeconds":0}""")
+                        json(200, """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                     }
                 }
                 else -> json(404, """{"error":"not found"}""")
@@ -881,7 +907,7 @@ class GateWidgetRepositoryTest {
             storage,
             api,
             knownGatePhone = "2145550100",
-            knownSystemFamily = "series30",
+            knownTapToActOnly = false,
         )
         assertTrue("getPortalMe and getPortalStatus must run concurrently", ranConcurrently.get())
         assertEquals(0L, bothInFlight.count)
@@ -897,11 +923,11 @@ class GateWidgetRepositoryTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/api/session" -> json(
                     200,
-                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident"}}""",
+                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident",${gateWire()}}}""",
                 )
                 request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
                     200,
-                    """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge"},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
+                    """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge",${gateWire(includeOpenable = false)}},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
                 )
                 request.path == "/api/portal/gates/2145550100/status" -> json(
                     500,
@@ -1153,11 +1179,11 @@ class GateWidgetRepositoryTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/api/session" -> json(
                     200,
-                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Cedar Entry","role":"resident","systemFamily":"series4e"}}""",
+                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Cedar Entry","role":"resident",${gateWire("series4e", liveRelays = false, liveRelaysReason = "family")}}}""",
                 )
                 request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
                     200,
-                    """{"gate":{"phoneNumber":"2145550100","siteName":"Cedar Entry","systemFamily":"series4e","capabilities":{"liveRelays":false,"liveRelaysReason":"family","systemFamily":"series4e"}},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
+                    """{"gate":{"phoneNumber":"2145550100","siteName":"Cedar Entry",${gateWire("series4e", liveRelays = false, liveRelaysReason = "family", includeOpenable = false)}},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
                 )
                 request.path == "/api/portal/gates/2145550100/status" -> json(
                     200,
@@ -1188,11 +1214,11 @@ class GateWidgetRepositoryTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/api/session" -> json(
                     200,
-                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident","systemFamily":"series30","boardRevision":"C"}}""",
+                    """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident","boardRevision":"C",${gateWire("series30", liveRelays = false, liveRelaysReason = "boardRevision")}}}""",
                 )
                 request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
                     200,
-                    """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","systemFamily":"series30","capabilities":{"liveRelays":false,"liveRelaysReason":"boardRevision","systemFamily":"series30"}},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
+                    """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge",${gateWire("series30", liveRelays = false, liveRelaysReason = "boardRevision", includeOpenable = false)}},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
                 )
                 request.path == "/api/portal/gates/2145550100/status" -> json(
                     200,
@@ -1216,5 +1242,32 @@ class GateWidgetRepositoryTest {
         assertFalse(snap.subtitle.contains("System Settings", ignoreCase = true))
         assertFalse(snap.subtitle.contains("revision", ignoreCase = true))
         assertFalse(snap.subtitle.contains(" C"))
+    }
+
+    @Test
+    fun quickBuzzFailureRecoveryWaitsConfirmDelayThenEnqueuesSyncOrResetsTapToAct() = runBlocking {
+        val observedDelays = mutableListOf<Long>()
+        var localResets = 0
+        var syncEnqueues = 0
+
+        BuzzGateWidgetWorker.recoverAfterQuickBuzzFailure(
+            tapToActOnly = false,
+            delayFn = { observedDelays += it },
+            onResetLocal = { localResets++ },
+            onEnqueueSync = { syncEnqueues++ },
+        )
+        assertEquals(listOf(BuzzGateWidgetWorker.CONFIRM_DELAY_MS), observedDelays)
+        assertEquals(0, localResets)
+        assertEquals(1, syncEnqueues)
+
+        BuzzGateWidgetWorker.recoverAfterQuickBuzzFailure(
+            tapToActOnly = true,
+            delayFn = { observedDelays += it },
+            onResetLocal = { localResets++ },
+            onEnqueueSync = { syncEnqueues++ },
+        )
+        assertEquals(listOf(BuzzGateWidgetWorker.CONFIRM_DELAY_MS, BuzzGateWidgetWorker.CONFIRM_DELAY_MS), observedDelays)
+        assertEquals(1, localResets)
+        assertEquals(1, syncEnqueues)
     }
 }

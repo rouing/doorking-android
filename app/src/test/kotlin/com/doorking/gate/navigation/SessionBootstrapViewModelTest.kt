@@ -13,6 +13,7 @@ import com.doorking.gate.core.network.AuthEventBus
 import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateInfoDto
+import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.SessionResponse
 import com.doorking.gate.fakes.FakeSessionStorage
 import com.doorking.gate.feature.auth.ParsedConfigureLink
@@ -45,6 +46,26 @@ class SessionBootstrapViewModelTest {
             PasskeyResult.Cancelled
     }
 
+    private val defaultGateCapsJson = ApiClientFactory.json.encodeToString(
+        GateCapabilities.serializer(),
+        GateCapabilities.EMPTY_RESTRICTED.copy(
+            systemFamily = GateSystemFamilies.SERIES30,
+            serverInitiated = true,
+            liveRelays = true,
+            fullImageSync = true,
+            incrementalTransactions = true,
+            maxRelays = 19,
+            writesEnabled = true,
+            supportsRelay0 = true,
+        ),
+    )
+
+    private val defaultGateWireFields =
+        """"connType":"dks_cellular","systemFamily":"series30","openableRelays":[0,1,2],"capabilities":$defaultGateCapsJson"""
+
+    private val minimalGateCapsFields =
+        """"systemFamily":"series30","capabilities":$defaultGateCapsJson"""
+
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
@@ -71,7 +92,14 @@ class SessionBootstrapViewModelTest {
                 loggedIn = true,
                 user = "alice",
                 mustChangePassword = true,
-                gate = GateInfoDto(phoneNumber = "2145550100", role = "admin"),
+                gate = GateInfoDto(
+                    phoneNumber = "2145550100",
+                    role = "admin",
+                    connType = GateConnTypes.DKS_CELLULAR,
+                    systemFamily = GateSystemFamilies.SERIES30,
+                    openableRelays = emptyList(),
+                    capabilities = GateCapabilities.EMPTY_RESTRICTED,
+                ),
             ),
             lastGatePhone = "2145550100",
         )
@@ -85,7 +113,14 @@ class SessionBootstrapViewModelTest {
                 loggedIn = true,
                 user = "res_101",
                 isResidentOnly = true,
-                gate = GateInfoDto(phoneNumber = "2145550100", role = "resident"),
+                gate = GateInfoDto(
+                    phoneNumber = "2145550100",
+                    role = "resident",
+                    connType = GateConnTypes.DKS_CELLULAR,
+                    systemFamily = GateSystemFamilies.SERIES30,
+                    openableRelays = emptyList(),
+                    capabilities = GateCapabilities.EMPTY_RESTRICTED,
+                ),
             ),
             lastGatePhone = null,
         )
@@ -99,7 +134,15 @@ class SessionBootstrapViewModelTest {
                 loggedIn = true,
                 user = "alice",
                 isResidentOnly = false,
-                gate = GateInfoDto(phoneNumber = "2145550100", siteName = "Main", role = "admin"),
+                gate = GateInfoDto(
+                    phoneNumber = "2145550100",
+                    siteName = "Main",
+                    role = "admin",
+                    connType = GateConnTypes.DKS_CELLULAR,
+                    systemFamily = GateSystemFamilies.SERIES30,
+                    openableRelays = emptyList(),
+                    capabilities = GateCapabilities.EMPTY_RESTRICTED,
+                ),
             ),
             lastGatePhone = null,
         )
@@ -206,7 +249,7 @@ class SessionBootstrapViewModelTest {
             inviteServer.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":true,"user":"bob","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","role":"resident"}}"""),
+                    .setBody("""{"loggedIn":true,"user":"bob","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","role":"resident",$defaultGateWireFields}}"""),
             )
 
             var widgetSynced = 0
@@ -258,7 +301,7 @@ class SessionBootstrapViewModelTest {
                         .setBody("""{"ok":true,"sessionToken":"$newToken"}""")
                     "/api/session" -> MockResponse().setResponseCode(200)
                         .addHeader("Content-Type", "application/json")
-                        .setBody("""{"loggedIn":true,"user":"bob","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","role":"resident"}}""")
+                        .setBody("""{"loggedIn":true,"user":"bob","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","role":"resident",$defaultGateWireFields}}""")
                     else -> MockResponse().setResponseCode(404)
                 }
             }
@@ -733,7 +776,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":true,"user":"alice","gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin"}}"""),
+                    .setBody("""{"loggedIn":true,"user":"alice","gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin",$defaultGateWireFields}}"""),
             )
 
             val result = vm.signInWithGoogleNative(baseUrl, "google", ContextWrapper(null))
@@ -1545,7 +1588,7 @@ class SessionBootstrapViewModelTest {
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
                     .setBody(
-                        """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"authClass":"social_resident","accountSecurityLocked":true,"hasHiddenStaffGates":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident"}}""",
+                        """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"authClass":"social_resident","accountSecurityLocked":true,"hasHiddenStaffGates":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident",$defaultGateWireFields}}""",
                     ),
             )
 
@@ -1650,7 +1693,7 @@ class SessionBootstrapViewModelTest {
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
                     .setBody(
-                        """{"loggedIn":true,"user":"res_301","isResidentOnly":true,"authClass":"social_resident","gate":{"phoneNumber":"2145550100","role":"resident"}}""",
+                        """{"loggedIn":true,"user":"res_301","isResidentOnly":true,"authClass":"social_resident","gate":{"phoneNumber":"2145550100","role":"resident",$defaultGateWireFields}}""",
                     ),
             )
 
@@ -1754,7 +1797,7 @@ class SessionBootstrapViewModelTest {
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
                     .setBody(
-                        """{"loggedIn":true,"user":"res_204","isResidentOnly":true,"authClass":"full","gate":{"phoneNumber":"2145550100","role":"resident"}}""",
+                        """{"loggedIn":true,"user":"res_204","isResidentOnly":true,"authClass":"full","gate":{"phoneNumber":"2145550100","role":"resident",$defaultGateWireFields}}""",
                     ),
             )
 
@@ -1828,7 +1871,7 @@ class SessionBootstrapViewModelTest {
             val events = AuthEventBus()
             val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$baseUrl/")
             val sessionReply = java.util.concurrent.atomic.AtomicReference(
-                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1834","boardRevision":"F","openableRelays":[1,2]}}""",
+                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1834","boardRevision":"F","openableRelays":[1,2],$minimalGateCapsFields}}""",
             )
             server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
                 override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse =
@@ -1846,9 +1889,9 @@ class SessionBootstrapViewModelTest {
 
             // Restricted 1834 [1, 2] -> unrestricted [0, 1, 2].
             sessionReply.set(
-                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1835","boardRevision":"F","openableRelays":[0,1,2]}}""",
+                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1835","boardRevision":"F","openableRelays":[0,1,2],$minimalGateCapsFields}}""",
             )
-            val caps = GateCapabilities(serverInitiated = true, liveRelays = true)
+            val caps = GateCapabilities.EMPTY_RESTRICTED.copy(serverInitiated = true, liveRelays = true)
             vm.updateActiveGateConnType("2145550100", GateConnTypes.DKS_CELLULAR, caps, "F")
             awaitBootstrap(vm) {
                 (it as? BootstrapState.Ready)?.session?.gate?.openableRelays == listOf(0, 1, 2)
@@ -1860,7 +1903,7 @@ class SessionBootstrapViewModelTest {
 
             // Unrestricted -> restricted [1, 2].
             sessionReply.set(
-                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1834","boardRevision":"F","openableRelays":[1,2]}}""",
+                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1834","boardRevision":"F","openableRelays":[1,2],$minimalGateCapsFields}}""",
             )
             vm.updateActiveGateConnType("2145550100", GateConnTypes.DKS_CELLULAR, caps, "F")
             awaitBootstrap(vm) {
@@ -1869,7 +1912,7 @@ class SessionBootstrapViewModelTest {
 
             // Server-provided emptyList() must be preserved verbatim (not coerced to null).
             sessionReply.set(
-                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1834","boardRevision":"F","openableRelays":[]}}""",
+                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1834","boardRevision":"F","openableRelays":[],$minimalGateCapsFields}}""",
             )
             vm.updateActiveGateConnType("2145550100", GateConnTypes.DKS_CELLULAR, caps, "F")
             awaitBootstrap(vm) {
@@ -1882,7 +1925,7 @@ class SessionBootstrapViewModelTest {
 
             // Tracker exclusions from server openableRelays preserved verbatim.
             sessionReply.set(
-                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1835","boardRevision":"F","openableRelays":[0,1,3,4,5]}}""",
+                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1835","boardRevision":"F","openableRelays":[0,1,3,4,5],$minimalGateCapsFields}}""",
             )
             vm.updateActiveGateConnType("2145550100", GateConnTypes.DKS_CELLULAR, caps, "F")
             awaitBootstrap(vm) {
@@ -1911,7 +1954,7 @@ class SessionBootstrapViewModelTest {
                         1 -> MockResponse().setResponseCode(200)
                             .addHeader("Content-Type", "application/json")
                             .setBody(
-                                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"A","role":"admin","connType":"dks_cellular","boardModel":"1834","openableRelays":[1,2]}}""",
+                                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"A","role":"admin","connType":"dks_cellular","boardModel":"1834","openableRelays":[1,2],$minimalGateCapsFields}}""",
                             )
                         2 -> {
                             staleStarted.countDown()
@@ -1919,18 +1962,18 @@ class SessionBootstrapViewModelTest {
                             MockResponse().setResponseCode(200)
                                 .addHeader("Content-Type", "application/json")
                                 .setBody(
-                                    """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"A","role":"admin","connType":"dks_cellular","boardModel":"1834","openableRelays":[0]}}""",
+                                    """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"A","role":"admin","connType":"dks_cellular","boardModel":"1834","openableRelays":[0],$minimalGateCapsFields}}""",
                                 )
                         }
                         3 -> MockResponse().setResponseCode(200)
                             .addHeader("Content-Type", "application/json")
                             .setBody(
-                                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"A","role":"admin","connType":"dks_cellular","boardModel":"1835","openableRelays":[0,1,2]}}""",
+                                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"A","role":"admin","connType":"dks_cellular","boardModel":"1835","openableRelays":[0,1,2],$minimalGateCapsFields}}""",
                             )
                         4 -> MockResponse().setResponseCode(200)
                             .addHeader("Content-Type", "application/json")
                             .setBody(
-                                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550199","siteName":"B","role":"admin","connType":"network_tcp","openableRelays":[1,2]}}""",
+                                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550199","siteName":"B","role":"admin","connType":"network_tcp","openableRelays":[1,2],$minimalGateCapsFields}}""",
                             )
                         else -> MockResponse().setResponseCode(500)
                             .addHeader("Content-Type", "application/json")
@@ -1941,7 +1984,7 @@ class SessionBootstrapViewModelTest {
 
             val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
             awaitBootstrap(vm) { it is BootstrapState.Ready && (it as BootstrapState.Ready).session?.gate != null }
-            val caps = GateCapabilities(serverInitiated = true, liveRelays = true)
+            val caps = GateCapabilities.EMPTY_RESTRICTED.copy(serverInitiated = true, liveRelays = true)
 
             // First update's refresh blocks; second update supersedes it.
             vm.updateActiveGateConnType("2145550100", GateConnTypes.DKS_CELLULAR, caps, "F")
@@ -1966,7 +2009,9 @@ class SessionBootstrapViewModelTest {
                     siteName = "B",
                     role = "admin",
                     connType = GateConnTypes.NETWORK_TCP,
+                    systemFamily = GateSystemFamilies.SERIES30,
                     openableRelays = listOf(1, 2),
+                    capabilities = caps,
                 ),
             )
             awaitBootstrap(vm) {
@@ -1974,7 +2019,7 @@ class SessionBootstrapViewModelTest {
             }
 
             // Transient 500 keeps synchronous connType/capabilities/boardRevision update without crashing.
-            val tcpCaps = GateCapabilities(serverInitiated = true, liveRelays = false)
+            val tcpCaps = GateCapabilities.EMPTY_RESTRICTED.copy(serverInitiated = true, liveRelays = false)
             vm.updateActiveGateConnType("2145550199", GateConnTypes.IM_SERVER_MODEM, tcpCaps, "H")
             advanceUntilIdle()
             val updatedGate = (vm.bootstrap.value as BootstrapState.Ready).session?.gate

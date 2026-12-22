@@ -4,7 +4,6 @@ import com.doorking.gate.core.network.BoardInfoDto
 import com.doorking.gate.core.network.GateSettingOptionDto
 import com.doorking.gate.core.network.GateSettingRowDto
 import com.doorking.gate.core.network.GateSystemFamilies
-import com.doorking.gate.core.network.boardFirmwareNotices
 import com.doorking.gate.core.network.changedRelayNameSettings
 import com.doorking.gate.core.network.defaultNetPortFor
 import com.doorking.gate.core.network.settingFirmwareNotice
@@ -222,23 +221,7 @@ class SettingValue1812Test {
     }
 
     @Test
-    fun `firmware banners and per-row notices for fwRev thresholds`() {
-        val fw5 = boardFirmwareNotices(BoardInfoDto(boardId = 1971, fwRev = 5, compatSuffix = ""))
-        assertEquals(2, fw5.size)
-        assertTrue(fw5[0].contains("25"))
-        assertTrue(fw5[1].contains("12"))
-
-        val fw11 = boardFirmwareNotices(BoardInfoDto(boardId = 1971, fwRev = 11, compatSuffix = ""))
-        assertEquals(1, fw11.size)
-        assertTrue(fw11[0].contains("12"))
-
-        assertEquals(emptyList<String>(), boardFirmwareNotices(BoardInfoDto(boardId = 1971, fwRev = 15, compatSuffix = "")))
-
-        val fw21 = boardFirmwareNotices(BoardInfoDto(boardId = 1971, fwRev = 21, compatSuffix = ""))
-
-        assertEquals(1, fw21.size)
-        assertTrue(fw21[0].contains("above 20"))
-
+    fun `per-row firmware notices for fwRev thresholds`() {
         assertTrue(
             settingFirmwareNotice(12, null, BoardInfoDto(boardId = 1971, fwRev = 8, compatSuffix = ""))
                 .orEmpty()

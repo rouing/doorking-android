@@ -50,18 +50,13 @@ fun isValidStrictIpv4(value: String): Boolean {
     return true
 }
 
-/** Validates a `wss://` server URL matching firmware bounds (`<= 191` chars, non-empty host, no userinfo). */
-fun isValidBridgeServerUrl(value: String): Boolean {
-    val trimmed = value.trim()
-    if (trimmed.isEmpty() || trimmed.length > 191) return false
-    if (trimmed.any { it.code <= 0x20 || it.code >= 0x7F }) return false
-    val uri = try {
-        URI(trimmed)
-    } catch (_: Exception) {
-        return false
-    }
-    return uri.scheme?.lowercase() == "wss" && !uri.host.isNullOrEmpty() && uri.rawUserInfo == null
-}
+// Normalized DC-1 server host for a bridge config, falling back to the transitional serverUrl field.
+val BridgeAdminConfig.effectiveServerHost: String
+    get() = hostOf(serverHost) ?: hostOf(serverUrl).orEmpty()
+
+// Normalized DC-1 server host reported by bridge status, falling back to the transitional url field.
+val BridgeAdminServer.effectiveHost: String
+    get() = hostOf(host) ?: hostOf(url).orEmpty()
 
 private fun isValidBridgeLabel(value: String): Boolean =
     BRIDGE_HOSTNAME_RE.matches(value) && !value.startsWith('-') && !value.endsWith('-')
@@ -84,8 +79,9 @@ fun validateBridgeConfigDraft(draft: BridgeAdminConfig): Map<String, String> {
         errors["hostname"] = "Use 1 to 32 lowercase letters, digits, or hyphens (no leading/trailing hyphen)."
     }
 
-    if (!isValidBridgeServerUrl(draft.serverUrl)) {
-        errors["serverUrl"] = "Enter a valid wss:// server address (at most 191 characters)."
+    val draftServerHost = draft.serverHost?.trim() ?: hostOf(draft.serverUrl).orEmpty()
+    if (!isValidBridgeHost(draftServerHost)) {
+        errors["serverHost"] = "Enter a valid server hostname (letters, digits, dots, or hyphens; optional :443)."
     }
 
     if (draft.netMode != "dhcp" && draft.netMode != "static") {
@@ -200,8 +196,10 @@ fun buildBridgeConfigDiff(current: BridgeAdminConfig, draft: BridgeAdminConfig):
 
     }
 
-    val nextServerUrl = draft.serverUrl.trim()
-    val serverUrl = nextServerUrl.takeIf { it != current.serverUrl }
+    val currentServerHost = current.effectiveServerHost
+    val rawNextServerHost = draft.serverHost?.trim()
+    val nextServerHost = if (rawNextServerHost != null) hostOf(rawNextServerHost) ?: rawNextServerHost else currentServerHost
+    val serverHost = nextServerHost.takeIf { it.isNotEmpty() && it != currentServerHost }
 
     val mdnsEnabled = draft.mdnsEnabled?.takeIf { it != current.mdnsEnabled }
     val mdnsHostname = draft.mdnsHostname?.trim()?.takeIf { it != (current.mdnsHostname ?: "").trim() }
@@ -224,7 +222,7 @@ fun buildBridgeConfigDiff(current: BridgeAdminConfig, draft: BridgeAdminConfig):
         mask = mask,
         gw = gw,
         dns = dns,
-        serverUrl = serverUrl,
+        serverHost = serverHost,
         mdnsEnabled = mdnsEnabled,
         mdnsHostname = mdnsHostname,
         dnsPrimary = dnsPrimary,
@@ -249,7 +247,7 @@ fun BridgeAdminConfigUpdate.isEmpty(): Boolean =
         mask == null &&
         gw == null &&
         dns == null &&
-        serverUrl == null &&
+        serverHost == null &&
         mdnsEnabled == null &&
         mdnsHostname == null &&
         dnsPrimary == null &&
@@ -273,7 +271,7 @@ fun configDiffNeedsRestart(diff: BridgeAdminConfigUpdate): Boolean =
         diff.ip != null ||
         diff.mask != null ||
         diff.gw != null ||
-        diff.serverUrl != null
+        diff.serverHost != null
 
 // --- Standalone Device Admin Validators (`dks_admin_req.h`) ---
 

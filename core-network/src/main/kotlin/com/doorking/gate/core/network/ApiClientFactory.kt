@@ -26,6 +26,12 @@ object ApiClientFactory {
         encodeDefaults = true
     }
 
+    val patchJson: Json = Json {
+        encodeDefaults = false
+        ignoreUnknownKeys = true
+        explicitNulls = false
+    }
+
     val sharedConnectionPool: ConnectionPool = ConnectionPool()
 
     fun createOkHttp(

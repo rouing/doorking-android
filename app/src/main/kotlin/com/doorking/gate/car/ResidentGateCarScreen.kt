@@ -400,7 +400,7 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
                 is CarBuzzResult.Failed -> outcome.message
             }
             CarToast.makeText(carContext, toast, CarToast.LENGTH_LONG).show()
-            if (outcome is CarBuzzResult.Opened && outcome.cooldownSeconds != null) {
+            if (outcome is CarBuzzResult.Opened) {
                 uiState = CarGateRepository.applyBuzzCooldown(
                     current = current,
                     gatePhone = tile.gatePhone,

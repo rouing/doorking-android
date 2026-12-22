@@ -1119,7 +1119,7 @@ private fun ResidentEditorSheet(
     devices: List<DeviceRangeDto>,
     busy: Boolean,
     error: String? = null,
-    capabilities: GateCapabilities = GateCapabilities(),
+    capabilities: GateCapabilities = GateCapabilities.EMPTY_RESTRICTED,
     onSuggestEntryCode: (suspend () -> Result<String>)? = null,
     onSave: (
         directoryCode: String,

@@ -41,6 +41,7 @@ import com.doorking.gate.core.network.BridgeAdminConfigUpdate
 import com.doorking.gate.core.network.buildBridgeConfigDiff
 import com.doorking.gate.core.network.configDiffNeedsRestart
 import com.doorking.gate.core.network.isEmpty
+import com.doorking.gate.core.network.effectiveServerHost
 import com.doorking.gate.core.network.validateBridgeConfigDraft
 import com.doorking.gate.core.network.validateLogLevelTag
 import com.doorking.gate.core.ui.components.BubbleCard
@@ -131,12 +132,13 @@ internal fun BridgeNetworkTabContent(
         )
 
         TextField(
-            value = draft.serverUrl,
-            onValueChange = { next -> onUpdateDraft { it.copy(serverUrl = next) } },
-            label = { Text("Server URL (wss://)") },
+            value = draft.serverHost ?: draft.effectiveServerHost,
+            onValueChange = { next -> onUpdateDraft { it.copy(serverHost = next) } },
+            label = { Text("Server host") },
+            placeholder = { Text("gate.example.com") },
             enabled = editable,
-            isError = "serverUrl" in errors,
-            supportingText = errors["serverUrl"]?.let { msg -> { Text(msg) } },
+            isError = "serverHost" in errors,
+            supportingText = errors["serverHost"]?.let { msg -> { Text(msg) } },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
             modifier = Modifier.fillMaxWidth(),

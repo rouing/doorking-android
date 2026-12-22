@@ -116,21 +116,25 @@ class DoorkingFirebaseMessagingService : FirebaseMessagingService() {
                 val gatePhone = message.data["gatePhone"].orEmpty().filter(Char::isDigit)
                 val app = application as? DoorkingApp
                 if (app != null && app.startupCrash == null) {
-                    runCatching {
+                    try {
                         runBlocking(Dispatchers.IO) {
                             withTimeoutOrNull(5_000L) {
                                 val stored = app.container.sessionStorage.awaitLoaded()
                                 if (!stored.pushOptIn || stored.sessionToken.isNullOrBlank()) return@withTimeoutOrNull
                                 app.container.gateSyncEvents.tryEmit(gatePhone)
                                 val glanceManager = GlanceAppWidgetManager(this@DoorkingFirebaseMessagingService)
-                                val hasQuickWidget = runCatching {
+                                val hasQuickWidget = com.doorking.gate.core.coroutines.runCatchingNonFatal {
                                     glanceManager.getGlanceIds(GateQuickWidget::class.java).isNotEmpty()
+                                }.onFailure { err ->
+                                    android.util.Log.w("DoorkingFcm", "Quick widget lookup failed", err)
                                 }.getOrDefault(false)
                                 val hasSingleWidget = if (hasQuickWidget) {
                                     false
                                 } else {
-                                    runCatching {
+                                    com.doorking.gate.core.coroutines.runCatchingNonFatal {
                                         glanceManager.getGlanceIds(RelaySingleWidget::class.java).isNotEmpty()
+                                    }.onFailure { err ->
+                                        android.util.Log.w("DoorkingFcm", "Single widget lookup failed", err)
                                     }.getOrDefault(false)
                                 }
                                 val hasTileSlots = if (hasQuickWidget || hasSingleWidget) {
@@ -145,6 +149,13 @@ class DoorkingFirebaseMessagingService : FirebaseMessagingService() {
                                     )
                                 }
                             }
+                        }
+                    } catch (err: Throwable) {
+                        if (err is kotlinx.coroutines.CancellationException) throw err
+                        val apiUnavailable = err is com.google.android.gms.common.api.ApiException &&
+                            err.statusCode == com.google.android.gms.common.ConnectionResult.API_UNAVAILABLE
+                        if (!apiUnavailable) {
+                            android.util.Log.w("DoorkingFcm", "Failed to process gate_sync message", err)
                         }
                     }
                 }
