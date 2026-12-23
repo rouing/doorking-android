@@ -226,6 +226,12 @@ dependencies {
   implementation(libs.firebase.crashlytics)
   implementation(libs.firebase.perf)
 
+  constraints {
+    implementation(libs.guava) {
+      because("Address Dependabot alert #15 on transitive Guava 33.3.1-android; matches :wear 33.7.2-android")
+    }
+  }
+
   // Networking, Serialization, Persistence & Media
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.okhttp)
