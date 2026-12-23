@@ -1,3 +1,4 @@
-• Syncs your server URL directly from the phone app with no hardcoded default server
-• Improved session bootstrap and gate refresh stability across reconnects
-• Durable privacy and diagnostics opt-out sync with your phone
+• Supports Series 4E gates and adapts watch controls to server-published gate capabilities.
+• Explains when live relay controls are unavailable for the selected gate.
+• Supports independent watch sessions with improved reliability and sync.
+• Updated bridge provisioning to use the server host directly.
