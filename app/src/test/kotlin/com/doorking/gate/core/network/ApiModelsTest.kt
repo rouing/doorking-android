@@ -938,10 +938,9 @@ class ApiModelsTest {
         assertFalse(GateConnTypes.selectableOptions(TransportsInfo(serialEnabled = true), allowedConnTypes = allTypes).any { it.id == "serial_bridge" })
         assertTrue(GateConnTypes.selectableOptions(TransportsInfo(bridgeEnabled = true), allowedConnTypes = allTypes).any { it.id == "serial_bridge" })
         assertEquals(listOf("serial_bridge"), GateConnTypes.selectableOptions(null, current = "serial_bridge").map { it.id })
-        val transports = json.decodeFromString<TransportsInfo>("""{"bridgeEnabled":true,"bridgeHost":"x.test","bridgeUrl":"wss://x.test/api/bridge/v1","radioUpdateEnabled":true}""")
+        val transports = json.decodeFromString<TransportsInfo>("""{"bridgeEnabled":true,"bridgeHost":"x.test","radioUpdateEnabled":true}""")
         assertTrue(transports.bridgeEnabled && transports.radioUpdateEnabled)
         assertEquals("x.test", transports.bridgeHost)
-        assertEquals("wss://x.test/api/bridge/v1", transports.bridgeUrl)
     }
 
     @Test

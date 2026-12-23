@@ -265,7 +265,6 @@ class AndroidBridgeBleSession private constructor(
         BridgeLanClient.checkConfigureFields(
             parsed,
             wifiAllowed = wifiAllowed,
-            supportsServerHost = "serverHost" in info.features,
         )
         val reply = sendControlJson(jsonText = payloadJson)
         val restarts = (reply["restart"] as? JsonPrimitive)?.booleanOrNull == true ||

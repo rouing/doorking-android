@@ -42,7 +42,6 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import com.doorking.gate.core.network.effectiveHost
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -418,7 +417,7 @@ private fun BridgeStatusTabContent(
                     "SSID: ${st.network.wifiSsid} · RSSI: ${st.network.wifiRssi?.let { "$it dBm" } ?: "—"}",
                 )
             }
-            StatusInfoRow("Server", "${st.server.effectiveHost.ifBlank { "—" }} (${st.server.state.ifBlank { "—" }})")
+            StatusInfoRow("Server", "${st.server.host?.trim().orEmpty().ifBlank { "—" }} (${st.server.state.ifBlank { "—" }})")
             StatusInfoRow(
                 "USB Serial",
                 "${if (st.serial.ready) "Ready" else "Not ready"} · ${st.serial.baud} baud · USB ${st.serial.usbVid ?: "—"}:${st.serial.usbPid ?: "—"} · RX ${formatByteSize(st.serial.rxBytes)} / TX ${formatByteSize(st.serial.txBytes)} / Dropped ${st.serial.dropped}",

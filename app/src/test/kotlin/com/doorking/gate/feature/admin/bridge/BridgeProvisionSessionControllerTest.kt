@@ -1,6 +1,8 @@
 package com.doorking.gate.feature.admin.bridge
 
 import com.doorking.gate.core.network.BridgeLanClient
+import com.doorking.gate.core.network.BridgeProvisionInfo
+import com.doorking.gate.core.network.BridgeProvisionServer
 import com.doorking.gate.core.network.BridgeSec2Client
 import com.doorking.gate.core.network.FakeBridge
 import com.doorking.gate.core.network.Sec2Cipher
@@ -392,5 +394,30 @@ class BridgeProvisionSessionControllerTest {
             otaScope.cancel()
             controller.dispose()
         }
+    }
+
+    @Test
+    fun provisionDraftNormalizesEquivalentServerHosts() {
+        val info = BridgeProvisionInfo(
+            deviceId = "0123456789abcdef",
+            firmware = "1.2.3",
+            boardVariant = "p4-eth",
+            chipRev = "v1.0",
+            keySource = "nvs_sw",
+            features = emptyList(),
+            configured = true,
+            linked = false,
+            sec2Required = false,
+            serialReady = true,
+            claimCode = null,
+            server = BridgeProvisionServer(host = "bridge.example.test"),
+        )
+        val equivalentDraft = ProvisionConfigDraft(serverHost = "  Bridge.Example.Test.:443  ")
+        assertFalse(equivalentDraft.hasChangesComparedTo(info, wifiAllowed = false))
+        assertTrue(equivalentDraft.toConfigureJson(wifiAllowed = false).contains("\"serverHost\":\"bridge.example.test\""))
+
+        val changedDraft = ProvisionConfigDraft(serverHost = "  Other.Example.Test.:443  ")
+        assertTrue(changedDraft.hasChangesComparedTo(info, wifiAllowed = false))
+        assertTrue(changedDraft.toConfigureJson(wifiAllowed = false).contains("\"serverHost\":\"other.example.test\""))
     }
 }

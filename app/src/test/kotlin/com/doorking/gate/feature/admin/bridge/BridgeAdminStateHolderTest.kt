@@ -314,7 +314,7 @@ class BridgeAdminStateHolderTest {
                     path == "/api/gates/2145550100/bridges/0011223344556677/config" && request.method == "GET" ->
                         jsonResponse(
                             200,
-                            """{"hostname":"bridge-old","netMode":"dhcp","ip":"","mask":"","gw":"","dns":"","serverUrl":"wss://gate.example.test/api/bridge/v1","configured":true}""",
+                            """{"hostname":"bridge-old","netMode":"dhcp","ip":"","mask":"","gw":"","dns":"","serverHost":"gate.example.test","configured":true}""",
                         )
                     path == "/api/gates/2145550100/bridges/0011223344556677/config" && request.method == "PUT" ->
                         jsonResponse(200, """{"ok":true,"trialId":"trial-1","trialSeconds":300,"restarting":true}""")
@@ -647,7 +647,7 @@ class BridgeAdminStateHolderTest {
                         configGetCount.incrementAndGet()
                         jsonResponse(
                             200,
-                            """{"hostname":"bridge-old","netMode":"dhcp","ip":"","mask":"","gw":"","dns":"","serverUrl":"wss://gate.example.test/api/bridge/v1","configured":true}""",
+                            """{"hostname":"bridge-old","netMode":"dhcp","ip":"","mask":"","gw":"","dns":"","serverHost":"gate.example.test","configured":true}""",
                         )
                     }
                     path == "/api/gates/2145550100/bridges/0011223344556677/config" && request.method == "PUT" ->

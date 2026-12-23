@@ -1,6 +1,5 @@
 package com.doorking.gate.core.network
 
-import java.net.URI
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.sync.Mutex
@@ -50,14 +49,6 @@ fun isValidStrictIpv4(value: String): Boolean {
     return true
 }
 
-// Normalized DC-1 server host for a bridge config, falling back to the transitional serverUrl field.
-val BridgeAdminConfig.effectiveServerHost: String
-    get() = hostOf(serverHost) ?: hostOf(serverUrl).orEmpty()
-
-// Normalized DC-1 server host reported by bridge status, falling back to the transitional url field.
-val BridgeAdminServer.effectiveHost: String
-    get() = hostOf(host) ?: hostOf(url).orEmpty()
-
 private fun isValidBridgeLabel(value: String): Boolean =
     BRIDGE_HOSTNAME_RE.matches(value) && !value.startsWith('-') && !value.endsWith('-')
 
@@ -79,7 +70,7 @@ fun validateBridgeConfigDraft(draft: BridgeAdminConfig): Map<String, String> {
         errors["hostname"] = "Use 1 to 32 lowercase letters, digits, or hyphens (no leading/trailing hyphen)."
     }
 
-    val draftServerHost = draft.serverHost?.trim() ?: hostOf(draft.serverUrl).orEmpty()
+    val draftServerHost = draft.serverHost?.trim().orEmpty()
     if (!isValidBridgeHost(draftServerHost)) {
         errors["serverHost"] = "Enter a valid server hostname (letters, digits, dots, or hyphens; optional :443)."
     }
@@ -196,9 +187,9 @@ fun buildBridgeConfigDiff(current: BridgeAdminConfig, draft: BridgeAdminConfig):
 
     }
 
-    val currentServerHost = current.effectiveServerHost
+    val currentServerHost = current.serverHost?.trim()?.let(::normalizeBridgeHost).orEmpty()
     val rawNextServerHost = draft.serverHost?.trim()
-    val nextServerHost = if (rawNextServerHost != null) hostOf(rawNextServerHost) ?: rawNextServerHost else currentServerHost
+    val nextServerHost = if (rawNextServerHost != null) normalizeBridgeHost(rawNextServerHost) ?: rawNextServerHost else currentServerHost
     val serverHost = nextServerHost.takeIf { it.isNotEmpty() && it != currentServerHost }
 
     val mdnsEnabled = draft.mdnsEnabled?.takeIf { it != current.mdnsEnabled }

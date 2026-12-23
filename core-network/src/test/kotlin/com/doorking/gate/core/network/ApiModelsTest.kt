@@ -26,7 +26,7 @@ class ApiModelsTest {
     }
 
     @Test
-    fun bridgeAdminStatusHandlesStringAndIntUsbIdsPlusBleActiveAndClock() {
+    fun bridgeAdminStatusHandlesStringAndNullUsbIdsPlusBleActiveAndClock() {
         val rawStr = """
             {
               "firmware": "1.20.1",
@@ -52,39 +52,15 @@ class ApiModelsTest {
         assertEquals(true, parsedStr.clock?.floorSet)
         assertEquals("1700000100", parsedStr.clock?.lastServerTimeAt)
 
-        val rawInt = rawStr
-            .replace("\"10c4\"", "4292")
-            .replace("\"ea60\"", "60000")
+        val rawNull = rawStr
+            .replace("\"10c4\"", "null")
+            .replace("\"ea60\"", "null")
             .replace("1700000100", "\"2026-12-16T00:00:00Z\"")
-        val parsedInt = json.decodeFromString<BridgeAdminStatus>(rawInt)
-        assertEquals("10c4", parsedInt.serial.usbVid)
-        assertEquals("ea60", parsedInt.serial.usbPid)
-        assertEquals(UsbRadioKind.SH_L1A, detectUsbRadioKind(parsedInt.serial))
-        assertEquals("2026-12-16T00:00:00Z", parsedInt.clock?.lastServerTimeAt)
-
-        val rawBadBool = rawStr.replace("\"10c4\"", "true")
-        assertThrows(SerializationException::class.java) {
-            json.decodeFromString<BridgeAdminStatus>(rawBadBool)
-        }
-    }
-
-    @Test
-    fun bridgeUsbIdsNormalizeHexStringsAndIntegerValuesWithoutDecimalStringGuessing() {
-        val mixed = json.decodeFromString<BridgeAdminSerial>(
-            """{"ready":true,"usbVid":" 0X1A86 ","usbPid":21971}""",
-        )
-        assertEquals("1a86", mixed.usbVid)
-        assertEquals("55d3", mixed.usbPid)
-        assertEquals(UsbRadioKind.WAVESHARE, detectUsbRadioKind(mixed))
-
-        val bounds = json.decodeFromString<BridgeAdminSerial>("""{"usbVid":1,"usbPid":65536}""")
-        assertEquals("0001", bounds.usbVid)
-        assertNull(bounds.usbPid)
-
-        val strings = json.decodeFromString<BridgeAdminSerial>("""{"ready":true,"usbVid":"4292","usbPid":"60000"}""")
-        assertEquals("4292", strings.usbVid)
-        assertNull(strings.usbPid)
-        assertNull(detectUsbRadioKind(strings))
+        val parsedNull = json.decodeFromString<BridgeAdminStatus>(rawNull)
+        assertNull(parsedNull.serial.usbVid)
+        assertNull(parsedNull.serial.usbPid)
+        assertNull(detectUsbRadioKind(parsedNull.serial))
+        assertEquals("2026-12-16T00:00:00Z", parsedNull.clock?.lastServerTimeAt)
     }
 
     @Test

@@ -41,7 +41,6 @@ import com.doorking.gate.core.network.BridgeAdminConfigUpdate
 import com.doorking.gate.core.network.buildBridgeConfigDiff
 import com.doorking.gate.core.network.configDiffNeedsRestart
 import com.doorking.gate.core.network.isEmpty
-import com.doorking.gate.core.network.effectiveServerHost
 import com.doorking.gate.core.network.validateBridgeConfigDraft
 import com.doorking.gate.core.network.validateLogLevelTag
 import com.doorking.gate.core.ui.components.BubbleCard
@@ -132,7 +131,7 @@ internal fun BridgeNetworkTabContent(
         )
 
         TextField(
-            value = draft.serverHost ?: draft.effectiveServerHost,
+            value = draft.serverHost.orEmpty(),
             onValueChange = { next -> onUpdateDraft { it.copy(serverHost = next) } },
             label = { Text("Server host") },
             placeholder = { Text("gate.example.com") },

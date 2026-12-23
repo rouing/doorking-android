@@ -373,33 +373,23 @@ class BridgeLanClientTest {
         assertEquals("static", info.network?.ipv4Mode)
         assertEquals("gate-bridge", info.network?.hostname)
         assertEquals("gate.example.test", info.server?.host)
-        assertEquals("wss://gate.example.test/api/bridge/v1", info.server?.url)
         assertEquals("connected", info.server?.stage)
         assertEquals("assigned", info.server?.state)
     }
 
     @Test
-    fun lanProvisioningSendsHostOnlyWhenAdvertised() = runBlocking {
-        val modernInfo = infoJson.replace("\"identify_led\"", "\"identify_led\",\"serverHost\"")
-        val (modern, modernRequests) = client(http(modernInfo), http("""{"ok":true}"""))
-        val (legacy, legacyRequests) = client(http(infoJson), http("""{"ok":true}"""))
-        for (bridge in listOf(modern, legacy)) {
-            val info = bridge.getInfo()
-            val (key, value) = bridgeProvisionServerField("Gate.Example.Test.:443", info.features)
-            bridge.sendCommand("""{"op":"configure","$key":"$value"}""")
-        }
+    fun lanProvisioningAlwaysSendsServerHostAndRejectsServerUrl() = runBlocking {
+        val (bridge, requests) = client(http("""{"ok":true}"""))
+        bridge.sendCommand("""{"op":"configure","serverHost":"gate.example.test"}""")
         assertEquals(
             """{"op":"configure","serverHost":"gate.example.test"}""",
-            modernRequests.requests.toList()[1].body.toString(Charsets.UTF_8),
-        )
-        assertEquals(
-            """{"op":"configure","serverUrl":"wss://gate.example.test/api/bridge/v1"}""",
-            legacyRequests.requests.toList()[1].body.toString(Charsets.UTF_8),
+            requests.requests.toList()[0].body.toString(Charsets.UTF_8),
         )
         val rejected = assertThrows(BridgeLanException::class.java) {
-            runBlocking { legacy.sendCommand("""{"op":"configure","serverHost":"gate.example.test"}""") }
+            runBlocking { bridge.sendCommand("""{"op":"configure","serverUrl":"wss://gate.example.test/api/bridge/v1"}""") }
         }
         assertEquals("field_not_allowed", rejected.code)
+        assertEquals("serverUrl", rejected.field)
     }
 
     @Test
@@ -409,15 +399,6 @@ class BridgeLanClientTest {
         assertFalse(isValidBridgeHost("gate.example.test:8443"))
         assertFalse(isValidBridgeHost("user@gate.example.test"))
         assertFalse(isValidBridgeHost("gate..example.test"))
-        assertEquals("gate.example.test", hostOf("wss://Gate.Example.Test.:443/api/bridge/v1"))
-        assertEquals("gate.example.test", hostOf("https://Gate.Example.Test"))
-        assertEquals("gate.example.test", hostOf("https://Gate.Example.Test:443/"))
-        assertNull(hostOf("wss://gate.example.test:8443/api/bridge/v1"))
-        assertNull(hostOf("ws://gate.example.test/api/bridge/v1"))
-        assertNull(hostOf("http://gate.example.test"))
-        assertNull(hostOf("wss://gate.example.test/other"))
-        assertNull(hostOf("https://gate.example.test/other?x=1"))
-        assertNull(hostOf("wss://user@gate.example.test/api/bridge/v1"))
     }
 
     @Test
@@ -715,5 +696,12 @@ class BridgeLanClientTest {
         assertEquals(2, ops.size)
         assertTrue(ops[0].contains("\"op\":\"ota_begin\""))
         assertEquals("""{"op":"logout"}""", ops[1])
+    }
+
+    @Test
+    fun invalidServerHostErrorHasClearMessage() {
+        val err = BridgeLanException("invalid_server_host")
+        assertEquals("invalid_server_host", err.code)
+        assertEquals("Invalid server host. Enter a bare hostname like gate.example.com.", err.message)
     }
 }

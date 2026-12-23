@@ -71,10 +71,9 @@ import com.doorking.gate.core.network.formatBoardVariant
 import com.doorking.gate.core.network.formatClaimCode
 import com.doorking.gate.core.network.requireFirmwareSize
 import com.doorking.gate.core.network.formatKeySource
-import com.doorking.gate.core.network.bridgeProvisionServerField
-import com.doorking.gate.core.network.hostOf
 import com.doorking.gate.core.network.isValidBridgeHost
 import com.doorking.gate.core.network.isValidLanTarget
+import com.doorking.gate.core.network.normalizeBridgeHost
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.components.PillTone
@@ -112,7 +111,7 @@ private data class DiscoveredLanBridge(
     val host: String,
 )
 
-private data class ProvisionConfigDraft(
+internal data class ProvisionConfigDraft(
     val serverHost: String = "",
     val hostname: String = "",
     val ethUseStatic: Boolean = false,
@@ -124,12 +123,11 @@ private data class ProvisionConfigDraft(
     val wifiPass: String = "",
     val wifiClear: Boolean = false,
 ) {
-    fun toConfigureJson(wifiAllowed: Boolean, features: List<String>): String = buildJsonObject {
+    fun toConfigureJson(wifiAllowed: Boolean): String = buildJsonObject {
         put("op", "configure")
-        val trimmedHost = serverHost.trim()
-        if (isValidBridgeHost(trimmedHost)) {
-            val (field, value) = bridgeProvisionServerField(trimmedHost, features)
-            put(field, value)
+        val normalizedHost = normalizeBridgeHost(serverHost.trim())
+        if (normalizedHost != null) {
+            put("serverHost", normalizedHost)
         }
         if (hostname.trim().isNotEmpty()) put("hostname", hostname.trim())
         put("ethUseStatic", ethUseStatic)
@@ -150,8 +148,10 @@ private data class ProvisionConfigDraft(
     }.toString()
 
     fun hasChangesComparedTo(info: BridgeProvisionInfo, wifiAllowed: Boolean): Boolean {
-        val curServer = hostOf(info.server?.host) ?: hostOf(info.server?.url).orEmpty()
-        val nextServer = hostOf(serverHost) ?: serverHost.trim()
+        val rawCurServer = info.server?.host?.trim().orEmpty()
+        val curServer = normalizeBridgeHost(rawCurServer) ?: rawCurServer
+        val rawNextServer = serverHost.trim()
+        val nextServer = normalizeBridgeHost(rawNextServer) ?: rawNextServer
         if (curServer.isEmpty() || nextServer != curServer) return true
         val curHost = info.network?.hostname?.trim().orEmpty()
         if (hostname.trim() != curHost) return true
@@ -169,9 +169,7 @@ private data class ProvisionConfigDraft(
 
 private fun makeProvisionDraft(info: BridgeProvisionInfo, defaultServerHost: String): ProvisionConfigDraft =
     ProvisionConfigDraft(
-        serverHost = hostOf(defaultServerHost)
-            ?: hostOf(info.server?.host)
-            ?: hostOf(info.server?.url).orEmpty(),
+        serverHost = defaultServerHost.trim().ifEmpty { info.server?.host?.trim().orEmpty() },
         hostname = info.network?.hostname.orEmpty(),
         ethUseStatic = info.network?.ipv4Mode == "static",
     )
@@ -496,7 +494,7 @@ private fun BleProvisionTab(
     }
 
     Text(
-        text = "Connect directly to an ESP32-P4 Wi-Fi 6 / Nano bridge over Bluetooth LE to set Wi-Fi, Ethernet, Server URL, or flash local OTA.",
+        text = "Connect directly to an ESP32-P4 Wi-Fi 6 / Nano bridge over Bluetooth LE to set Wi-Fi, Ethernet, server host, or flash local OTA.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -733,7 +731,7 @@ private fun ProvisionInfoAndControls(
         return
     }
 
-    var draft by remember(info.deviceId, info.firmware, info.server?.host, info.server?.url, info.network?.hostname, info.network?.ipv4Mode) {
+    var draft by remember(info.deviceId, info.firmware, info.server?.host, info.network?.hostname, info.network?.ipv4Mode) {
         mutableStateOf(makeProvisionDraft(info, defaultServerHost))
     }
     var claimName by remember(info.deviceId, gatePhone) {
@@ -745,7 +743,7 @@ private fun ProvisionInfoAndControls(
     var assign by remember(info.deviceId, defaultAssign) { mutableStateOf(defaultAssign) }
 
     val serverHostValid = isValidBridgeHost(draft.serverHost.trim())
-    val currentPayload = draft.toConfigureJson(wifiAllowed, info.features)
+    val currentPayload = draft.toConfigureJson(wifiAllowed)
     val needsConfigure = !matchesLastSavedPayload(currentPayload) &&
         draft.hasChangesComparedTo(info, wifiAllowed)
 

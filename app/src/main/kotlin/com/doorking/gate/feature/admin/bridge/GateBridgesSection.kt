@@ -49,7 +49,6 @@ import com.doorking.gate.core.network.GithubBridgeOtaVariant
 import com.doorking.gate.core.network.formatBoardVariant
 import com.doorking.gate.core.network.formatClaimCode
 import com.doorking.gate.core.network.formatKeySource
-import com.doorking.gate.core.network.hostOf
 import com.doorking.gate.core.network.isNewerSemver
 import com.doorking.gate.core.network.isValidBridgeHost
 import com.doorking.gate.core.network.normalizeBridgeDeviceId
@@ -65,7 +64,7 @@ internal const val BRIDGE_NAME_MAX = 64
 
 // Only use a server-published DC-1 host; never guess wss://<host>/api/bridge/v1.
 internal fun defaultBridgeServerHost(bridgeHost: String?): String =
-    bridgeHost?.trim()?.let(::hostOf)?.takeIf(::isValidBridgeHost).orEmpty()
+    bridgeHost?.trim()?.takeIf(::isValidBridgeHost).orEmpty()
 
 /** Returns matching GitHub variant info when a newer firmware version is available for [bridge]. */
 internal fun bridgeUpdateVariant(

@@ -229,12 +229,11 @@ class BridgeAdminHelpersTest {
         // No-op diff is empty (including case/whitespace/trailing-dot/port-443 noise)
         assertTrue(buildBridgeConfigDiff(current, current).isEmpty())
         assertTrue(buildBridgeConfigDiff(current, current.copy(serverHost = "  GATE.Example.Test.:443  ")).isEmpty())
-        val changedHostDiff = buildBridgeConfigDiff(current, current.copy(serverHost = "other.example.test"))
+        val changedHostDiff = buildBridgeConfigDiff(current, current.copy(serverHost = "  OTHER.Example.Test.:443  "))
         assertEquals("other.example.test", changedHostDiff.serverHost)
         assertTrue(configDiffNeedsRestart(changedHostDiff))
-        // Pre-5B serverUrl-only baseline normalizes cleanly via effectiveServerHost
-        val legacyBaseline = current.copy(serverHost = null, serverUrl = "wss://gate.example.test/api/bridge/v1")
-        assertTrue(buildBridgeConfigDiff(legacyBaseline, legacyBaseline.copy(serverHost = "gate.example.test")).isEmpty())
+        val equivalentCurrent = current.copy(serverHost = "bridge.example.test")
+        assertTrue(buildBridgeConfigDiff(equivalentCurrent, equivalentCurrent.copy(serverHost = "  Bridge.Example.Test.:443  ")).isEmpty())
 
         // Clearing gw/dns while switching dhcp -> static emits empty strings so NVS values are cleared
         val staticCleared = current.copy(netMode = "static", gw = "", dns = "")

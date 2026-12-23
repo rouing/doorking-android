@@ -15,10 +15,9 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.intOrNull
 
 // Accepts strings and numbers, but not booleans, arrays, or objects.
-private open class FlexibleStringSerializer(private val decode: (JsonPrimitive) -> String?) : KSerializer<String?> {
+private object ClockTimestampSerializer : KSerializer<String?> {
     private val string = String.serializer().nullable
     override val descriptor = string.descriptor
 
@@ -30,24 +29,10 @@ private open class FlexibleStringSerializer(private val decode: (JsonPrimitive) 
         if (primitive == null || (!primitive.isString && primitive.booleanOrNull != null)) {
             throw SerializationException("Expected a string or number.")
         }
-        return decode(primitive)
+        return primitive.content
     }
 
     override fun serialize(encoder: Encoder, value: String?) = string.serialize(encoder, value)
-}
-
-private object ClockTimestampSerializer : FlexibleStringSerializer(JsonPrimitive::content)
-private object UsbHexIdSerializer : FlexibleStringSerializer(::normalizeUsbHexId)
-private val USB_HEX_ID_RE = Regex("[0-9a-f]{1,4}")
-
-// USB IDs on the wire are hex strings or unsigned 16-bit JSON integers.
-private fun normalizeUsbHexId(value: JsonPrimitive): String? {
-    val hex = if (value.isString) {
-        value.content.trim().lowercase().removePrefix("0x").takeIf(USB_HEX_ID_RE::matches)
-    } else {
-        value.intOrNull?.takeIf { it in 0..0xffff }?.toString(16)
-    }
-    return hex?.padStart(4, '0')
 }
 
 @Serializable
@@ -426,7 +411,6 @@ data class TransportsInfo(
     val allowedPorts: List<Int> = emptyList(),
     val serialEnabled: Boolean = false,
     val bridgeEnabled: Boolean = false,
-    val bridgeUrl: String? = null,
     val bridgeHost: String? = null,
     val radioUpdateEnabled: Boolean = false,
 )
@@ -2626,7 +2610,6 @@ data class BridgeAdminNetwork(
 
 @Serializable
 data class BridgeAdminServer(
-    val url: String = "",
     val state: String = "",
     val host: String? = null,
 )
@@ -2638,10 +2621,7 @@ data class BridgeAdminSerial(
     val rxBytes: Long = 0,
     val txBytes: Long = 0,
     val dropped: Long = 0,
-    // Decoded USB IDs are lowercase four-digit hex, or null when unavailable.
-    @Serializable(with = UsbHexIdSerializer::class)
     val usbVid: String? = null,
-    @Serializable(with = UsbHexIdSerializer::class)
     val usbPid: String? = null,
 )
 
@@ -2722,7 +2702,6 @@ data class BridgeAdminConfig(
     val mask: String = "",
     val gw: String = "",
     val dns: String = "",
-    val serverUrl: String = "",
     val serverHost: String? = null,
     val configured: Boolean = false,
     val wifiSsid: String? = null,
@@ -2750,7 +2729,6 @@ data class BridgeAdminConfigUpdate(
     val mask: String? = null,
     val gw: String? = null,
     val dns: String? = null,
-    val serverUrl: String? = null,
     val serverHost: String? = null,
     val mdnsEnabled: Boolean? = null,
     val mdnsHostname: String? = null,

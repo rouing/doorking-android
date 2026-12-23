@@ -7,8 +7,6 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.net.URI
-import java.net.URISyntaxException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -31,12 +29,10 @@ import kotlinx.serialization.json.jsonPrimitive
 class BridgeLanException(val code: String, val field: String? = null, message: String? = null) :
     Exception(message ?: bridgeErrorText(code, field))
 
-private const val BRIDGE_WS_PATH = "/api/bridge/v1"
-private const val SERVER_HOST_FEATURE = "serverHost"
 private val BRIDGE_HOST_CHARS = Regex("[A-Za-z0-9.-]+")
 
 // DC-1 measures the bare ASCII host before stripping the optional trailing dot.
-private fun normalizeBridgeHost(authority: String): String? {
+fun normalizeBridgeHost(authority: String): String? {
     val rawHost = authority.substringBefore(':')
     if (rawHost.length !in 1..127 || !BRIDGE_HOST_CHARS.matches(rawHost)) return null
     if (authority.length != rawHost.length && authority.substringAfter(':') != "443") return null
@@ -47,32 +43,9 @@ private fun normalizeBridgeHost(authority: String): String? {
 
 fun isValidBridgeHost(value: String): Boolean = normalizeBridgeHost(value) != null
 
-// Extract only a DC-1 hostname from a host or a transitional wss/https URL; never return a dialable URL.
-fun hostOf(value: String?): String? {
-    val trimmed = value?.trim()?.takeIf(String::isNotEmpty) ?: return null
-    normalizeBridgeHost(trimmed)?.let { return it }
-    val url = try {
-        URI(trimmed)
-    } catch (_: URISyntaxException) {
-        return null
-    }
-    if (url.rawUserInfo != null || url.rawQuery != null || url.rawFragment != null) return null
-    val path = url.rawPath.orEmpty()
-    return when (url.scheme?.lowercase()) {
-        "wss" -> if (path == BRIDGE_WS_PATH) url.rawAuthority?.let(::normalizeBridgeHost) else null
-        "https" -> if (path.isEmpty() || path == "/") url.rawAuthority?.let(::normalizeBridgeHost) else null
-        else -> null
-    }
-}
-
-// Direct provisioning uses the advertised host field, or the pre-5B wire URL.
-fun bridgeProvisionServerField(serverHost: String, features: List<String>): Pair<String, String> {
-    val host = requireNotNull(normalizeBridgeHost(serverHost)) { "Invalid bridge server host." }
-    return if (SERVER_HOST_FEATURE in features) "serverHost" to host else "serverUrl" to "wss://$host$BRIDGE_WS_PATH"
-}
-
 private fun bridgeErrorText(code: String, field: String?): String = when (code) {
     "field_not_allowed" -> if (field != null) "$field cannot be set this way." else "That setting cannot be changed this way."
+    "invalid_server_host" -> "Invalid server host. Enter a bare hostname like gate.example.com."
     "invalid_target" -> "Enter a bridge IPv4 address on your local network or a .local hostname."
     "auth_required" -> "This bridge needs a local sign-in before it can be changed."
     "auth_locked_out" -> "Too many failed sign-in attempts. Wait a minute and try again."
@@ -99,7 +72,6 @@ data class BridgeProvisionNetwork(
 
 @Serializable
 data class BridgeProvisionServer(
-    val url: String = "",
     val stage: String = "no_network",
     val state: String = "unknown",
     val host: String? = null,
@@ -219,9 +191,7 @@ class BridgeLanClient internal constructor(
      */
     suspend fun sendCommand(json: String): JsonObject {
         val payload = parseCommand(json)
-        val supportsServerHost = payload.operation == "configure" && "serverHost" in payload &&
-            SERVER_HOST_FEATURE in (lastInfo ?: getInfo()).features
-        checkConfigureFields(payload, wifiAllowed = false, supportsServerHost = supportsServerHost)
+        checkConfigureFields(payload, wifiAllowed = false)
         return sendPlainCommand(json, TIMEOUT_MS)
     }
 
@@ -415,11 +385,7 @@ class BridgeLanClient internal constructor(
     private suspend fun checkSec2ConfigureFields(payload: JsonObject) {
         if (payload.operation != "configure") return
         val info = lastInfo ?: getInfo()
-        checkConfigureFields(
-            payload,
-            wifiAllowed = "wifi" in info.features,
-            supportsServerHost = SERVER_HOST_FEATURE in info.features,
-        )
+        checkConfigureFields(payload, wifiAllowed = "wifi" in info.features)
     }
 
     private suspend fun sendPlainCommand(json: String, timeoutMs: Int): JsonObject =
@@ -617,7 +583,7 @@ class BridgeLanClient internal constructor(
         }
 
         private val BASE_FIELDS = setOf(
-            "op", "serverUrl", "ethUseStatic", "ethIp", "ethNetmask", "ethGateway", "ethDns", "hostname",
+            "op", "serverHost", "ethUseStatic", "ethIp", "ethNetmask", "ethGateway", "ethDns", "hostname",
         )
         private val WIFI_FIELDS = setOf("wifiSsid", "wifiPass", "wifiClear")
 
@@ -634,17 +600,15 @@ class BridgeLanClient internal constructor(
         fun checkConfigureFields(
             payload: JsonObject,
             wifiAllowed: Boolean,
-            supportsServerHost: Boolean = false,
         ) {
             if (payload.operation != "configure") return
             for (key in payload.keys) {
-                val allowed = key in BASE_FIELDS || (wifiAllowed && key in WIFI_FIELDS) ||
-                    (supportsServerHost && key == "serverHost")
+                val allowed = key in BASE_FIELDS || (wifiAllowed && key in WIFI_FIELDS)
                 if (!allowed) throw BridgeLanException("field_not_allowed", key)
             }
             if ("serverHost" in payload) {
                 val host = (payload["serverHost"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-                if (host == null || !isValidBridgeHost(host) || "serverUrl" in payload) {
+                if (host == null || !isValidBridgeHost(host)) {
                     throw BridgeLanException("invalid_field", "serverHost")
                 }
             }
@@ -675,7 +639,6 @@ class BridgeLanClient internal constructor(
             val server = (obj["server"] as? JsonObject)?.let { srv ->
                 fun sStr(key: String) = (srv[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
                 BridgeProvisionServer(
-                    url = sStr("url").orEmpty(),
                     stage = sStr("stage") ?: "no_network",
                     state = sStr("state") ?: "unknown",
                     host = sStr("host"),
