@@ -110,13 +110,15 @@ android {
   }
 }
 
+val playTrackName = (findProperty("playTrack") as? String)?.trim()?.ifBlank { null } ?: "internal"
+
 play {
   val credsPath = keystoreProps.getProperty("playServiceAccountCredentials")?.trim()
     ?: System.getenv("PLAY_SERVICE_ACCOUNT_CREDENTIALS")?.trim()
   if (!credsPath.isNullOrBlank()) {
     serviceAccountCredentials.set(file(credsPath))
   }
-  track.set((findProperty("playTrack") as? String)?.trim()?.ifBlank { null } ?: "internal")
+  track.set(playTrackName)
   fromTrack.set("internal")
   promoteTrack.set("alpha")
   defaultToAppBundles.set(true)
@@ -137,7 +139,7 @@ val playSyncConfigured = !playSyncCreds.isNullOrBlank() &&
 
 val syncPlayUniversalApk = tasks.register<Exec>("syncPlayUniversalApk") {
   group = "publishing"
-  description = "Downloads Google Play's Play-signed universal APK for this versionCode to playUniversalApkOutput (configured in keystore.properties)."
+  description = "Downloads Google Play's Play-signed universal phone APK for the latest release on playTrack (>= versionCode) to playUniversalApkOutput (configured in keystore.properties)."
   val pkgName = android.defaultConfig.applicationId ?: "com.doorking.gate"
   val verCode = (android.defaultConfig.versionCode ?: 1).toString()
 
@@ -147,7 +149,8 @@ val syncPlayUniversalApk = tasks.register<Exec>("syncPlayUniversalApk") {
       "node", playSyncScript!!,
       "--credentials", playSyncCreds!!,
       "--package", pkgName,
-      "--version-code", verCode,
+      "--track", playTrackName,
+      "--min-version-code", verCode,
       "--output", playSyncOutput!!,
     )
   }
