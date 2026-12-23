@@ -129,16 +129,14 @@ fun BoardSettingsScreen(
     var boardInfo by remember(gatePhone) { mutableStateOf<BoardInfoDto?>(null) }
     var replySystemFamily by remember(gatePhone) { mutableStateOf<String?>(null) }
     var fields by remember { mutableStateOf<List<GateSettingRowDto>>(emptyList()) }
-    val is1812 = GateSystemFamilies.isSeries1812(systemFamily) ||
-        GateSystemFamilies.isSeries1812(capabilities.systemFamily) ||
-        GateSystemFamilies.isSeries1812(replySystemFamily)
-    val effectiveFamily = if (is1812) GateSystemFamilies.SERIES1812 else GateSystemFamilies.SERIES30
+    val effectiveFamily = GateSystemFamilies.normalize(capabilities.systemFamily.ifBlank { replySystemFamily ?: systemFamily })
+    val is1812 = GateSystemFamilies.isSeries1812(effectiveFamily)
     val effectiveMaxRelays = if (is1812) {
         capabilities.maxRelays.coerceAtMost(SERIES1812_RELAY_COUNT)
     } else {
         capabilities.maxRelays
     }
-    val writesEnabled = !is1812 || capabilities.writesEnabled
+    val writesEnabled = capabilities.writesEnabled
     val controlsReadOnly = readOnly
     val relayMaxLen = relayNameMaxLength(effectiveFamily)
     val visibleFields = remember(fields, capabilities) {

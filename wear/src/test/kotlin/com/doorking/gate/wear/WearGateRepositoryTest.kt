@@ -730,6 +730,36 @@ class WearGateRepositoryTest {
         assertEquals(listOf(1, 2), loaded.snapshot.relays.map { it.relay })
     }
 
+    @Test
+    fun residentFallbackUsesResidentSafeUnavailableMessage() = runBlocking {
+        val caps = GateCapabilities.EMPTY_RESTRICTED.copy(
+            systemFamily = GateSystemFamilies.SERIES30,
+            liveRelays = false,
+            liveRelaysReason = "boardRevision",
+            liveRelaysMessage = "Board rev C requires Gate login.",
+        )
+        val capsJson = ApiClientFactory.json.encodeToString(caps)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/gates" -> jsonResponse(
+                    """{"gates":[{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident","boardRevision":"C","connType":"network_tcp","systemFamily":"series30","openableRelays":[0,1],"capabilities":$capsJson}]}""",
+                )
+                "/api/portal/gates/2145550100/me" -> MockResponse().setResponseCode(404)
+                "/api/portal/gates/2145550100/activity" -> jsonResponse("""{"rows":[]}""")
+                "/api/gates/2145550100/data" -> jsonResponse("""{"transactions":{"rows":[]}}""")
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val (repo, _, _) = newRepo(token = "wear_test_token_${"6".repeat(48)}", lastGatePhone = "2145550100")
+        val result = repo.loadGateData()
+        assertTrue("Expected Loaded, got $result", result is WearLoadResult.Loaded)
+        val reason = (result as WearLoadResult.Loaded).snapshot.relaysUnavailableReason
+        assertEquals(GateConnTypes.residentBuzzUnavailableMessage(caps), reason)
+        assertFalse(reason.contains("rev C", ignoreCase = true))
+        assertFalse(reason.contains("Gate login", ignoreCase = true))
+    }
+
     private fun createViewModel(
         store: ViewModelStore,
         repo: WearGateRepository,

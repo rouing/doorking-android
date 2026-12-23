@@ -740,7 +740,7 @@ fun DirectoryTab(
                                     StatusPill(text = formattedPhone, tone = PillTone.Neutral)
                                 }
                             }
-                            if (!state.isSeries1812 && row.cards.isNotEmpty()) {
+                            if (!state.capabilities.supportsDeviceTypes && row.cards.isNotEmpty()) {
                                 StatusPill(text = "${row.cards.size} card${if (row.cards.size == 1) "" else "s"}", tone = PillTone.Neutral)
                             }
                             if (state.capabilities.supportsSecurityLevels) {

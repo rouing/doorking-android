@@ -793,8 +793,6 @@ fun StaffGateShell(
                         api = container.api,
                         isAdmin = isAdmin,
                         supportsServerInitiated = state.supportsServerInitiated,
-                        systemFamily = sessionGate?.systemFamily ?: state.capabilities.systemFamily,
-                        connType = sessionGate?.connType ?: state.connType,
                         capabilities = sessionGate?.capabilities ?: state.capabilities,
                         onMessage = ::showMessage,
                     )

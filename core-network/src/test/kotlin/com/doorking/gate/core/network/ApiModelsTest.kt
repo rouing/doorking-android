@@ -319,7 +319,7 @@ class ApiModelsTest {
                 "supportsAreaCodes": false,
                 "supportsDirDigits": false,
                 "supportsHiddenDirectory": false,
-                "supportsCards": true,
+                "supportsCards": false,
                 "supportsSecurityLevels": false,
                 "supportsFlashCodes": true,
                 "supportsCallForward": true,
@@ -566,9 +566,11 @@ class ApiModelsTest {
 
     @Test
     fun capabilitiesReplyDecodesServerSelectedConnectionType() {
+        assertNull(GateCapabilities.EMPTY_RESTRICTED.liveRelaysMessage)
         val caps = GateCapabilities.EMPTY_RESTRICTED.copy(
             systemFamily = GateSystemFamilies.SERIES4E,
             liveRelaysReason = "family",
+            liveRelaysMessage = "Server refusal message",
             supportsMemPlus = true,
         )
         val capsReply = json.decodeFromString<GateCapabilitiesReply>(
@@ -578,6 +580,7 @@ class ApiModelsTest {
         assertEquals(GateSystemFamilies.SERIES4E, capsReply.capabilities.systemFamily)
         assertFalse(capsReply.capabilities.liveRelays)
         assertEquals("family", capsReply.capabilities.liveRelaysReason)
+        assertEquals("Server refusal message", capsReply.capabilities.liveRelaysMessage)
         assertTrue(capsReply.capabilities.supportsMemPlus)
     }
 
@@ -844,17 +847,30 @@ class ApiModelsTest {
             GateConnTypes.LOCAL_SERIAL_LIVE_RELAYS_UNAVAILABLE_MESSAGE,
             GateConnTypes.liveRelaysUnavailableMessage(GateConnTypes.LOCAL_SERIAL, connCaps),
         )
+        val serverMsgCaps = revCaps.copy(
+            liveRelaysMessage = "Board revision A blocks live relays. Check System Settings modem config.",
+        )
+        assertEquals(
+            "Board revision A blocks live relays. Check System Settings modem config.",
+            GateConnTypes.liveRelaysUnavailableMessage(GateConnTypes.RS232, serverMsgCaps, "K"),
+        )
+        assertEquals(
+            "Live relay control is not supported on board revision K. Check Gate Connection in System Settings if the board revision is wrong.",
+            GateConnTypes.liveRelaysUnavailableMessage(GateConnTypes.RS232, revCaps.copy(liveRelaysMessage = "   "), "k"),
+        )
 
         val residentMessages = listOf(
             GateConnTypes.residentBuzzUnavailableMessage(revCaps),
             GateConnTypes.residentBuzzUnavailableMessage(familyCaps),
             GateConnTypes.residentBuzzUnavailableMessage(connCaps),
+            GateConnTypes.residentBuzzUnavailableMessage(serverMsgCaps),
             GateConnTypes.residentBuzzUnavailableMessage(null),
         )
         assertEquals("Live relay control is not available on this gate.", residentMessages[0])
         assertEquals("Live relay control is not supported on Series 4E gates.", residentMessages[1])
         assertEquals("Remote Buzz Me In is not available for this gate's connection type.", residentMessages[2])
-        assertEquals("Remote Buzz Me In is not available for this gate's connection type.", residentMessages[3])
+        assertEquals("Live relay control is not available on this gate.", residentMessages[3])
+        assertEquals("Remote Buzz Me In is not available for this gate's connection type.", residentMessages[4])
         for (msg in residentMessages) {
             assertFalse("Resident message leaked System Settings: $msg", msg.contains("System Settings", ignoreCase = true))
             assertFalse("Resident message leaked Web Serial: $msg", msg.contains("Web Serial", ignoreCase = true))

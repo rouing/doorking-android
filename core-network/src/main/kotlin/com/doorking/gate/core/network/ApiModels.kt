@@ -331,6 +331,7 @@ data class GateCapabilities(
     val serialBauds: List<Int>,
     val localRelays: Boolean,
     val liveRelaysReason: String? = null,
+    val liveRelaysMessage: String? = null,
     val manualRelayRefreshOnly: Boolean = false,
 ) {
     companion object {
@@ -368,6 +369,7 @@ data class GateCapabilities(
             supportsRelay0 = false,
             serialBauds = emptyList(),
             localRelays = false,
+            liveRelaysMessage = null,
             manualRelayRefreshOnly = false,
         )
     }
@@ -510,6 +512,7 @@ object GateConnTypes {
         capabilities: GateCapabilities? = null,
         boardRevision: String? = null,
     ): String {
+        capabilities?.liveRelaysMessage?.takeIf { it.isNotBlank() }?.let { return it }
         when (capabilities?.liveRelaysReason) {
             "boardRevision" -> {
                 val rev = boardRevision?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }

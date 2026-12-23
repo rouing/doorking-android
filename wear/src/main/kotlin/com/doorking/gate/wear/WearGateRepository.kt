@@ -350,11 +350,15 @@ class WearGateRepository(
                     gateName = fallbackGateName,
                     statusText = UNAVAILABLE_STATUS,
                     updatedAtMs = clockMs(),
-                    relaysUnavailableReason = GateConnTypes.liveRelaysUnavailableMessage(
-                        connType = staffConnType,
-                        capabilities = selectedGate.capabilities,
-                        boardRevision = selectedGate.boardRevision,
-                    ),
+                    relaysUnavailableReason = if (selectedGate.role == "resident") {
+                        GateConnTypes.residentBuzzUnavailableMessage(selectedGate.capabilities)
+                    } else {
+                        GateConnTypes.liveRelaysUnavailableMessage(
+                            connType = staffConnType,
+                            capabilities = selectedGate.capabilities,
+                            boardRevision = selectedGate.boardRevision,
+                        )
+                    },
                     systemFamily = staffFamily,
                     connType = staffConnType,
                     tapToActOnly = staffTapToActOnly,

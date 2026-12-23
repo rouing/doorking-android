@@ -53,7 +53,6 @@ import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConnTypes
-import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.ScheduleDto
 import com.doorking.gate.core.network.ScheduleInputDto
 import com.doorking.gate.core.ui.components.BubbleCard
@@ -82,13 +81,9 @@ fun SchedulesScreen(
     api: DoorkingApi,
     isAdmin: Boolean,
     supportsServerInitiated: Boolean = true,
-    systemFamily: String = GateSystemFamilies.SERIES30,
-    connType: String = GateConnTypes.DEFAULT,
     capabilities: GateCapabilities = GateCapabilities.EMPTY_RESTRICTED,
     onMessage: (String) -> Unit = {},
 ) {
-    val is1812 = GateSystemFamilies.isSeries1812(systemFamily) ||
-        GateSystemFamilies.isSeries1812(capabilities.systemFamily)
     val writesEnabled = capabilities.writesEnabled
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
@@ -209,7 +204,7 @@ fun SchedulesScreen(
                 }
             }
 
-            if (is1812 && connType == GateConnTypes.NETWORK_TCP) {
+            if (capabilities.manualRelayRefreshOnly) {
                 item(key = "series1812_tcp_note", contentType = "info") {
                     Surface(
                         color = MaterialTheme.colorScheme.secondaryContainer,
