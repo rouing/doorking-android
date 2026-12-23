@@ -230,6 +230,9 @@ dependencies {
     implementation(libs.guava) {
       because("Address Dependabot alert #15 on transitive Guava 33.3.1-android; matches :wear 33.7.2-android")
     }
+    testImplementation(libs.bcprov.jdk18on) {
+      because("Address Dependabot alerts #6/#12 on Robolectric transitive bcprov-jdk18on 1.78.1")
+    }
   }
 
   // Networking, Serialization, Persistence & Media

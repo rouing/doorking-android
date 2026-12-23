@@ -159,6 +159,12 @@ dependencies {
   implementation(libs.firebase.perf)
   implementation(libs.firebase.crashlytics)
 
+  constraints {
+    implementation(libs.guava) {
+      because("Address Dependabot alerts #13/#14 on :wear compile classpath transitive Guava 31.1-android")
+    }
+  }
+
   // Unit Tests
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
