@@ -673,7 +673,7 @@ internal fun CameraSettingsSection(
                 ) {
                     StatusPill(
                         text = if (ok) "Ch ${ch.channel} OK" else "Ch ${ch.channel} Error",
-                        tone = if (ok) PillTone.Success else PillTone.Error,
+                        tone = if (ok) PillTone.SUCCESS else PillTone.ERROR,
                     )
                     Text(
                         text = if (ok) "$label (${ch.file})" else "$label: ${ch.error?.ifBlank { "Failed" } ?: "Failed"}",

@@ -2,6 +2,7 @@ package com.doorking.gate.wear
 
 import android.content.Context
 import android.util.Log
+import androidx.core.content.edit
 import com.doorking.gate.DoorkingApp
 import com.doorking.gate.core.auth.KeystoreTokenCipher
 import com.doorking.gate.core.auth.SessionStorage
@@ -92,13 +93,13 @@ internal class SharedPrefsWatchStateBacking(context: Context) : WatchStateBackin
     override fun read(): String? = prefs.getString(KEY_STATE_ENC, null)
 
     override fun write(ciphertext: String?) {
-        val editor = prefs.edit()
-        if (ciphertext == null) {
-            editor.remove(KEY_STATE_ENC)
-        } else {
-            editor.putString(KEY_STATE_ENC, ciphertext)
+        prefs.edit {
+            if (ciphertext == null) {
+                remove(KEY_STATE_ENC)
+            } else {
+                putString(KEY_STATE_ENC, ciphertext)
+            }
         }
-        editor.apply()
     }
 
     private companion object {

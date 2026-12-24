@@ -5,7 +5,15 @@ plugins {
   alias(libs.plugins.compose.compiler) apply false
   alias(libs.plugins.kotlin.serialization) apply false
   alias(libs.plugins.ksp) apply false
+  alias(libs.plugins.ktlint) apply false
   alias(libs.plugins.google.services) apply false
   alias(libs.plugins.firebase.crashlytics) apply false
   alias(libs.plugins.play.publisher) apply false
+}
+
+subprojects {
+  apply(plugin = "org.jlleitschuh.gradle.ktlint")
+  configure<org.jlleitschuh.gradle.ktlint.KtlintExtension> {
+    version.set("1.8.0")
+  }
 }

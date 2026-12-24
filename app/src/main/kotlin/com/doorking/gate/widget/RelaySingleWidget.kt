@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
+import androidx.core.content.edit
 import android.content.Intent
 import android.os.Bundle
 import android.os.PowerManager
@@ -918,25 +919,25 @@ object RelayWidgetPinHelper {
         synchronized(pinLock) {
             val prefs = context.applicationContext.getSharedPreferences(PREFS_PENDING_PINS, Context.MODE_PRIVATE)
             val now = System.currentTimeMillis()
-            val editor = prefs.edit()
-            for ((key, value) in prefs.all) {
-                val raw = value as? String ?: continue
-                val parsed = runCatching {
-                    ApiClientFactory.json.decodeFromString<PendingPinConfig>(raw)
-                }.getOrNull()
-                if (parsed == null || now - parsed.createdAtMs > PENDING_PIN_TTL_MS) {
-                    editor.remove(key)
+            prefs.edit {
+                for ((key, value) in prefs.all) {
+                    val raw = value as? String ?: continue
+                    val parsed = runCatching {
+                        ApiClientFactory.json.decodeFromString<PendingPinConfig>(raw)
+                    }.getOrNull()
+                    if (parsed == null || now - parsed.createdAtMs > PENDING_PIN_TTL_MS) {
+                        remove(key)
+                    }
                 }
+                putString(token, ApiClientFactory.json.encodeToString(config))
             }
-            editor.putString(token, ApiClientFactory.json.encodeToString(config))
-            editor.apply()
         }
     }
 
     private fun removePendingPin(context: Context, token: String) {
         synchronized(pinLock) {
             val prefs = context.applicationContext.getSharedPreferences(PREFS_PENDING_PINS, Context.MODE_PRIVATE)
-            prefs.edit().remove(token).apply()
+            prefs.edit { remove(token) }
         }
     }
 
@@ -944,7 +945,7 @@ object RelayWidgetPinHelper {
         synchronized(pinLock) {
             val prefs = context.applicationContext.getSharedPreferences(PREFS_PENDING_PINS, Context.MODE_PRIVATE)
             val raw = prefs.getString(token, null) ?: return null
-            prefs.edit().remove(token).apply()
+            prefs.edit { remove(token) }
             val parsed = runCatching {
                 ApiClientFactory.json.decodeFromString<PendingPinConfig>(raw)
             }.getOrNull() ?: return null
@@ -958,7 +959,7 @@ object RelayWidgetPinHelper {
     internal fun clearPendingPins(context: Context) {
         synchronized(pinLock) {
             val prefs = context.applicationContext.getSharedPreferences(PREFS_PENDING_PINS, Context.MODE_PRIVATE)
-            prefs.edit().clear().apply()
+            prefs.edit { clear() }
         }
     }
 }

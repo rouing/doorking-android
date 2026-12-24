@@ -1,0 +1,9 @@
+id: kotlin-no-unsafe-activity-cast
+language: kotlin
+severity: error
+message: Avoid unsafe `LocalContext.current as ...` casts in Compose; wrapped themes, dialogs, and previews may pass a ContextWrapper instead of an Activity.
+note: Use a safe cast (`as?`) or unwrap `ContextWrapper` via a helper function before calling Activity APIs.
+files:
+  - "**/src/main/**/*.kt"
+rule:
+  pattern: LocalContext.current as $TYPE

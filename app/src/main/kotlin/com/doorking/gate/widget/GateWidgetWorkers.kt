@@ -3,6 +3,7 @@ package com.doorking.gate.widget
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
+import androidx.core.content.edit
 import android.os.Build
 import androidx.glance.GlanceId
 import androidx.glance.action.ActionParameters
@@ -102,7 +103,7 @@ object GateWidgetUpdater {
     fun recordCooldownDeadline(context: Context, gatePhone: String, cooldownUntilMs: Long) {
         if (gatePhone.isBlank()) return
         context.applicationContext.getSharedPreferences(COOLDOWN_DEADLINES_PREFS, Context.MODE_PRIVATE)
-            .edit().putLong(gatePhone, cooldownUntilMs.coerceAtLeast(0L)).apply()
+            .edit { putLong(gatePhone, cooldownUntilMs.coerceAtLeast(0L)) }
     }
 
     internal fun recordedCooldownDeadline(context: Context, gatePhone: String): Long =
@@ -497,9 +498,7 @@ object GateWidgetUpdater {
             withContext(Dispatchers.IO + NonCancellable) {
                 runCatching {
                     appContext.getSharedPreferences(PREFS_WIDGET_META, Context.MODE_PRIVATE)
-                        .edit()
-                        .putInt(KEY_PREVIEWS_VERSION_CODE, currentVersion)
-                        .apply()
+                        .edit { putInt(KEY_PREVIEWS_VERSION_CODE, currentVersion) }
                 }
             }
         } else {

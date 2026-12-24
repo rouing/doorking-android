@@ -74,7 +74,7 @@ internal fun ApiKeyCreateForm(
                             }
                             val res = api.createApiKey(gatePhone, CreateApiKeyRequest(keyName.trim(), keyRole, 0, scopesToSend))
                             if (!res.isSuccessful) error(res.parseApiError("Create failed"))
-                            res.body()!!
+                            checkNotNull(res.body()) { "Create API key response body was empty" }
                         }
                             .onSuccess { created ->
                                 onCreatedKeyChange(created.apiKey.name to created.key)

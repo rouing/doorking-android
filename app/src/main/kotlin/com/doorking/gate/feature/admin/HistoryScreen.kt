@@ -89,11 +89,11 @@ private val ACTION_LABELS = mapOf(
 private val EMAIL_CATEGORY_LABELS = ALERT_CATEGORY_META.associate { it.key to it.label }
 
 private fun emailStatusDisplay(status: String): Pair<String, PillTone> = when (status.lowercase()) {
-    "sent" -> "Sent" to PillTone.Success
-    "queued", "pending" -> "Queued" to PillTone.Neutral
-    "retrying", "retry" -> "Retrying" to PillTone.Warning
-    "failed", "error" -> "Failed" to PillTone.Error
-    else -> status.replaceFirstChar(Char::uppercase) to PillTone.Neutral
+    "sent" -> "Sent" to PillTone.SUCCESS
+    "queued", "pending" -> "Queued" to PillTone.NEUTRAL
+    "retrying", "retry" -> "Retrying" to PillTone.WARNING
+    "failed", "error" -> "Failed" to PillTone.ERROR
+    else -> status.replaceFirstChar(Char::uppercase) to PillTone.NEUTRAL
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -184,8 +184,7 @@ fun HistoryScreen(
 
     LaunchedEffect(gatePhone, isAdmin) { load(initial = true) }
 
-    if (revertTarget != null) {
-        val ev = revertTarget!!
+    revertTarget?.let { ev ->
         AlertDialog(
             onDismissRequest = { revertTarget = null },
             title = { Text("Revert change?") },
@@ -209,8 +208,7 @@ fun HistoryScreen(
         )
     }
 
-    if (restoreTarget != null) {
-        val pull = restoreTarget!!
+    restoreTarget?.let { pull ->
         AlertDialog(
             onDismissRequest = { restoreTarget = null },
             title = { Text("Restore archived pull #${pull.id}?") },
@@ -241,8 +239,7 @@ fun HistoryScreen(
         )
     }
 
-    if (diffView != null) {
-        val diff = diffView!!
+    diffView?.let { diff ->
         AlertDialog(
             onDismissRequest = { diffView = null },
             title = { Text("Pull #${diff.pull.id} diff") },
@@ -279,7 +276,7 @@ fun HistoryScreen(
     }
 
     if (loading && history == null) {
-        FullScreenLoading("Loading history…")
+        FullScreenLoading(label = "Loading history…")
         return
     }
 
@@ -304,9 +301,9 @@ fun HistoryScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (error != null) {
+            error?.let { err ->
                 item(key = "err", contentType = "error") {
-                    ErrorBanner(error!!, onRetry = { scope.launch { load(initial = false) } })
+                    ErrorBanner(err, onRetry = { scope.launch { load(initial = false) } })
                 }
             }
 
@@ -333,10 +330,10 @@ fun HistoryScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                StatusPill(pulledAtText, tone = PillTone.Neutral)
-                                StatusPill(pull.actor, tone = PillTone.Neutral)
-                                StatusPill("${pull.residentsCount} entries", tone = PillTone.Primary)
-                                StatusPill("${pull.cardsCount} cards", tone = PillTone.Neutral)
+                                StatusPill(pulledAtText, tone = PillTone.NEUTRAL)
+                                StatusPill(pull.actor, tone = PillTone.NEUTRAL)
+                                StatusPill("${pull.residentsCount} entries", tone = PillTone.PRIMARY)
+                                StatusPill("${pull.cardsCount} cards", tone = PillTone.NEUTRAL)
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
@@ -390,9 +387,9 @@ fun HistoryScreen(
                             contentType = { "login_audit_row" },
                         ) { e ->
                             val tone = when (e.outcome) {
-                                "success" -> PillTone.Success
-                                "failed", "rate_limited" -> PillTone.Error
-                                else -> PillTone.Neutral
+                                "success" -> PillTone.SUCCESS
+                                "failed", "rate_limited" -> PillTone.ERROR
+                                else -> PillTone.NEUTRAL
                             }
                             val createdAtText = remember(e.createdAt) { formatLocalDateTime(e.createdAt) }
                             BubbleCard(
@@ -415,9 +412,9 @@ fun HistoryScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    StatusPill(e.method, tone = PillTone.Primary)
-                                    if (e.ip.isNotBlank()) StatusPill(e.ip, tone = PillTone.Neutral)
-                                    StatusPill(createdAtText, tone = PillTone.Neutral)
+                                    StatusPill(e.method, tone = PillTone.PRIMARY)
+                                    if (e.ip.isNotBlank()) StatusPill(e.ip, tone = PillTone.NEUTRAL)
+                                    StatusPill(createdAtText, tone = PillTone.NEUTRAL)
                                 }
                             }
                         }
@@ -482,7 +479,7 @@ fun HistoryScreen(
                         emailsError != null -> {
                             item(key = "email-log-error", contentType = "error") {
                                 ErrorBanner(
-                                    message = emailsError!!,
+                                    message = emailsError.orEmpty(),
                                     onRetry = { scope.launch { loadEmails() } },
                                     modifier = Modifier.padding(start = 8.dp),
                                 )
@@ -547,12 +544,12 @@ fun HistoryScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        StatusPill(categoryLabel, tone = PillTone.Primary)
+                                        StatusPill(categoryLabel, tone = PillTone.PRIMARY)
                                         if (timestampText.isNotBlank()) {
-                                            StatusPill(timestampText, tone = PillTone.Neutral)
+                                            StatusPill(timestampText, tone = PillTone.NEUTRAL)
                                         }
                                         if (email.attempts > 1) {
-                                            StatusPill("${email.attempts} attempts", tone = PillTone.Neutral)
+                                            StatusPill("${email.attempts} attempts", tone = PillTone.NEUTRAL)
                                         }
                                     }
                                     val emailErr = email.error
@@ -616,17 +613,17 @@ fun HistoryScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            StatusPill(ACTION_LABELS[entry.action] ?: entry.action, tone = PillTone.Primary)
-                            if (entry.user.isNotBlank()) StatusPill(entry.user, tone = PillTone.Neutral)
-                            StatusPill(eventTime, tone = PillTone.Neutral)
-                            if (entry.result == "done") StatusPill("OK", tone = PillTone.Success)
-                            if (failed) StatusPill("Failed", tone = PillTone.Error)
+                            StatusPill(ACTION_LABELS[entry.action] ?: entry.action, tone = PillTone.PRIMARY)
+                            if (entry.user.isNotBlank()) StatusPill(entry.user, tone = PillTone.NEUTRAL)
+                            StatusPill(eventTime, tone = PillTone.NEUTRAL)
+                            if (entry.result == "done") StatusPill("OK", tone = PillTone.SUCCESS)
+                            if (failed) StatusPill("Failed", tone = PillTone.ERROR)
                             val revertedBy = entry.revertedBy
                             if (revertedBy != null) {
-                                StatusPill("Reverted by ${revertedBy.user}", tone = PillTone.Warning)
+                                StatusPill("Reverted by ${revertedBy.user}", tone = PillTone.WARNING)
                             }
                             if (entry.details.isNotEmpty()) {
-                                StatusPill(if (expanded) "Hide details" else "${entry.details.size} detail(s)", tone = PillTone.Neutral)
+                                StatusPill(if (expanded) "Hide details" else "${entry.details.size} detail(s)", tone = PillTone.NEUTRAL)
                             }
                         }
                         val entryError = entry.error

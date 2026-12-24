@@ -123,10 +123,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 private enum class StaffTab(val label: String) {
-    Residents("Residents"),
-    Vendors("Vendors"),
-    Transactions("Activity"),
-    More("More"),
+    RESIDENTS("Residents"),
+    VENDORS("Vendors"),
+    TRANSACTIONS("Activity"),
+    MORE("More"),
 }
 
 private sealed interface MoreSubScreen {
@@ -211,7 +211,7 @@ fun StaffGateShell(
         derivedStateOf { sessionState.value.hardwareVideoDecoding }
     }
 
-    var tab by rememberSaveable { mutableStateOf(StaffTab.Residents) }
+    var tab by rememberSaveable { mutableStateOf(StaffTab.RESIDENTS) }
     var subScreen by rememberSaveable(stateSaver = MoreSubScreenSaver) { mutableStateOf<MoreSubScreen?>(null) }
     val navHistory = rememberSaveable(saver = NavHistorySaver) { ArrayDeque<NavHistoryEntry>() }
     var hasHistory by remember { mutableStateOf(navHistory.isNotEmpty()) }
@@ -350,8 +350,8 @@ fun StaffGateShell(
 
     // Keep 1812 gates off the hidden Vendors tab.
     LaunchedEffect(state.isSeries1812, tab) {
-        if (state.isSeries1812 && tab == StaffTab.Vendors) {
-            tab = StaffTab.Residents
+        if (state.isSeries1812 && tab == StaffTab.VENDORS) {
+            tab = StaffTab.RESIDENTS
             subScreen = null
         }
     }
@@ -370,9 +370,9 @@ fun StaffGateShell(
         }
     }
 
-    if (state.sendPreview != null) {
+    state.sendPreview?.let { sendPreview ->
         SendPreviewDialog(
-            preview = state.sendPreview!!,
+            preview = sendPreview,
             onConfirmSend = {
                 vm.clearJobActionError()
                 vm.startSend()
@@ -399,11 +399,12 @@ fun StaffGateShell(
         )
     }
 
-    if (showLiveCameraDialog && state.cameras != null && state.cameras!!.channels.isNotEmpty()) {
+    val cameraChannels = state.cameras?.channels.orEmpty()
+    if (showLiveCameraDialog && cameraChannels.isNotEmpty()) {
         LiveCameraDialog(
             serverUrl = vm.serverUrl(),
             gatePhone = gatePhone,
-            channels = state.cameras!!.channels,
+            channels = cameraChannels,
             okHttpClient = container.mediaOkHttpClient,
             onDismiss = { showLiveCameraDialog = false },
         )
@@ -523,8 +524,8 @@ fun StaffGateShell(
                 } == true)
     }
     val rowsForTab = remember(state.residentsReply?.rows, tab, state.capabilities.systemFamily) {
-        if (tab == StaffTab.Residents || tab == StaffTab.Vendors) {
-            val isVendor = tab == StaffTab.Vendors
+        if (tab == StaffTab.RESIDENTS || tab == StaffTab.VENDORS) {
+            val isVendor = tab == StaffTab.VENDORS
             val is1812 = state.isSeries1812
             state.residentsReply?.rows.orEmpty().filter { row ->
                 if (!isVisibleDirectoryRow(row)) return@filter false
@@ -553,13 +554,13 @@ fun StaffGateShell(
         val useRail = maxWidth >= 600.dp
         val staffNavItems = remember(state.isSeries1812) {
             buildList {
-                add(Triple(StaffTab.Residents, "Residents", Icons.Rounded.People to Icons.Outlined.People))
+                add(Triple(StaffTab.RESIDENTS, "Residents", Icons.Rounded.People to Icons.Outlined.People))
                 if (!state.isSeries1812) {
-                    add(Triple(StaffTab.Vendors, "Vendors", Icons.Rounded.Work to Icons.Outlined.WorkOutline))
+                    add(Triple(StaffTab.VENDORS, "Vendors", Icons.Rounded.Work to Icons.Outlined.WorkOutline))
                 }
-                add(Triple(StaffTab.Transactions, "Activity", Icons.AutoMirrored.Rounded.ListAlt to Icons.AutoMirrored.Outlined.ListAlt))
+                add(Triple(StaffTab.TRANSACTIONS, "Activity", Icons.AutoMirrored.Rounded.ListAlt to Icons.AutoMirrored.Outlined.ListAlt))
                 add(Triple(null, "Gate", null))
-                add(Triple(StaffTab.More, "More", Icons.Rounded.MoreHoriz to Icons.Outlined.MoreHoriz))
+                add(Triple(StaffTab.MORE, "More", Icons.Rounded.MoreHoriz to Icons.Outlined.MoreHoriz))
             }
         }
         Scaffold(
@@ -605,8 +606,8 @@ fun StaffGateShell(
                     actions = {
                         if (subScreen == null) {
                             when (tab) {
-                                StaffTab.Residents, StaffTab.Vendors -> {
-                                    val isVendor = tab == StaffTab.Vendors
+                                StaffTab.RESIDENTS, StaffTab.VENDORS -> {
+                                    val isVendor = tab == StaffTab.VENDORS
                                     IconButton(
                                         enabled = rowsForTab.isNotEmpty(),
                                         onClick = {
@@ -627,17 +628,21 @@ fun StaffGateShell(
                                     ) {
                                         Icon(
                                             Icons.Rounded.Download,
-                                            contentDescription = if (isVendor) "Export vendors CSV" else "Export residents CSV",
+                                            contentDescription = if (isVendor) {
+                                                "Export vendors CSV"
+                                            } else {
+                                                "Export residents CSV"
+                                            },
                                         )
                                     }
                                 }
-                                StaffTab.Transactions -> {
+                                StaffTab.TRANSACTIONS -> {
                                     IconButton(onClick = { showActivityExportDialog = true }) {
                                         Icon(Icons.Rounded.Download, contentDescription = "Export CSV or download cameras")
                                     }
                                 }
-                                StaffTab.More -> {
-                                    if (state.cameras != null && state.cameras!!.channels.isNotEmpty()) {
+                                StaffTab.MORE -> {
+                                    if (cameraChannels.isNotEmpty()) {
                                         IconButton(onClick = { showLiveCameraDialog = true }) {
                                             Icon(Icons.Rounded.Videocam, contentDescription = "Live camera view")
                                         }
@@ -661,8 +666,8 @@ fun StaffGateShell(
                 )
             },
             floatingActionButton = {
-                if (subScreen == null && canEdit && (tab == StaffTab.Residents || tab == StaffTab.Vendors)) {
-                    val label = if (tab == StaffTab.Vendors) "Add vendor" else "Add resident"
+                if (subScreen == null && canEdit && (tab == StaffTab.RESIDENTS || tab == StaffTab.VENDORS)) {
+                    val label = if (tab == StaffTab.VENDORS) "Add vendor" else "Add resident"
                     ExtendedFloatingActionButton(
                         onClick = { showAddResident = true },
                         icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
@@ -676,7 +681,7 @@ fun StaffGateShell(
                         staffNavItems.forEach { (target, label, icons) ->
                             val selected = when (target) {
                                 null -> showGateSheet
-                                StaffTab.More -> subScreen != null || tab == StaffTab.More
+                                StaffTab.MORE -> subScreen != null || tab == StaffTab.MORE
                                 else -> subScreen == null && tab == target
                             }
                             NavigationBarItem(
@@ -722,7 +727,7 @@ fun StaffGateShell(
                         staffNavItems.forEach { (target, label, icons) ->
                             val selected = when (target) {
                                 null -> showGateSheet
-                                StaffTab.More -> subScreen != null || tab == StaffTab.More
+                                StaffTab.MORE -> subScreen != null || tab == StaffTab.MORE
                                 else -> subScreen == null && tab == target
                             }
                             NavigationRailItem(
@@ -759,7 +764,9 @@ fun StaffGateShell(
                         .weight(1f)
                         .fillMaxHeight(),
                 ) {
-        if (subScreen != null) {
+        val activeSub = subScreen
+        if (activeSub != null) {
+            val sub: MoreSubScreen = activeSub
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -771,7 +778,7 @@ fun StaffGateShell(
                     .widthIn(max = 600.dp)
                     .fillMaxSize(),
             ) {
-                when (val sub = subScreen!!) {
+                when (sub) {
                     MoreSubScreen.Insights -> InsightsScreen(
                         gatePhone = gatePhone,
                         api = container.api,
@@ -893,9 +900,9 @@ fun StaffGateShell(
                     .fillMaxSize(),
             ) {
             when (tab) {
-                StaffTab.Residents, StaffTab.Vendors -> DirectoryTab(
+                StaffTab.RESIDENTS, StaffTab.VENDORS -> DirectoryTab(
                     state = state,
-                    isVendor = tab == StaffTab.Vendors,
+                    isVendor = tab == StaffTab.VENDORS,
                     canEdit = canEdit,
                     editingTarget = editingResident,
                     showAddSheet = showAddResident,
@@ -911,7 +918,7 @@ fun StaffGateShell(
                     onSaveDetailed = { input, onDone ->
                         vm.saveResident(
                             existing = input.existing,
-                            isVendor = tab == StaffTab.Vendors,
+                            isVendor = tab == StaffTab.VENDORS,
                             directoryCode = input.directoryCode,
                             name = input.name,
                             areaCode = input.areaCode,
@@ -949,7 +956,7 @@ fun StaffGateShell(
                     onDecideConflict = vm::decideConflict,
                 )
 
-                StaffTab.Transactions -> TransactionsTab(
+                StaffTab.TRANSACTIONS -> TransactionsTab(
                     state = state,
                     serverUrl = vm.serverUrl(),
                     gatePhone = gatePhone,
@@ -960,7 +967,7 @@ fun StaffGateShell(
                     onStopSnapshots = vm::stopSnapshots,
                 )
 
-                StaffTab.More -> {
+                StaffTab.MORE -> {
                     StaffMoreTab(
                         session = session,
                         liveRelaysAvailable = state.supportsLiveRelays,
@@ -968,10 +975,14 @@ fun StaffGateShell(
                         connType = state.connType,
                         capabilities = state.capabilities,
                         boardRevision = state.boardRevision,
-                        onNavigate = { target -> navigateTo(StaffTab.More, target) },
+                        onNavigate = { target -> navigateTo(StaffTab.MORE, target) },
                         onOpenLiveRelays = openLiveRelays,
                         onSwitchGate = onSwitchGate,
-                        onOpenResidentPortal = if (hasOwnPortalUnit) onOpenResidentPortal else null,
+                        onOpenResidentPortal = if (hasOwnPortalUnit) {
+                            onOpenResidentPortal
+                        } else {
+                            null
+                        },
                     )
                 }
             }
@@ -1009,7 +1020,7 @@ private fun StaffMoreTab(
             title = "Management & Monitoring",
             trailing = {
                 val role = session?.gate?.role.orEmpty().replaceFirstChar(Char::uppercase)
-                if (role.isNotBlank()) StatusPill(text = role, tone = PillTone.Primary)
+                if (role.isNotBlank()) StatusPill(text = role, tone = PillTone.PRIMARY)
             },
         ) {
             MoreListItem("Insights", "Dormant credentials, unknown cards & traffic", Icons.Rounded.Analytics) {
@@ -1033,7 +1044,7 @@ private fun StaffMoreTab(
                 },
                 Icons.Rounded.Tune,
             ) {
-                onNavigate(MoreSubScreen.Board(BoardSection.Relays))
+                onNavigate(MoreSubScreen.Board(BoardSection.RELAYS))
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             MoreListItem("System Settings", "Branding, DKS login, Users, Portal, API keys, Webhooks", Icons.Rounded.Settings) {

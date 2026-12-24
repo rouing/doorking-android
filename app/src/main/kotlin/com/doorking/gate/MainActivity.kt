@@ -4,7 +4,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
-import android.os.Trace
+import androidx.core.os.trace
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.ReportDrawn
 import androidx.activity.compose.setContent
@@ -102,15 +102,13 @@ class MainActivity : FragmentActivity() {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
-        Trace.beginSection("Doorking:MainActivity.onCreate")
-        try {
-            super.onCreate(savedInstanceState)
-
+        super.onCreate(savedInstanceState)
+        trace("Doorking:MainActivity.onCreate") {
             val app = application as DoorkingApp
             val startupCrash = app.startupCrash
             if (startupCrash != null) {
                 CrashStore.showInlineCrashView(this, startupCrash) { recreate() }
-                return
+                return@trace
             }
 
             handleSsoCallbackIntent(app, intent)
@@ -346,7 +344,8 @@ class MainActivity : FragmentActivity() {
                                                     container.sessionStorage,
                                                 )
                                             }
-                                            val bioKeyId = container.sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
+                                            val bioKeyId = container.sessionStorage.state.value
+                                                .biometricKeyId?.takeIf { it.isNotBlank() }
                                             runCatching { container.api.signOut(LogoutRequest(bioKeyId)) }
                                             container.sessionStorage.clearSessionToken()
                                             container.authEvents.emit(AuthEvent.SessionExpired)
@@ -453,8 +452,6 @@ class MainActivity : FragmentActivity() {
                 val trace = CrashStore.record(this, Thread.currentThread().name, t)
                 CrashStore.showInlineCrashView(this, trace) { recreate() }
             }
-        } finally {
-            Trace.endSection()
         }
     }
 
@@ -714,9 +711,7 @@ private fun PasskeyApprovalDialog(
                         }
                     }
                 }
-                if (error != null) {
-                    ErrorBanner(error!!)
-                }
+                error?.let { ErrorBanner(it) }
             }
         },
         confirmButton = {
@@ -787,9 +782,9 @@ private fun BiometricLockOverlay(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (error != null) {
+            error?.let {
                 Spacer(Modifier.height(16.dp))
-                ErrorBanner(error!!)
+                ErrorBanner(it)
             }
             Spacer(Modifier.height(24.dp))
             Button(

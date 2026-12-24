@@ -411,7 +411,11 @@ class GatePickerViewModel(
                     pendingProfile = null
                 }
                 _uiState.value = _uiState.value.copy(
-                    capabilities = if (failedBeforeResolve) GateCapabilities.EMPTY_RESTRICTED else _uiState.value.capabilities,
+                    capabilities = if (failedBeforeResolve) {
+                        GateCapabilities.EMPTY_RESTRICTED
+                    } else {
+                        _uiState.value.capabilities
+                    },
                     capabilitiesError = ApiClientFactory.parseErrorMessage(err),
                     resolvingFamily = false,
                 )

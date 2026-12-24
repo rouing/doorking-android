@@ -112,13 +112,13 @@ class AdminFeaturesTest {
             GateSettingRowDto("systemMessage", "Display (single line)", "System message", 0, 27, "WELCOME", "WELCOME", true),
             GateSettingRowDto("displayLine1", "Display (8 line)", "Line 1", 0, 20, "", "", true),
         )
-        assertEquals(DisplayLayoutMode.TwoLine, detectInitialDisplayLayout(twoLineOnly))
+        assertEquals(DisplayLayoutMode.TWO_LINE, detectInitialDisplayLayout(twoLineOnly))
 
         val eightLineOnly = listOf(
             GateSettingRowDto("systemMessage", "Display (single line)", "System message", 0, 27, "", "", true),
             GateSettingRowDto("displayLine1", "Display (8 line)", "Line 1", 0, 20, "OAKRIDGE CONDOS", "OAKRIDGE CONDOS", true),
         )
-        assertEquals(DisplayLayoutMode.EightLine, detectInitialDisplayLayout(eightLineOnly))
+        assertEquals(DisplayLayoutMode.EIGHT_LINE, detectInitialDisplayLayout(eightLineOnly))
 
         // Real-world 2-line gate where DoorKing pre-filled all 8-line slots with factory defaults
         val twoLineWithFactoryEightLineDefaults = listOf(
@@ -133,7 +133,7 @@ class AdminFeaturesTest {
             GateSettingRowDto("displayLine7", "Display (8 line)", "Instructions line 3", 0, 20, "Or Push Call-If Busy", "", true),
             GateSettingRowDto("displayLine8", "Display (8 line)", "Instructions line 4", 0, 20, "Press # - Try Again.", "", true),
         )
-        assertEquals(DisplayLayoutMode.TwoLine, detectInitialDisplayLayout(twoLineWithFactoryEightLineDefaults))
+        assertEquals(DisplayLayoutMode.TWO_LINE, detectInitialDisplayLayout(twoLineWithFactoryEightLineDefaults))
     }
 
     @Test
@@ -158,33 +158,33 @@ class AdminFeaturesTest {
             ),
         )
         val payload = buildCameraSettingsPayload(formWithoutPassword)
-        assertTrue(payload["enabled"]!!.jsonPrimitive.boolean)
-        assertEquals("ABC123456", payload["serial"]!!.jsonPrimitive.content)
-        assertEquals("admin", payload["username"]!!.jsonPrimitive.content)
+        assertTrue(payload.getValue("enabled").jsonPrimitive.boolean)
+        assertEquals("ABC123456", payload.getValue("serial").jsonPrimitive.content)
+        assertEquals("admin", payload.getValue("username").jsonPrimitive.content)
         assertFalse(payload.containsKey("password"))
-        assertEquals(-120, payload["clockOffset"]!!.jsonPrimitive.int)
-        assertEquals("video", payload["mode"]!!.jsonPrimitive.content)
-        assertEquals(4, payload["frames"]!!.jsonPrimitive.int)
-        assertEquals(2, payload["framesAfter"]!!.jsonPrimitive.int)
-        assertEquals(3, payload["clipTries"]!!.jsonPrimitive.int)
-        assertEquals("all", payload["events"]!!.jsonPrimitive.content)
-        assertEquals(30, payload["keepDays"]!!.jsonPrimitive.int)
-        assertEquals(48, payload["backfillHours"]!!.jsonPrimitive.int)
+        assertEquals(-120, payload.getValue("clockOffset").jsonPrimitive.int)
+        assertEquals("video", payload.getValue("mode").jsonPrimitive.content)
+        assertEquals(4, payload.getValue("frames").jsonPrimitive.int)
+        assertEquals(2, payload.getValue("framesAfter").jsonPrimitive.int)
+        assertEquals(3, payload.getValue("clipTries").jsonPrimitive.int)
+        assertEquals("all", payload.getValue("events").jsonPrimitive.content)
+        assertEquals(30, payload.getValue("keepDays").jsonPrimitive.int)
+        assertEquals(48, payload.getValue("backfillHours").jsonPrimitive.int)
 
-        val channels = payload["channels"]!!.jsonArray
+        val channels = payload.getValue("channels").jsonArray
         assertEquals(2, channels.size)
         val ch0 = channels[0].jsonObject
-        assertEquals(1, ch0["channel"]!!.jsonPrimitive.int)
-        assertEquals("Main Entry", ch0["name"]!!.jsonPrimitive.content)
-        assertEquals(listOf(0, 2), ch0["relays"]!!.jsonArray.map { it.jsonPrimitive.int })
+        assertEquals(1, ch0.getValue("channel").jsonPrimitive.int)
+        assertEquals("Main Entry", ch0.getValue("name").jsonPrimitive.content)
+        assertEquals(listOf(0, 2), ch0.getValue("relays").jsonArray.map { it.jsonPrimitive.int })
 
         val ch1 = channels[1].jsonObject
-        assertEquals(4, ch1["channel"]!!.jsonPrimitive.int)
-        assertEquals("Exit", ch1["name"]!!.jsonPrimitive.content)
-        assertTrue(ch1["relays"]!!.jsonArray.isEmpty())
+        assertEquals(4, ch1.getValue("channel").jsonPrimitive.int)
+        assertEquals("Exit", ch1.getValue("name").jsonPrimitive.content)
+        assertTrue(ch1.getValue("relays").jsonArray.isEmpty())
 
         val withPassword = buildCameraSettingsPayload(formWithoutPassword.copy(password = "s3cret"))
-        assertEquals("s3cret", withPassword["password"]!!.jsonPrimitive.content)
+        assertEquals("s3cret", withPassword.getValue("password").jsonPrimitive.content)
     }
 
     @Test
@@ -558,21 +558,21 @@ class AdminFeaturesTest {
         assertFalse(isValidCustomDomainInput("${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(63)}.org"))
 
         // Status badges & domain helpers
-        assertEquals(GateDomainStatusBadge("Not configured", PillTone.Neutral), gateDomainStatusBadge(null))
+        assertEquals(GateDomainStatusBadge("Not configured", PillTone.NEUTRAL), gateDomainStatusBadge(null))
         assertEquals(
-            GateDomainStatusBadge("Pending DNS", PillTone.Warning),
+            GateDomainStatusBadge("Pending DNS", PillTone.WARNING),
             gateDomainStatusBadge(GateDomainRecordDto(domain = "gate.oakridge.example", status = "pending")),
         )
         assertEquals(
-            GateDomainStatusBadge("Verified · HTTPS active · CNAME", PillTone.Success),
+            GateDomainStatusBadge("Verified · HTTPS active · CNAME", PillTone.SUCCESS),
             gateDomainStatusBadge(GateDomainRecordDto(domain = "gate.oakridge.example", status = "verified", recordType = "cname")),
         )
         assertEquals(
-            GateDomainStatusBadge("Verified · HTTPS active · A/AAAA", PillTone.Success),
+            GateDomainStatusBadge("Verified · HTTPS active · A/AAAA", PillTone.SUCCESS),
             gateDomainStatusBadge(GateDomainRecordDto(domain = "gate.oakridge.example", status = "verified", recordType = "a")),
         )
         assertEquals(
-            GateDomainStatusBadge("Verified · HTTPS active", PillTone.Success),
+            GateDomainStatusBadge("Verified · HTTPS active", PillTone.SUCCESS),
             gateDomainStatusBadge(GateDomainRecordDto(domain = "gate.oakridge.example", status = "verified")),
         )
 
@@ -900,7 +900,8 @@ class AdminFeaturesTest {
         val testFail = api.testGateEmail("2145550100")
         assertFalse(testFail.isSuccessful)
         assertEquals(502, testFail.code())
-        val parsedFail = ApiClientFactory.json.decodeFromString<GateEmailTestReply>(testFail.errorBody()!!.string())
+        val errorBody = checkNotNull(testFail.errorBody()) { "Expected error body for 502 response" }
+        val parsedFail = ApiClientFactory.json.decodeFromString<GateEmailTestReply>(errorBody.string())
         assertFalse(parsedFail.ok)
         assertEquals("SMTP authentication failed (535)", parsedFail.error)
         val testFailReq = server.takeRequest()

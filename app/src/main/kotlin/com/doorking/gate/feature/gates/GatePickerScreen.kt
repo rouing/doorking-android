@@ -168,8 +168,7 @@ fun GatePickerScreen(
 
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
-    if (confirmLeaveGate != null) {
-        val target = confirmLeaveGate!!
+    confirmLeaveGate?.let { target ->
         AlertDialog(
             onDismissRequest = { if (state.leavingPhone == null) confirmLeaveGate = null },
             title = { Text("Leave ${target.siteName.ifBlank { target.phoneNumber }}?") },
@@ -337,19 +336,19 @@ fun GatePickerScreen(
                         HiddenStaffGatesBanner(onSignOut = onSignOut)
                     }
                 }
-                if (state.error != null) {
-                    item(key = "error", contentType = "error") { ErrorBanner(state.error!!, onRetry = { vm.loadGates(initial = false) }) }
+                state.error?.let { err ->
+                    item(key = "error", contentType = "error") { ErrorBanner(err, onRetry = { vm.loadGates(initial = false) }) }
                 }
-                if (privacyError != null) {
-                    item(key = "privacyError", contentType = "error") { ErrorBanner(privacyError!!) }
+                privacyError?.let { err ->
+                    item(key = "privacyError", contentType = "error") { ErrorBanner(err) }
                 }
-                if (state.addError != null) {
-                    item(key = "addError", contentType = "error") { ErrorBanner(state.addError!!) }
+                state.addError?.let { err ->
+                    item(key = "addError", contentType = "error") { ErrorBanner(err) }
                 }
-                if (state.addJob != null) {
+                state.addJob?.let { addJob ->
                     item(key = "addJob", contentType = "add_job") {
                         AddGateProgressCard(
-                            job = state.addJob!!,
+                            job = addJob,
                             onDismiss = vm::dismissAddJob,
                         )
                     }
@@ -441,10 +440,10 @@ private fun GateRowCard(
     }
     val displayName = gate.siteName.ifBlank { gate.phoneNumber }
     val rolePill = when (gate.role.lowercase()) {
-        "admin" -> "Admin" to PillTone.Primary
-        "editor" -> "Editor" to PillTone.Warning
-        "resident" -> "Resident" to PillTone.Success
-        else -> "Read only" to PillTone.Neutral
+        "admin" -> "Admin" to PillTone.PRIMARY
+        "editor" -> "Editor" to PillTone.WARNING
+        "resident" -> "Resident" to PillTone.SUCCESS
+        else -> "Read only" to PillTone.NEUTRAL
     }
     val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val resolvedBrand = remember(
@@ -534,15 +533,15 @@ private fun GateRowCard(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             itemVerticalAlignment = Alignment.CenterVertically,
                         ) {
-                            StatusPill(text = formatUsPhone(gate.phoneNumber), tone = PillTone.Neutral)
+                            StatusPill(text = formatUsPhone(gate.phoneNumber), tone = PillTone.NEUTRAL)
                             StatusPill(text = rolePill.first, tone = rolePill.second)
                             if (GateSystemFamilies.isSeries1812(gate.systemFamily)) {
-                                StatusPill(text = "1812", tone = PillTone.Primary)
+                                StatusPill(text = "1812", tone = PillTone.PRIMARY)
                             } else if (GateSystemFamilies.isSeries4e(gate.systemFamily)) {
-                                StatusPill(text = GateSystemFamilies.shortLabelFor(gate.systemFamily), tone = PillTone.Neutral)
+                                StatusPill(text = GateSystemFamilies.shortLabelFor(gate.systemFamily), tone = PillTone.NEUTRAL)
                             }
                             if (gate.connType != GateConnTypes.DEFAULT) {
-                                StatusPill(text = GateConnTypes.labelFor(gate.connType), tone = PillTone.Neutral)
+                                StatusPill(text = GateConnTypes.labelFor(gate.connType), tone = PillTone.NEUTRAL)
                             }
                         }
                         val boardSummary = formatBoardSummary(gate.boardInfo)
@@ -622,10 +621,10 @@ private fun AddGateProgressCard(
     onDismiss: () -> Unit,
 ) {
     val tone = when (job.state) {
-        "running" -> PillTone.Primary
-        "done" -> PillTone.Success
-        "failed" -> PillTone.Error
-        else -> PillTone.Neutral
+        "running" -> PillTone.PRIMARY
+        "done" -> PillTone.SUCCESS
+        "failed" -> PillTone.ERROR
+        else -> PillTone.NEUTRAL
     }
     SectionCard(
         title = "Adding gate ${job.phoneNumber.orEmpty()}",
@@ -863,7 +862,8 @@ private fun AddGateSheetContent(
             )
             GateConnTypes.SERIAL_BRIDGE -> {
                 Text(
-                    text = "Enter the device ID and claim code shown on the bridge (its Local Setup page or serial console). The bridge is claimed and assigned to this gate when it is created.",
+                    text = "Enter the device ID and claim code shown on the bridge (its Local Setup page or " +
+                        "serial console). The bridge is claimed and assigned to this gate when it is created.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

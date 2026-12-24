@@ -120,10 +120,10 @@ fun GateControlSheetContent(
     }
 
     val (wcLabel, wcTone) = when {
-        cache == null || !cache.exists -> "Not pulled yet" to PillTone.Neutral
-        hasConflicts -> "${cache.conflicts.size} conflict(s)" to PillTone.Error
-        hasEdits -> "Changes not sent" to PillTone.Warning
-        else -> "Matches gate" to PillTone.Success
+        cache == null || !cache.exists -> "Not pulled yet" to PillTone.NEUTRAL
+        hasConflicts -> "${cache.conflicts.size} conflict(s)" to PillTone.ERROR
+        hasEdits -> "Changes not sent" to PillTone.WARNING
+        else -> "Matches gate" to PillTone.SUCCESS
     }
 
     val jobPill: Pair<String, PillTone>? = state.job?.takeIf {
@@ -133,10 +133,10 @@ fun GateControlSheetContent(
             if (ch.isLowerCase()) ch.titlecase() else ch.toString()
         }
         when (j.state) {
-            "running" -> "Running" to PillTone.Primary
-            "done" -> "$whatName done" to PillTone.Success
-            "failed" -> "$whatName failed" to PillTone.Error
-            else -> "$whatName ${j.state}" to PillTone.Neutral
+            "running" -> "Running" to PillTone.PRIMARY
+            "done" -> "$whatName done" to PillTone.SUCCESS
+            "failed" -> "$whatName failed" to PillTone.ERROR
+            else -> "$whatName ${j.state}" to PillTone.NEUTRAL
         }
     }
 
@@ -189,7 +189,7 @@ fun GateControlSheetContent(
 
         if (!running && state.job?.linkOffline == true) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                StatusPill(text = "Gate offline", tone = PillTone.Warning)
+                StatusPill(text = "Gate offline", tone = PillTone.WARNING)
                 Text(
                     text = "The gate's link is offline. Actions resume when it reconnects.",
                     style = MaterialTheme.typography.bodySmall,
@@ -382,7 +382,7 @@ fun SendPreviewDialog(
                                 if (blocker.change.isNotBlank()) {
                                     StatusPill(
                                         text = blocker.change,
-                                        tone = PillTone.Error,
+                                        tone = PillTone.ERROR,
                                     )
                                 }
                             }
@@ -417,9 +417,9 @@ fun SendPreviewDialog(
                                 StatusPill(
                                     text = change.change,
                                     tone = when (change.change) {
-                                        "added" -> PillTone.Success
-                                        "removed" -> PillTone.Error
-                                        else -> PillTone.Primary
+                                        "added" -> PillTone.SUCCESS
+                                        "removed" -> PillTone.ERROR
+                                        else -> PillTone.PRIMARY
                                     },
                                 )
                             }
@@ -623,7 +623,7 @@ fun JobProgressDialog(
                 if (actionBusy || awaitingReplacement) {
                     StatusPill(
                         if (actionBusy) "Starting job…" else "Waiting for new job status…",
-                        tone = PillTone.Primary,
+                        tone = PillTone.PRIMARY,
                     )
                 }
                 if (progressInfo.isOutOfBandConflict) {
@@ -652,7 +652,7 @@ fun JobProgressDialog(
                     }
                 }
                 if (job.linkOffline) {
-                    StatusPill("Gate offline", tone = PillTone.Warning)
+                    StatusPill("Gate offline", tone = PillTone.WARNING)
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -927,14 +927,14 @@ fun LiveRelaysSheetContent(
                             StatusPill(
                                 text = relayStateLabel(relay?.code),
                                 tone = when (relay?.code) {
-                                    RelayStateCodes.HELD_OPEN -> PillTone.Warning
-                                    RelayStateCodes.RELEASED -> PillTone.Success
-                                    RelayStateCodes.UNKNOWN -> PillTone.Error
-                                    else -> PillTone.Neutral
+                                    RelayStateCodes.HELD_OPEN -> PillTone.WARNING
+                                    RelayStateCodes.RELEASED -> PillTone.SUCCESS
+                                    RelayStateCodes.UNKNOWN -> PillTone.ERROR
+                                    else -> PillTone.NEUTRAL
                                 },
                             )
                             if (timer != null) {
-                                StatusPill(text = "Auto-release set", tone = PillTone.Primary)
+                                StatusPill(text = "Auto-release set", tone = PillTone.PRIMARY)
                             }
                         }
                     }

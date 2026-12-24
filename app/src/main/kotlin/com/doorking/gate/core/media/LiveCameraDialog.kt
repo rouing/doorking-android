@@ -116,7 +116,8 @@ fun LiveCameraDialog(
             .build()
     }
     val base = serverUrl.trimEnd('/')
-    val streamUrl = "$base/api/gates/$gatePhone/cameras/live/$selectedChannel?quality=${if (highQuality) "high" else "low"}"
+    val quality = if (highQuality) "high" else "low"
+    val streamUrl = "$base/api/gates/$gatePhone/cameras/live/$selectedChannel?quality=$quality"
 
     LaunchedEffect(streamUrl, retryNonce, lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -264,9 +265,7 @@ fun LiveCameraDialog(
                     }
                 }
 
-                if (error != null) {
-                    ErrorBanner(error!!, onRetry = { retryNonce++ })
-                }
+                error?.let { ErrorBanner(it, onRetry = { retryNonce++ }) }
 
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

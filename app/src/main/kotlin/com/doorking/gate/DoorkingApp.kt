@@ -4,7 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.net.Uri
 import android.os.StrictMode
-import android.os.Trace
+import androidx.core.os.trace
 import androidx.work.Configuration
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -196,8 +196,7 @@ class DoorkingApp : Application(), SingletonImageLoader.Factory, Configuration.P
         }
         CrashStore.installHandler(this)
         try {
-            Trace.beginSection("Doorking:AppContainer")
-            try {
+            trace("Doorking:AppContainer") {
                 container = AppContainer(
                     context = this,
                     onSessionCleared = {
@@ -210,8 +209,6 @@ class DoorkingApp : Application(), SingletonImageLoader.Factory, Configuration.P
                     appScope = appScope,
                     imageLoaderInitialized = imageLoaderInitialized,
                 )
-            } finally {
-                Trace.endSection()
             }
             appScope.launch(Dispatchers.IO) {
                 FirebaseHelper.primeOptInFromSdk(this@DoorkingApp)

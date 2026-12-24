@@ -148,7 +148,7 @@ internal fun DeviceAssociationRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            StatusPill("#${index + 1}", tone = if (row.name.isNotBlank()) PillTone.Primary else PillTone.Neutral)
+            StatusPill("#${index + 1}", tone = if (row.name.isNotBlank()) PillTone.PRIMARY else PillTone.NEUTRAL)
             TextField(
                 value = row.name,
                 onValueChange = { onChange(row.copy(name = it.take(12))) },

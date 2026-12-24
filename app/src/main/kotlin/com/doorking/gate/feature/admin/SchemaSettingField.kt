@@ -75,9 +75,9 @@ fun SchemaSettingFieldCard(
                 }
             }
             when {
-                !setting.editable -> StatusPill("Read-only", tone = PillTone.Neutral)
-                dirty -> StatusPill("Unsaved", tone = PillTone.Primary)
-                setting.value != setting.gate -> StatusPill("Not sent", tone = PillTone.Success)
+                !setting.editable -> StatusPill("Read-only", tone = PillTone.NEUTRAL)
+                dirty -> StatusPill("Unsaved", tone = PillTone.PRIMARY)
+                setting.value != setting.gate -> StatusPill("Not sent", tone = PillTone.SUCCESS)
             }
         }
 

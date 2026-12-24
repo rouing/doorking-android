@@ -198,9 +198,10 @@ fun MediaViewerDialog(
                     }
                 }
 
-                if (active.isVideo && videoError != null) {
+                val currentVideoError = videoError
+                if (active.isVideo && currentVideoError != null) {
                     ErrorBanner(
-                        message = videoError!!,
+                        message = currentVideoError,
                         onRetry = {
                             videoError = null
                             retryNonce++

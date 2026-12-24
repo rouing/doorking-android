@@ -89,6 +89,11 @@ android {
   testOptions {
     unitTests.isReturnDefaultValues = true
   }
+
+  lint {
+    warningsAsErrors = true
+    informational += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
+  }
 }
 
 play {

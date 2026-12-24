@@ -113,11 +113,11 @@ import com.doorking.gate.core.ui.theme.LocalDoorkingColors
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 enum class PillTone {
-    Neutral,
-    Primary,
-    Success,
-    Warning,
-    Error,
+    NEUTRAL,
+    PRIMARY,
+    SUCCESS,
+    WARNING,
+    ERROR,
 }
 
 /**
@@ -127,16 +127,16 @@ enum class PillTone {
 fun StatusPill(
     text: String,
     modifier: Modifier = Modifier,
-    tone: PillTone = PillTone.Neutral,
+    tone: PillTone = PillTone.NEUTRAL,
 ) {
     val semantic = LocalDoorkingColors.current
     val scheme = MaterialTheme.colorScheme
     val (container, content) = when (tone) {
-        PillTone.Neutral -> scheme.surfaceContainerHighest to scheme.onSurfaceVariant
-        PillTone.Primary -> scheme.primaryContainer to scheme.onPrimaryContainer
-        PillTone.Success -> semantic.successContainer to semantic.onSuccessContainer
-        PillTone.Warning -> semantic.warningContainer to semantic.onWarningContainer
-        PillTone.Error -> scheme.errorContainer to scheme.onErrorContainer
+        PillTone.NEUTRAL -> scheme.surfaceContainerHighest to scheme.onSurfaceVariant
+        PillTone.PRIMARY -> scheme.primaryContainer to scheme.onPrimaryContainer
+        PillTone.SUCCESS -> semantic.successContainer to semantic.onSuccessContainer
+        PillTone.WARNING -> semantic.warningContainer to semantic.onWarningContainer
+        PillTone.ERROR -> scheme.errorContainer to scheme.onErrorContainer
     }
     Surface(
         modifier = modifier,
@@ -528,7 +528,8 @@ fun HiddenStaffGatesBanner(
                 )
             }
             Text(
-                text = "You signed in with a social account, so your staff and admin gates are hidden in this session. Sign out and sign in with your password, passkey, or staff SSO to manage them.",
+                text = "You signed in with a social account, so your staff and admin gates are hidden in this " +
+                    "session. Sign out and sign in with your password, passkey, or staff SSO to manage them.",
                 style = MaterialTheme.typography.bodySmall,
             )
             TextButton(
@@ -601,8 +602,8 @@ fun SearchPillBar(
 @Composable
 fun AccessCredentialsSection(
     credentials: List<Pair<String, String>>, // (number, deviceLabel)
-    onCopyNumber: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
+    onCopyNumber: ((String) -> Unit)? = null,
     title: String = "Access cards & remotes",
     topLevel: Boolean = false,
 ) {
@@ -645,9 +646,13 @@ private fun AccessCredentialsContent(
             Text(
                 text = title,
                 style = if (topLevel) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge,
-                color = if (topLevel) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (topLevel) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
             )
-            StatusPill(text = "${credentials.size}", tone = PillTone.Primary)
+            StatusPill(text = "${credentials.size}", tone = PillTone.PRIMARY)
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             credentials.forEachIndexed { index, (number, deviceLabel) ->
@@ -1081,8 +1086,8 @@ fun PasswordOutlinedField(
 
 @Composable
 fun FullScreenLoading(
-    label: String = "Loading…",
     modifier: Modifier = Modifier,
+    label: String = "Loading…",
 ) {
     Box(
         modifier = modifier.fillMaxSize(),
@@ -1268,6 +1273,7 @@ fun GateBrandTitle(
     siteName: String,
     serverUrl: String,
     logoUrl: String?,
+    modifier: Modifier = Modifier,
     logoDarkUrl: String? = null,
     bannerUrl: String? = null,
     bannerDarkUrl: String? = null,
@@ -1277,7 +1283,6 @@ fun GateBrandTitle(
     maxHeight: Dp = 32.dp,
     maxWidth: Dp = 150.dp,
     textStyle: TextStyle = MaterialTheme.typography.titleMedium,
-    modifier: Modifier = Modifier,
 ) {
     val isDark = forceDark ?: (MaterialTheme.colorScheme.surface.luminance() < 0.5f)
     val resolved = remember(

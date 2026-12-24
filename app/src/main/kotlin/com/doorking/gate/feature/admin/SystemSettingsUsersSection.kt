@@ -75,10 +75,10 @@ internal fun gateRoleLabel(role: String): String = when (role) {
 }
 
 internal fun gateRoleTone(role: String): PillTone = when (role) {
-    "admin" -> PillTone.Primary
-    "editor" -> PillTone.Warning
-    "resident" -> PillTone.Success
-    else -> PillTone.Neutral
+    "admin" -> PillTone.PRIMARY
+    "editor" -> PillTone.WARNING
+    "resident" -> PillTone.SUCCESS
+    else -> PillTone.NEUTRAL
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -302,19 +302,17 @@ internal fun EditGateUserDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     StatusPill(gateRoleLabel(user.role), tone = gateRoleTone(user.role))
-                    if (user.invited) StatusPill("Invited", tone = PillTone.Warning)
+                    if (user.invited) StatusPill("Invited", tone = PillTone.WARNING)
                     if (user.ssoProviders.isNotEmpty()) {
-                        StatusPill("SSO: ${user.ssoProviders.joinToString(", ")}", tone = PillTone.Primary)
+                        StatusPill("SSO: ${user.ssoProviders.joinToString(", ")}", tone = PillTone.PRIMARY)
                     }
-                    if (totalMfa > 0) StatusPill("$totalMfa MFA", tone = PillTone.Success)
+                    if (totalMfa > 0) StatusPill("$totalMfa MFA", tone = PillTone.SUCCESS)
                     user.portalUnits.forEach { code ->
-                        StatusPill("Unit $code", tone = PillTone.Neutral)
+                        StatusPill("Unit $code", tone = PillTone.NEUTRAL)
                     }
                 }
 
-                if (dialogError != null) {
-                    ErrorBanner(dialogError!!)
-                }
+                dialogError?.let { ErrorBanner(it) }
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Role", style = MaterialTheme.typography.labelLarge)
@@ -485,7 +483,8 @@ internal fun EditGateUserDialog(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Force password reset", style = MaterialTheme.typography.titleSmall)
                     Text(
-                        text = "Leave blank to email a reset link and require a new password on next sign-in, or enter a temporary password to set immediately.",
+                        text = "Leave blank to email a reset link and require a new password on next sign-in, " +
+                            "or enter a temporary password to set immediately.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

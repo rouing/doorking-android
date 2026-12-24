@@ -510,8 +510,7 @@ fun SystemSettingsScreen(
         )
     }
 
-    if (revokeKeyTarget != null) {
-        val target = revokeKeyTarget!!
+    revokeKeyTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { revokeKeyTarget = null },
             title = { Text("Revoke API key \"${target.name}\"?") },
@@ -536,8 +535,7 @@ fun SystemSettingsScreen(
         )
     }
 
-    if (deleteWebhookTarget != null) {
-        val target = deleteWebhookTarget!!
+    deleteWebhookTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteWebhookTarget = null },
             title = { Text("Delete webhook \"${target.name}\"?") },
@@ -591,7 +589,7 @@ fun SystemSettingsScreen(
     }
 
     if (loading && !hasLoadedOnce) {
-        FullScreenLoading("Loading system settings…")
+        FullScreenLoading(label = "Loading system settings…")
         return
     }
 
@@ -605,9 +603,9 @@ fun SystemSettingsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (error != null) {
+            error?.let { err ->
                 item(key = "err", contentType = "error") {
-                    ErrorBanner(error!!, onRetry = { scope.launch { load(initial = false) } })
+                    ErrorBanner(err, onRetry = { scope.launch { load(initial = false) } })
                 }
             }
 
@@ -618,7 +616,9 @@ fun SystemSettingsScreen(
                         title = "Gate Connection",
                         expanded = openLogin,
                         onToggle = { openLogin = !openLogin },
-                        helpText = "The connection type, 4-digit gate master code, and DKS Cloud login or direct-link target (network host or serial device) used for every pull, send, live relay action, and scheduled transfer. Stored encrypted on your server.",
+                        helpText = "The connection type, 4-digit gate master code, and DKS Cloud login or " +
+                            "direct-link target (network host or serial device) used for every pull, send, " +
+                            "live relay action, and scheduled transfer. Stored encrypted on your server.",
                     ) {
                         GateLoginSectionContent(
                             gatePhone = gatePhone,
@@ -648,7 +648,8 @@ fun SystemSettingsScreen(
                             title = "Bridges",
                             expanded = openBridges,
                             onToggle = { openBridges = !openBridges },
-                            helpText = "Serial bridges owned by this gate. Claim a bridge, check its status, update its firmware, or provision it on your local network.",
+                            helpText = "Serial bridges owned by this gate. Claim a bridge, check its status, " +
+                                "update its firmware, or provision it on your local network.",
                         ) {
                             GateBridgesSectionContent(
                                 gatePhone = gatePhone,
@@ -674,18 +675,20 @@ fun SystemSettingsScreen(
                     }
                     val effectiveHubOrigin = gateDomain?.hubOrigin?.takeIf { it.isNotBlank() }
                         ?: sessionHubOrigin?.takeIf { it.isNotBlank() }
+                    val domainInfo = gateDomain
                     val effectiveVerifiedGateCount = when {
-                        gateDomain != null && (
-                            gateDomain!!.verifiedGateCount > 0 ||
-                                !gateDomain!!.hubOrigin.isNullOrBlank()
-                            ) -> gateDomain!!.verifiedGateCount
+                        domainInfo != null && (
+                            domainInfo.verifiedGateCount > 0 ||
+                                !domainInfo.hubOrigin.isNullOrBlank()
+                            ) -> domainInfo.verifiedGateCount
                         else -> sessionVerifiedGateCount
                     }
                     CollapsibleSection(
                         title = "Branding & Custom Logo",
                         expanded = openBranding,
                         onToggle = { openBranding = !openBranding },
-                        helpText = "Upload an icon and/or wide banner with optional separate dark-mode variants for headers, the gate picker, resident portal, and sign-in screen.",
+                        helpText = "Upload an icon and/or wide banner with optional separate dark-mode " +
+                            "variants for headers, the gate picker, resident portal, and sign-in screen.",
                     ) {
                         GateBrandingSectionContent(
                             gatePhone = gatePhone,
@@ -713,7 +716,9 @@ fun SystemSettingsScreen(
                         title = if (domainSubtitle != null) "Custom Domain ($domainSubtitle)" else "Custom Domain",
                         expanded = openDomain,
                         onToggle = { openDomain = !openDomain },
-                        helpText = "Connect your own hostname (for example gate.yourcommunity.org) with automatic HTTPS, branded sign-in, Resident Portal links, and custom-domain SSO callback URLs.",
+                        helpText = "Connect your own hostname (for example gate.yourcommunity.org) with " +
+                            "automatic HTTPS, branded sign-in, Resident Portal links, and custom-domain " +
+                            "SSO callback URLs.",
                     ) {
                         GateCustomDomainSectionContent(
                             gatePhone = gatePhone,
@@ -777,15 +782,15 @@ fun SystemSettingsScreen(
                                             verticalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
                                             StatusPill(gateRoleLabel(u.role), tone = gateRoleTone(u.role))
-                                            if (u.invited) StatusPill("Invited", tone = PillTone.Warning)
+                                            if (u.invited) StatusPill("Invited", tone = PillTone.WARNING)
                                             when (effectiveUserSsoMode(u.role, u.ssoMode)) {
-                                                "required" -> StatusPill("SSO Required", tone = PillTone.Warning)
-                                                "optional" -> StatusPill("SSO Optional", tone = PillTone.Primary)
-                                                else -> if (u.ssoProviders.isNotEmpty()) StatusPill("SSO", tone = PillTone.Primary)
+                                                "required" -> StatusPill("SSO Required", tone = PillTone.WARNING)
+                                                "optional" -> StatusPill("SSO Optional", tone = PillTone.PRIMARY)
+                                                else -> if (u.ssoProviders.isNotEmpty()) StatusPill("SSO", tone = PillTone.PRIMARY)
                                             }
-                                            if (mfaCount > 0) StatusPill("$mfaCount MFA", tone = PillTone.Success)
+                                            if (mfaCount > 0) StatusPill("$mfaCount MFA", tone = PillTone.SUCCESS)
                                             u.portalUnits.forEach { code ->
-                                                StatusPill("Unit $code", tone = PillTone.Neutral)
+                                                StatusPill("Unit $code", tone = PillTone.NEUTRAL)
                                             }
                                         }
                                     }
@@ -819,7 +824,9 @@ fun SystemSettingsScreen(
                         title = if (ssoCount > 0) "Single Sign-On ($ssoCount)" else "Single Sign-On",
                         expanded = openSso,
                         onToggle = { openSso = !openSso },
-                        helpText = "Configure per-gate OAuth / OpenID Connect Single Sign-On providers (Google Workspace, Microsoft Entra ID, Okta, or custom OIDC) for staff and admin accounts. Resident Portal accounts always use password or passkey sign-in.",
+                        helpText = "Configure per-gate OAuth / OpenID Connect Single Sign-On providers " +
+                            "(Google Workspace, Microsoft Entra ID, Okta, or custom OIDC) for staff and " +
+                            "admin accounts. Resident Portal accounts always use password or passkey sign-in.",
                     ) {
                         GateSsoSectionContent(
                             gatePhone = gatePhone,
@@ -1030,7 +1037,8 @@ fun SystemSettingsScreen(
                         title = emailTitle,
                         expanded = openEmail,
                         onToggle = { openEmail = !openEmail },
-                        helpText = "Customize the sender display name, reply-to address, or connect your own SMTP server for invites, alerts, and resident portal emails sent by this gate.",
+                        helpText = "Customize the sender display name, reply-to address, or connect your own " +
+                            "SMTP server for invites, alerts, and resident portal emails sent by this gate.",
                     ) {
                         GateOutboundEmailSectionContent(
                             gatePhone = gatePhone,
@@ -1055,7 +1063,9 @@ fun SystemSettingsScreen(
                         title = if (recipientCount > 0) "Email & Gate Alerts ($recipientCount)" else "Email & Gate Alerts",
                         expanded = openAlerts,
                         onToggle = { openAlerts = !openAlerts },
-                        helpText = "Configure repeated denied entry-code detection, manage up to 10 extra email recipients per alert category, and send a test alert to verify email and push delivery.",
+                        helpText = "Configure repeated denied entry-code detection, manage up to 10 extra " +
+                            "email recipients per alert category, and send a test alert to verify email " +
+                            "and push delivery.",
                     ) {
                         GateAlertsSectionContent(
                             gatePhone = gatePhone,
@@ -1079,7 +1089,9 @@ fun SystemSettingsScreen(
                         title = "API Keys (${apiKeys.size})",
                         expanded = openKeys,
                         onToggle = { openKeys = !openKeys },
-                        helpText = "Scoped tokens for scripts, home automation, or MCP clients to access this gate without signing in. Each key is restricted to this gate and its assigned role/scopes.",
+                        helpText = "Scoped tokens for scripts, home automation, or MCP clients to access " +
+                            "this gate without signing in. Each key is restricted to this gate and its " +
+                            "assigned role/scopes.",
                     ) {
                         val activeCreatedKey = createdKey
                         if (activeCreatedKey != null) {
@@ -1116,12 +1128,12 @@ fun SystemSettingsScreen(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            StatusPill(k.role.replaceFirstChar(Char::uppercase), tone = if (k.role == "admin") PillTone.Primary else PillTone.Neutral)
+                                            StatusPill(k.role.replaceFirstChar(Char::uppercase), tone = if (k.role == "admin") PillTone.PRIMARY else PillTone.NEUTRAL)
                                             val keyScopes = k.scopes
                                             if (!keyScopes.isNullOrEmpty()) {
-                                                StatusPill("Scoped (${keyScopes.size})", tone = PillTone.Primary)
+                                                StatusPill("Scoped (${keyScopes.size})", tone = PillTone.PRIMARY)
                                             }
-                                            StatusPill(usedLabel, tone = PillTone.Neutral)
+                                            StatusPill(usedLabel, tone = PillTone.NEUTRAL)
                                         }
                                     }
                                     IconButton(onClick = { revokeKeyTarget = k }) {
@@ -1199,7 +1211,10 @@ fun SystemSettingsScreen(
                         title = cameraTitle,
                         expanded = openCameras,
                         onToggle = { openCameras = !openCameras },
-                        helpText = "A Dahua/Amcrest recorder reached through Dahua's P2P cloud. After each transactions pull, snapshots or 2-minute clips are saved for matching minutes and shown on Activity. Shared by every account managing this gate; the password is encrypted on the server.",
+                        helpText = "A Dahua/Amcrest recorder reached through Dahua's P2P cloud. After each " +
+                            "transactions pull, snapshots or 2-minute clips are saved for matching minutes " +
+                            "and shown on Activity. Shared by every account managing this gate; the password " +
+                            "is encrypted on the server.",
                     ) {
                         CameraSettingsSection(
                             gatePhone = gatePhone,
@@ -1236,7 +1251,9 @@ fun SystemSettingsScreen(
                         title = "Danger Zone",
                         expanded = openDanger,
                         onToggle = { openDanger = !openDanger },
-                        helpText = "Removes everything your DoorKing server has stored for this gate (working copy, history, users, API keys). The physical gate hardware itself is untouched.",
+                        helpText = "Removes everything your DoorKing server has stored for this gate " +
+                            "(working copy, history, users, API keys). The physical gate hardware itself " +
+                            "is untouched.",
                     ) {
                         Text(
                             "Removes all locally stored data, history, snapshots, and user access for this gate. Nothing on the physical gate changes.",

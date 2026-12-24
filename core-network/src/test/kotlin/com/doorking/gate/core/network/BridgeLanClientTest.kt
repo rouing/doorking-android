@@ -97,7 +97,7 @@ class BridgeLanClientTest {
                     } else {
                         lastActivity = now
                         val json = cipher.decrypt(req.body).toString(Charsets.UTF_8)
-                        val op = ApiClientFactory.json.parseToJsonElement(json).jsonObject["op"]!!.jsonPrimitive.content
+                        val op = ApiClientFactory.json.parseToJsonElement(json).jsonObject.getValue("op").jsonPrimitive.content
                         val response = when (op) {
                             "info", "identify" -> """{"ok":true,"op":"$op"}"""
                             "configure" -> """{"ok":true,"configured":true,"restart":false}"""
@@ -174,7 +174,7 @@ class BridgeLanClientTest {
             http("""{"ok":false,"error":"auth_required"}""", "401 Unauthorized"),
         )
         val ok = c.sendCommand("""{"op":"configure","hostname":"gate"}""")
-        assertTrue(ok["ok"]!!.jsonPrimitive.boolean)
+        assertTrue(ok.getValue("ok").jsonPrimitive.boolean)
         val req = fake.requests.take()
         assertTrue(req.head.startsWith("POST /api/prov/cmd HTTP/1.1"))
         assertEquals("application/json", req.header("Content-Type"))
@@ -221,9 +221,9 @@ class BridgeLanClientTest {
                     http(device.resp1(m2, nonce))
                 },
                 { req ->
-                    val plain = deviceCipher!!.decrypt(req.body).toString(Charsets.UTF_8)
+                    val plain = checkNotNull(deviceCipher) { "deviceCipher not initialized" }.decrypt(req.body).toString(Charsets.UTF_8)
                     assertTrue(plain.contains("wifiSsid"))
-                    val sealed = deviceCipher!!.encrypt("""{"ok":true,"configured":true,"restart":true}""".toByteArray())
+                    val sealed = checkNotNull(deviceCipher) { "deviceCipher not initialized" }.encrypt("""{"ok":true,"configured":true,"restart":true}""".toByteArray())
                     http(sealed)
                 },
             ),
@@ -233,7 +233,7 @@ class BridgeLanClientTest {
         c.getInfo()
         val session = c.openSec2Session("alice", "s3cret")
         val reply = session.command("""{"op":"configure","wifiSsid":"x"}""")
-        assertTrue(reply["restart"]!!.jsonPrimitive.boolean)
+        assertTrue(reply.getValue("restart").jsonPrimitive.boolean)
 
         fake.requests.take() // info
         val cmd0 = fake.requests.take()
@@ -258,17 +258,17 @@ class BridgeLanClientTest {
         client.getInfo()
         val session = client.openSec2Session("alice", "s3cret")
         try {
-            assertEquals("info", session.command("""{"op":"info"}""")["op"]!!.jsonPrimitive.content)
+            assertEquals("info", session.command("""{"op":"info"}""").getValue("op").jsonPrimitive.content)
             val busy = assertThrows(BridgeLanException::class.java) {
                 runBlocking { client.openSec2Session("alice", "s3cret") }
             }
             assertEquals("busy", busy.code)
-            assertEquals("identify", session.command("""{"op":"identify"}""")["op"]!!.jsonPrimitive.content)
+            assertEquals("identify", session.command("""{"op":"identify"}""").getValue("op").jsonPrimitive.content)
             val forbidden = assertThrows(BridgeLanException::class.java) {
                 runBlocking { session.command("""{"op":"configure","wifiSsid":"not-allowed"}""") }
             }
             assertEquals("wifiSsid", forbidden.field)
-            assertTrue(session.command("""{"op":"configure","hostname":"bridge"}""")["configured"]!!.jsonPrimitive.boolean)
+            assertTrue(session.command("""{"op":"configure","hostname":"bridge"}""").getValue("configured").jsonPrimitive.boolean)
             assertTrue(session.isOpen)
             session.flashOta(byteArrayOf(1, 2, 3), "p4-eth")
             assertFalse(session.isOpen)
@@ -303,7 +303,7 @@ class BridgeLanClientTest {
         now.set(300)
         val replacement = client.openSec2Session("alice", "s3cret")
         try {
-            assertTrue(replacement.command("""{"op":"info"}""")["ok"]!!.jsonPrimitive.boolean)
+            assertTrue(replacement.command("""{"op":"info"}""").getValue("ok").jsonPrimitive.boolean)
         } finally {
             replacement.logout()
         }
@@ -410,10 +410,10 @@ class BridgeLanClientTest {
                 { _ -> http(infoJson) },
                 { req ->
                     val obj = ApiClientFactory.json.parseToJsonElement(req.body.toString(Charsets.UTF_8)).jsonObject
-                    assertEquals("ota_begin", obj["op"]!!.jsonPrimitive.content)
-                    assertEquals("p4-eth", obj["boardVariant"]!!.jsonPrimitive.content)
-                    assertEquals(firmware.size.toString(), obj["size"]!!.jsonPrimitive.content)
-                    assertEquals(expectedSha, obj["sha256"]!!.jsonPrimitive.content)
+                    assertEquals("ota_begin", obj.getValue("op").jsonPrimitive.content)
+                    assertEquals("p4-eth", obj.getValue("boardVariant").jsonPrimitive.content)
+                    assertEquals(firmware.size.toString(), obj.getValue("size").jsonPrimitive.content)
+                    assertEquals(expectedSha, obj.getValue("sha256").jsonPrimitive.content)
                     http("""{"ok":true,"uploadToken":"tok123456","maxChunk":496}""")
                 },
                 { _ -> http("""{"ok":true,"restarting":true}""") },
@@ -464,11 +464,11 @@ class BridgeLanClientTest {
                     http(device.resp1(m2, nonce))
                 },
                 { req ->
-                    val plain = deviceCipher!!.decrypt(req.body).toString(Charsets.UTF_8)
+                    val plain = checkNotNull(deviceCipher) { "deviceCipher not initialized" }.decrypt(req.body).toString(Charsets.UTF_8)
                     assertTrue(plain.contains("\"op\":\"ota_begin\""))
                     // Exceeds the normal 5 s TIMEOUT_MS to prove ota_begin uses >= 20 s timeout.
                     Thread.sleep(5_200)
-                    http(deviceCipher!!.encrypt("""{"ok":true,"uploadToken":"sec2tok","maxChunk":496}""".toByteArray()))
+                    http(checkNotNull(deviceCipher) { "deviceCipher not initialized" }.encrypt("""{"ok":true,"uploadToken":"sec2tok","maxChunk":496}""".toByteArray()))
                 },
                 { _ -> http("""{"ok":true,"restarting":true}""") },
             ),
@@ -511,25 +511,25 @@ class BridgeLanClientTest {
                     http(device.resp1(m2, nonce))
                 },
                 { req ->
-                    val plain = deviceCipher!!.decrypt(req.body).toString(Charsets.UTF_8)
+                    val plain = checkNotNull(deviceCipher) { "deviceCipher not initialized" }.decrypt(req.body).toString(Charsets.UTF_8)
                     ops += plain
-                    http(deviceCipher!!.encrypt("""{"ok":true,"uploadToken":"tok-fail","maxChunk":496}""".toByteArray()))
+                    http(checkNotNull(deviceCipher) { "deviceCipher not initialized" }.encrypt("""{"ok":true,"uploadToken":"tok-fail","maxChunk":496}""".toByteArray()))
                 },
                 { _ -> http("""{"ok":false,"error":"unauthorized"}""", "401 Unauthorized") },
                 { req ->
-                    val plain = deviceCipher!!.decrypt(req.body).toString(Charsets.UTF_8)
+                    val plain = checkNotNull(deviceCipher) { "deviceCipher not initialized" }.decrypt(req.body).toString(Charsets.UTF_8)
                     ops += plain
-                    http(deviceCipher!!.encrypt("""{"ok":true}""".toByteArray()))
+                    http(checkNotNull(deviceCipher) { "deviceCipher not initialized" }.encrypt("""{"ok":true}""".toByteArray()))
                 },
                 { req ->
-                    val plain = deviceCipher!!.decrypt(req.body).toString(Charsets.UTF_8)
+                    val plain = checkNotNull(deviceCipher) { "deviceCipher not initialized" }.decrypt(req.body).toString(Charsets.UTF_8)
                     ops += plain
-                    http(deviceCipher!!.encrypt("""{"ok":true,"identifying":true}""".toByteArray()))
+                    http(checkNotNull(deviceCipher) { "deviceCipher not initialized" }.encrypt("""{"ok":true,"identifying":true}""".toByteArray()))
                 },
                 { req ->
-                    val plain = deviceCipher!!.decrypt(req.body).toString(Charsets.UTF_8)
+                    val plain = checkNotNull(deviceCipher) { "deviceCipher not initialized" }.decrypt(req.body).toString(Charsets.UTF_8)
                     ops += plain
-                    http(deviceCipher!!.encrypt("""{"ok":true,"op":"logout"}""".toByteArray()))
+                    http(checkNotNull(deviceCipher) { "deviceCipher not initialized" }.encrypt("""{"ok":true,"op":"logout"}""".toByteArray()))
                 },
             ),
         ).also(fakes::add)
@@ -543,7 +543,7 @@ class BridgeLanClientTest {
             assertEquals("unauthorized", err.code)
             assertTrue(session.isOpen)
             val identified = session.command("""{"op":"identify"}""")
-            assertTrue(identified["identifying"]!!.jsonPrimitive.boolean)
+            assertTrue(identified.getValue("identifying").jsonPrimitive.boolean)
         } finally {
             session.logout()
         }
@@ -594,8 +594,8 @@ class BridgeLanClientTest {
                     http(device.resp1(m2, nonce))
                 },
                 { req ->
-                    ops += deviceCipher!!.decrypt(req.body).toString(Charsets.UTF_8)
-                    http(deviceCipher!!.encrypt("""{"ok":true,"uploadToken":"tok-cancel","maxChunk":496}""".toByteArray()))
+                    ops += checkNotNull(deviceCipher) { "deviceCipher not initialized" }.decrypt(req.body).toString(Charsets.UTF_8)
+                    http(checkNotNull(deviceCipher) { "deviceCipher not initialized" }.encrypt("""{"ok":true,"uploadToken":"tok-cancel","maxChunk":496}""".toByteArray()))
                 },
                 { _ ->
                     otaArrived.complete(Unit)
@@ -603,12 +603,12 @@ class BridgeLanClientTest {
                     http("""{"ok":true,"restarting":true}""")
                 },
                 { req ->
-                    ops += deviceCipher!!.decrypt(req.body).toString(Charsets.UTF_8)
-                    http(deviceCipher!!.encrypt("""{"ok":true}""".toByteArray()))
+                    ops += checkNotNull(deviceCipher) { "deviceCipher not initialized" }.decrypt(req.body).toString(Charsets.UTF_8)
+                    http(checkNotNull(deviceCipher) { "deviceCipher not initialized" }.encrypt("""{"ok":true}""".toByteArray()))
                 },
                 { req ->
-                    ops += deviceCipher!!.decrypt(req.body).toString(Charsets.UTF_8)
-                    http(deviceCipher!!.encrypt("""{"ok":true,"op":"logout"}""".toByteArray()))
+                    ops += checkNotNull(deviceCipher) { "deviceCipher not initialized" }.decrypt(req.body).toString(Charsets.UTF_8)
+                    http(checkNotNull(deviceCipher) { "deviceCipher not initialized" }.encrypt("""{"ok":true,"op":"logout"}""".toByteArray()))
                 },
             ),
         ).also(fakes::add)
@@ -670,12 +670,12 @@ class BridgeLanClientTest {
                     http(device.resp1(m2, nonce))
                 },
                 { req ->
-                    ops += deviceCipher!!.decrypt(req.body).toString(Charsets.UTF_8)
-                    http(deviceCipher!!.encrypt("""{"ok":false,"error":"variant_mismatch"}""".toByteArray()))
+                    ops += checkNotNull(deviceCipher) { "deviceCipher not initialized" }.decrypt(req.body).toString(Charsets.UTF_8)
+                    http(checkNotNull(deviceCipher) { "deviceCipher not initialized" }.encrypt("""{"ok":false,"error":"variant_mismatch"}""".toByteArray()))
                 },
                 { req ->
-                    ops += deviceCipher!!.decrypt(req.body).toString(Charsets.UTF_8)
-                    http(deviceCipher!!.encrypt("""{"ok":true,"op":"logout"}""".toByteArray()))
+                    ops += checkNotNull(deviceCipher) { "deviceCipher not initialized" }.decrypt(req.body).toString(Charsets.UTF_8)
+                    http(checkNotNull(deviceCipher) { "deviceCipher not initialized" }.encrypt("""{"ok":true,"op":"logout"}""".toByteArray()))
                 },
             ),
         ).also(fakes::add)

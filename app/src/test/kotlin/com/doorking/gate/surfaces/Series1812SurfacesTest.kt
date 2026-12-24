@@ -104,14 +104,14 @@ class Series1812SurfacesTest {
             GateRelayTileConfig("2145550100", "West Gate", 0, "Main", systemFamily = GateSystemFamilies.SERIES1812),
             GateRelayTileConfig("2145550100", "West Gate", 7, "Aux 7", systemFamily = GateSystemFamilies.SERIES1812),
         )
-        val plan = GateRelayTileManager.computeSyncPlan(configs)!!
+        val plan = checkNotNull(GateRelayTileManager.computeSyncPlan(configs)) { "Expected sync plan" }
         assertEquals(listOf(0, 7), plan.nextSlots.map { it.relay })
         assertEquals(listOf(true, true, false, false), plan.enabledBySlot)
 
         val overflow = (0..GateRelayTileManager.MAX_SLOTS).map { relay ->
             GateRelayTileConfig("2145550100", "West Gate", relay, "Relay $relay", systemFamily = GateSystemFamilies.SERIES1812)
         }
-        val clamped = GateRelayTileManager.computeSyncPlan(overflow)!!
+        val clamped = checkNotNull(GateRelayTileManager.computeSyncPlan(overflow)) { "Expected clamped sync plan" }
         assertEquals((0 until GateRelayTileManager.MAX_SLOTS).toList(), clamped.nextSlots.map { it.relay })
         assertEquals(List(GateRelayTileManager.MAX_SLOTS) { true }, clamped.enabledBySlot)
     }

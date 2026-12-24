@@ -1,6 +1,7 @@
 package com.doorking.gate.wear
 
 import android.content.Context
+import androidx.core.content.edit
 import android.content.SharedPreferences
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.network.ApiClientFactory
@@ -122,11 +123,11 @@ class SharedPreferencesWearSnapshotCache(context: Context) : WearSnapshotCache {
 
     override fun write(snapshot: WearGateSnapshot) {
         val encoded = ApiClientFactory.json.encodeToString(snapshot)
-        prefs.edit().putString(KEY_SNAPSHOT, encoded).apply()
+        prefs.edit { putString(KEY_SNAPSHOT, encoded) }
     }
 
     override fun clear() {
-        prefs.edit().remove(KEY_SNAPSHOT).apply()
+        prefs.edit { remove(KEY_SNAPSHOT) }
     }
 
     private companion object {

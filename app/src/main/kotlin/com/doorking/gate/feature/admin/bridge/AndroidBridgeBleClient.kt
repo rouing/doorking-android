@@ -389,9 +389,10 @@ class AndroidBridgeBleSession private constructor(
         } catch (t: Throwable) {
             if (otaBegun && !otaFinished && !channelState.isClosed) {
                 withContext(NonCancellable) {
-                    // Plain runCatching: a timeout here must not replace the error that ended the update.
-                    runCatching {
+                    try {
                         sendControlJson("""{"op":"ota_abort"}""", timeoutMs = BridgeBleProtocol.COMMAND_TIMEOUT_MS)
+                    } catch (_: Throwable) {
+                        // NonCancellable best-effort abort; preserve primary OTA error.
                     }
                 }
             }

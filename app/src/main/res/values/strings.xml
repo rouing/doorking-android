@@ -6,4 +6,8 @@
     <string name="widget_relay_description">1×1 Buzz Me In shortcut for any gate relay you can open.</string>
     <string name="qs_tile_gate_label">Open Gate</string>
     <string name="app_functions_display_description">Check gate status and open authorized DoorKing gate entrances.</string>
+    <string name="crash_report_title">Doorking Gate Crash Report</string>
+    <string name="crash_report_status">Crash details are saved locally (tokens &amp; URLs scrubbed) and can be copied to share.</string>
+    <string name="crash_report_copy">Copy</string>
+    <string name="crash_report_retry">Clear &amp; Retry</string>
 </resources>

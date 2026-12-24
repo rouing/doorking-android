@@ -277,8 +277,7 @@ fun TransactionsTab(
         }
     }
 
-    if (viewing != null) {
-        val (tx, items) = viewing!!
+    viewing?.let { (tx, items) ->
         MediaViewerDialog(
             title = tx.name.ifBlank { tx.eventType.ifBlank { "Gate Event" } },
             subtitle = "${tx.date} ${tx.time} · ${tx.eventType} ${tx.access}".trim(),
@@ -318,8 +317,10 @@ fun TransactionsTab(
                 val kindLabel = if (isVideoMode) "videos" else "snapshots"
                 val progressText = when {
                     activeRun.stopping -> "Stopping camera $kindLabel…"
-                    prog != null && prog.frames > 0 -> "Downloading camera $kindLabel (${prog.framesDone}/${prog.frames})…"
-                    prog != null && prog.minutes > 0 -> "Downloading camera $kindLabel (${prog.minutesDone}/${prog.minutes})…"
+                    prog != null && prog.frames > 0 ->
+                        "Downloading camera $kindLabel (${prog.framesDone}/${prog.frames})…"
+                    prog != null && prog.minutes > 0 ->
+                        "Downloading camera $kindLabel (${prog.minutesDone}/${prog.minutes})…"
                     else -> "Downloading camera $kindLabel…"
                 }
                 BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
@@ -406,10 +407,10 @@ fun TransactionsTab(
                 }
 
                 val accessTone = when {
-                    row.access.contains("Deny", ignoreCase = true) -> PillTone.Error
-                    row.access.contains("Admit", ignoreCase = true) -> PillTone.Success
-                    row.eventType.contains("Hold", ignoreCase = true) -> PillTone.Warning
-                    else -> PillTone.Neutral
+                    row.access.contains("Deny", ignoreCase = true) -> PillTone.ERROR
+                    row.access.contains("Admit", ignoreCase = true) -> PillTone.SUCCESS
+                    row.eventType.contains("Hold", ignoreCase = true) -> PillTone.WARNING
+                    else -> PillTone.NEUTRAL
                 }
 
                 BubbleCard {
@@ -441,20 +442,20 @@ fun TransactionsTab(
                                 if (combined.isNotBlank()) {
                                     StatusPill(text = combined, tone = accessTone)
                                 }
-                                StatusPill(text = timestampLabel, tone = PillTone.Neutral)
+                                StatusPill(text = timestampLabel, tone = PillTone.NEUTRAL)
                                 if (row.relay.isNotBlank()) {
                                     val resolved = state.prefs.relayLabels[row.relay]
                                         ?: row.relay.trim().removePrefix("Relay ").removePrefix("relay ").trim()
                                     val formatted = resolved.replaceFirstChar {
                                         if (it.isLowerCase()) it.titlecase() else it.toString()
                                     }
-                                    StatusPill(text = "Relay · $formatted", tone = PillTone.Primary)
+                                    StatusPill(text = "Relay · $formatted", tone = PillTone.PRIMARY)
                                 }
                                 if (state.capabilities.supportsApb && row.apb.isNotBlank()) {
-                                    StatusPill(text = "APB · ${row.apb}", tone = PillTone.Neutral)
+                                    StatusPill(text = "APB · ${row.apb}", tone = PillTone.NEUTRAL)
                                 }
                                 if (row.emailSent == true) {
-                                    StatusPill(text = "Email Sent", tone = PillTone.Primary)
+                                    StatusPill(text = "Email Sent", tone = PillTone.PRIMARY)
                                 }
                             }
                         }

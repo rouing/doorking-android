@@ -108,6 +108,11 @@ android {
   testOptions {
     unitTests.isReturnDefaultValues = true
   }
+
+  lint {
+    warningsAsErrors = true
+    informational += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
+  }
 }
 
 val playTrackName = (findProperty("playTrack") as? String)?.trim()?.ifBlank { null } ?: "internal"
@@ -132,26 +137,27 @@ val playSyncScript = keystoreProps.getProperty("playUniversalApkSyncScript")?.tr
   ?: System.getenv("PLAY_UNIVERSAL_APK_SYNC_SCRIPT")?.trim()
 val playSyncOutput = keystoreProps.getProperty("playUniversalApkOutput")?.trim()
   ?: System.getenv("PLAY_UNIVERSAL_APK_OUTPUT")?.trim()
-val playSyncConfigured = !playSyncCreds.isNullOrBlank() &&
-  !playSyncScript.isNullOrBlank() &&
-  !playSyncOutput.isNullOrBlank() &&
-  file(playSyncScript).exists()
-
 val syncPlayUniversalApk = tasks.register<Exec>("syncPlayUniversalApk") {
   group = "publishing"
-  description = "Downloads Google Play's Play-signed universal phone APK for the latest release on playTrack (>= versionCode) to playUniversalApkOutput (configured in keystore.properties)."
+  description =
+    "Downloads Google Play's Play-signed universal phone APK for the latest release on playTrack " +
+      "(>= versionCode) to playUniversalApkOutput (configured in keystore.properties)."
   val pkgName = android.defaultConfig.applicationId ?: "com.doorking.gate"
   val verCode = (android.defaultConfig.versionCode ?: 1).toString()
+  val creds = playSyncCreds?.takeIf { it.isNotBlank() }
+  val script = playSyncScript?.takeIf { it.isNotBlank() && file(it).exists() }
+  val output = playSyncOutput?.takeIf { it.isNotBlank() }
+  val configured = creds != null && script != null && output != null
 
-  enabled = playSyncConfigured
-  if (playSyncConfigured) {
+  enabled = configured
+  if (creds != null && script != null && output != null) {
     commandLine(
-      "node", playSyncScript!!,
-      "--credentials", playSyncCreds!!,
+      "node", script,
+      "--credentials", creds,
       "--package", pkgName,
       "--track", playTrackName,
       "--min-version-code", verCode,
-      "--output", playSyncOutput!!,
+      "--output", output,
     )
   }
 }

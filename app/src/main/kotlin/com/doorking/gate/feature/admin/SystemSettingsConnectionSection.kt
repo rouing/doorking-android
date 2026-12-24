@@ -123,7 +123,8 @@ internal data class GateConnectionForm(
             connType == GateConnTypes.NETWORK_TCP && parsedNetPort() == null -> "Enter a port from 1 to 65535."
             connType == GateConnTypes.RS232 && serialDevice.isBlank() -> "Enter the serial device."
             connType == GateConnTypes.RS232 && serialBaud !in allowedBauds -> baudError
-            connType == GateConnTypes.SERIAL_BRIDGE && bridgeDevice.isBlank() -> "Choose a bridge. Claim one in the Bridges section first."
+            connType == GateConnTypes.SERIAL_BRIDGE && bridgeDevice.isBlank() ->
+                "Choose a bridge. Claim one in the Bridges section first."
             !isDirect && !isClient && dksUser.isBlank() -> "Enter the DKS Cloud user."
             !isDirect && !isClient && dksPassword.isEmpty() && !dksPasswordSaved -> "Enter the DKS Cloud password."
             else -> null
@@ -306,8 +307,7 @@ internal fun GateLoginSectionContent(
     val canSaveConnection = !form.isClient || storedIsClient
     val savedLabel = if (form.isDirect || form.isClient) "Gate connection updated." else "Gate login updated."
 
-    if (confirmRemoveHold != null) {
-        val target = confirmRemoveHold!!
+    confirmRemoveHold?.let { target ->
         val label = relayDisplayName(relayLabels, target.relay)
         AlertDialog(
             onDismissRequest = { if (removingHoldRelay == null) confirmRemoveHold = null },
@@ -447,7 +447,8 @@ internal fun GateLoginSectionContent(
         )
         GateConnTypes.SERIAL_BRIDGE -> {
             Text(
-                text = "This gate talks to the board through its serial bridge. Choose which bridge it uses; claim or manage bridges in the Bridges section.",
+                text = "This gate talks to the board through its serial bridge. Choose which bridge it uses; " +
+                    "claim or manage bridges in the Bridges section.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -467,7 +468,8 @@ internal fun GateLoginSectionContent(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = "${GateConnTypes.LOCAL_SERIAL_SYNC_BANNER}. Connect from a desktop Chromium browser to pull, send, or change the master code.",
+                    text = "${GateConnTypes.LOCAL_SERIAL_SYNC_BANNER}. Connect from a desktop Chromium " +
+                        "browser to pull, send, or change the master code.",
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 )

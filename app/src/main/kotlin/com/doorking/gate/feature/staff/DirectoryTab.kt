@@ -133,9 +133,9 @@ fun isVisibleDirectoryRow(row: ResidentRowDto): Boolean {
 }
 
 private enum class DirectorySort(val label: String) {
-    Name("Name"),
-    Unit("Unit"),
-    EntryCode("Code"),
+    NAME("Name"),
+    UNIT("Unit"),
+    ENTRY_CODE("Code"),
 }
 
 private data class IndexedDirectoryRow(
@@ -228,7 +228,7 @@ fun DirectoryTab(
     onDecideConflict: (kind: String, key: String, take: String) -> Unit,
 ) {
     var query by remember(isVendor) { mutableStateOf("") }
-    var sort by remember(isVendor) { mutableStateOf(DirectorySort.Name) }
+    var sort by remember(isVendor) { mutableStateOf(DirectorySort.NAME) }
     var expandedCode by remember(isVendor) { mutableStateOf<String?>(null) }
     var selectedCodes by remember(isVendor) { mutableStateOf<Set<String>>(emptySet()) }
     var showBulkLevelDialog by remember { mutableStateOf(false) }
@@ -240,8 +240,9 @@ fun DirectoryTab(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
 
-    if (viewingMedia != null && okHttpClient != null) {
-        val (tx, items) = viewingMedia!!
+    val activeViewing = viewingMedia
+    if (activeViewing != null && okHttpClient != null) {
+        val (tx, items) = activeViewing
         MediaViewerDialog(
             title = tx.name.ifBlank { tx.eventType.ifBlank { "Gate Event" } },
             subtitle = "${tx.date} ${tx.time} · ${tx.eventType} ${tx.access}".trim(),
@@ -296,9 +297,9 @@ fun DirectoryTab(
                 }
             }
             val sorted = when (sort) {
-                DirectorySort.Name -> matched.sortedBy { it.nameLower }
-                DirectorySort.Unit -> matched.sortedBy { it.row.directoryCode }
-                DirectorySort.EntryCode -> matched.sortedBy { it.sortEntryCode }
+                DirectorySort.NAME -> matched.sortedBy { it.nameLower }
+                DirectorySort.UNIT -> matched.sortedBy { it.row.directoryCode }
+                DirectorySort.ENTRY_CODE -> matched.sortedBy { it.sortEntryCode }
             }
             sorted.map { it.row }
         }
@@ -384,10 +385,10 @@ fun DirectoryTab(
         )
     }
 
-    if (deleteConfirm != null) {
+    deleteConfirm?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteConfirm = null },
-            title = { Text("Delete ${deleteConfirm!!.name.ifBlank { deleteConfirm!!.directoryCode }}?") },
+            title = { Text("Delete ${target.name.ifBlank { target.directoryCode }}?") },
             text = { Text("Removes this entry in the working copy. Nothing touches the physical gate until you Send to gate.") },
             confirmButton = {
                 Button(
@@ -396,7 +397,7 @@ fun DirectoryTab(
                         contentColor = MaterialTheme.colorScheme.onError,
                     ),
                     onClick = {
-                        val code = deleteConfirm!!.directoryCode
+                        val code = target.directoryCode
                         deleteConfirm = null
                         onDelete(code)
                     },
@@ -567,7 +568,7 @@ fun DirectoryTab(
                 item(key = "conflicts", contentType = "conflicts") {
                     SectionCard(
                         title = "${conflicts.size} Sync Conflict${if (conflicts.size == 1) "" else "s"}",
-                        trailing = { StatusPill("Action needed", tone = PillTone.Error) },
+                        trailing = { StatusPill("Action needed", tone = PillTone.ERROR) },
                     ) {
                         conflicts.forEach { c ->
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -619,7 +620,7 @@ fun DirectoryTab(
                                 )
                             }
                         }
-                        StatusPill(text = "${filtered.size} shown", tone = PillTone.Neutral)
+                        StatusPill(text = "${filtered.size} shown", tone = PillTone.NEUTRAL)
                     }
                 }
             }
@@ -628,7 +629,11 @@ fun DirectoryTab(
                 item(key = "empty", contentType = "empty") {
                     BubbleCard {
                         Text(
-                            text = if (query.isBlank()) "No ${if (isVendor) "vendors" else "residents"} yet" else "No matching entries",
+                            text = if (query.isBlank()) {
+                                "No ${if (isVendor) "vendors" else "residents"} yet"
+                            } else {
+                                "No matching entries"
+                            },
                             style = MaterialTheme.typography.titleMedium,
                         )
                         Text(
@@ -700,9 +705,17 @@ fun DirectoryTab(
                         ) {
                             if (inSelectionMode) {
                                 Icon(
-                                    imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                                    imageVector = if (isSelected) {
+                                        Icons.Rounded.CheckCircle
+                                    } else {
+                                        Icons.Outlined.RadioButtonUnchecked
+                                    },
                                     contentDescription = if (isSelected) "Selected" else "Not selected",
-                                    tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = if (isSelected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
                                     modifier = Modifier.size(22.dp),
                                 )
                             }
@@ -711,7 +724,7 @@ fun DirectoryTab(
                                 style = MaterialTheme.typography.titleMedium,
                                 modifier = Modifier.weight(1f),
                             )
-                            StatusPill(text = "Unit ${row.directoryCode}", tone = PillTone.Primary)
+                            StatusPill(text = "Unit ${row.directoryCode}", tone = PillTone.PRIMARY)
                             if (!inSelectionMode) {
                                 Icon(
                                     imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
@@ -725,7 +738,7 @@ fun DirectoryTab(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             if (!state.isSeries1812 && row.entryCode.isNotBlank()) {
-                                StatusPill(text = "#${row.entryCode}", tone = PillTone.Success)
+                                StatusPill(text = "#${row.entryCode}", tone = PillTone.SUCCESS)
                             }
                             if (!isVendor) {
                                 val formattedPhone = remember(state.isSeries1812, row.areaCode, row.phone) {
@@ -737,47 +750,47 @@ fun DirectoryTab(
                                     }
                                 }
                                 if (formattedPhone.isNotBlank()) {
-                                    StatusPill(text = formattedPhone, tone = PillTone.Neutral)
+                                    StatusPill(text = formattedPhone, tone = PillTone.NEUTRAL)
                                 }
                             }
                             if (!state.capabilities.supportsDeviceTypes && row.cards.isNotEmpty()) {
-                                StatusPill(text = "${row.cards.size} card${if (row.cards.size == 1) "" else "s"}", tone = PillTone.Neutral)
+                                StatusPill(text = "${row.cards.size} card${if (row.cards.size == 1) "" else "s"}", tone = PillTone.NEUTRAL)
                             }
                             if (state.capabilities.supportsSecurityLevels) {
                                 val secLvl = row.securityLevel?.content?.toIntOrNull()
                                 if (secLvl != null && secLvl != 1) {
                                     StatusPill(
                                         text = if (secLvl == 0) "Disabled" else "Lvl ${secLvl.toString().padStart(2, '0')}",
-                                        tone = if (secLvl == 0) PillTone.Error else PillTone.Neutral,
+                                        tone = if (secLvl == 0) PillTone.ERROR else PillTone.NEUTRAL,
                                     )
                                 }
                             }
                             if (state.isSeries1812) {
                                 if (row.deviceOnly == true || isDeviceOnlySlot1812(row.directoryCode)) {
-                                    StatusPill(text = "Device-only", tone = PillTone.Neutral)
+                                    StatusPill(text = "Device-only", tone = PillTone.NEUTRAL)
                                 }
                                 if (!row.devType.isNullOrBlank() && !row.deviceNumber.isNullOrBlank()) {
                                     val devLabel = DEV_TYPE_LABELS_1812[row.devType] ?: row.devType
-                                    StatusPill(text = "$devLabel #${row.deviceNumber}", tone = PillTone.Primary)
+                                    StatusPill(text = "$devLabel #${row.deviceNumber}", tone = PillTone.PRIMARY)
                                 }
-                                if (!row.timeZones.isNullOrEmpty()) {
+                                row.timeZones?.takeIf { it.isNotEmpty() }?.let { tzs ->
                                     StatusPill(
-                                        text = row.timeZones!!.sorted().joinToString(" ") { "T$it" },
-                                        tone = PillTone.Neutral,
+                                        text = tzs.sorted().joinToString(" ") { "T$it" },
+                                        tone = PillTone.NEUTRAL,
                                     )
                                 }
                                 if (row.relayMode == "hold") {
-                                    StatusPill(text = "Hold", tone = PillTone.Warning)
+                                    StatusPill(text = "Hold", tone = PillTone.WARNING)
                                 }
                                 if (hasDirCodeAnomaly1812(row)) {
-                                    StatusPill(text = "DirCode mismatch", tone = PillTone.Error)
+                                    StatusPill(text = "DirCode mismatch", tone = PillTone.ERROR)
                                 }
                             }
                             if (row.portalEnabled == true) {
-                                StatusPill(text = if (row.portalInvited == true) "Portal invited" else "Portal", tone = PillTone.Success)
+                                StatusPill(text = if (row.portalInvited == true) "Portal invited" else "Portal", tone = PillTone.SUCCESS)
                             }
                             if (state.capabilities.supportsHiddenDirectory && row.hidden) {
-                                StatusPill(text = "Hidden", tone = PillTone.Warning)
+                                StatusPill(text = "Hidden", tone = PillTone.WARNING)
                             }
                         }
 
@@ -931,7 +944,7 @@ private fun ResidentRecentTransactionsSection(
             ) {
                 StatusPill(
                     text = "${recent.size}",
-                    tone = if (recent.isNotEmpty()) PillTone.Primary else PillTone.Neutral,
+                    tone = if (recent.isNotEmpty()) PillTone.PRIMARY else PillTone.NEUTRAL,
                 )
                 Icon(
                     imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
@@ -970,10 +983,10 @@ private fun ResidentRecentTransactionsSection(
                             bottomEnd = bottomCorner,
                         )
                         val accessTone = when {
-                            tx.access.contains("Deny", ignoreCase = true) -> PillTone.Error
-                            tx.access.contains("Admit", ignoreCase = true) -> PillTone.Success
-                            tx.eventType.contains("Hold", ignoreCase = true) -> PillTone.Warning
-                            else -> PillTone.Neutral
+                            tx.access.contains("Deny", ignoreCase = true) -> PillTone.ERROR
+                            tx.access.contains("Admit", ignoreCase = true) -> PillTone.SUCCESS
+                            tx.eventType.contains("Hold", ignoreCase = true) -> PillTone.WARNING
+                            else -> PillTone.NEUTRAL
                         }
                         val activeSnap = state.snapshots[tx.minute]?.takeIf { it.status != "removed" }
                         val allFiles = activeSnap?.files.orEmpty()
@@ -1017,19 +1030,19 @@ private fun ResidentRecentTransactionsSection(
                                         StatusPill(text = combined, tone = accessTone)
                                     }
                                     if (!tx.number.isNullOrBlank() && tx.lookup != "directory") {
-                                        StatusPill(text = "#${tx.number}", tone = PillTone.Neutral)
+                                        StatusPill(text = "#${tx.number}", tone = PillTone.NEUTRAL)
                                     }
                                     val timestampLabel = remember(tx.date, tx.time) {
                                         "${tx.date} ${tx.time}".trim()
                                     }
-                                    StatusPill(text = timestampLabel, tone = PillTone.Neutral)
+                                    StatusPill(text = timestampLabel, tone = PillTone.NEUTRAL)
                                     if (tx.relay.isNotBlank()) {
                                         val resolved = state.prefs.relayLabels[tx.relay]
                                             ?: tx.relay.trim().removePrefix("Relay ").removePrefix("relay ").trim()
                                         val formatted = resolved.replaceFirstChar {
                                             if (it.isLowerCase()) it.titlecase() else it.toString()
                                         }
-                                        StatusPill(text = "Relay · $formatted", tone = PillTone.Primary)
+                                        StatusPill(text = "Relay · $formatted", tone = PillTone.PRIMARY)
                                     }
                                 }
 
@@ -1041,7 +1054,11 @@ private fun ResidentRecentTransactionsSection(
                                             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                                             .clickable(
                                                 role = Role.Button,
-                                                onClickLabel = if (hasVideoFile) "Play gate video" else "View gate snapshot",
+                                                onClickLabel = if (hasVideoFile) {
+                                                    "Play gate video"
+                                                } else {
+                                                    "View gate snapshot"
+                                                },
                                             ) {
                                                 val displayFiles = if (isVideoMode && hasVideoFile) {
                                                     allFiles.filter { it.endsWith(".mp4", ignoreCase = true) }
@@ -1270,9 +1287,9 @@ private fun ResidentEditorSheet(
                 }
             }
         }
-        if (suggestError != null) {
+        suggestError?.let { err ->
             Text(
-                text = suggestError!!,
+                text = err,
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall,
             )

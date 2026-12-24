@@ -110,7 +110,7 @@ class GateWidgetRepositoryTest {
                     200,
                     """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident",${gateWire()}}}""",
                 )
-                request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
+                request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> json(
                     200,
                     """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge",${gateWire(includeOpenable = false)}},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
                 )
@@ -153,7 +153,7 @@ class GateWidgetRepositoryTest {
                     200,
                     """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident",${gateWire()}}}""",
                 )
-                request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
+                request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> json(
                     200,
                     """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge",${gateWire(includeOpenable = false)}},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
                 )
@@ -190,7 +190,7 @@ class GateWidgetRepositoryTest {
                     200,
                     """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident",${gateWire()}}}""",
                 )
-                request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
+                request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> json(
                     200,
                     """
                     {
@@ -698,7 +698,7 @@ class GateWidgetRepositoryTest {
                     200,
                     """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident",${gateWire()}}}""",
                 )
-                request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
+                request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> json(
                     200,
                     """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge",${gateWire(includeOpenable = false)}},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
                 )
@@ -771,7 +771,7 @@ class GateWidgetRepositoryTest {
                     200,
                     """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident",${gateWire()}}}""",
                 )
-                request.path!!.startsWith("/api/portal/gates/2145550100/me") -> {
+                request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> {
                     requestStarted.countDown()
                     releaseServer.await(5, TimeUnit.SECONDS)
                     json(
@@ -816,7 +816,7 @@ class GateWidgetRepositoryTest {
                     200,
                     """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident",${gateWire()}}}""",
                 )
-                request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
+                request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> json(
                     200,
                     """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge",${gateWire(includeOpenable = false)}},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
                 )
@@ -874,7 +874,7 @@ class GateWidgetRepositoryTest {
                     200,
                     """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident",${gateWire()}}}""",
                 )
-                request.path!!.startsWith("/api/portal/gates/2145550100/me") -> {
+                request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> {
                     bothInFlight.countDown()
                     if (!bothInFlight.await(3, TimeUnit.SECONDS)) {
                         ranConcurrently.set(false)
@@ -925,7 +925,7 @@ class GateWidgetRepositoryTest {
                     200,
                     """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident",${gateWire()}}}""",
                 )
-                request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
+                request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> json(
                     200,
                     """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge",${gateWire(includeOpenable = false)}},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
                 )
@@ -1106,9 +1106,9 @@ class GateWidgetRepositoryTest {
 
         // Explicit sign-out clearAll wipes saved slots but keeps Slot 0 enabled to prevent SystemUI orphaning
         val clearPlan = GateRelayTileManager.computeSyncPlan(emptyList(), allowClear = true)
-        assertTrue(clearPlan != null)
-        assertTrue(clearPlan!!.nextSlots.isEmpty())
-        assertEquals(listOf(true, false, false, false), clearPlan.enabledBySlot)
+        val actualClearPlan = checkNotNull(clearPlan) { "Expected clear plan" }
+        assertTrue(actualClearPlan.nextSlots.isEmpty())
+        assertEquals(listOf(true, false, false, false), actualClearPlan.enabledBySlot)
 
         // Two relays enable slots 0..1 and disable slots 2..3
         val twoRelays = listOf(
@@ -1181,7 +1181,7 @@ class GateWidgetRepositoryTest {
                     200,
                     """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Cedar Entry","role":"resident",${gateWire("series4e", liveRelays = false, liveRelaysReason = "family")}}}""",
                 )
-                request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
+                request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> json(
                     200,
                     """{"gate":{"phoneNumber":"2145550100","siteName":"Cedar Entry",${gateWire("series4e", liveRelays = false, liveRelaysReason = "family", includeOpenable = false)}},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
                 )
@@ -1216,7 +1216,7 @@ class GateWidgetRepositoryTest {
                     200,
                     """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident","boardRevision":"C",${gateWire("series30", liveRelays = false, liveRelaysReason = "boardRevision")}}}""",
                 )
-                request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
+                request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> json(
                     200,
                     """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge",${gateWire("series30", liveRelays = false, liveRelaysReason = "boardRevision", includeOpenable = false)}},"unit":{"directoryCode":"101","name":"Jordan"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},"reroll":{"remainingToday":1}}""",
                 )

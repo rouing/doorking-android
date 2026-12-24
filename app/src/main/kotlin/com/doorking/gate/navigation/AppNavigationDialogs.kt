@@ -274,7 +274,7 @@ internal fun StepUpConfirmationDialog(
                         )
                     }
                 }
-                if (error != null) ErrorBanner(error!!)
+                error?.let { ErrorBanner(it) }
             }
         },
         confirmButton = {

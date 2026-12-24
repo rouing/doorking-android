@@ -135,8 +135,7 @@ internal fun GateAlertsSectionContent(
         }
     }
 
-    if (recipientDialogIndex != null) {
-        val editingIdx = recipientDialogIndex!!
+    recipientDialogIndex?.let { editingIdx ->
         val existing = recipients.getOrNull(editingIdx)
         AlertRecipientDialog(
             initial = existing,
@@ -163,8 +162,7 @@ internal fun GateAlertsSectionContent(
         )
     }
 
-    if (deleteRecipientIndex != null) {
-        val idx = deleteRecipientIndex!!
+    deleteRecipientIndex?.let { idx ->
         val target = recipients.getOrNull(idx)
         if (target == null) {
             deleteRecipientIndex = null
@@ -272,7 +270,8 @@ internal fun GateAlertsSectionContent(
     }
     if (recipients.isEmpty()) {
         Text(
-            text = "No extra email recipients configured. Add up to $MAX_ALERT_RECIPIENTS addresses (such as property managers or board members).",
+            text = "No extra email recipients configured. Add up to $MAX_ALERT_RECIPIENTS addresses " +
+                "(such as property managers or board members).",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -403,8 +402,8 @@ internal fun GateAlertsSectionContent(
         Spacer(Modifier.width(ButtonDefaults.IconSpacing))
         Text(if (sendingTest) "Sending test alert…" else "Send test alert")
     }
-    if (!testFeedback.isNullOrBlank()) {
-        StatusPill(text = testFeedback!!, tone = PillTone.Success)
+    testFeedback?.takeIf { it.isNotBlank() }?.let { feedback ->
+        StatusPill(text = feedback, tone = PillTone.SUCCESS)
     }
 }
 

@@ -3,6 +3,7 @@ package com.doorking.gate.tile
 import android.app.StatusBarManager
 import android.content.ComponentName
 import android.content.Context
+import androidx.core.content.edit
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.service.quicksettings.Tile
@@ -144,7 +145,7 @@ object GateRelayTileManager {
             runCatching {
                 val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 if (prefs.getString(KEY_SLOTS_JSON, null) != encoded) {
-                    prefs.edit().putString(KEY_SLOTS_JSON, encoded).apply()
+                    prefs.edit { putString(KEY_SLOTS_JSON, encoded) }
                 }
             }
             val pm = runCatching { appCtx.packageManager }.getOrNull() ?: return@withContext

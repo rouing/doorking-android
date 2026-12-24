@@ -1260,7 +1260,8 @@ class SessionBootstrapViewModel(
             if (sanitized.isEmpty()) return "Social sign-in failed. Please try again."
             when (sanitized.lowercase()) {
                 "access_denied", "cancelled", "canceled" -> return "Social sign-in was cancelled."
-                "invalid_request", "invalid_state", "state_mismatch" -> return "Social sign-in session expired. Try again."
+                "invalid_request", "invalid_state", "state_mismatch" ->
+                    return "Social sign-in session expired. Try again."
                 "unauthorized", "forbidden", "no_account", "user_not_found" ->
                     return "No Resident Portal account matches this social sign-in."
                 "invite_invalid", "invite_expired" -> return "This invitation link is invalid or expired."

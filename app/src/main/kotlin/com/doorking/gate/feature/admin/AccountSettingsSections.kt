@@ -123,11 +123,12 @@ internal fun PasskeyApprovalCodeCard(
             }
             StatusPill(
                 text = expiryLabel,
-                tone = if (secondsLeft > 0) PillTone.Primary else PillTone.Warning,
+                tone = if (secondsLeft > 0) PillTone.PRIMARY else PillTone.WARNING,
             )
         }
         Text(
-            text = "Sign in on your other device and enter this code under User Settings → Passkeys, or open the approval link below.",
+            text = "Sign in on your other device and enter this code under User Settings → Passkeys, " +
+                "or open the approval link below.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -179,8 +180,8 @@ internal fun AccountEmailSection(
         tonal = true,
         trailing = {
             when {
-                pendingEmail.isNotBlank() -> StatusPill("Pending", tone = PillTone.Warning)
-                confirmedEmail.isNotBlank() -> StatusPill("Confirmed", tone = PillTone.Success)
+                pendingEmail.isNotBlank() -> StatusPill("Pending", tone = PillTone.WARNING)
+                confirmedEmail.isNotBlank() -> StatusPill("Confirmed", tone = PillTone.SUCCESS)
                 else -> Unit
             }
         },
@@ -251,7 +252,11 @@ internal fun AccountEmailSection(
                         .onSuccess { updated ->
                             emailPassword = ""
                             val msg = updated?.warning?.takeIf { it.isNotBlank() }
-                                ?: if (emailTrimmed.isBlank()) "Email removed." else "Saved. Check $emailTrimmed to confirm."
+                                ?: if (emailTrimmed.isBlank()) {
+                                    "Email removed."
+                                } else {
+                                    "Saved. Check $emailTrimmed to confirm."
+                                }
                             onMessage(msg)
                             onSaved()
                         }

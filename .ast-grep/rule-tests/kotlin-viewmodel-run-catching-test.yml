@@ -1,0 +1,51 @@
+id: kotlin-viewmodel-run-catching
+valid:
+  - |
+    suspend fun load() {
+        runCatchingNonFatal { api.getSchedules(phone) }
+    }
+  - |
+    suspend fun sync() {
+        runCatching { api.sync() }.onFailure { err ->
+            if (err is CancellationException) throw err
+            error = err.message
+        }
+    }
+  - |
+    fun traceAndParse(raw: String, trimmed: String) {
+        runCatching { Trace.beginAsyncSection("Work", 1) }
+        val parsed = runCatching { ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw) }.getOrNull()
+        val msg = runCatching { ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw).error }.getOrNull()
+        val root = runCatching { ApiClientFactory.json.parseToJsonElement(raw).jsonObject }.getOrNull()
+        val obj = runCatching { el.jsonObject }.getOrNull()
+        val uri = runCatching { URI(trimmed) }.getOrNull()
+        val host = runCatching { URI(trimmed).host }.getOrNull()
+        val secs = runCatching { Duration.between(Instant.now(), Instant.parse(raw)).seconds.toInt().coerceAtLeast(0) }.getOrNull()
+        runCatching { launchPinnedCustomTab(context, url) }
+    }
+invalid:
+  - |
+    suspend fun load() {
+        runCatching { api.getSchedules(phone) }
+            .onFailure { error = it.message }
+    }
+  - |
+    @Composable
+    fun NoAncestorLeak() {
+        Column {
+            LaunchedEffect(Unit) {
+                runCatching { api.ok() }.onFailure { if (it is CancellationException) throw it }
+                runCatching { api.buggy() }.onFailure { err = it.message }
+            }
+        }
+    }
+  - |
+    suspend fun save() {
+        runCatching {
+            val res = api.updatePrefs(phone, body)
+            if (!res.isSuccessful) {
+                val msg = runCatching { ApiClientFactory.json.decodeFromString<ApiErrorResponse>(raw).error }.getOrNull()
+                error(msg ?: "failed")
+            }
+        }
+    }

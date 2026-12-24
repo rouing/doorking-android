@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher-inflated RemoteViews previews have no Activity window background, so the explicit root background is required (Overdraw does not apply). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@android:id/background"
@@ -9,7 +10,7 @@
     android:orientation="vertical"
     android:padding="6dp"
     android:theme="@android:style/Theme.DeviceDefault.DayNight"
-    tools:ignore="HardcodedText">
+    tools:ignore="HardcodedText,Overdraw">
 
     <!-- RemoteViews widget preview inflated by the launcher requires framework android:tint; app:tint is unsupported. -->
     <ImageView

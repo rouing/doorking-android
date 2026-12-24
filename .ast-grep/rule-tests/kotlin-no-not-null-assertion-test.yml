@@ -1,0 +1,22 @@
+id: kotlin-no-not-null-assertion
+valid:
+  - |
+    fun render(name: String?, other: String?) {
+        if (name != other) {
+            println(name ?: "unknown")
+        }
+        val msg = "not a crash!!"
+        // Avoid !! in production code
+        val safe = requireNotNull(name) { "name required" }
+        println("$msg $safe")
+    }
+invalid:
+  - |
+    fun render(foo: String?) {
+        println(foo!!)
+    }
+  - |
+    fun call(a: Api) {
+        val len = a.b()!!.length
+        println(len)
+    }

@@ -961,8 +961,9 @@ class ApiModelsTest {
         val login = json.decodeFromString<GateLoginDto>(
             """{${capsWireFields(connType = "serial_bridge")},"bridge":{"id":"0123456789abcdef","name":"Bridge","state":"assigned","online":true,"boardVariant":"p4-eth","features":["ota"],"future":1}}""",
         )
-        assertEquals("0123456789abcdef", login.bridge?.id)
-        assertTrue(login.bridge!!.online)
+        val bridge = checkNotNull(login.bridge) { "Expected bridge info in login reply" }
+        assertEquals("0123456789abcdef", bridge.id)
+        assertTrue(bridge.online)
         assertTrue(json.decodeFromString<JobDto>("""{"state":"failed","linkOffline":true}""").linkOffline)
         assertEquals("header", json.decodeFromString<SendPreviewDto>("""{"bridgeUnsafeSection":"header"}""").bridgeUnsafeSection)
         assertTrue(json.encodeToString(GateLoginUpdateRequest(connType = "serial_bridge", bridgeDevice = "abc")).contains("\"bridgeDevice\":\"abc\""))
@@ -1015,8 +1016,8 @@ class ApiModelsTest {
             """{"loggedIn":true,"transports":{"networkEnabled":true,"allowedPorts":[1040,1041],"serialEnabled":false}}""",
         )
         val transports = session.transports
-        assertNotNull(transports)
-        assertTrue(transports!!.networkEnabled)
+        val actualTransports = checkNotNull(transports) { "Expected transports info" }
+        assertTrue(actualTransports.networkEnabled)
         assertEquals(listOf(1040, 1041), transports.allowedPorts)
         assertFalse(transports.serialEnabled)
 

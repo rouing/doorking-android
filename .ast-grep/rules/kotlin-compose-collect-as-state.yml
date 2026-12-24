@@ -1,0 +1,11 @@
+id: kotlin-compose-collect-as-state
+language: kotlin
+severity: error
+message: Use collectAsStateWithLifecycle() instead of collectAsState() in Compose UI so flows pause when the lifecycle stops.
+note: Import `androidx.lifecycle.compose.collectAsStateWithLifecycle` and replace `collectAsState(...)` with `collectAsStateWithLifecycle(...)`.
+files:
+  - "app/src/main/**/*.kt"
+rule:
+  any:
+    - pattern: $FLOW.collectAsState($$$ARGS)
+    - pattern: $FLOW?.collectAsState($$$ARGS)

@@ -1,0 +1,9 @@
+id: kotlin-no-not-null-assertion
+language: kotlin
+severity: error
+message: Avoid Kotlin non-null assertion (!!); it throws NullPointerException at runtime.
+note: "Use safe calls (?.), Elvis early return (?: return), or requireNotNull()/checkNotNull() with a descriptive invariant message."
+files:
+  - "**/src/**/*.kt"
+rule:
+  pattern: $EXPR!!

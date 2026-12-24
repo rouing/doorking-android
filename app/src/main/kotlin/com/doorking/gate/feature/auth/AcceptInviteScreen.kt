@@ -270,9 +270,9 @@ fun parseSocialCallbackDeepLink(uri: Uri?): ParsedSocialCallback? {
 }
 
 private enum class InviteOnboardingStep {
-    CreatePassword,
-    PasskeySetup,
-    BiometricLock,
+    CREATE_PASSWORD,
+    PASSKEY_SETUP,
+    BIOMETRIC_LOCK,
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -311,7 +311,7 @@ fun AcceptInviteScreen(
     var checking by remember(serverUrl, token) { mutableStateOf(true) }
     var inviteInfo by remember(serverUrl, token) { mutableStateOf<InviteCheckResponse?>(null) }
     var socialProviders by remember(serverUrl, token) { mutableStateOf<List<PublicSocialProviderInfo>>(emptyList()) }
-    var step by remember(serverUrl, token) { mutableStateOf(InviteOnboardingStep.CreatePassword) }
+    var step by remember(serverUrl, token) { mutableStateOf(InviteOnboardingStep.CREATE_PASSWORD) }
     var passkeySaved by remember(serverUrl, token) { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
@@ -324,13 +324,13 @@ fun AcceptInviteScreen(
     fun advanceFromPasskeyStep() {
         error = null
         if (biometricAvailable) {
-            step = InviteOnboardingStep.BiometricLock
+            step = InviteOnboardingStep.BIOMETRIC_LOCK
         } else {
             onComplete()
         }
     }
 
-    if (!confirmedSignOut && step == InviteOnboardingStep.CreatePassword) {
+    if (!confirmedSignOut && step == InviteOnboardingStep.CREATE_PASSWORD) {
         AlertDialog(
             onDismissRequest = onCancel,
             title = { Text("Sign out to accept invitation?") },
@@ -433,7 +433,7 @@ fun AcceptInviteScreen(
                     .onSuccess {
                         busy = false
                         error = null
-                        step = InviteOnboardingStep.PasskeySetup
+                        step = InviteOnboardingStep.PASSKEY_SETUP
                     }
                     .onFailure { err ->
                         error = err.message ?: "Could not activate account"
@@ -447,7 +447,7 @@ fun AcceptInviteScreen(
         topBar = {
             TopAppBar(
                 navigationIcon = {
-                    if (step == InviteOnboardingStep.CreatePassword) {
+                    if (step == InviteOnboardingStep.CREATE_PASSWORD) {
                         IconButton(onClick = onCancel, enabled = !busy) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to sign in")
                         }
@@ -460,7 +460,7 @@ fun AcceptInviteScreen(
                     ) {
                         Icon(Icons.Rounded.Fence, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Text(
-                            if (step == InviteOnboardingStep.CreatePassword) {
+                            if (step == InviteOnboardingStep.CREATE_PASSWORD) {
                                 "Accept invitation"
                             } else {
                                 "Secure your account"
@@ -492,14 +492,14 @@ fun AcceptInviteScreen(
                 label = "invite_onboarding_step",
             ) { currentStep ->
                 when (currentStep) {
-                    InviteOnboardingStep.CreatePassword -> {
+                    InviteOnboardingStep.CREATE_PASSWORD -> {
                         SectionCard(
                             title = "Finish setting up your account",
                             tonal = true,
                             trailing = {
                                 StatusPill(
                                     text = inviteHost,
-                                    tone = PillTone.Neutral,
+                                    tone = PillTone.NEUTRAL,
                                 )
                             },
                         ) {
@@ -595,14 +595,14 @@ fun AcceptInviteScreen(
                         }
                     }
 
-                    InviteOnboardingStep.PasskeySetup -> {
+                    InviteOnboardingStep.PASSKEY_SETUP -> {
                         SectionCard(
                             title = "Set up a passkey?",
                             tonal = true,
                             trailing = {
                                 StatusPill(
                                     text = if (biometricAvailable) "Step 1 of 2" else "Optional",
-                                    tone = PillTone.Primary,
+                                    tone = PillTone.PRIMARY,
                                 )
                             },
                         ) {
@@ -617,14 +617,13 @@ fun AcceptInviteScreen(
                                     modifier = Modifier.size(28.dp),
                                 )
                                 Text(
-                                    text = "Sign in with one tap using your fingerprint, face, or screen lock — no password needed.",
+                                        text = "Sign in with one tap using your fingerprint, face, or screen lock " +
+                                            "— no password needed.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            if (error != null) {
-                                ErrorBanner(error!!)
-                            }
+                            error?.let { ErrorBanner(it) }
                             Button(
                                 onClick = {
                                     if (busy) return@Button
@@ -668,21 +667,21 @@ fun AcceptInviteScreen(
                         }
                     }
 
-                    InviteOnboardingStep.BiometricLock -> {
+                    InviteOnboardingStep.BIOMETRIC_LOCK -> {
                         SectionCard(
                             title = "Enable fingerprint lock?",
                             tonal = true,
                             trailing = {
                                 StatusPill(
                                     text = "Step 2 of 2",
-                                    tone = PillTone.Primary,
+                                    tone = PillTone.PRIMARY,
                                 )
                             },
                         ) {
                             if (passkeySaved) {
                                 StatusPill(
                                     text = "Passkey saved",
-                                    tone = PillTone.Success,
+                                    tone = PillTone.SUCCESS,
                                 )
                             }
                             Row(
@@ -696,14 +695,13 @@ fun AcceptInviteScreen(
                                     modifier = Modifier.size(28.dp),
                                 )
                                 Text(
-                                    text = "Require your fingerprint or device screen lock whenever you open DoorKing Gate.",
+                                        text = "Require your fingerprint or device screen lock whenever you open " +
+                                            "DoorKing Gate.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            if (error != null) {
-                                ErrorBanner(error!!)
-                            }
+                            error?.let { ErrorBanner(it) }
                             Button(
                                 onClick = {
                                     if (busy) return@Button

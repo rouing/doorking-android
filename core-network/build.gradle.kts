@@ -28,6 +28,11 @@ android {
   testFixtures {
     enable = true
   }
+
+  lint {
+    warningsAsErrors = true
+    informational += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
+  }
 }
 
 kotlin {

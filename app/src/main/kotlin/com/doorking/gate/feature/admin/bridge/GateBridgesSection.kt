@@ -173,7 +173,8 @@ fun GateBridgesSectionContent(
         if (loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         if (!loading && bridges.isEmpty()) {
             Text(
-                text = "No bridges yet. Claim a bridge with its device ID and claim code, or provision one over LAN or Bluetooth.",
+                text = "No bridges yet. Claim a bridge with its device ID and claim code, " +
+                    "or provision one over LAN or Bluetooth.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -364,7 +365,8 @@ fun GateBridgesSectionContent(
     revokeTarget?.let { target ->
         BridgeConfirmDialog(
             title = "Revoke ${target.name.ifBlank { target.id }}?",
-            body = "The bridge is disconnected and can no longer reach this gate. You will be asked to confirm your identity.",
+            body = "The bridge is disconnected and can no longer reach this gate. " +
+                "You will be asked to confirm your identity.",
             action = "Revoke",
             destructive = true,
             onDismiss = { revokeTarget = null },
@@ -383,7 +385,8 @@ fun GateBridgesSectionContent(
     forgetTarget?.let { target ->
         BridgeConfirmDialog(
             title = "Forget ${target.name.ifBlank { target.id }}?",
-            body = "Removes this bridge from the gate. It must be claimed again to be reused. You will be asked to confirm your identity.",
+            body = "Removes this bridge from the gate. It must be claimed again to be reused. " +
+                "You will be asked to confirm your identity.",
             action = "Forget",
             destructive = true,
             onDismiss = { forgetTarget = null },
@@ -472,7 +475,7 @@ private fun BridgeRow(
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.weight(1f),
             )
-            if (bridge.active) StatusPill("Active", tone = PillTone.Primary)
+            if (bridge.active) StatusPill("Active", tone = PillTone.PRIMARY)
         }
         Text(
             "${formatBoardVariant(bridge.boardVariant)} · ${formatKeySource(bridge.keySource)}",
@@ -483,11 +486,11 @@ private fun BridgeRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            bridge.firmware?.takeIf { it.isNotBlank() }?.let { StatusPill("Firmware $it", tone = PillTone.Neutral) }
+            bridge.firmware?.takeIf { it.isNotBlank() }?.let { StatusPill("Firmware $it", tone = PillTone.NEUTRAL) }
             bridge.serialReady?.let { ready ->
                 StatusPill(
                     if (ready) "Serial ready" else "Serial not ready",
-                    tone = if (ready) PillTone.Success else PillTone.Warning,
+                    tone = if (ready) PillTone.SUCCESS else PillTone.WARNING,
                 )
             }
             if (updateVersion != null) {
@@ -501,11 +504,11 @@ private fun BridgeRow(
                 ) {
                     StatusPill(
                         text = if (updating) "Starting update…" else verLabel,
-                        tone = PillTone.Primary,
+                        tone = PillTone.PRIMARY,
                     )
                 }
             }
-            if (revoked) StatusPill("Revoked", tone = PillTone.Error)
+            if (revoked) StatusPill("Revoked", tone = PillTone.ERROR)
         }
         Text(
             bridge.displayId.ifBlank { bridge.id },
@@ -578,7 +581,11 @@ private fun ClaimBridgeDialog(
         confirmButton = {
             Button(
                 enabled = cleanId != null && formatted != null && nameOk,
-                onClick = { onClaim(cleanId!!, name.trim(), formatted!!, assign) },
+                onClick = {
+                    if (cleanId != null && formatted != null) {
+                        onClaim(cleanId, name.trim(), formatted, assign)
+                    }
+                },
             ) { Text("Claim") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

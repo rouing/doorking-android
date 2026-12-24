@@ -1,0 +1,15 @@
+id: kotlin-rethrows-cancellation
+language: kotlin
+rule:
+  inside:
+    kind: navigation_expression
+    has:
+      kind: navigation_suffix
+      regex: '^\.onFailure$'
+    inside:
+      kind: call_expression
+      has:
+        kind: call_suffix
+        has:
+          regex: 'CancellationException'
+          stopBy: end

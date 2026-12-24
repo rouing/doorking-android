@@ -489,10 +489,10 @@ class GatePickerViewModelTest {
         assertTrue(json.contains(""""boardRevision":"B""""))
         assertTrue(json.contains(""""memPlus":"Y""""))
         val gateConfigJson = ApiClientFactory.json.parseToJsonElement(json).jsonObject["gateConfig"]?.jsonObject
-        assertNotNull(gateConfigJson)
-        assertFalse(gateConfigJson!!.containsKey("boardModel"))
-        assertFalse(gateConfigJson.containsKey("boardRevision"))
-        assertFalse(gateConfigJson.containsKey("memPlus"))
+        val actualGateConfig = checkNotNull(gateConfigJson) { "Expected captured gate config JSON" }
+        assertFalse(actualGateConfig.containsKey("boardModel"))
+        assertFalse(actualGateConfig.containsKey("boardRevision"))
+        assertFalse(actualGateConfig.containsKey("memPlus"))
         assertFalse(gateConfigJson.containsKey("modelNumber"))
         assertFalse(json.contains("\"modelNumber\""))
 

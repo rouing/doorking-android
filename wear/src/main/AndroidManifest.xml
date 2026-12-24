@@ -37,8 +37,7 @@
         android:usesCleartextTraffic="false">
 
         <profileable
-            android:shell="true"
-            tools:targetApi="29" />
+            android:shell="true" />
 
         <meta-data
             android:name="com.google.android.wearable.standalone"

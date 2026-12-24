@@ -1,0 +1,24 @@
+id: kotlin-viewmodel-run-catching
+language: kotlin
+severity: error
+message: Avoid bare runCatching around suspending/API calls in ViewModels/UI because it swallows CancellationException; use runCatchingNonFatal or rethrow CancellationException.
+note: Import `com.doorking.gate.core.coroutines.runCatchingNonFatal` and replace `runCatching { ... }` with `runCatchingNonFatal { ... }` for suspending/network work.
+files:
+  - "app/src/main/kotlin/com/doorking/gate/feature/**/*.kt"
+  - "wear/src/main/kotlin/com/doorking/gate/wear/ui/**/*.kt"
+rule:
+  pattern: runCatching { $$$ }
+  all:
+    - not:
+        matches: kotlin-rethrows-cancellation
+    - not:
+        any:
+          - pattern: runCatching { Trace.$METHOD($$$) }
+          - pattern: runCatching { ApiClientFactory.json.decodeFromString<$T>($$$) }
+          - pattern: runCatching { ApiClientFactory.json.decodeFromString<$T>($$$).$PROP }
+          - pattern: runCatching { ApiClientFactory.json.parseToJsonElement($$$).jsonObject }
+          - pattern: runCatching { $EL.jsonObject }
+          - pattern: runCatching { URI($$$) }
+          - pattern: runCatching { URI($$$).$PROP }
+          - pattern: runCatching { launchPinnedCustomTab($$$) }
+          - pattern: runCatching { Duration.between(Instant.now(), Instant.parse($$$)).seconds.toInt().coerceAtLeast(0) }

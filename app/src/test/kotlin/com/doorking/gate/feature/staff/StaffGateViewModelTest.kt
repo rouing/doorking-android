@@ -101,7 +101,7 @@ class StaffGateViewModelTest {
                     200,
                     """{"rows":[{"directoryCode":"101","name":"Alice","type":"Resident","entryCode":"4821"}],"cache":{"exists":true,"edited":true,"conflicts":[]}}""",
                 )
-                request.path!!.startsWith("/api/gates/2145550100/data") -> json(
+                request.path?.startsWith("/api/gates/2145550100/data") == true -> json(
                     200,
                     """{"transactions":{"updated":"2026-11-22T00:00:00Z","rows":[{"ts":1700000000000,"minute":"20261122-1200","date":"11/22","time":"12:00","eventType":"Entry Code","access":"Admit","name":"Alice","directoryCode":"101","camera":true}],"next":null}}""",
                 )
@@ -237,7 +237,7 @@ class StaffGateViewModelTest {
                     200,
                     """{"rows":[],"cache":{"exists":true,"edited":false,"conflicts":[]}}""",
                 )
-                request.path!!.startsWith("/api/gates/2145550100/data") -> json(
+                request.path?.startsWith("/api/gates/2145550100/data") == true -> json(
                     200,
                     """{"transactions":{"updated":"2026-11-22T00:00:00Z","rows":[],"next":null}}""",
                 )
@@ -276,8 +276,8 @@ class StaffGateViewModelTest {
         failJobs.set(1)
         vm.setActive(true)
         val errored = withTimeout(5_000) { vm.uiState.first { it.error != null } }
-        assertNotNull(errored.error)
-        assertTrue(errored.error!!.contains("Lost connection"))
+        val errMsg = checkNotNull(errored.error) { "Expected error message" }
+        assertTrue(errMsg.contains("Lost connection"))
     }
 
     @Test
@@ -291,7 +291,7 @@ class StaffGateViewModelTest {
                     200,
                     """{"rows":[],"cache":{"exists":true,"edited":false,"conflicts":[]}}""",
                 )
-                request.path!!.startsWith("/api/gates/2145550100/data") -> json(
+                request.path?.startsWith("/api/gates/2145550100/data") == true -> json(
                     200,
                     """{"transactions":{"updated":"2026-11-22T00:00:00Z","rows":[],"next":null}}""",
                 )
@@ -384,7 +384,7 @@ class StaffGateViewModelTest {
                     }
                     """.trimIndent(),
                 )
-                request.path!!.startsWith("/api/gates/2145550100/data?before=") -> json(
+                request.path?.startsWith("/api/gates/2145550100/data?before=") == true -> json(
                     200,
                     """
                     {
@@ -436,7 +436,7 @@ class StaffGateViewModelTest {
                     residentsCalls.incrementAndGet()
                     json(200, """{"rows":[{"directoryCode":"101","name":"Alice","type":"Resident"}],"cache":{"exists":true,"edited":false,"conflicts":[]}}""")
                 }
-                request.path!!.startsWith("/api/gates/2145550100/data") -> json(
+                request.path?.startsWith("/api/gates/2145550100/data") == true -> json(
                     200,
                     """{"transactions":{"updated":"2026-11-24T12:00:00Z","rows":[],"next":null}}""",
                 )
@@ -530,7 +530,7 @@ class StaffGateViewModelTest {
                     200,
                     """{"rows":[],"cache":{"exists":true,"edited":false,"conflicts":[]}}""",
                 )
-                request.path!!.startsWith("/api/gates/2145550100/data") -> json(
+                request.path?.startsWith("/api/gates/2145550100/data") == true -> json(
                     200,
                     """{"transactions":{"updated":"2026-11-24T12:00:00Z","rows":[],"next":null}}""",
                 )
@@ -589,7 +589,7 @@ class StaffGateViewModelTest {
                     200,
                     """{"rows":[],"cache":{"exists":true,"edited":false,"conflicts":[]}}""",
                 )
-                request.path!!.startsWith("/api/gates/2145550100/data") -> json(
+                request.path?.startsWith("/api/gates/2145550100/data") == true -> json(
                     200,
                     """{"transactions":{"updated":"2026-11-24T12:00:00Z","rows":[],"next":null}}""",
                 )
@@ -709,7 +709,7 @@ class StaffGateViewModelTest {
         val relayHits = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.path!!.startsWith("/api/gates/2145550100/relays") -> {
+                request.path?.startsWith("/api/gates/2145550100/relays") == true -> {
                     relayHits.incrementAndGet()
                     json(409, """{"error":"Live relays are not available for this connection type."}""")
                 }
@@ -742,7 +742,9 @@ class StaffGateViewModelTest {
 
     @Test
     fun failedOutOfBandJobExposesBlockingConflictState() = runBlocking {
-        val jobJson = """{"state":"failed","what":"send","error":"Board changed outside app.","errorCode":"${JobErrorCode.BOARD_CHANGED_OUT_OF_BAND.name}","log":["Checking board signature..."]}"""
+        val errorCode = JobErrorCode.BOARD_CHANGED_OUT_OF_BAND.name
+        val jobJson = """{"state":"failed","what":"send","error":"Board changed outside app.",""" +
+            """"errorCode":"$errorCode","log":["Checking board signature..."]}"""
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/api/gates/2145550100/job" -> json(200, jobJson)
@@ -760,8 +762,7 @@ class StaffGateViewModelTest {
         withTimeout(5_000) { vm.uiState.first { !it.loading } }
 
         val job = vm.liveState.value.job
-        assertNotNull(job)
-        val info = parseJobProgress(job!!)
+        val info = parseJobProgress(checkNotNull(job) { "Expected job payload" })
         assertTrue(info.isOutOfBandConflict)
         assertEquals("Board changed outside app.", info.statusLabel)
         assertFalse(info.isComplete)
@@ -836,7 +837,7 @@ class StaffGateViewModelTest {
         val relayHits = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.path!!.startsWith("/api/gates/2145550100/relays") -> {
+                request.path?.startsWith("/api/gates/2145550100/relays") == true -> {
                     relayHits.incrementAndGet()
                     json(200, """{"checkedAt":"2026-12-20T00:00:00Z","relays":[],"timers":[]}""")
                 }
@@ -880,7 +881,8 @@ class StaffGateViewModelTest {
             GateConnTypes.liveRelaysUnavailableMessage(GateConnTypes.DKS_CELLULAR, revCaps, "A"),
             vm.uiState.value.error,
         )
-        assertTrue(vm.uiState.value.error!!.contains("board revision A"))
+        val errMsg = checkNotNull(vm.uiState.value.error) { "Expected board revision A error" }
+        assertTrue(errMsg.contains("board revision A"))
 
         delay(200)
         assertEquals(0, relayHits.get())
@@ -1103,7 +1105,8 @@ class StaffGateViewModelTest {
         assertEquals(0, sendHits.get())
 
         // Replacement snapshot arrives -> unlocks awaiting state.
-        val replacementJson = """{"state":"running","what":"residents","startedAt":"2026-12-20T00:01:00Z","log":["starting"]}"""
+        val replacementJson = """{"state":"running","what":"residents",""" +
+            """"startedAt":"2026-12-20T00:01:00Z","log":["starting"]}"""
         currentJobJson.set(replacementJson)
         sseEvents.emit(
             GateStreamEvent.JobUpdate(

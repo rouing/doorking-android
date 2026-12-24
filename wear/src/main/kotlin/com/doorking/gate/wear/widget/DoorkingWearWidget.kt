@@ -63,9 +63,7 @@ fun DoorkingWearWidgetContent(
     isLarge: Boolean,
 ) {
     val openAppAction = rememberPendingIntentAction { ctx ->
-        val intent = Intent(ctx, WearMainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
+        val intent = Intent(ctx, WearMainActivity::class.java)
         PendingIntent.getActivity(
             ctx,
             REQ_OPEN_APP,

@@ -537,8 +537,8 @@ fun PlayStoreGateSettingsPreview() {
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                StatusPill("Row #1 · Main Gate", tone = PillTone.Primary)
-                                StatusPill("Active", tone = PillTone.Success)
+                                StatusPill("Row #1 · Main Gate", tone = PillTone.PRIMARY)
+                                StatusPill("Active", tone = PillTone.SUCCESS)
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 TimePickerField(label = "Start", value = "07:00", onValueChange = {}, modifier = Modifier.weight(1f))
@@ -551,8 +551,16 @@ fun PlayStoreGateSettingsPreview() {
                                 listOf("S" to false, "M" to true, "T" to true, "W" to true, "T" to true, "F" to true, "S" to false).forEach { (d, on) ->
                                     Surface(
                                         shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
-                                        color = if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-                                        contentColor = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (on) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerHighest
+                                        },
+                                        contentColor = if (on) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
                                         modifier = Modifier.weight(1f).height(36.dp),
                                     ) {
                                         androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
@@ -581,7 +589,7 @@ fun PlayStoreGateSettingsPreview() {
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text("Anti-Pass Back Mode", style = MaterialTheme.typography.titleSmall)
-                                StatusPill("Synced", tone = PillTone.Neutral)
+                                StatusPill("Synced", tone = PillTone.NEUTRAL)
                             }
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf("Off", "Passive", "Active", "Trap").forEach { mode ->

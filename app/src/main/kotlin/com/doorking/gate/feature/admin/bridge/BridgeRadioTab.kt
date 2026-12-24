@@ -141,7 +141,8 @@ private fun ShL1aE220Section(
         Text("SH-L1A (USB) Radio Config", style = MaterialTheme.typography.titleSmall)
         BridgeBanner(
             severity = BridgeFeedbackSeverity.INFO,
-            text = "Flip the SH-L1A slide switch to Config, tap Read Radio, adjust settings, tap Save to Radio, then flip the switch back to Data.",
+            text = "Flip the SH-L1A slide switch to Config, tap Read Radio, adjust settings, " +
+                "tap Save to Radio, then flip the switch back to Data.",
         )
 
         FlowRow(
@@ -184,16 +185,16 @@ private fun ShL1aE220Section(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                StatusPill("Model: ${cfg.devType}", tone = PillTone.Neutral)
-                StatusPill("FW: v${cfg.verMajor}.${cfg.verMinor} (${cfg.fwCode})", tone = PillTone.Neutral)
-                StatusPill("Band: ${band.label}", tone = PillTone.Neutral)
+                StatusPill("Model: ${cfg.devType}", tone = PillTone.NEUTRAL)
+                StatusPill("FW: v${cfg.verMajor}.${cfg.verMinor} (${cfg.fwCode})", tone = PillTone.NEUTRAL)
+                StatusPill("Band: ${band.label}", tone = PillTone.NEUTRAL)
                 StatusPill(
                     "Freq: ${liveFreqKhz?.let { "${"%.3f".format(it / 1000.0)} MHz" } ?: "—"}",
-                    tone = PillTone.Primary,
+                    tone = PillTone.PRIMARY,
                 )
                 StatusPill(
                     "Key: ${if (cfg.keySet) "Set" else "Default (0)"}",
-                    tone = PillTone.Neutral,
+                    tone = PillTone.NEUTRAL,
                 )
             }
 
@@ -562,7 +563,7 @@ private fun WaveshareRadioSection(
                         ) {
                             StatusPill(
                                 if (r.ok) "OK" else "ERR",
-                                tone = if (r.ok) PillTone.Success else PillTone.Error,
+                                tone = if (r.ok) PillTone.SUCCESS else PillTone.ERROR,
                             )
                             Text(
                                 text = "${r.command}: ${r.reply}",

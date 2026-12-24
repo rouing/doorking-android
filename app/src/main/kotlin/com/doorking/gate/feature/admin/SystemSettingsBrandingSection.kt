@@ -544,7 +544,8 @@ internal fun GateBrandingSectionContent(
         // Compact Icon slot (light/default + opt-in dark variant)
         BrandingAssetSlotCard(
             title = "Compact Icon",
-            description = "Shown alongside the gate name in top bars and the gate picker. Resized on-device to fit 256×256 PNG (max 512 KB).",
+            description = "Shown alongside the gate name in top bars and the gate picker. " +
+                "Resized on-device to fit 256×256 PNG (max 512 KB).",
             primarySlot = GateBrandingSlot.ICON,
             darkSlot = GateBrandingSlot.ICON_DARK,
             hasPrimary = !branding.logoUrl.isNullOrBlank(),
@@ -573,7 +574,8 @@ internal fun GateBrandingSectionContent(
         // Wide Banner slot (light/default + opt-in dark variant)
         BrandingAssetSlotCard(
             title = "Wide Banner",
-            description = "Shown on the sign-in screen, in headers when replacing the gate name, or when no icon is uploaded. Resized on-device to fit 1024×256 PNG (max 1 MB).",
+            description = "Shown on the sign-in screen, in headers when replacing the gate name, " +
+                "or when no icon is uploaded. Resized on-device to fit 1024×256 PNG (max 1 MB).",
             primarySlot = GateBrandingSlot.BANNER,
             darkSlot = GateBrandingSlot.BANNER_DARK,
             hasPrimary = !branding.bannerUrl.isNullOrBlank(),
@@ -601,7 +603,8 @@ internal fun GateBrandingSectionContent(
 
         SwitchRow(
             title = "Replace gate name in header",
-            subtitle = "Use the scaled wide banner (or icon if no banner is uploaded) in headers without the gate name text.",
+            subtitle = "Use the scaled wide banner (or icon if no banner is uploaded) " +
+                "in headers without the gate name text.",
             checked = draftMode == "replace_name",
             enabled = !busy,
             onCheckedChange = { checked ->
@@ -777,7 +780,7 @@ private fun BrandingAssetSlotCard(
                 Text(title, style = MaterialTheme.typography.titleSmall)
                 StatusPill(
                     text = if (hasPrimary) "Uploaded" else "Not set",
-                    tone = if (hasPrimary) PillTone.Success else PillTone.Neutral,
+                    tone = if (hasPrimary) PillTone.SUCCESS else PillTone.NEUTRAL,
                 )
             }
             Text(

@@ -1353,7 +1353,7 @@ class SessionBootstrapViewModelTest {
                     .addHeader("Content-Type", "application/json")
                     .setBody("""{"loggedIn":false,"emailEnabled":true}"""),
             )
-            vm.executeConfirmedServerSwitch(pending!!.targetLink)
+            vm.executeConfirmedServerSwitch(checkNotNull(pending) { "Expected pending server switch" }.targetLink)
 
             val revokeReq = serverA.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
             assertEquals("DELETE", revokeReq?.method)

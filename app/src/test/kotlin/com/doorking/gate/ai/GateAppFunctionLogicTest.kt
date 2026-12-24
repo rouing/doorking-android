@@ -248,9 +248,10 @@ class GateAppFunctionLogicTest {
         } catch (ex: GateAppFunctionException.ElementNotFound) {
             ex
         }
-        assertEquals("Live relay control is not supported on Series 4E gates.", err.message)
-        assertFalse(err.message!!.contains("System Settings", ignoreCase = true))
-        assertFalse(err.message!!.contains("revision", ignoreCase = true))
+        val msg = checkNotNull(err.message) { "Expected error message" }
+        assertEquals("Live relay control is not supported on Series 4E gates.", msg)
+        assertFalse(msg.contains("System Settings", ignoreCase = true))
+        assertFalse(msg.contains("revision", ignoreCase = true))
         assertFalse(buzzCalled)
     }
 
@@ -285,10 +286,11 @@ class GateAppFunctionLogicTest {
         } catch (ex: GateAppFunctionException.ElementNotFound) {
             ex
         }
-        assertEquals("Live relay control is not available on this gate.", err.message)
-        assertFalse(err.message!!.contains("System Settings", ignoreCase = true))
-        assertFalse(err.message!!.contains("revision", ignoreCase = true))
-        assertFalse(err.message!!.contains(" C"))
+        val msg = checkNotNull(err.message) { "Expected error message" }
+        assertEquals("Live relay control is not available on this gate.", msg)
+        assertFalse(msg.contains("System Settings", ignoreCase = true))
+        assertFalse(msg.contains("revision", ignoreCase = true))
+        assertFalse(msg.contains(" C"))
         assertFalse(buzzCalled)
     }
 }

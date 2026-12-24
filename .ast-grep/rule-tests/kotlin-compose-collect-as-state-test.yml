@@ -1,0 +1,33 @@
+id: kotlin-compose-collect-as-state
+valid:
+  - |
+    @Composable
+    fun Screen(flow: StateFlow<Int>) {
+        val value by flow.collectAsStateWithLifecycle()
+        Text("$value")
+    }
+  - |
+    @Composable
+    fun Screen(flow: Flow<Int>) {
+        val value by flow.collectAsStateWithLifecycle(initialValue = 0)
+        Text("$value")
+    }
+invalid:
+  - |
+    @Composable
+    fun Screen(flow: StateFlow<Int>) {
+        val value by flow.collectAsState()
+        Text("$value")
+    }
+  - |
+    @Composable
+    fun Screen(flow: Flow<Int>) {
+        val value by flow.collectAsState(initial = 0)
+        Text("$value")
+    }
+  - |
+    @Composable
+    fun Screen(vm: MyVm) {
+        val value = vm.state?.collectAsState()
+        Text("$value")
+    }

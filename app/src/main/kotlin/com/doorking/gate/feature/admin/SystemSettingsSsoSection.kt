@@ -445,7 +445,8 @@ internal fun GateSsoSectionContent(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (ssoList.providers.isEmpty()) {
             Text(
-                text = "No per-gate SSO providers configured yet. Add Google Workspace, Microsoft Entra ID, Okta, or a custom OIDC provider for staff and admin accounts.",
+                text = "No per-gate SSO providers configured yet. Add Google Workspace, Microsoft Entra ID, " +
+                    "Okta, or a custom OIDC provider for staff and admin accounts.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -488,17 +489,17 @@ internal fun GateSsoSectionContent(
                             ) {
                                 StatusPill(
                                     text = if (provider.enabled) "Enabled" else "Disabled",
-                                    tone = if (provider.enabled) PillTone.Success else PillTone.Neutral,
+                                    tone = if (provider.enabled) PillTone.SUCCESS else PillTone.NEUTRAL,
                                 )
                                 StatusPill(
                                     text = if (provider.showOnLogin) "Show on login" else "Email-first",
-                                    tone = if (provider.showOnLogin) PillTone.Primary else PillTone.Neutral,
+                                    tone = if (provider.showOnLogin) PillTone.PRIMARY else PillTone.NEUTRAL,
                                 )
                                 if (provider.defaultForNew) {
-                                    StatusPill("Default for new", tone = PillTone.Neutral)
+                                    StatusPill("Default for new", tone = PillTone.NEUTRAL)
                                 }
                                 if (provider.nativeGoogle) {
-                                    StatusPill("Native Google", tone = PillTone.Primary)
+                                    StatusPill("Native Google", tone = PillTone.PRIMARY)
                                 }
                             }
                         }
@@ -564,7 +565,7 @@ internal fun GateSsoSectionContent(
                                         } else {
                                             "Discovery OK · Issuer mismatch"
                                         },
-                                        tone = if (testReply.issuerMatch) PillTone.Success else PillTone.Warning,
+                                        tone = if (testReply.issuerMatch) PillTone.SUCCESS else PillTone.WARNING,
                                     )
                                     testReply.issuer?.takeIf { it.isNotBlank() }?.let {
                                         Text("Issuer: $it", style = MaterialTheme.typography.bodySmall)
@@ -704,7 +705,8 @@ private fun ApplyAllGateSsoDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Assign this SSO provider to all staff and admin accounts on this gate. Resident Portal accounts are never modified.",
+                    text = "Assign this SSO provider to all staff and admin accounts on this gate. " +
+                        "Resident Portal accounts are never modified.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -730,9 +732,7 @@ private fun ApplyAllGateSsoDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (dialogError != null) {
-                    ErrorBanner(dialogError!!)
-                }
+                dialogError?.let { ErrorBanner(it) }
             }
         },
         confirmButton = {
@@ -869,9 +869,7 @@ private fun GateSsoProviderDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (dialogError != null) {
-                    ErrorBanner(dialogError!!)
-                }
+                dialogError?.let { ErrorBanner(it) }
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Provider preset", style = MaterialTheme.typography.labelLarge)
@@ -1113,14 +1111,16 @@ private fun GateSsoProviderDialog(
                 )
                 SwitchRow(
                     title = "Show on branded ?gate= link",
-                    subtitle = "Shows button on this gate's branded ?gate= URL. Verified custom domains always show this gate's SSO; the generic hub always uses email-first discovery.",
+                    subtitle = "Shows button on this gate's branded ?gate= URL. Verified custom domains " +
+                        "always show this gate's SSO; the generic hub always uses email-first discovery.",
                     checked = showOnLogin,
                     enabled = !saving,
                     onCheckedChange = { showOnLogin = it },
                 )
                 SwitchRow(
                     title = "Native Android Google Sign-In",
-                    subtitle = "Uses Android Credential Manager instead of browser OIDC. Requires a Google Web Client ID matched with your Android app SHA-256 fingerprint.",
+                    subtitle = "Uses Android Credential Manager instead of browser OIDC. Requires a Google Web " +
+                        "Client ID matched with your Android app SHA-256 fingerprint.",
                     checked = nativeGoogle,
                     enabled = !saving,
                     onCheckedChange = { nativeGoogle = it },

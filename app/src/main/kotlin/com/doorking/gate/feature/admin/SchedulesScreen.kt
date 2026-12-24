@@ -108,8 +108,7 @@ fun SchedulesScreen(
 
     LaunchedEffect(gatePhone) { load(initial = true) }
 
-    if (deleteTarget != null) {
-        val target = deleteTarget!!
+    deleteTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
             title = { Text("Delete ${target.time} schedule?") },
@@ -167,7 +166,7 @@ fun SchedulesScreen(
     }
 
     if (loading && schedules.isEmpty()) {
-        FullScreenLoading("Loading schedules…")
+        FullScreenLoading(label = "Loading schedules…")
         return
     }
 
@@ -181,9 +180,9 @@ fun SchedulesScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (error != null) {
+            error?.let { err ->
                 item(key = "err", contentType = "error") {
-                    ErrorBanner(error!!, onRetry = { scope.launch { load(initial = false) } })
+                    ErrorBanner(err, onRetry = { scope.launch { load(initial = false) } })
                 }
             }
 
@@ -270,7 +269,7 @@ fun SchedulesScreen(
                                 Text(sch.time, style = MaterialTheme.typography.titleMedium)
                                 StatusPill(
                                     text = if (sch.queued) "Queued" else if (sch.enabled) "Enabled" else "Paused",
-                                    tone = if (sch.queued) PillTone.Warning else if (sch.enabled) PillTone.Success else PillTone.Neutral,
+                                    tone = if (sch.queued) PillTone.WARNING else if (sch.enabled) PillTone.SUCCESS else PillTone.NEUTRAL,
                                 )
                             }
                             if (isAdmin) {
@@ -292,10 +291,10 @@ fun SchedulesScreen(
                         }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         sch.days.sorted().forEach { d ->
-                            StatusPill(DAY_LABELS.getOrElse(d) { "$d" }, tone = PillTone.Primary)
+                            StatusPill(DAY_LABELS.getOrElse(d) { "$d" }, tone = PillTone.PRIMARY)
                         }
                         sch.actions.forEach { a ->
-                            StatusPill(ACTION_OPTIONS.firstOrNull { it.first == a }?.second ?: a, tone = PillTone.Neutral)
+                            StatusPill(ACTION_OPTIONS.firstOrNull { it.first == a }?.second ?: a, tone = PillTone.NEUTRAL)
                         }
                     }
                     val formattedNextRun = formatLocalDateTime(sch.nextRun)

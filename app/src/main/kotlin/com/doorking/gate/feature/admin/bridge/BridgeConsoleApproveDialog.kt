@@ -254,17 +254,17 @@ fun BridgeConsoleApproveDialog(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            StatusPill(formatBoardVariant(item.boardVariant), tone = PillTone.Neutral)
+                            StatusPill(formatBoardVariant(item.boardVariant), tone = PillTone.NEUTRAL)
                             StatusPill(
                                 if (item.linked) "Linked" else "Unlinked",
-                                tone = if (item.linked) PillTone.Success else PillTone.Warning,
+                                tone = if (item.linked) PillTone.SUCCESS else PillTone.WARNING,
                             )
                             StatusPill(
                                 item.status.replaceFirstChar { it.uppercase() },
                                 tone = when (item.status) {
-                                    "pending" -> PillTone.Primary
-                                    "approved" -> PillTone.Success
-                                    else -> PillTone.Neutral
+                                    "pending" -> PillTone.PRIMARY
+                                    "approved" -> PillTone.SUCCESS
+                                    else -> PillTone.NEUTRAL
                                 },
                             )
                         }

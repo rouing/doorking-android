@@ -81,7 +81,7 @@ class ResidentPortalViewModelTest {
         val statusCalls = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
+                request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> json(
                     200,
                     """
                     {
@@ -97,7 +97,7 @@ class ResidentPortalViewModelTest {
                     statusCalls.incrementAndGet()
                     json(200, """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                 }
-                request.path!!.startsWith("/api/portal/gates/2145550100/activity") && request.method == "GET" -> json(
+                request.path?.startsWith("/api/portal/gates/2145550100/activity") == true && request.method == "GET" -> json(
                     200,
                     """{"rows":[{"ts":1700000000000,"date":"11/22","time":"12:00","eventType":"Portal Open","access":"Admit","source":"portal","txKey":"portal:1"}],"showSnapshots":false}""",
                 )
@@ -145,7 +145,7 @@ class ResidentPortalViewModelTest {
         val statusCalls = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
+                request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> json(
                     200,
                     """
                     {
@@ -165,7 +165,7 @@ class ResidentPortalViewModelTest {
                         json(200, """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                     }
                 }
-                request.path!!.startsWith("/api/portal/gates/2145550100/activity") -> json(200, """{"rows":[],"showSnapshots":false}""")
+                request.path?.startsWith("/api/portal/gates/2145550100/activity") == true -> json(200, """{"rows":[],"showSnapshots":false}""")
                 request.path == "/api/portal/gates/2145550100/requests" -> json(200, """{"requests":[]}""")
                 else -> json(404, """{"error":"not found"}""")
             }
@@ -214,7 +214,7 @@ class ResidentPortalViewModelTest {
         val statusBody = AtomicReference("""{"available":true,"cooldownSeconds":40,"liveRelaysSupported":true}""")
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
+                request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> json(
                     200,
                     """
                     {
@@ -230,7 +230,7 @@ class ResidentPortalViewModelTest {
                     statusCalls.incrementAndGet()
                     json(200, statusBody.get())
                 }
-                request.path!!.startsWith("/api/portal/gates/2145550100/activity") -> json(200, """{"rows":[],"showSnapshots":false}""")
+                request.path?.startsWith("/api/portal/gates/2145550100/activity") == true -> json(200, """{"rows":[],"showSnapshots":false}""")
                 request.path == "/api/portal/gates/2145550100/requests" -> json(200, """{"requests":[]}""")
                 else -> json(404, """{"error":"not found"}""")
             }
@@ -284,7 +284,7 @@ class ResidentPortalViewModelTest {
         val statusCalls = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
+                request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> json(
                     200,
                     """
                     {
@@ -300,7 +300,7 @@ class ResidentPortalViewModelTest {
                     statusCalls.incrementAndGet()
                     json(200, """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                 }
-                request.path!!.startsWith("/api/portal/gates/2145550100/activity") -> json(200, """{"rows":[],"showSnapshots":false}""")
+                request.path?.startsWith("/api/portal/gates/2145550100/activity") == true -> json(200, """{"rows":[],"showSnapshots":false}""")
                 request.path == "/api/portal/gates/2145550100/requests" -> json(200, """{"requests":[]}""")
                 else -> json(404, """{"error":"not found"}""")
             }
@@ -364,7 +364,7 @@ class ResidentPortalViewModelTest {
         val statusCalls = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
+                request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> json(
                     200,
                     """
                     {
@@ -384,7 +384,7 @@ class ResidentPortalViewModelTest {
                         json(200, """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                     }
                 }
-                request.path!!.startsWith("/api/portal/gates/2145550100/activity") -> json(200, """{"rows":[],"showSnapshots":false}""")
+                request.path?.startsWith("/api/portal/gates/2145550100/activity") == true -> json(200, """{"rows":[],"showSnapshots":false}""")
                 request.path == "/api/portal/gates/2145550100/requests" -> json(200, """{"requests":[]}""")
                 else -> json(404, """{"error":"not found"}""")
             }
@@ -426,7 +426,7 @@ class ResidentPortalViewModelTest {
         val statusCalls = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.path!!.startsWith("/api/portal/gates/2145550100/me") -> json(
+                request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> json(
                     200,
                     """
                     {
@@ -446,7 +446,7 @@ class ResidentPortalViewModelTest {
                         json(200, """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                     }
                 }
-                request.path!!.startsWith("/api/portal/gates/2145550100/activity") -> json(200, """{"rows":[],"showSnapshots":false}""")
+                request.path?.startsWith("/api/portal/gates/2145550100/activity") == true -> json(200, """{"rows":[],"showSnapshots":false}""")
                 request.path == "/api/portal/gates/2145550100/requests" -> json(200, """{"requests":[]}""")
                 else -> json(404, """{"error":"not found"}""")
             }
@@ -519,7 +519,7 @@ class ResidentPortalViewModelTest {
 
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.path!!.startsWith("/api/portal/gates/2145550100/me") -> {
+                request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> {
                     meCalls.incrementAndGet()
                     json(
                         200,
@@ -535,7 +535,7 @@ class ResidentPortalViewModelTest {
                     )
                 }
                 request.path == "/api/portal/gates/2145550100/status" -> json(200, """{"available":true,"cooldownSeconds":0}""")
-                request.path!!.startsWith("/api/portal/gates/2145550100/activity") -> json(200, """{"rows":[],"showSnapshots":false}""")
+                request.path?.startsWith("/api/portal/gates/2145550100/activity") == true -> json(200, """{"rows":[],"showSnapshots":false}""")
                 request.path == "/api/portal/gates/2145550100/requests" -> json(200, """{"requests":[]}""")
                 request.path == "/api/portal/gates/2145550100/visibility" && request.method == "POST" -> {
                     val body = request.body.readUtf8()

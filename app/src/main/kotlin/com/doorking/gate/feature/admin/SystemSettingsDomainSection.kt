@@ -69,7 +69,7 @@ internal data class GateDomainStatusBadge(
 
 internal fun gateDomainStatusBadge(record: GateDomainRecordDto?): GateDomainStatusBadge {
     if (record == null || record.domain.isBlank()) {
-        return GateDomainStatusBadge("Not configured", PillTone.Neutral)
+        return GateDomainStatusBadge("Not configured", PillTone.NEUTRAL)
     }
     if (record.status.equals("verified", ignoreCase = true)) {
         val recordSuffix = when (record.recordType?.lowercase()) {
@@ -77,9 +77,9 @@ internal fun gateDomainStatusBadge(record: GateDomainRecordDto?): GateDomainStat
             "a" -> " · A/AAAA"
             else -> ""
         }
-        return GateDomainStatusBadge("Verified · HTTPS active$recordSuffix", PillTone.Success)
+        return GateDomainStatusBadge("Verified · HTTPS active$recordSuffix", PillTone.SUCCESS)
     }
-    return GateDomainStatusBadge("Pending DNS", PillTone.Warning)
+    return GateDomainStatusBadge("Pending DNS", PillTone.WARNING)
 }
 
 private val CUSTOM_DOMAIN_IPV4_REGEX = Regex("""^\d+(\.\d+){3}$""")
@@ -266,7 +266,9 @@ internal fun GateCustomDomainSectionContent(
             onDismissRequest = { if (!saving) confirmReplaceDomain = null },
             title = { Text("Replace verified custom domain?") },
             text = {
-                val baseText = "Changing from ${savedRecord.domain} to $pendingReplace resets DNS verification until the new domain is verified. Traffic and custom-domain SSO callbacks on ${savedRecord.domain} will stop working."
+                val baseText = "Changing from ${savedRecord.domain} to $pendingReplace resets DNS " +
+                    "verification until the new domain is verified. Traffic and custom-domain SSO callbacks " +
+                    "on ${savedRecord.domain} will stop working."
                 val connectedNote = if (connectedMatchesDomain) {
                     "\n\nWarning: This app is currently connected via ${savedRecord.domain}. You may need to sign in again using the server's primary address."
                 } else {
@@ -298,7 +300,8 @@ internal fun GateCustomDomainSectionContent(
             onDismissRequest = { if (!removing) confirmRemove = false },
             title = { Text("Remove custom domain \"${savedRecord.domain}\"?") },
             text = {
-                val baseText = "Removes this custom domain from the gate. HTTPS access, branded sign-in, and custom-domain SSO callback URLs on ${savedRecord.domain} will stop working."
+                val baseText = "Removes this custom domain from the gate. HTTPS access, branded sign-in, " +
+                    "and custom-domain SSO callback URLs on ${savedRecord.domain} will stop working."
                 val connectedNote = if (connectedMatchesDomain) {
                     "\n\nWarning: This app is currently connected via ${savedRecord.domain}. After removing it, you may need to reconnect using the server's primary address."
                 } else {
@@ -358,9 +361,9 @@ internal fun GateCustomDomainSectionContent(
         ) {
             StatusPill(text = badge.label, tone = badge.tone)
             if (savedRecord?.status.equals("verified", ignoreCase = true) && verifiedAtLabel.isNotBlank()) {
-                StatusPill(text = "Verified $verifiedAtLabel", tone = PillTone.Neutral)
+                StatusPill(text = "Verified $verifiedAtLabel", tone = PillTone.NEUTRAL)
             } else if (lastCheckedLabel.isNotBlank()) {
-                StatusPill(text = "Checked $lastCheckedLabel", tone = PillTone.Neutral)
+                StatusPill(text = "Checked $lastCheckedLabel", tone = PillTone.NEUTRAL)
             }
         }
 
@@ -371,7 +374,8 @@ internal fun GateCustomDomainSectionContent(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = "TXT ownership verification is disabled on this server. DNS checks verify only CNAME or A/AAAA records.",
+                    text = "TXT ownership verification is disabled on this server. " +
+                        "DNS checks verify only CNAME or A/AAAA records.",
                     style = MaterialTheme.typography.bodySmall,
                     color = LocalDoorkingColors.current.onWarningContainer,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -562,7 +566,11 @@ internal fun GateCustomDomainSectionContent(
                         if (expected.cnameTarget.isNotBlank()) {
                             add(
                                 Triple(
-                                    if (normalizedSaved.isNotEmpty()) "CNAME target (for $normalizedSaved)" else "CNAME target",
+                                    if (normalizedSaved.isNotEmpty()) {
+                                        "CNAME target (for $normalizedSaved)"
+                                    } else {
+                                        "CNAME target"
+                                    },
                                     expected.cnameTarget,
                                     "CNAME target" to "CNAME target copied.",
                                 ),
@@ -572,7 +580,11 @@ internal fun GateCustomDomainSectionContent(
                             val recordKind = if (':' in targetIp) "AAAA target" else "A target"
                             add(
                                 Triple(
-                                    if (normalizedSaved.isNotEmpty()) "$recordKind (for $normalizedSaved)" else recordKind,
+                                    if (normalizedSaved.isNotEmpty()) {
+                                        "$recordKind (for $normalizedSaved)"
+                                    } else {
+                                        recordKind
+                                    },
                                     targetIp,
                                     recordKind to "$recordKind copied.",
                                 ),
@@ -628,7 +640,8 @@ internal fun GateCustomDomainSectionContent(
                     }
 
                     Text(
-                        text = "Cloudflare users: set proxy status to DNS only (gray cloud) so automatic HTTPS certificates can be issued.",
+                        text = "Cloudflare users: set proxy status to DNS only (gray cloud) so automatic " +
+                            "HTTPS certificates can be issued.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

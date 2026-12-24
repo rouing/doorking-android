@@ -1,0 +1,9 @@
+id: kotlin-compose-side-effect
+language: kotlin
+severity: error
+message: Avoid SideEffect in Compose; use LaunchedEffect or DisposableEffect so mutations/prompts/players do not fire on every recomposition frame.
+note: Scope one-shot work to LaunchedEffect(key) and lifecycle cleanup to DisposableEffect(key).
+files:
+  - "**/src/main/**/*.kt"
+rule:
+  pattern: SideEffect { $$$ }

@@ -405,7 +405,11 @@ private fun GateWidgetContent(
                     .size(48.dp)
                     .cornerRadius(24.dp)
                     .clickable(
-                        if (isPreview) actionStartActivity<MainActivity>() else actionRunCallback<RefreshGateWidgetAction>(),
+                        if (isPreview) {
+                            actionStartActivity<MainActivity>()
+                        } else {
+                            actionRunCallback<RefreshGateWidgetAction>()
+                        },
                     ),
                 contentAlignment = Alignment.Center,
             ) {

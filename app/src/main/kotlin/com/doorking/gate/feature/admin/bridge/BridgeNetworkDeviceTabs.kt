@@ -333,7 +333,8 @@ internal fun BridgeNetworkTabContent(
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    text = "Wi-Fi credentials are never changed over remote admin. Use Bluetooth or USB-C local provisioning to set or clear Wi-Fi.",
+                    text = "Wi-Fi credentials are never changed over remote admin. " +
+                        "Use Bluetooth or USB-C local provisioning to set or clear Wi-Fi.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -373,7 +374,8 @@ internal fun BridgeNetworkTabContent(
         if (confirmRestartSave) {
             BridgeConfirmDialog(
                 title = "Save network & server settings?",
-                body = "The bridge restarts. It keeps the new settings only if it reconnects within 5 minutes; otherwise it automatically reverts to the previous settings.",
+                body = "The bridge restarts. It keeps the new settings only if it reconnects within 5 minutes; " +
+                    "otherwise it automatically reverts to the previous settings.",
                 action = "Save & restart",
                 onDismiss = { confirmRestartSave = false },
                 onConfirm = {
@@ -434,13 +436,13 @@ internal fun BridgeDeviceTabContent(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                StatusPill("UTC: ${rtc.iso}", tone = PillTone.Neutral)
-                StatusPill("Epoch: ${rtc.epoch}", tone = PillTone.Neutral)
+                StatusPill("UTC: ${rtc.iso}", tone = PillTone.NEUTRAL)
+                StatusPill("Epoch: ${rtc.epoch}", tone = PillTone.NEUTRAL)
                 StatusPill(
                     if (rtc.sntpSynced) "SNTP synced" else "Not SNTP synced",
-                    tone = if (rtc.sntpSynced) PillTone.Success else PillTone.Neutral,
+                    tone = if (rtc.sntpSynced) PillTone.SUCCESS else PillTone.NEUTRAL,
                 )
-                StatusPill("TZ: ${rtc.timezone.ifBlank { "UTC" }}", tone = PillTone.Neutral)
+                StatusPill("TZ: ${rtc.timezone.ifBlank { "UTC" }}", tone = PillTone.NEUTRAL)
             }
         }
         FlowRow(
@@ -621,7 +623,8 @@ internal fun BridgeDeviceTabContent(
             color = MaterialTheme.colorScheme.error,
         )
         Text(
-            text = "Revoking disconnects this bridge and blocks reconnection until it is forgotten and re-claimed. Forgetting removes the bridge from this gate.",
+            text = "Revoking disconnects this bridge and blocks reconnection until it is forgotten and " +
+                "re-claimed. Forgetting removes the bridge from this gate.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

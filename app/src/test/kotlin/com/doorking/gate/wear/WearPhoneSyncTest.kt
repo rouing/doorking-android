@@ -387,7 +387,9 @@ class WearPhoneSyncTest {
                         sessionId = "ws-old",
                         expiresAt = "2027-06-01T00:00:00Z",
                         serverOrigin = WearPhoneSyncHelper.canonicalOrigin(storage.currentServerUrl()),
-                        account = WearPhoneSyncHelper.sha256Hex(storage.currentSessionToken()!!),
+                        account = WearPhoneSyncHelper.sha256Hex(
+                            checkNotNull(storage.currentSessionToken()) { "Expected session token" },
+                        ),
                     ),
                 ),
             ),

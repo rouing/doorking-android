@@ -386,18 +386,18 @@ internal fun GateOutboundEmailSectionContent(
         ) {
             StatusPill(
                 text = if (savedIsSmtp) "Custom SMTP" else "Platform Default",
-                tone = if (savedIsSmtp) PillTone.Primary else PillTone.Neutral,
+                tone = if (savedIsSmtp) PillTone.PRIMARY else PillTone.NEUTRAL,
             )
             StatusPill(
                 text = if (isTested) "Tested" else "Not tested",
                 tone = when {
-                    isTested -> PillTone.Success
-                    savedIsSmtp -> PillTone.Warning
-                    else -> PillTone.Neutral
+                    isTested -> PillTone.SUCCESS
+                    savedIsSmtp -> PillTone.WARNING
+                    else -> PillTone.NEUTRAL
                 },
             )
             if (!emailReply.platformEmailEnabled && !savedIsSmtp) {
-                StatusPill(text = "Platform email off", tone = PillTone.Warning)
+                StatusPill(text = "Platform email off", tone = PillTone.WARNING)
             }
         }
 
@@ -450,7 +450,8 @@ internal fun GateOutboundEmailSectionContent(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "Platform outbound email is not enabled on this server. Switch to Custom SMTP to send invites and alerts from this gate.",
+                        text = "Platform outbound email is not enabled on this server. " +
+                            "Switch to Custom SMTP to send invites and alerts from this gate.",
                         style = MaterialTheme.typography.bodySmall,
                         color = LocalDoorkingColors.current.onWarningContainer,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),

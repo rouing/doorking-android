@@ -90,7 +90,9 @@ fun validatePhone1812(phone: String, slotOrKey: String): String? {
         return "Device-only slot ${slotKey1812(slot)} cannot store a phone number."
     }
     if (slot < PHONE_MIN_SLOT_1812) {
-        return "Phone numbers are only supported on directory codes $PHONE_MIN_DIR_CODE_1812..$RESIDENT_DIR_SLOTS_1812 (slot ${slotKey1812(slot)} cannot have a phone number)."
+        val slotKey = slotKey1812(slot)
+        return "Phone numbers are only supported on directory codes " +
+            "$PHONE_MIN_DIR_CODE_1812..$RESIDENT_DIR_SLOTS_1812 (slot $slotKey cannot have a phone number)."
     }
     if (trimmed.length > PHONE_MAX_LENGTH_1812) {
         return "Phone number must be at most $PHONE_MAX_LENGTH_1812 characters."

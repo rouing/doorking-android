@@ -2,7 +2,7 @@ package com.doorking.gate.feature.auth
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.activity.compose.ReportDrawn
 import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
@@ -160,7 +160,7 @@ suspend fun launchPinnedCustomTab(context: Context, url: String) {
         }
     }
     withContext(Dispatchers.Main.immediate) {
-        tabsIntent.launchUrl(context, Uri.parse(trimmed))
+        tabsIntent.launchUrl(context, trimmed.toUri())
     }
 }
 
@@ -550,12 +550,13 @@ fun SignInScreen(
                     trailing = {
                         StatusPill(
                             text = serverUrl.trim().removePrefix("https://").removePrefix("http://").ifBlank { "No server" },
-                            tone = PillTone.Neutral,
+                            tone = PillTone.NEUTRAL,
                         )
                     },
                 ) {
                     Text(
-                        text = "No account exists on this server yet. Enter the setup code printed in the server log to create the first admin account.",
+                            text = "No account exists on this server yet. Enter the setup code printed in the " +
+                                "server log to create the first admin account.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -623,7 +624,8 @@ fun SignInScreen(
 
                     Button(
                         onClick = submitFirstSetup,
-                        enabled = !busy && serverUrl.isNotBlank() && setupCode.isNotBlank() && setupUsername.isNotBlank() && setupPassword.isNotBlank(),
+                        enabled = !busy && serverUrl.isNotBlank() && setupCode.isNotBlank() &&
+                            setupUsername.isNotBlank() && setupPassword.isNotBlank(),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         if (busy) {
@@ -642,7 +644,7 @@ fun SignInScreen(
                     trailing = {
                         StatusPill(
                             text = serverUrl.trim().removePrefix("https://").removePrefix("http://").ifBlank { "No server" },
-                            tone = PillTone.Neutral,
+                            tone = PillTone.NEUTRAL,
                         )
                     },
                 ) {
@@ -838,7 +840,8 @@ private fun ForgotPasswordDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Enter your username or confirmed email address. If an account matches, a reset link will be emailed.",
+                    text = "Enter your username or confirmed email address. " +
+                        "If an account matches, a reset link will be emailed.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 TextField(
@@ -856,10 +859,10 @@ private fun ForgotPasswordDialog(
                         .fillMaxWidth()
                         .semantics { contentType = ContentType.Username + ContentType.EmailAddress },
                 )
-                if (error != null) ErrorBanner(error!!)
-                if (message != null) {
+                error?.let { ErrorBanner(it) }
+                message?.let { msg ->
                     Text(
-                        text = message!!,
+                        text = msg,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.primary,
                     )

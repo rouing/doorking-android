@@ -146,7 +146,9 @@ class BridgeAdminStateHolderTest {
         assertEquals(3, pendingCalls.get())
         assertTrue(progressUpdates.any { it.contains("Waiting for bridge to connect to server") })
 
-        val reqJson = ApiClientFactory.json.parseToJsonElement(registerBody.get()!!).jsonObject
+        val reqJson = ApiClientFactory.json.parseToJsonElement(
+            checkNotNull(registerBody.get()) { "Expected captured register body" },
+        ).jsonObject
         assertEquals("0011223344556677", reqJson["deviceId"]?.jsonPrimitive?.content)
         assertEquals("Main Bridge", reqJson["name"]?.jsonPrimitive?.content)
         assertEquals("AB12-CD34", reqJson["claimCode"]?.jsonPrimitive?.content)
@@ -271,7 +273,7 @@ class BridgeAdminStateHolderTest {
         assertEquals("rel-1201", started.releaseId)
         assertEquals("1.20.1", started.targetVersion)
         assertEquals(1, importCalls.get())
-        assertTrue(startBody.get()!!.contains("rel-1201"))
+        assertTrue(checkNotNull(startBody.get()) { "Expected captured start body" }.contains("rel-1201"))
 
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val holder = BridgeAdminStateHolder(
@@ -385,7 +387,7 @@ class BridgeAdminStateHolderTest {
         assertNull(normalizeConsoleAuthCode("bad!"))
 
         val api = createApi()
-        val info = api.getBridgeConsoleAuth(normalized!!)
+        val info = api.getBridgeConsoleAuth(checkNotNull(normalized) { "Expected normalized console auth code" })
         assertEquals("0011223344556677", info.deviceId)
         assertFalse(info.linked)
 
@@ -397,7 +399,9 @@ class BridgeAdminStateHolderTest {
         assertEquals(true, reply.claimed)
         assertEquals(2, reply.gatesSent)
 
-        val sent = ApiClientFactory.json.parseToJsonElement(approveBody.get()!!).jsonObject
+        val sent = ApiClientFactory.json.parseToJsonElement(
+            checkNotNull(approveBody.get()) { "Expected captured approve body" },
+        ).jsonObject
         assertEquals(true, sent["approve"]?.jsonPrimitive?.boolean)
         assertEquals("2145550100", sent["gatePhone"]?.jsonPrimitive?.content)
         assertEquals("Main Gate Bridge", sent["name"]?.jsonPrimitive?.content)
@@ -625,7 +629,7 @@ class BridgeAdminStateHolderTest {
             holder.runRadioAtCommands()
             assertEquals(1, postedBodies.size)
             val sent = ApiClientFactory.json.parseToJsonElement(postedBodies[0]).jsonObject
-            val cmds = sent["commands"]!!.jsonArray.map { it.jsonPrimitive.content }
+            val cmds = sent.getValue("commands").jsonArray.map { it.jsonPrimitive.content }
             assertEquals(listOf("AT+VER", "AT+SF?"), cmds)
             assertEquals(BridgeFeedbackSeverity.SUCCESS, holder.state.value.feedback?.severity)
         } finally {

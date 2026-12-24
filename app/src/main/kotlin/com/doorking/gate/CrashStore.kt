@@ -86,13 +86,13 @@ object CrashStore {
         }
 
         val title = TextView(activity).apply {
-            text = "Doorking Gate Crash Report"
+            text = activity.getString(R.string.crash_report_title)
             textSize = 20f
             setTypeface(null, Typeface.BOLD)
         }
 
         val statusView = TextView(activity).apply {
-            text = "Crash details are saved locally (tokens & URLs scrubbed) and can be copied to share."
+            text = activity.getString(R.string.crash_report_status)
             textSize = 13f
             setPadding(0, pad / 3, 0, pad / 3)
         }
@@ -103,7 +103,7 @@ object CrashStore {
         }
 
         val copyBtn = Button(activity).apply {
-            text = "Copy"
+            text = activity.getString(R.string.crash_report_copy)
             setOnClickListener {
                 val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("Doorking Crash", trace))
@@ -112,7 +112,7 @@ object CrashStore {
         }
 
         val retryBtn = Button(activity).apply {
-            text = "Clear & Retry"
+            text = activity.getString(R.string.crash_report_retry)
             setOnClickListener { btn ->
                 btn.isEnabled = false
                 thread(name = "doorking-crash-clear", isDaemon = true) {

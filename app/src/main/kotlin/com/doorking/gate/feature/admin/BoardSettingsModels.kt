@@ -24,59 +24,59 @@ enum class BoardSection(
     val helpText: String,
     val tabTitle: String = title,
 ) {
-    Relays(
+    RELAYS(
         "Relays",
         "Relays",
         "Relay names (kept on this server, never sent to the gate) plus strike times, tone-open digits, entry code ranges, postal switch, and rotary dial 9 settings for Relays 0–2.",
     ),
-    Facility(
+    FACILITY(
         "Facility Codes",
         "Facility Codes",
         "A facility code is a number shared by a batch of cards (000–255). When enabled, the gate accepts only cards whose facility code is in this list.",
     ),
-    Holidays(
+    HOLIDAYS(
         "Holidays",
         "Holidays",
         "Dates the gate treats as holidays (month and day only). On these dates the HOL row of Hold Open applies, and TZ4 of each security level applies when Holidays for Security Levels is enabled.",
     ),
-    Security(
+    SECURITY(
         "Security Levels",
         "Security",
         "A security level controls when a code or card works. Each of its 4 time zones sets a time window (start, end, days) and which relays it may open.",
     ),
-    HoldOpen(
+    HOLD_OPEN(
         "Hold Open",
         "Hold Open",
         "Times when the gate stays open automatically, such as during business hours. Each row defines a start and end time, weekdays, and the relays held open. The HOL row applies on holidays.",
     ),
-    Display(
+    DISPLAY(
         "Display",
         "Display",
         "LCD greeting and instruction messages shown on the entry panel screen. Choose 2-Line (Single Line) or 8-Line to match your entry panel's display.",
     ),
-    Apb(
+    APB(
         "Anti-Pass Back",
         "Anti-Pass Back",
         "Anti-pass back prevents one card from letting multiple people in: a card used on an In relay must be used on an Out relay before it works on In again (applies to security levels 2–27).",
     ),
-    ElevatorRef(
+    ELEVATOR_REF(
         "Elevator Reference",
         "Elevator",
         "For each Elevator Reference (ER1–ER8), select which elevators (1–8) a visitor may use and how many seconds the resident's floor button stays active.",
         tabTitle = "Elevators",
     ),
-    RelayElevator(
+    RELAY_ELEVATOR(
         "Relay / Elevator",
         "Relay Elevator",
         "Check which elevators (1–8) each relay controls. Tracker relays 3–18 appear when enabled.",
         tabTitle = "Relay / Elev.",
     ),
-    System(
+    SYSTEM(
         "Gate Settings",
         "System",
         "Hardware and dialing settings stored on the gate board, including call talk time, outside line digit, and read-only memory/firmware diagnostics.",
     ),
-    DeviceAssociation(
+    DEVICE_ASSOCIATION(
         "Device Association",
         "Device Association",
         "Friendly names for ranges of card or clicker numbers (for example 00001–00500 = Residents). Shown as the Event Type on the Activity feed.",
@@ -97,8 +97,8 @@ internal val BOARD_FIELD_HELP = mapOf(
 )
 
 enum class DisplayLayoutMode(val label: String, val groupName: String) {
-    TwoLine("2-Line", "Display (single line)"),
-    EightLine("8-Line", "Display (8 line)"),
+    TWO_LINE("2-Line", "Display (single line)"),
+    EIGHT_LINE("8-Line", "Display (8 line)"),
 }
 
 private val FACTORY_DISPLAY_DEFAULTS = mapOf(
@@ -120,11 +120,11 @@ internal val BOARD_RELAYS_BASE = listOf(0, 1, 2)
 internal val ELEVATOR_REFS = listOf(1, 2, 3, 4, 5, 6, 7, 8)
 internal val ELEVATOR_NUMBERS = listOf(1, 2, 3, 4, 5, 6, 7, 8)
 internal val CLEARABLE_BOARD_SECTIONS = setOf(
-    BoardSection.Facility,
-    BoardSection.Holidays,
-    BoardSection.HoldOpen,
-    BoardSection.ElevatorRef,
-    BoardSection.RelayElevator,
+    BoardSection.FACILITY,
+    BoardSection.HOLIDAYS,
+    BoardSection.HOLD_OPEN,
+    BoardSection.ELEVATOR_REF,
+    BoardSection.RELAY_ELEVATOR,
 )
 internal val NO_BOARD_SEGMENT_BORDER = BorderStroke(0.dp, Color.Transparent)
 internal val APB_MODE_OPTIONS = listOf("Off", "Passive", "Active", "Trap")
@@ -158,22 +158,22 @@ private fun isCustomizedDisplayField(field: GateSettingRowDto): Boolean {
  * slots that have been customized away from factory defaults before falling back to non-blank counts.
  */
 fun detectInitialDisplayLayout(fields: List<GateSettingRowDto>): DisplayLayoutMode {
-    val twoLineFields = fields.filter { it.group == DisplayLayoutMode.TwoLine.groupName }
-    val eightLineFields = fields.filter { it.group == DisplayLayoutMode.EightLine.groupName }
+    val twoLineFields = fields.filter { it.group == DisplayLayoutMode.TWO_LINE.groupName }
+    val eightLineFields = fields.filter { it.group == DisplayLayoutMode.EIGHT_LINE.groupName }
 
     val twoLineCustom = twoLineFields.count(::isCustomizedDisplayField)
     val eightLineCustom = eightLineFields.count(::isCustomizedDisplayField)
 
     return when {
-        twoLineCustom > 0 && eightLineCustom == 0 -> DisplayLayoutMode.TwoLine
-        eightLineCustom > 0 && twoLineCustom == 0 -> DisplayLayoutMode.EightLine
-        eightLineCustom > twoLineCustom -> DisplayLayoutMode.EightLine
-        twoLineCustom > 0 -> DisplayLayoutMode.TwoLine
+        twoLineCustom > 0 && eightLineCustom == 0 -> DisplayLayoutMode.TWO_LINE
+        eightLineCustom > 0 && twoLineCustom == 0 -> DisplayLayoutMode.EIGHT_LINE
+        eightLineCustom > twoLineCustom -> DisplayLayoutMode.EIGHT_LINE
+        twoLineCustom > 0 -> DisplayLayoutMode.TWO_LINE
         else -> {
             // Neither block customized yet: default to 2-Line unless 2-Line is completely blank and 8-Line is populated.
             val twoLineNonBlank = twoLineFields.count { it.value.isNotBlank() }
             val eightLineNonBlank = eightLineFields.count { it.value.isNotBlank() }
-            if (twoLineNonBlank == 0 && eightLineNonBlank > 0) DisplayLayoutMode.EightLine else DisplayLayoutMode.TwoLine
+            if (twoLineNonBlank == 0 && eightLineNonBlank > 0) DisplayLayoutMode.EIGHT_LINE else DisplayLayoutMode.TWO_LINE
         }
     }
 }
@@ -217,7 +217,7 @@ private val FOUR_DIGIT_CODE_REGEX = Regex("^\\d{4}$")
 
 /**
  * Pure Decision 3B validation for Series-30 / 4E Relay 0–2 entry code ranges, matching
- * `api/src/gate-settings.ts#checkEntryCodeRanges` and `web-ui/src/settings/relayRanges.ts`.
+ * `api/src/gate-settings.ts#checkEntryCodeRanges` and `web-ui/src/settings/relay-ranges.ts`.
  *
  * - Parses all relays `[0, 1, 2]` as overlap peers even when hidden.
  * - Emits errors only for relays present in both [visibleRelays] and [touchedRelays].

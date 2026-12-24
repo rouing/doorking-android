@@ -1,0 +1,11 @@
+id: kotlin-no-unsafe-activity-cast
+valid:
+  - |
+    val activity = LocalContext.current as? Activity
+  - |
+    val activity = LocalContext.current.findActivity()
+invalid:
+  - |
+    val activity = LocalContext.current as Activity
+  - |
+    val activity = LocalContext.current as FragmentActivity

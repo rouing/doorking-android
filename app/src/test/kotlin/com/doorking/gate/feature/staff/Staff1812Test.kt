@@ -111,7 +111,7 @@ class Staff1812Test {
                     200,
                     """{"rows":[],"systemFamily":"series1812","cache":{"exists":true,"edited":false,"conflicts":[]}}""",
                 )
-                request.path!!.startsWith("/api/gates/5550101812/data") -> json(
+                request.path?.startsWith("/api/gates/5550101812/data") == true -> json(
                     200,
                     """{"transactions":{"updated":"2026-12-19T00:00:00Z","rows":[],"next":null}}""",
                 )
@@ -169,7 +169,7 @@ class Staff1812Test {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/api/gates/5550101812/residents" -> json(200, """{"rows":[]}""")
-                request.path!!.startsWith("/api/gates/5550101812/data") -> json(200, """{"transactions":{"rows":[]}}""")
+                request.path?.startsWith("/api/gates/5550101812/data") == true -> json(200, """{"transactions":{"rows":[]}}""")
                 request.path == "/api/gates/5550101812/prefs" -> json(200, """{"relayLabels":{"0":"Main"}}""")
                 request.path == "/api/gates/5550101812/settings" && request.method == "PUT" -> {
                     settingsBodies += request.body.readUtf8()

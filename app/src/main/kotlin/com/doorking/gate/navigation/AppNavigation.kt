@@ -140,9 +140,9 @@ fun DoorkingNavRoot(
         }
     }
 
-    if (pendingStepUp != null) {
+    pendingStepUp?.let { pending ->
         StepUpConfirmationDialog(
-            pending = pendingStepUp!!,
+            pending = pending,
             biometricKeyId = storedAuth.biometricKeyId,
             onRequestBiometricChallenge = { vm.requestBiometricStepUpChallenge() },
             onSubmitBiometricSignature = { keyId, challenge, sig -> vm.submitSignedBiometricStepUp(keyId, challenge, sig) },
@@ -223,7 +223,7 @@ fun DoorkingNavRoot(
                 entryProvider = { key ->
                     when (key) {
                         AppRoute.Splash -> NavEntry(key) {
-                            FullScreenLoading("Connecting to DoorKing…")
+                            FullScreenLoading(label = "Connecting to DoorKing…")
                         }
 
                         AppRoute.SignIn -> NavEntry(key) {

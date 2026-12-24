@@ -543,7 +543,8 @@ fun AccountSettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Enter your current password to confirm linking ${provider.name} sign-in to your account.",
+                        text = "Enter your current password to confirm linking ${provider.name} sign-in " +
+                            "to your account.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -562,9 +563,7 @@ fun AccountSettingsScreen(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    if (linkSocialPasswordError != null) {
-                        ErrorBanner(linkSocialPasswordError!!)
-                    }
+                    linkSocialPasswordError?.let { ErrorBanner(it) }
                 }
             },
             confirmButton = {
@@ -668,8 +667,7 @@ fun AccountSettingsScreen(
         )
     }
 
-    if (deletePasskeyTarget != null) {
-        val target = deletePasskeyTarget!!
+    deletePasskeyTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deletePasskeyTarget = null },
             title = { Text("Remove passkey \"${target.name}\"?") },
@@ -705,8 +703,7 @@ fun AccountSettingsScreen(
         )
     }
 
-    if (unlinkSsoTarget != null) {
-        val target = unlinkSsoTarget!!
+    unlinkSsoTarget?.let { target ->
         val providerLabel = target.providerName.ifBlank { target.provider }
         AlertDialog(
             onDismissRequest = { if (!ssoBusy) unlinkSsoTarget = null },
@@ -753,8 +750,7 @@ fun AccountSettingsScreen(
         )
     }
 
-    if (unlinkSocialTarget != null) {
-        val target = unlinkSocialTarget!!
+    unlinkSocialTarget?.let { target ->
         val providerLabel = target.providerName.ifBlank { target.provider }
         AlertDialog(
             onDismissRequest = { if (!socialBusy) unlinkSocialTarget = null },
@@ -810,7 +806,7 @@ fun AccountSettingsScreen(
     }
 
     if (loading && profile == null) {
-        FullScreenLoading("Loading User Settings…")
+        FullScreenLoading(label = "Loading User Settings…")
         return
     }
 
@@ -854,9 +850,9 @@ fun AccountSettingsScreen(
                     }
                 }
             }
-            if (error != null) {
+            error?.let { err ->
                 item(key = "err", contentType = "error") {
-                    ErrorBanner(error!!, onRetry = { scope.launch { load(initial = false) } })
+                    ErrorBanner(err, onRetry = { scope.launch { load(initial = false) } })
                 }
             }
 
@@ -899,7 +895,9 @@ fun AccountSettingsScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                                 Text(
-                                    text = "Use hardware H.265/H.264 decoding for camera clips (with automatic software fallback). Turn off if video playback looks corrupted on this device.",
+                                    text = "Use hardware H.265/H.264 decoding for camera clips (with automatic " +
+                                        "software fallback). Turn off if video playback looks corrupted on " +
+                                        "this device.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -982,7 +980,8 @@ fun AccountSettingsScreen(
                     }
                     SectionCard(title = "Visible gate relays", tonal = true) {
                         Text(
-                            text = "Choose which gate open buttons appear in the app and Android Auto. Pin any relay as a 1×1 home-screen shortcut or add it to Quick Settings.",
+                            text = "Choose which gate open buttons appear in the app and Android Auto. " +
+                                "Pin any relay as a 1×1 home-screen shortcut or add it to Quick Settings.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1022,7 +1021,8 @@ fun AccountSettingsScreen(
                                                         when (resultCode) {
                                                             StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ->
                                                                 onMessage("Added $relayLabel to Quick Settings.")
-                                                            StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
+                                                            StatusBarManager
+                                                                .TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
                                                                 onMessage("$relayLabel is already in Quick Settings.")
                                                         }
                                                     }
@@ -1055,7 +1055,9 @@ fun AccountSettingsScreen(
                                                         unitCode = unitCode,
                                                         systemFamily = group.systemFamily,
                                                         connType = group.connType,
-                                                        tapToActOnly = gatesByPhone[group.phone]?.capabilities?.manualRelayRefreshOnly == true,
+                                                        tapToActOnly = gatesByPhone[group.phone]
+                                                            ?.capabilities
+                                                            ?.manualRelayRefreshOnly == true,
                                                     )
                                                     if (!ok) onMessage("Add the 1×1 Relay widget from your home screen widget picker.")
                                                 }
@@ -1160,7 +1162,8 @@ fun AccountSettingsScreen(
                     tonal = true,
                 ) {
                     Text(
-                        text = "Emails go to your confirmed address; push goes to your registered devices. Security emails (password or passkey changes) are always sent.",
+                        text = "Emails go to your confirmed address; push goes to your registered devices. " +
+                            "Security emails (password or passkey changes) are always sent.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1210,17 +1213,19 @@ fun AccountSettingsScreen(
                     trailing = {
                         when {
                             totalDevices > 0 ->
-                                StatusPill("$totalDevices device${if (totalDevices == 1) "" else "s"}", tone = PillTone.Success)
-                            !firebaseReady && !fcmServerEnabled -> StatusPill("Off", tone = PillTone.Neutral)
-                            !fcmServerEnabled -> StatusPill("Server off", tone = PillTone.Warning)
-                            else -> StatusPill("Off", tone = PillTone.Neutral)
+                                StatusPill("$totalDevices device${if (totalDevices == 1) "" else "s"}", tone = PillTone.SUCCESS)
+                            !firebaseReady && !fcmServerEnabled -> StatusPill("Off", tone = PillTone.NEUTRAL)
+                            !fcmServerEnabled -> StatusPill("Server off", tone = PillTone.WARNING)
+                            else -> StatusPill("Off", tone = PillTone.NEUTRAL)
                         }
                     },
                 ) {
                     Text(
                         text = when {
-                            !firebaseReady && totalDevices == 0 -> "This build does not include Firebase Messaging configuration."
-                            !fcmServerEnabled && totalDevices == 0 -> "Your server does not have Android push configured yet."
+                                !firebaseReady && totalDevices == 0 ->
+                                    "This build does not include Firebase Messaging configuration."
+                                !fcmServerEnabled && totalDevices == 0 ->
+                                    "Your server does not have Android push configured yet."
                             else -> "Receive instant alerts across your Android app, browsers, and desktop PWAs."
                         },
                         style = MaterialTheme.typography.bodySmall,
@@ -1287,7 +1292,7 @@ fun AccountSettingsScreen(
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Text(dev.label, style = MaterialTheme.typography.titleSmall)
-                                        StatusPill("Android", tone = PillTone.Primary)
+                                        StatusPill("Android", tone = PillTone.PRIMARY)
                                     }
                                     Text(
                                         formatLocalDateTime(dev.lastUsedAt).takeIf { it.isNotBlank() }?.let { "Last delivered $it" } ?: "Registered",
@@ -1352,7 +1357,7 @@ fun AccountSettingsScreen(
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Text(sub.label, style = MaterialTheme.typography.titleSmall)
-                                        StatusPill("Browser", tone = PillTone.Neutral)
+                                        StatusPill("Browser", tone = PillTone.NEUTRAL)
                                     }
                                     Text(
                                         formatLocalDateTime(sub.lastUsedAt).takeIf { it.isNotBlank() }?.let { "Last delivered $it" } ?: "Registered",
@@ -1403,7 +1408,7 @@ fun AccountSettingsScreen(
                         trailing = {
                             StatusPill(
                                 text = if (sessionState.biometricLockEnabled) "On" else "Off",
-                                tone = if (sessionState.biometricLockEnabled) PillTone.Success else PillTone.Neutral,
+                                tone = if (sessionState.biometricLockEnabled) PillTone.SUCCESS else PillTone.NEUTRAL,
                             )
                         },
                     ) {
@@ -1475,13 +1480,14 @@ fun AccountSettingsScreen(
                         title = "Fingerprint step-up keys",
                         tonal = true,
                         trailing = if (biometricKeys.isNotEmpty()) {
-                            { StatusPill("${biometricKeys.size}", tone = PillTone.Primary) }
+                            { StatusPill("${biometricKeys.size}", tone = PillTone.PRIMARY) }
                         } else {
                             null
                         },
                     ) {
                         Text(
-                            text = "Hardware-backed Android signing keys used for fingerprint step-up confirmations and passkey approvals. Revoking a key removes it from your account.",
+                            text = "Hardware-backed Android signing keys used for fingerprint step-up " +
+                                "confirmations and passkey approvals. Revoking a key removes it from your account.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1520,7 +1526,7 @@ fun AccountSettingsScreen(
                                                     style = MaterialTheme.typography.titleSmall,
                                                 )
                                                 if (isThisDevice) {
-                                                    StatusPill("This device", tone = PillTone.Primary)
+                                                    StatusPill("This device", tone = PillTone.PRIMARY)
                                                 }
                                             }
                                             Text(
@@ -1574,13 +1580,14 @@ fun AccountSettingsScreen(
                     title = "Connected AI Clients",
                     tonal = true,
                     trailing = if (aiClients.isNotEmpty()) {
-                        { StatusPill("${aiClients.size}", tone = PillTone.Primary) }
+                        { StatusPill("${aiClients.size}", tone = PillTone.PRIMARY) }
                     } else {
                         null
                     },
                 ) {
                     Text(
-                        text = "AI assistants (such as Gemini or Claude) authorized via MCP OAuth. Revoking immediately ends that client's access.",
+                            text = "AI assistants (such as Gemini or Claude) authorized via MCP OAuth. " +
+                                "Revoking immediately ends that client's access.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1607,13 +1614,13 @@ fun AccountSettingsScreen(
                                             client.relaySummary.forEach { g ->
                                                 g.relays.forEach { r ->
                                                     val lbl = if (client.relaySummary.size > 1) "${g.siteName}: ${r.name}" else r.name
-                                                    StatusPill(lbl, tone = PillTone.Primary)
+                                                    StatusPill(lbl, tone = PillTone.PRIMARY)
                                                 }
                                             }
-                                            if (client.allowActivity) StatusPill("Recent activity", tone = PillTone.Neutral)
-                                            if ("doorking:stage" in client.scopes) StatusPill("Staging & relays", tone = PillTone.Warning)
+                                            if (client.allowActivity) StatusPill("Recent activity", tone = PillTone.NEUTRAL)
+                                            if ("doorking:stage" in client.scopes) StatusPill("Staging & relays", tone = PillTone.WARNING)
                                             if (client.relaySummary.isEmpty() && "doorking:stage" !in client.scopes) {
-                                                StatusPill("Read-only", tone = PillTone.Neutral)
+                                                StatusPill("Read-only", tone = PillTone.NEUTRAL)
                                             }
                                         }
                                         Text(
@@ -1674,7 +1681,7 @@ fun AccountSettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 if (socialState.identities.isNotEmpty()) {
-                                    StatusPill("${socialState.identities.size}", tone = PillTone.Primary)
+                                    StatusPill("${socialState.identities.size}", tone = PillTone.PRIMARY)
                                 }
                                 IconButton(
                                     enabled = !socialBusy,
@@ -1786,7 +1793,7 @@ fun AccountSettingsScreen(
                         title = "Single Sign-On (SSO)",
                         tonal = true,
                         trailing = if (ssoIdentities.isNotEmpty()) {
-                            { StatusPill("${ssoIdentities.size}", tone = PillTone.Primary) }
+                            { StatusPill("${ssoIdentities.size}", tone = PillTone.PRIMARY) }
                         } else {
                             null
                         },
@@ -1861,7 +1868,7 @@ fun AccountSettingsScreen(
                 SectionCard(
                     title = "Passkeys",
                     tonal = true,
-                    trailing = { StatusPill("${passkeys.size}", tone = PillTone.Primary) },
+                    trailing = { StatusPill("${passkeys.size}", tone = PillTone.PRIMARY) },
                 ) {
                     if (passkeys.isEmpty()) {
                         Text(
@@ -2030,7 +2037,11 @@ fun AccountSettingsScreen(
                 ) {
                     if (firebaseReady && sessionStorage != null && sessionState != null) {
                         Text(
-                            text = "Optional. Send anonymous crash reports (Firebase Crashlytics), performance traces (startup, frame rate, and scrubbed API latency), and ad-free usage analytics to help improve the app. No personal data, advertising IDs, gate codes, phone numbers, or passwords are ever collected. This preference also syncs to paired Wear OS watches. Off by default.",
+                            text = "Optional. Send anonymous crash reports (Firebase Crashlytics), performance " +
+                                "traces (startup, frame rate, and scrubbed API latency), and ad-free usage " +
+                                "analytics to help improve the app. No personal data, advertising IDs, gate " +
+                                "codes, phone numbers, or passwords are ever collected. This preference also " +
+                                "syncs to paired Wear OS watches. Off by default.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

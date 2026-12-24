@@ -108,7 +108,8 @@ fun ForcedPasswordChangeScreen(
         ) {
             SectionCard(title = "Update password for $username", tonal = true) {
                 Text(
-                    text = "Your account requires a new password of at least $MIN_PASSWORD_LENGTH characters before you can open any gate.",
+                    text = "Your account requires a new password of at least $MIN_PASSWORD_LENGTH characters " +
+                        "before you can open any gate.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -144,7 +145,7 @@ fun ForcedPasswordChangeScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                if (error != null) ErrorBanner(error!!)
+                error?.let { ErrorBanner(it) }
 
                 Button(
                     enabled = !busy && currentPassword.isNotBlank() && newPassword.isNotBlank() && confirmPassword.isNotBlank(),

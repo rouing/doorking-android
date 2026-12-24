@@ -119,7 +119,7 @@ fun Resident1812EditorSheet(
                 style = MaterialTheme.typography.titleLarge,
             )
             if (deviceOnly) {
-                StatusPill(text = "Device-only", tone = PillTone.Neutral)
+                StatusPill(text = "Device-only", tone = PillTone.NEUTRAL)
             }
         }
 

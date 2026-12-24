@@ -185,8 +185,8 @@ class ApiModelsTest {
         assertEquals(2, audit.entries.size)
         assertEquals(9007199254740991L, audit.entries[0].id)
         val detailObj = audit.entries[0].detail as JsonObject
-        assertEquals("65", detailObj["channel"]!!.jsonPrimitive.content)
-        assertFalse(detailObj["keyChanged"]!!.jsonPrimitive.boolean)
+        assertEquals("65", detailObj.getValue("channel").jsonPrimitive.content)
+        assertFalse(detailObj.getValue("keyChanged").jsonPrimitive.boolean)
         assertTrue(audit.entries[1].detail == null || audit.entries[1].detail is JsonNull)
         assertEquals(9007199254740990L, audit.nextBefore)
     }

@@ -175,12 +175,12 @@ internal fun BridgeAuditTabContent(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                StatusPill(ev.action, tone = PillTone.Primary)
+                StatusPill(ev.action, tone = PillTone.PRIMARY)
                 ev.actor?.takeIf { it.isNotBlank() }?.let { actor ->
-                    StatusPill("by $actor", tone = PillTone.Neutral)
+                    StatusPill("by $actor", tone = PillTone.NEUTRAL)
                 }
                 ev.gatePhone?.takeIf { it.isNotBlank() }?.let { phone ->
-                    StatusPill("gate $phone", tone = PillTone.Neutral)
+                    StatusPill("gate $phone", tone = PillTone.NEUTRAL)
                 }
             }
             Text(
@@ -239,9 +239,9 @@ internal fun BridgeOtaTabContent(
                 StatusPill(
                     ota.state,
                     tone = when (ota.state) {
-                        "succeeded", "completed" -> PillTone.Success
-                        "failed", "error", "aborted" -> PillTone.Error
-                        else -> PillTone.Primary
+                        "succeeded", "completed" -> PillTone.SUCCESS
+                        "failed", "error", "aborted" -> PillTone.ERROR
+                        else -> PillTone.PRIMARY
                     },
                 )
             }
@@ -304,10 +304,10 @@ internal fun BridgeOtaTabContent(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                StatusPill("Latest v$ghVer", tone = if (isNewer) PillTone.Primary else PillTone.Neutral)
-                StatusPill(formatBoardVariant(matchingVariant.boardVariant), tone = PillTone.Neutral)
+                StatusPill("Latest v$ghVer", tone = if (isNewer) PillTone.PRIMARY else PillTone.NEUTRAL)
+                StatusPill(formatBoardVariant(matchingVariant.boardVariant), tone = PillTone.NEUTRAL)
                 if (matchingVariant.alreadyImported) {
-                    StatusPill("Imported on server", tone = PillTone.Success)
+                    StatusPill("Imported on server", tone = PillTone.SUCCESS)
                 }
             }
             OutlinedButton(

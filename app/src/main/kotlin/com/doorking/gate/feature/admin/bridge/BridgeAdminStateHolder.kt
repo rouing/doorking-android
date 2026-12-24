@@ -205,7 +205,8 @@ data class BridgeAdminUiState(
     }
 }
 
-private const val BRIDGE_BUSY_MESSAGE = "The bridge is busy with another operation (BRIDGE_BUSY). Wait a moment and try again."
+private const val BRIDGE_BUSY_MESSAGE =
+    "The bridge is busy with another operation (BRIDGE_BUSY). Wait a moment and try again."
 
 // Formats HTTP / Bridge / LAN errors cleanly, surfacing `503 BRIDGE_BUSY` with retry guidance.
 // The error body is read through errorBodyText so parseErrorMessage still sees it afterwards.
@@ -763,11 +764,18 @@ class BridgeAdminStateHolder(
         val cur = _state.value
         if (cur.writesDisabled || cur.rtcBusy) return
         val epoch = parseManualRtcEpoch(cur.rtcInput)
-        val validationError = if (epoch == null) {
-            "Enter a valid Unix epoch (seconds) or ISO-8601 date/time."
-        } else {
-            validateRtcEpoch(epoch)
+        if (epoch == null) {
+            _state.update {
+                it.copy(
+                    feedback = BridgeFeedback(
+                        BridgeFeedbackSeverity.ERROR,
+                        "Enter a valid Unix epoch (seconds) or ISO-8601 date/time.",
+                    ),
+                )
+            }
+            return
         }
+        val validationError = validateRtcEpoch(epoch)
         if (validationError != null) {
             _state.update { it.copy(feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, validationError)) }
             return
@@ -775,7 +783,7 @@ class BridgeAdminStateHolder(
         _state.update { it.copy(rtcBusy = true, feedback = null) }
         try {
             val reply = lockRegistry.withLock(bridgeId) {
-                api.setBridgeRtc(gatePhone, bridgeId, BridgeRtcSetRequest(epoch!!))
+                api.setBridgeRtc(gatePhone, bridgeId, BridgeRtcSetRequest(epoch))
             }
             _state.update {
                 it.copy(

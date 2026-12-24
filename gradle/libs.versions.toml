@@ -34,6 +34,7 @@ guava = "33.7.2-android"
 junit = "4.13.2"
 kotlin = "2.3.20"
 ksp = "2.3.14"
+ktlintGradle = "15.0.1"
 kotlinxSerialization = "1.8.1"
 media3 = "1.11.1"
 nav3Core = "1.0.1"
@@ -128,6 +129,7 @@ android-library = { id = "com.android.library", version.ref = "androidGradlePlug
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlintGradle" }
 google-services = { id = "com.google.gms.google-services", version.ref = "googleServices" }
 firebase-crashlytics = { id = "com.google.firebase.crashlytics", version.ref = "firebaseCrashlyticsPlugin" }
 play-publisher = { id = "com.github.triplet.play", version.ref = "playPublisher" }

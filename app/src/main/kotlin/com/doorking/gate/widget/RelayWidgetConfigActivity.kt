@@ -219,7 +219,7 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                 Box(modifier = Modifier.fillMaxSize()) {
                     when {
                         !authState.loaded || !providerVerified -> {
-                            FullScreenLoading("Loading…")
+                            FullScreenLoading(label = "Loading…")
                         }
                         locked -> {
                             BiometricLockOverlay(
@@ -243,7 +243,7 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                                 },
                             ) { padding ->
                                 if (loading) {
-                                    FullScreenLoading("Loading relays…", modifier = Modifier.padding(padding))
+                                    FullScreenLoading(label = "Loading relays…", modifier = Modifier.padding(padding))
                                 } else {
                                     LazyColumn(
                                         modifier = Modifier
@@ -252,9 +252,9 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                                         contentPadding = PaddingValues(16.dp),
                                         verticalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        if (error != null) {
+                                        error?.let { err ->
                                             item(key = "err", contentType = "error") {
-                                                ErrorBanner(error!!)
+                                                ErrorBanner(err)
                                             }
                                         }
                                         groups.forEach { group ->
@@ -290,9 +290,12 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                                                                         relay = opt.relay,
                                                                         relayName = label,
                                                                         unitCode = linkedUnits[group.phone],
-                                                                        systemFamily = gateInfo?.systemFamily ?: group.systemFamily,
+                                                                        systemFamily = gateInfo?.systemFamily
+                                                                            ?: group.systemFamily,
                                                                         connType = gateInfo?.connType ?: group.connType,
-                                                                        tapToActOnly = gateInfo?.capabilities?.manualRelayRefreshOnly == true,
+                                                                        tapToActOnly = gateInfo
+                                                                            ?.capabilities
+                                                                            ?.manualRelayRefreshOnly == true,
                                                                     )
                                                                 }
                                                             }.onSuccess {
@@ -417,9 +420,9 @@ private fun BiometricLockOverlay(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (error != null) {
+            error?.let { err ->
                 Spacer(Modifier.height(16.dp))
-                ErrorBanner(error!!)
+                ErrorBanner(err)
             }
             Spacer(Modifier.height(24.dp))
             Button(

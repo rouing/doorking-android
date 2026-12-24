@@ -43,7 +43,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -288,7 +288,7 @@ private fun LanProvisionTab(
     var permissionDenied by remember { mutableStateOf(false) }
 
     val controller = remember { BridgeProvisionSessionController(prefillUsername, prefillPassword) }
-    val sessionState by controller.state.collectAsState()
+    val sessionState by controller.state.collectAsStateWithLifecycle()
     LaunchedEffect(prefillUsername, prefillPassword) {
         controller.applyPrefillCredentials(prefillUsername, prefillPassword)
     }
@@ -323,7 +323,8 @@ private fun LanProvisionTab(
     }
 
     Text(
-        text = "Connect to a bridge on your local network. Unlinked bridges never receive Wi-Fi credentials over plain LAN HTTP.",
+        text = "Connect to a bridge on your local network. " +
+            "Unlinked bridges never receive Wi-Fi credentials over plain LAN HTTP.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -331,7 +332,8 @@ private fun LanProvisionTab(
     if (permissionDenied) {
         BridgeBanner(
             severity = BridgeFeedbackSeverity.WARNING,
-            text = "Local network access was denied, so bridges cannot be discovered automatically. Enter the bridge's IPv4 or .local address below.",
+            text = "Local network access was denied, so bridges cannot be discovered automatically. " +
+                "Enter the bridge's IPv4 or .local address below.",
         )
     } else if (found.isEmpty()) {
         Text(
@@ -463,7 +465,7 @@ private fun BleProvisionTab(
     var scanning by remember { mutableStateOf(false) }
     var discovered by remember { mutableStateOf<List<DiscoveredBleBridge>>(emptyList()) }
     val controller = remember { BridgeProvisionSessionController(prefillUsername, prefillPassword) }
-    val sessionState by controller.state.collectAsState()
+    val sessionState by controller.state.collectAsStateWithLifecycle()
     LaunchedEffect(prefillUsername, prefillPassword) {
         controller.applyPrefillCredentials(prefillUsername, prefillPassword)
     }
@@ -494,7 +496,8 @@ private fun BleProvisionTab(
     }
 
     Text(
-        text = "Connect directly to an ESP32-P4 Wi-Fi 6 / Nano bridge over Bluetooth LE to set Wi-Fi, Ethernet, server host, or flash local OTA.",
+        text = "Connect directly to an ESP32-P4 Wi-Fi 6 / Nano bridge over Bluetooth LE to set Wi-Fi, " +
+            "Ethernet, server host, or flash local OTA.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -550,7 +553,11 @@ private fun BleProvisionTab(
 
         if (!sessionState.bleConnected && scanning) {
             Text(
-                text = if (discovered.isEmpty()) "Scanning for DKS-Bridge-* devices…" else "Select a bridge to connect:",
+                text = if (discovered.isEmpty()) {
+                    "Scanning for DKS-Bridge-* devices…"
+                } else {
+                    "Select a bridge to connect:"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -578,7 +585,7 @@ private fun BleProvisionTab(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        StatusPill("Connect", tone = PillTone.Primary)
+                        StatusPill("Connect", tone = PillTone.PRIMARY)
                     }
                 }
             }
@@ -670,12 +677,12 @@ private fun ProvisionInfoAndControls(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            StatusPill(formatBoardVariant(info.boardVariant), tone = PillTone.Neutral)
-            StatusPill(formatKeySource(info.keySource), tone = PillTone.Neutral)
-            StatusPill(if (info.linked) "Linked" else "Unlinked", tone = if (info.linked) PillTone.Success else PillTone.Neutral)
+            StatusPill(formatBoardVariant(info.boardVariant), tone = PillTone.NEUTRAL)
+            StatusPill(formatKeySource(info.keySource), tone = PillTone.NEUTRAL)
+            StatusPill(if (info.linked) "Linked" else "Unlinked", tone = if (info.linked) PillTone.SUCCESS else PillTone.NEUTRAL)
             StatusPill(
                 if (info.serialReady) "Serial ready" else "Serial not ready",
-                tone = if (info.serialReady) PillTone.Success else PillTone.Warning,
+                tone = if (info.serialReady) PillTone.SUCCESS else PillTone.WARNING,
             )
         }
         val netLine = info.network?.let { "Network: ${it.link} (${it.ipv4Mode})${if (it.hostname.isNotBlank()) " · ${it.hostname}" else ""}" }
@@ -970,9 +977,10 @@ private fun ProvisionInfoAndControls(
                     Text(if (needsConfigure) "Save & Claim" else "Claim bridge")
                 }
             } else if (onUseForClaim != null) {
+                val formattedClaim = formatClaimCode(claimCode)
                 Button(
-                    enabled = formatClaimCode(claimCode) != null,
-                    onClick = { onUseForClaim(info.deviceId, formatClaimCode(claimCode)!!) },
+                    enabled = formattedClaim != null,
+                    onClick = { formattedClaim?.let { onUseForClaim(info.deviceId, it) } },
                 ) { Text("Use for claim") }
             }
         }
@@ -1100,7 +1108,7 @@ private fun LocalOtaSection(
                         onClick = { filePickerLauncher.launch(arrayOf("application/octet-stream", "*/*")) },
                     ) { Text(if (localUri == null) "Choose .bin file" else "Change .bin file") }
                     if (localName.isNotEmpty()) {
-                        StatusPill(localName, tone = PillTone.Neutral)
+                        StatusPill(localName, tone = PillTone.NEUTRAL)
                     }
                 }
             }
@@ -1140,18 +1148,20 @@ private fun LocalOtaSection(
                         try {
                             val (bytes, label) = when (source) {
                                 LocalOtaSource.GITHUB -> {
+                                    val targetPhone = checkNotNull(gatePhone) { "gatePhone is required for GitHub OTA" }
                                     otaStage = "Downloading firmware from GitHub…"
                                     val dl = withContext(Dispatchers.IO) {
-                                        downloadBridgeAppBinary(api, gatePhone!!, info.boardVariant)
+                                        downloadBridgeAppBinary(api, targetPhone, info.boardVariant)
                                     }
                                     dl.bytes to (if (dl.version.isNotBlank()) "${dl.filename} (${dl.version})" else dl.filename)
                                 }
                                 LocalOtaSource.SERVER -> {
+                                    val targetPhone = checkNotNull(gatePhone) { "gatePhone is required for server OTA" }
                                     otaStage = "Downloading server firmware…"
                                     val dl = withContext(Dispatchers.IO) {
                                         downloadBridgeAppBinary(
                                             api = api,
-                                            gatePhone = gatePhone!!,
+                                            gatePhone = targetPhone,
                                             boardVariant = info.boardVariant,
                                             releaseId = selectedReleaseId,
                                         )
@@ -1159,9 +1169,10 @@ private fun LocalOtaSection(
                                     dl.bytes to (if (dl.version.isNotBlank()) "${dl.filename} (${dl.version})" else dl.filename)
                                 }
                                 LocalOtaSource.LOCAL_FILE -> {
+                                    val uri = checkNotNull(localUri) { "localUri is required for local file OTA" }
                                     otaStage = "Reading local firmware file…"
                                     val loaded = withContext(Dispatchers.IO) {
-                                        context.contentResolver.openInputStream(localUri!!)?.use { input ->
+                                        context.contentResolver.openInputStream(uri)?.use { input ->
                                             // Read one byte past the limit so an oversized file is refused before it is buffered whole.
                                             val bytes = input.readNBytes(MAX_BRIDGE_FIRMWARE_BYTES + 1)
                                             requireFirmwareSize(bytes.size.toLong())

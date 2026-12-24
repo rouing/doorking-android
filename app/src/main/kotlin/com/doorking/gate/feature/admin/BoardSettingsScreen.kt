@@ -154,9 +154,9 @@ fun BoardSettingsScreen(
     val visibleSections = remember(showElevators, capabilities) {
         BoardSection.entries.filter { sec ->
             when (sec) {
-                BoardSection.Security -> capabilities.supportsSecurityLevels
-                BoardSection.Apb -> capabilities.supportsApb
-                BoardSection.ElevatorRef, BoardSection.RelayElevator -> showElevators && capabilities.supportsElevators
+                BoardSection.SECURITY -> capabilities.supportsSecurityLevels
+                BoardSection.APB -> capabilities.supportsApb
+                BoardSection.ELEVATOR_REF, BoardSection.RELAY_ELEVATOR -> showElevators && capabilities.supportsElevators
                 else -> true
             }
         }
@@ -184,7 +184,7 @@ fun BoardSettingsScreen(
     var savingDevices by remember(gatePhone) { mutableStateOf(false) }
     var securityLevel by remember { mutableIntStateOf(2) }
     var securityMenuOpen by remember { mutableStateOf(false) }
-    var displayMode by remember { mutableStateOf(DisplayLayoutMode.TwoLine) }
+    var displayMode by remember { mutableStateOf(DisplayLayoutMode.TWO_LINE) }
     var displayModeInitialized by remember(gatePhone) { mutableStateOf(false) }
     var holidayYear by remember { mutableIntStateOf(LocalDate.now().year) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -366,7 +366,7 @@ fun BoardSettingsScreen(
 
     val sectionFields = remember(visibleFields, activeSection, displayMode) {
         when (activeSection) {
-            BoardSection.Display -> visibleFields.filter { it.group == displayMode.groupName }
+            BoardSection.DISPLAY -> visibleFields.filter { it.group == displayMode.groupName }
             else -> visibleFields.filter { it.group == activeSection.group }
         }
     }
@@ -390,17 +390,17 @@ fun BoardSettingsScreen(
     val apbModeField = remember(byKey) { byKey["apbMode"] }
     val apbOn by remember(activeSection, apbModeField) {
         computedStateOf {
-            activeSection == BoardSection.Apb && apbModeField != null && (edits[apbModeField.key] ?: apbModeField.value) != "Off"
+            activeSection == BoardSection.APB && apbModeField != null && (edits[apbModeField.key] ?: apbModeField.value) != "Off"
         }
     }
     val apbResyncAllField = remember(byKey) { byKey["apbResyncAll"] }
     val resyncAllOn by remember(activeSection, apbResyncAllField) {
         computedStateOf {
-            activeSection == BoardSection.Apb && apbResyncAllField != null && (edits[apbResyncAllField.key] ?: apbResyncAllField.value) == "Yes"
+            activeSection == BoardSection.APB && apbResyncAllField != null && (edits[apbResyncAllField.key] ?: apbResyncAllField.value) == "Yes"
         }
     }
     val visibleApbFields = remember(activeSection, sectionFields, apbOn, resyncAllOn) {
-        if (activeSection != BoardSection.Apb) {
+        if (activeSection != BoardSection.APB) {
             emptyList()
         } else {
             sectionFields.filter { setting ->
@@ -415,19 +415,19 @@ fun BoardSettingsScreen(
     }
 
     fun clearTarget(f: GateSettingRowDto): String? = when (activeSection) {
-        BoardSection.Facility -> if (f.key == "facilityEnabled") "No" else ""
-        BoardSection.Holidays -> if (f.key == "holidaysForSecurity") null else ""
-        BoardSection.HoldOpen -> when {
+        BoardSection.FACILITY -> if (f.key == "facilityEnabled") "No" else ""
+        BoardSection.HOLIDAYS -> if (f.key == "holidaysForSecurity") null else ""
+        BoardSection.HOLD_OPEN -> when {
             f.key.endsWith("Begin") || f.key.endsWith("End") || f.key.endsWith("Days") -> ""
             f.key.startsWith("holdOpenRelay") -> "00000000"
             else -> null
         }
-        BoardSection.ElevatorRef -> when {
+        BoardSection.ELEVATOR_REF -> when {
             f.key.endsWith("Elevators") -> "00000000"
             f.key.endsWith("Time") -> ""
             else -> null
         }
-        BoardSection.RelayElevator -> if (f.key.endsWith("Elevators")) "00000000" else null
+        BoardSection.RELAY_ELEVATOR -> if (f.key.endsWith("Elevators")) "00000000" else null
         else -> null
     }
 
@@ -443,7 +443,7 @@ fun BoardSettingsScreen(
     }
 
     if (loading && fields.isEmpty()) {
-        FullScreenLoading("Loading gate settings…")
+        FullScreenLoading(label = "Loading gate settings…")
         return
     }
 
@@ -532,9 +532,9 @@ fun BoardSettingsScreen(
                         }
                     }
 
-                    if (error != null) {
+                    error?.let { err ->
                         item(key = "err1812", contentType = "error") {
-                            ErrorBanner(error!!, onRetry = { scope.launch { load(initial = false) } })
+                            ErrorBanner(err, onRetry = { scope.launch { load(initial = false) } })
                         }
                     }
 
@@ -607,7 +607,7 @@ fun BoardSettingsScreen(
                                 )
                             }
                         }
-                        if (activeSection == BoardSection.Facility && facilityToggleField != null) {
+                        if (activeSection == BoardSection.FACILITY && facilityToggleField != null) {
                             Switch(
                                 checked = facilityEnabled,
                                 enabled = !readOnly,
@@ -632,14 +632,14 @@ fun BoardSettingsScreen(
                     }
                 }
 
-                if (error != null) {
+                error?.let { err ->
                     item(key = "err", contentType = "error") {
-                        ErrorBanner(error!!, onRetry = { scope.launch { load(initial = false) } })
+                        ErrorBanner(err, onRetry = { scope.launch { load(initial = false) } })
                     }
                 }
 
                 when (activeSection) {
-                    BoardSection.Relays -> {
+                    BoardSection.RELAYS -> {
                         val postalField = byKey["relayPostalSwitch"]
                         val rotaryField = byKey["relayRotaryDial9"]
 
@@ -689,9 +689,9 @@ fun BoardSettingsScreen(
                                         }
                                     }
                                     when {
-                                        isLocked -> StatusPill("Tracker command", tone = PillTone.Neutral)
-                                        dirty -> StatusPill("Unsaved", tone = PillTone.Primary)
-                                        pending -> StatusPill("Not sent", tone = PillTone.Success)
+                                        isLocked -> StatusPill("Tracker command", tone = PillTone.NEUTRAL)
+                                        dirty -> StatusPill("Unsaved", tone = PillTone.PRIMARY)
+                                        pending -> StatusPill("Not sent", tone = PillTone.SUCCESS)
                                     }
                                 }
 
@@ -914,7 +914,7 @@ fun BoardSettingsScreen(
                         }
                     }
 
-                    BoardSection.Facility -> {
+                    BoardSection.FACILITY -> {
                         if (facilityEnabled) {
                             items(codeFields, key = { it.key }, contentType = { "facility_code" }) { setting ->
                                 val edited by remember(setting.key) { computedStateOf { edits[setting.key] } }
@@ -922,10 +922,10 @@ fun BoardSettingsScreen(
                                 val cur = edited ?: setting.value
                                 val pending = setting.value != setting.gate
                                 val (pillText, pillTone) = when {
-                                    dirty -> "Unsaved" to PillTone.Primary
-                                    pending -> "Not sent" to PillTone.Success
-                                    cur.isNotBlank() -> "Active" to PillTone.Success
-                                    else -> "Unused" to PillTone.Neutral
+                                    dirty -> "Unsaved" to PillTone.PRIMARY
+                                    pending -> "Not sent" to PillTone.SUCCESS
+                                    cur.isNotBlank() -> "Active" to PillTone.SUCCESS
+                                    else -> "Unused" to PillTone.NEUTRAL
                                 }
                                 BubbleCard {
                                     Row(
@@ -950,7 +950,7 @@ fun BoardSettingsScreen(
                         }
                     }
 
-                    BoardSection.Holidays -> {
+                    BoardSection.HOLIDAYS -> {
                         item(key = "hol-tools", contentType = "holiday_tools") {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1016,10 +1016,10 @@ fun BoardSettingsScreen(
                             val cur = edited ?: setting.value
                             val pending = setting.value != setting.gate
                             val (pillText, pillTone) = when {
-                                dirty -> "Unsaved" to PillTone.Primary
-                                pending -> "Not sent" to PillTone.Success
-                                cur.isNotBlank() -> "Active" to PillTone.Success
-                                else -> "Unused" to PillTone.Neutral
+                                dirty -> "Unsaved" to PillTone.PRIMARY
+                                pending -> "Not sent" to PillTone.SUCCESS
+                                cur.isNotBlank() -> "Active" to PillTone.SUCCESS
+                                else -> "Unused" to PillTone.NEUTRAL
                             }
                             BubbleCard {
                                 Row(
@@ -1027,7 +1027,7 @@ fun BoardSettingsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    StatusPill("#${idx + 1}", tone = PillTone.Neutral)
+                                    StatusPill("#${idx + 1}", tone = PillTone.NEUTRAL)
                                     MonthDayPickerField(
                                         label = "Holiday #${idx + 1}",
                                         value = cur,
@@ -1041,7 +1041,7 @@ fun BoardSettingsScreen(
                         }
                     }
 
-                    BoardSection.Security -> {
+                    BoardSection.SECURITY -> {
                         fun activeCountForLevel(lvl: Int): Int = (1..4).count { tz ->
                             val b = byKey["sec${lvl}tz${tz}Begin"]?.let { edits[it.key] ?: it.value }.orEmpty()
                             val e = byKey["sec${lvl}tz${tz}End"]?.let { edits[it.key] ?: it.value }.orEmpty()
@@ -1110,10 +1110,10 @@ fun BoardSettingsScreen(
                                 val pending = begin.value != begin.gate || end.value != end.gate || days.value != days.gate || relays.value != relays.gate
                                 val active = beginVal.isNotBlank() || endVal.isNotBlank()
                                 val (pillText, pillTone) = when {
-                                    dirty -> "Unsaved" to PillTone.Primary
-                                    pending -> "Not sent" to PillTone.Success
-                                    active -> "Active" to PillTone.Success
-                                    else -> "Unused" to PillTone.Neutral
+                                    dirty -> "Unsaved" to PillTone.PRIMARY
+                                    pending -> "Not sent" to PillTone.SUCCESS
+                                    active -> "Active" to PillTone.SUCCESS
+                                    else -> "Unused" to PillTone.NEUTRAL
                                 }
                                 BubbleCard {
                                     Row(
@@ -1121,7 +1121,7 @@ fun BoardSettingsScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        StatusPill(tzLabel, tone = if (active) PillTone.Primary else PillTone.Neutral)
+                                        StatusPill(tzLabel, tone = if (active) PillTone.PRIMARY else PillTone.NEUTRAL)
                                         StatusPill(pillText, tone = pillTone)
                                     }
                                     Row(
@@ -1178,7 +1178,7 @@ fun BoardSettingsScreen(
                         }
                     }
 
-                    BoardSection.HoldOpen -> {
+                    BoardSection.HOLD_OPEN -> {
                         itemsIndexed(HOLD_OPEN_LABELS, key = { _, lbl -> "ho-$lbl" }, contentType = { _, _ -> "hold_open_row" }) { rowIndex, lbl ->
                             val begin = byKey["holdOpen${lbl}Begin"]
                             val end = byKey["holdOpen${lbl}End"]
@@ -1194,8 +1194,8 @@ fun BoardSettingsScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        StatusPill(if (lbl == "Hol") "HOL" else "Row #$lbl", tone = if (active) PillTone.Primary else PillTone.Neutral)
-                                        StatusPill(if (active) "Active" else "Unused", tone = if (active) PillTone.Success else PillTone.Neutral)
+                                        StatusPill(if (lbl == "Hol") "HOL" else "Row #$lbl", tone = if (active) PillTone.PRIMARY else PillTone.NEUTRAL)
+                                        StatusPill(if (active) "Active" else "Unused", tone = if (active) PillTone.SUCCESS else PillTone.NEUTRAL)
                                     }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -1256,7 +1256,7 @@ fun BoardSettingsScreen(
                         }
                     }
 
-                    BoardSection.Apb -> {
+                    BoardSection.APB -> {
                         val schedDaysField = byKey["apbScheduleDays"]
                         val schedTimeField = byKey["apbScheduleTime"]
 
@@ -1318,7 +1318,7 @@ fun BoardSettingsScreen(
                                             }
                                         }
                                         if (dirty || pending) {
-                                            StatusPill(if (dirty) "Unsaved" else "Not sent", tone = if (dirty) PillTone.Primary else PillTone.Success)
+                                            StatusPill(if (dirty) "Unsaved" else "Not sent", tone = if (dirty) PillTone.PRIMARY else PillTone.SUCCESS)
                                         }
                                     }
                                 }
@@ -1435,7 +1435,7 @@ fun BoardSettingsScreen(
                         }
                     }
 
-                    BoardSection.ElevatorRef -> {
+                    BoardSection.ELEVATOR_REF -> {
                         items(ELEVATOR_REFS, key = { "er-$it" }, contentType = { "elevator_ref_row" }) { ref ->
                             val elevsField = byKey["elevator${ref}Elevators"]
                             val timeField = byKey["elevator${ref}Time"]
@@ -1448,10 +1448,10 @@ fun BoardSettingsScreen(
                                 val pending = elevsField.value != elevsField.gate || timeField.value != timeField.gate
                                 val active = elevsBits.contains('1') || timeVal.isNotBlank()
                                 val (pillText, pillTone) = when {
-                                    dirty -> "Unsaved" to PillTone.Primary
-                                    pending -> "Not sent" to PillTone.Success
-                                    active -> "Active" to PillTone.Success
-                                    else -> "Unused" to PillTone.Neutral
+                                    dirty -> "Unsaved" to PillTone.PRIMARY
+                                    pending -> "Not sent" to PillTone.SUCCESS
+                                    active -> "Active" to PillTone.SUCCESS
+                                    else -> "Unused" to PillTone.NEUTRAL
                                 }
                                 BubbleCard {
                                     Row(
@@ -1459,7 +1459,7 @@ fun BoardSettingsScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        StatusPill("ER$ref", tone = if (active) PillTone.Primary else PillTone.Neutral)
+                                        StatusPill("ER$ref", tone = if (active) PillTone.PRIMARY else PillTone.NEUTRAL)
                                         StatusPill(pillText, tone = pillTone)
                                     }
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1499,7 +1499,7 @@ fun BoardSettingsScreen(
                         }
                     }
 
-                    BoardSection.RelayElevator -> {
+                    BoardSection.RELAY_ELEVATOR -> {
                         items(availableRelays, key = { "rel-elev-$it" }, contentType = { "relay_elevator_row" }) { relay ->
                             val elevsField = byKey["relay${relay}Elevators"]
                             if (elevsField != null) {
@@ -1510,10 +1510,10 @@ fun BoardSettingsScreen(
                                 val active = elevsBits.contains('1')
                                 val rName = relayDisplayName(relayLabels, relay)
                                 val (pillText, pillTone) = when {
-                                    dirty -> "Unsaved" to PillTone.Primary
-                                    pending -> "Not sent" to PillTone.Success
-                                    active -> "Active" to PillTone.Success
-                                    else -> "Unused" to PillTone.Neutral
+                                    dirty -> "Unsaved" to PillTone.PRIMARY
+                                    pending -> "Not sent" to PillTone.SUCCESS
+                                    active -> "Active" to PillTone.SUCCESS
+                                    else -> "Unused" to PillTone.NEUTRAL
                                 }
                                 BubbleCard {
                                     Row(
@@ -1552,7 +1552,7 @@ fun BoardSettingsScreen(
                         }
                     }
 
-                    BoardSection.DeviceAssociation -> {
+                    BoardSection.DEVICE_ASSOCIATION -> {
                         if (deviceStates.isEmpty()) {
                             item(key = "device-assoc-empty", contentType = "device_assoc_empty") {
                                 BubbleCard {
@@ -1641,8 +1641,8 @@ fun BoardSettingsScreen(
                         }
                     }
 
-                    BoardSection.Display, BoardSection.System -> {
-                        if (activeSection == BoardSection.Display) {
+                    BoardSection.DISPLAY, BoardSection.SYSTEM -> {
+                        if (activeSection == BoardSection.DISPLAY) {
                             item(key = "display-mode", contentType = "display_mode") {
                                 BubbleCard {
                                     Text("LCD Message Layout", style = MaterialTheme.typography.titleSmall)
@@ -1660,7 +1660,8 @@ fun BoardSettingsScreen(
                                                 ),
                                                 border = NO_BOARD_SEGMENT_BORDER,
                                                 colors = SegmentedButtonDefaults.colors(
-                                                    inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                                    inactiveContainerColor =
+                                                        MaterialTheme.colorScheme.surfaceContainerHighest,
                                                     activeBorderColor = Color.Transparent,
                                                     inactiveBorderColor = Color.Transparent,
                                                 ),
@@ -1669,7 +1670,8 @@ fun BoardSettingsScreen(
                                         }
                                     }
                                     Text(
-                                        text = "Switch between 2-line (Single Line) and 8-line display messages. Defaults to the layout currently populated on the gate.",
+                                        text = "Switch between 2-line (Single Line) and 8-line display messages. " +
+                                            "Defaults to the layout currently populated on the gate.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -1702,9 +1704,9 @@ fun BoardSettingsScreen(
                                         }
                                     }
                                     if (!setting.editable) {
-                                        StatusPill(cur.ifBlank { "—" }, tone = PillTone.Neutral)
+                                        StatusPill(cur.ifBlank { "—" }, tone = PillTone.NEUTRAL)
                                     } else if (dirty || pending) {
-                                        StatusPill(if (dirty) "Unsaved" else "Not sent", tone = if (dirty) PillTone.Primary else PillTone.Success)
+                                        StatusPill(if (dirty) "Unsaved" else "Not sent", tone = if (dirty) PillTone.PRIMARY else PillTone.SUCCESS)
                                     }
                                 }
                                 val sysNote = setting.note

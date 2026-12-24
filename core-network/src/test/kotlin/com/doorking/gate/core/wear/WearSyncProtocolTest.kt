@@ -21,8 +21,9 @@ class WearSyncProtocolTest {
         val encoded = WearSyncProtocol.encodeSyncPayload(payload)
         val decoded = WearSyncProtocol.decodeSyncPayload(encoded)
 
-        assertEquals(payload, decoded)
-        assertFalse(decoded!!.diagnosticsOptIn)
+        val actualDecoded = checkNotNull(decoded) { "Expected decoded wear sync payload" }
+        assertEquals(payload, actualDecoded)
+        assertFalse(actualDecoded.diagnosticsOptIn)
     }
 
     @Test
@@ -39,8 +40,9 @@ class WearSyncProtocolTest {
         val decodedEnabled = WearSyncProtocol.decodeSyncPayload(
             WearSyncProtocol.encodeSyncPayload(enabledPayload),
         )
-        assertEquals(enabledPayload, decodedEnabled)
-        assertTrue(decodedEnabled!!.diagnosticsOptIn)
+        val actualEnabled = checkNotNull(decodedEnabled) { "Expected decoded enabled wear sync payload" }
+        assertEquals(enabledPayload, actualEnabled)
+        assertTrue(actualEnabled.diagnosticsOptIn)
 
         val legacyWithoutDiagnostics = """
             {
@@ -48,8 +50,10 @@ class WearSyncProtocolTest {
               "sessionToken": "dks_legacy_token"
             }
         """.trimIndent().toByteArray(Charsets.UTF_8)
-        val decodedLegacy = WearSyncProtocol.decodeSyncPayload(legacyWithoutDiagnostics)
-        assertFalse(decodedLegacy!!.diagnosticsOptIn)
+        val decodedLegacy = checkNotNull(WearSyncProtocol.decodeSyncPayload(legacyWithoutDiagnostics)) {
+            "Expected decoded legacy wear sync payload"
+        }
+        assertFalse(decodedLegacy.diagnosticsOptIn)
     }
 
     @Test

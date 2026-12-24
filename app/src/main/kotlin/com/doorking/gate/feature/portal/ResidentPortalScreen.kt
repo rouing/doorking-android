@@ -140,10 +140,10 @@ private enum class PortalTab(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
 ) {
-    Gate("Gate", Icons.Rounded.Fence, Icons.Outlined.Fence),
-    Activity("Activity", Icons.Rounded.History, Icons.Outlined.History),
-    Requests("Requests", Icons.AutoMirrored.Rounded.Assignment, Icons.AutoMirrored.Outlined.Assignment),
-    Account("Account", Icons.Rounded.Person, Icons.Outlined.Person),
+    GATE("Gate", Icons.Rounded.Fence, Icons.Outlined.Fence),
+    ACTIVITY("Activity", Icons.Rounded.History, Icons.Outlined.History),
+    REQUESTS("Requests", Icons.AutoMirrored.Rounded.Assignment, Icons.AutoMirrored.Outlined.Assignment),
+    ACCOUNT("Account", Icons.Rounded.Person, Icons.Outlined.Person),
 }
 
 private val PortalTabHistorySaver: Saver<ArrayDeque<PortalTab>, Any> = listSaver(
@@ -187,7 +187,7 @@ fun ResidentPortalScreen(
         derivedStateOf { sessionState.value.hardwareVideoDecoding }
     }
 
-    var tab by rememberSaveable { mutableStateOf(PortalTab.Gate) }
+    var tab by rememberSaveable { mutableStateOf(PortalTab.GATE) }
     val tabHistory = rememberSaveable(saver = PortalTabHistorySaver) { ArrayDeque<PortalTab>() }
     var hasHistory by remember { mutableStateOf(tabHistory.isNotEmpty()) }
     val snackbar = snackbarHostState
@@ -218,7 +218,7 @@ fun ResidentPortalScreen(
         }
     }
 
-    val pollGateStatus = tab == PortalTab.Gate
+    val pollGateStatus = tab == PortalTab.GATE
     LifecycleStartEffect(vm, pollGateStatus) {
         vm.setStatusPollingEnabled(pollGateStatus)
         onStopOrDispose {
@@ -342,7 +342,7 @@ fun ResidentPortalScreen(
                                     .fillMaxSize(),
                             ) {
                                 when (tab) {
-                                    PortalTab.Gate -> PortalGateTab(
+                                    PortalTab.GATE -> PortalGateTab(
                                         state = state,
                                         hasHiddenStaffGates = session?.hasHiddenStaffGates == true,
                                         onSignOut = onSignOut,
@@ -369,7 +369,7 @@ fun ResidentPortalScreen(
                                         statusFlow = vm.status,
                                     )
 
-                                    PortalTab.Activity -> PortalActivityTab(
+                                    PortalTab.ACTIVITY -> PortalActivityTab(
                                         state = state,
                                         serverUrl = container.sessionStorage.currentServerUrl(),
                                         gatePhone = gatePhone,
@@ -378,12 +378,12 @@ fun ResidentPortalScreen(
                                         onReport = vm::reportSuspicious,
                                     )
 
-                                    PortalTab.Requests -> PortalRequestsTab(
+                                    PortalTab.REQUESTS -> PortalRequestsTab(
                                         state = state,
                                         onSubmit = vm::submitRequest,
                                     )
 
-                                    PortalTab.Account -> AccountSettingsScreen(
+                                    PortalTab.ACCOUNT -> AccountSettingsScreen(
                                         api = container.api,
                                         themeMode = themeMode,
                                         onSelectTheme = onSelectTheme,
@@ -502,7 +502,7 @@ internal fun PortalGateTab(
                 tonal = true,
                 trailing = {
                     if (me.reroll.pendingSend) {
-                        StatusPill(text = "Sync pending", tone = PillTone.Warning)
+                        StatusPill(text = "Sync pending", tone = PillTone.WARNING)
                     }
                 },
             ) {
@@ -780,8 +780,7 @@ private fun PortalActivityTab(
     val base = serverUrl.trimEnd('/')
     val unitCode = state.me?.unit?.directoryCode.orEmpty()
 
-    if (viewing != null) {
-        val (tx, items) = viewing!!
+    viewing?.let { (tx, items) ->
         MediaViewerDialog(
             title = tx.eventType.ifBlank { "Gate Event" },
             subtitle = "${tx.date} ${tx.time} · ${tx.access}".trim(),
@@ -834,7 +833,8 @@ private fun PortalActivityTab(
                 BubbleCard {
                     Text("No recent activity", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = "Gate entries using your directory code, entry code, remotes, or Buzz Me In appear here.",
+                        text = "Gate entries using your directory code, entry code, remotes, or " +
+                            "Buzz Me In appear here.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -847,9 +847,9 @@ private fun PortalActivityTab(
                 contentType = { "activity_row" },
             ) { (rowKey, row) ->
                 val accessTone = when {
-                    row.access.contains("Deny", ignoreCase = true) -> PillTone.Error
-                    row.access.contains("Admit", ignoreCase = true) -> PillTone.Success
-                    else -> PillTone.Neutral
+                    row.access.contains("Deny", ignoreCase = true) -> PillTone.ERROR
+                    row.access.contains("Admit", ignoreCase = true) -> PillTone.SUCCESS
+                    else -> PillTone.NEUTRAL
                 }
                 val timestampLabel = remember(row.date, row.time) { "${row.date} ${row.time}".trim() }
                 BubbleCard {
@@ -871,9 +871,9 @@ private fun PortalActivityTab(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 if (row.access.isNotBlank()) StatusPill(row.access, tone = accessTone)
-                                StatusPill(timestampLabel, tone = PillTone.Neutral)
-                                if (!row.number.isNullOrBlank()) StatusPill("#${row.number}", tone = PillTone.Primary)
-                                if (row.reported == true) StatusPill("Reported", tone = PillTone.Warning)
+                                StatusPill(timestampLabel, tone = PillTone.NEUTRAL)
+                                if (!row.number.isNullOrBlank()) StatusPill("#${row.number}", tone = PillTone.PRIMARY)
+                                if (row.reported == true) StatusPill("Reported", tone = PillTone.WARNING)
                             }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -997,9 +997,9 @@ private fun PortalRequestsTab(
         }
         items(items = state.requests, key = { it.id }, contentType = { "request_row" }) { req ->
             val tone = when (req.status) {
-                "approved" -> PillTone.Success
-                "rejected" -> PillTone.Error
-                else -> PillTone.Warning
+                "approved" -> PillTone.SUCCESS
+                "rejected" -> PillTone.ERROR
+                else -> PillTone.WARNING
             }
             BubbleCard {
                 Row(

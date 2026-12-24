@@ -1,0 +1,18 @@
+id: kotlin-compose-side-effect
+valid:
+  - |
+    @Composable
+    fun Screen(key: String) {
+        LaunchedEffect(key) { load(key) }
+    }
+  - |
+    @Composable
+    fun Screen(key: String) {
+        DisposableEffect(key) { onDispose { cleanup() } }
+    }
+invalid:
+  - |
+    @Composable
+    fun Screen() {
+        SideEffect { mutateState() }
+    }

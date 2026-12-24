@@ -334,7 +334,8 @@ internal fun BridgeAdminSheet(
     if (confirmReveal) {
         BridgeConfirmDialog(
             title = "Reveal offline local password?",
-            body = "Shows the offline break-glass login in plain text and records it in the bridge audit log. The password re-rolls automatically the next time the bridge reconnects.",
+            body = "Shows the offline break-glass login in plain text and records it in the bridge audit log. " +
+                "The password re-rolls automatically the next time the bridge reconnects.",
             action = "Reveal",
             onDismiss = { confirmReveal = false },
             onConfirm = {
@@ -409,7 +410,11 @@ private fun BridgeStatusTabContent(
             )
             StatusInfoRow(
                 "Network",
-                "Link: ${st.network.link.ifBlank { "unknown" }} · Ethernet: ${if (st.network.ethLinkUp) "up" else "down"} · IPv4 (${st.network.ipv4Mode}): ${st.network.ipv4.ifBlank { "—" }} · GW: ${st.network.gateway.ifBlank { "—" }} · DNS: ${st.network.dns.ifBlank { "—" }}",
+                "Link: ${st.network.link.ifBlank { "unknown" }} · " +
+                    "Ethernet: ${if (st.network.ethLinkUp) "up" else "down"} · " +
+                    "IPv4 (${st.network.ipv4Mode}): ${st.network.ipv4.ifBlank { "—" }} · " +
+                    "GW: ${st.network.gateway.ifBlank { "—" }} · " +
+                    "DNS: ${st.network.dns.ifBlank { "—" }}",
             )
             if (st.boardVariant != BridgeBoardVariants.P4_ETH && !st.network.wifiSsid.isNullOrBlank()) {
                 StatusInfoRow(
@@ -420,11 +425,16 @@ private fun BridgeStatusTabContent(
             StatusInfoRow("Server", "${st.server.host?.trim().orEmpty().ifBlank { "—" }} (${st.server.state.ifBlank { "—" }})")
             StatusInfoRow(
                 "USB Serial",
-                "${if (st.serial.ready) "Ready" else "Not ready"} · ${st.serial.baud} baud · USB ${st.serial.usbVid ?: "—"}:${st.serial.usbPid ?: "—"} · RX ${formatByteSize(st.serial.rxBytes)} / TX ${formatByteSize(st.serial.txBytes)} / Dropped ${st.serial.dropped}",
+                "${if (st.serial.ready) "Ready" else "Not ready"} · ${st.serial.baud} baud · " +
+                    "USB ${st.serial.usbVid ?: "—"}:${st.serial.usbPid ?: "—"} · " +
+                    "RX ${formatByteSize(st.serial.rxBytes)} / " +
+                    "TX ${formatByteSize(st.serial.txBytes)} / Dropped ${st.serial.dropped}",
             )
             StatusInfoRow(
                 "Radio",
-                "State: ${st.radio.state} · Profile verified: ${if (st.radio.profileVerified) "Yes" else "No"} · Last result: ${st.radio.lastResult?.ifBlank { "—" } ?: "—"}",
+                "State: ${st.radio.state} · " +
+                    "Profile verified: ${if (st.radio.profileVerified) "Yes" else "No"} · " +
+                    "Last result: ${st.radio.lastResult?.ifBlank { "—" } ?: "—"}",
             )
             if (state.bleFeatureSupported || st.bleActive != null) {
                 StatusInfoRow(
@@ -456,7 +466,7 @@ private fun BridgeStatusTabContent(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     st.features.forEach { feat ->
-                        StatusPill(feat, tone = PillTone.Neutral)
+                        StatusPill(feat, tone = PillTone.NEUTRAL)
                     }
                 }
             }
