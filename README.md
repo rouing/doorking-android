@@ -137,6 +137,29 @@ cd doorking-android
 ./gradlew assembleRelease bundleRelease
 ```
 
+### Formatting, Lint & Static Checks
+
+CI (`.github/workflows/ci.yml`) runs these checks on every push and pull request:
+
+```bash
+# Check Kotlin formatting (fails on violations) and auto-format
+./gradlew --continue ktlintCheck
+./gradlew ktlintFormat
+
+# Run Android Lint (blocking in CI)
+./gradlew lintDebug --stacktrace
+
+# Run ast-grep rule tests and scan
+npx --yes --package=@ast-grep/cli@0.51.3 -- ast-grep test --skip-snapshot-tests
+npx --yes --package=@ast-grep/cli@0.51.3 -- ast-grep scan
+```
+
+To hide the Wave 5 `ktlint` reformat commit from `git blame`:
+
+```bash
+git config blame.ignoreRevsFile .git-blame-ignore-revs
+```
+
 ### Publishing to Google Play (Optional)
 
 Run the phone and Wear OS bundle uploads sequentially so separate Google Play edit transactions do not collide:
@@ -182,7 +205,7 @@ For Android Credential Manager passkeys and verified App Links, configure your `
 
 ## Contributing
 
-Contributions, bug reports, and pull requests are welcome! Before opening a pull request, run `./gradlew testDebugUnitTest` to verify all unit tests pass across `:core-network`, `:app`, and `:wear`.
+Contributions, bug reports, and pull requests are welcome. Before opening a pull request, run `./gradlew testDebugUnitTest`, `./gradlew --continue ktlintCheck`, and `./gradlew lintDebug`.
 
 ## Disclaimer
 
@@ -192,4 +215,4 @@ Doorking Gate is an independent open-source project and is not affiliated with, 
 
 Licensed under the [MIT License](LICENSE).
 
-*Last reviewed: 2026-12-22*
+*Last reviewed: 2026-12-23*
