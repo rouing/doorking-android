@@ -9,7 +9,6 @@ import com.doorking.gate.core.network.DeviceRangeDto
 import com.doorking.gate.core.network.ForcePasswordResetRequest
 import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConnTypes
-import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.GateDomainExpectedDto
 import com.doorking.gate.core.network.GateDomainRecordDto
 import com.doorking.gate.core.network.GateDomainReply
@@ -22,6 +21,7 @@ import com.doorking.gate.core.network.GateSettingRowDto
 import com.doorking.gate.core.network.GateSmtpPublicInfo
 import com.doorking.gate.core.network.GateSsoApplyAllRequest
 import com.doorking.gate.core.network.GateSsoProviderDto
+import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.LogoUploadRequest
 import com.doorking.gate.core.network.StartSendRequest
 import com.doorking.gate.core.network.TransportsInfo
@@ -84,8 +84,12 @@ class AdminFeaturesTest {
         val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"7".repeat(64)}")
         val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
 
-        server.enqueue(MockResponse().setResponseCode(202).addHeader("Content-Type", "application/json").setBody("""{"ok":true}"""))
-        server.enqueue(MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json").setBody("""{"ok":true}"""))
+        server.enqueue(
+            MockResponse().setResponseCode(202).addHeader("Content-Type", "application/json").setBody("""{"ok":true}""")
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json").setBody("""{"ok":true}""")
+        )
 
         api.startSend("2145550100", StartSendRequest(confirm = true))
         val sendReq = server.takeRequest()
@@ -109,29 +113,137 @@ class AdminFeaturesTest {
     @Test
     fun detectsInitialDisplayLayoutFromGateValues() {
         val twoLineOnly = listOf(
-            GateSettingRowDto("systemMessage", "Display (single line)", "System message", 0, 27, "WELCOME", "WELCOME", true),
-            GateSettingRowDto("displayLine1", "Display (8 line)", "Line 1", 0, 20, "", "", true),
+            GateSettingRowDto(
+                "systemMessage",
+                "Display (single line)",
+                "System message",
+                0,
+                27,
+                "WELCOME",
+                "WELCOME",
+                true
+            ),
+            GateSettingRowDto("displayLine1", "Display (8 line)", "Line 1", 0, 20, "", "", true)
         )
         assertEquals(DisplayLayoutMode.TWO_LINE, detectInitialDisplayLayout(twoLineOnly))
 
         val eightLineOnly = listOf(
             GateSettingRowDto("systemMessage", "Display (single line)", "System message", 0, 27, "", "", true),
-            GateSettingRowDto("displayLine1", "Display (8 line)", "Line 1", 0, 20, "OAKRIDGE CONDOS", "OAKRIDGE CONDOS", true),
+            GateSettingRowDto(
+                "displayLine1",
+                "Display (8 line)",
+                "Line 1",
+                0,
+                20,
+                "OAKRIDGE CONDOS",
+                "OAKRIDGE CONDOS",
+                true
+            )
         )
         assertEquals(DisplayLayoutMode.EIGHT_LINE, detectInitialDisplayLayout(eightLineOnly))
 
         // Real-world 2-line gate where DoorKing pre-filled all 8-line slots with factory defaults
         val twoLineWithFactoryEightLineDefaults = listOf(
-            GateSettingRowDto("systemMessage", "Display (single line)", "System message", 0, 27, "Welcome to Oakridge", "Welcome to Oakridge", true),
-            GateSettingRowDto("systemInstruction", "Display (single line)", "System instruction", 0, 52, "Push A-Z To Find Name Or No. Enter Code Or Push Call", "", true),
-            GateSettingRowDto("displayLine1", "Display (8 line)", "User message line 1", 0, 20, "   This Space is", "", true),
-            GateSettingRowDto("displayLine2", "Display (8 line)", "User message line 2", 0, 20, "   For Your User", "", true),
-            GateSettingRowDto("displayLine3", "Display (8 line)", "User message line 3", 0, 20, "    Programmable", "", true),
-            GateSettingRowDto("displayLine4", "Display (8 line)", "User message line 4", 0, 20, "      Message", "", true),
-            GateSettingRowDto("displayLine5", "Display (8 line)", "Instructions line 1", 0, 20, "Use A-Z to Find Name", "", true),
-            GateSettingRowDto("displayLine6", "Display (8 line)", "Instructions line 2", 0, 20, "Or Number-Enter Code", "", true),
-            GateSettingRowDto("displayLine7", "Display (8 line)", "Instructions line 3", 0, 20, "Or Push Call-If Busy", "", true),
-            GateSettingRowDto("displayLine8", "Display (8 line)", "Instructions line 4", 0, 20, "Press # - Try Again.", "", true),
+            GateSettingRowDto(
+                "systemMessage",
+                "Display (single line)",
+                "System message",
+                0,
+                27,
+                "Welcome to Oakridge",
+                "Welcome to Oakridge",
+                true
+            ),
+            GateSettingRowDto(
+                "systemInstruction",
+                "Display (single line)",
+                "System instruction",
+                0,
+                52,
+                "Push A-Z To Find Name Or No. Enter Code Or Push Call",
+                "",
+                true
+            ),
+            GateSettingRowDto(
+                "displayLine1",
+                "Display (8 line)",
+                "User message line 1",
+                0,
+                20,
+                "   This Space is",
+                "",
+                true
+            ),
+            GateSettingRowDto(
+                "displayLine2",
+                "Display (8 line)",
+                "User message line 2",
+                0,
+                20,
+                "   For Your User",
+                "",
+                true
+            ),
+            GateSettingRowDto(
+                "displayLine3",
+                "Display (8 line)",
+                "User message line 3",
+                0,
+                20,
+                "    Programmable",
+                "",
+                true
+            ),
+            GateSettingRowDto(
+                "displayLine4",
+                "Display (8 line)",
+                "User message line 4",
+                0,
+                20,
+                "      Message",
+                "",
+                true
+            ),
+            GateSettingRowDto(
+                "displayLine5",
+                "Display (8 line)",
+                "Instructions line 1",
+                0,
+                20,
+                "Use A-Z to Find Name",
+                "",
+                true
+            ),
+            GateSettingRowDto(
+                "displayLine6",
+                "Display (8 line)",
+                "Instructions line 2",
+                0,
+                20,
+                "Or Number-Enter Code",
+                "",
+                true
+            ),
+            GateSettingRowDto(
+                "displayLine7",
+                "Display (8 line)",
+                "Instructions line 3",
+                0,
+                20,
+                "Or Push Call-If Busy",
+                "",
+                true
+            ),
+            GateSettingRowDto(
+                "displayLine8",
+                "Display (8 line)",
+                "Instructions line 4",
+                0,
+                20,
+                "Press # - Try Again.",
+                "",
+                true
+            )
         )
         assertEquals(DisplayLayoutMode.TWO_LINE, detectInitialDisplayLayout(twoLineWithFactoryEightLineDefaults))
     }
@@ -154,8 +266,8 @@ class AdminFeaturesTest {
             channels = listOf(
                 CameraChannelFormRow(channel = "1", name = " Main Entry ", relays = listOf(2, 0, 2)),
                 CameraChannelFormRow(channel = "", name = "Unused", relays = listOf(1)),
-                CameraChannelFormRow(channel = "4", name = "Exit", relays = emptyList()),
-            ),
+                CameraChannelFormRow(channel = "4", name = "Exit", relays = emptyList())
+            )
         )
         val payload = buildCameraSettingsPayload(formWithoutPassword)
         assertTrue(payload.getValue("enabled").jsonPrimitive.boolean)
@@ -215,7 +327,7 @@ class AdminFeaturesTest {
             events = "all",
             backfillHours = 72,
             keepDays = 60,
-            channels = listOf(CameraChannelDto(channel = 2, name = "Rear", relays = listOf(1, 0, 1))),
+            channels = listOf(CameraChannelDto(channel = 2, name = "Rear", relays = listOf(1, 0, 1)))
         )
         val restored = cameraFormStateFrom(saved)
         assertFalse(restored.enabled)
@@ -238,13 +350,15 @@ class AdminFeaturesTest {
             MockResponse()
                 .setResponseCode(200)
                 .addHeader("Content-Type", "application/json")
-                .setBody("""{"channels":[{"channel":1,"name":"Gate","file":"ch1.jpg"},{"channel":2,"name":"Side","error":"Offline"}]}"""),
+                .setBody(
+                    """{"channels":[{"channel":1,"name":"Gate","file":"ch1.jpg"},{"channel":2,"name":"Side","error":"Offline"}]}"""
+                )
         )
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
                 .addHeader("Content-Type", "application/json")
-                .setBody("""{"files":18,"minutes":6}"""),
+                .setBody("""{"files":18,"minutes":6}""")
         )
 
         val testRes = api.testCameras("2145550100")
@@ -277,7 +391,7 @@ class AdminFeaturesTest {
         val sparse = listOf(
             DeviceRangeDto("", "", ""),
             DeviceRangeDto("Clickers", "00001", "00500"),
-            DeviceRangeDto(" ", "", ""),
+            DeviceRangeDto(" ", "", "")
         )
         val filtered = nonEmptyDeviceRanges(sparse)
         assertEquals(1, filtered.size)
@@ -294,26 +408,32 @@ class AdminFeaturesTest {
 
         server.enqueue(
             MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
-                .setBody("""{"users":[{"username":"alice","role":"editor","email":"a@b.test","phone":"5551234567","passkeyCount":1,"biometricKeyCount":1,"portalUnits":["101"]}],"warning":null}"""),
+                .setBody(
+                    """{"users":[{"username":"alice","role":"editor","email":"a@b.test","phone":"5551234567","passkeyCount":1,"biometricKeyCount":1,"portalUnits":["101"]}],"warning":null}"""
+                )
         )
         server.enqueue(
             MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
-                .setBody("""{"users":[],"resetEmailSent":true,"sessionsRevoked":2}"""),
+                .setBody("""{"users":[],"resetEmailSent":true,"sessionsRevoked":2}""")
         )
         server.enqueue(
             MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
-                .setBody("""{"users":[],"passkeysRemoved":1,"biometricKeysRemoved":1}"""),
+                .setBody("""{"users":[],"passkeysRemoved":1,"biometricKeysRemoved":1}""")
         )
         server.enqueue(
             MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
-                .setBody("""{"users":[{"username":"alice","invited":true}]}"""),
+                .setBody("""{"users":[{"username":"alice","invited":true}]}""")
         )
         server.enqueue(
             MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
-                .setBody("""{"users":[],"portalDeactivated":true,"userDeleted":true}"""),
+                .setBody("""{"users":[],"portalDeactivated":true,"userDeleted":true}""")
         )
 
-        val updated = api.updateGateUser("2145550100", "alice", UpdateGateUserRequest(role = "editor", email = "a@b.test"))
+        val updated = api.updateGateUser(
+            "2145550100",
+            "alice",
+            UpdateGateUserRequest(role = "editor", email = "a@b.test")
+        )
         assertEquals(1, updated.users.size)
         assertEquals(1, updated.users[0].passkeyCount)
         assertEquals(listOf("101"), updated.users[0].portalUnits)
@@ -364,7 +484,10 @@ class AdminFeaturesTest {
         assertEquals(GateSsoPreset.ENTRA, inferGateSsoPreset("https://login.microsoftonline.com/1234/v2.0"))
         assertEquals(GateSsoPreset.OKTA, inferGateSsoPreset("https://corp.okta.com/oauth2/default"))
         assertEquals(GateSsoPreset.CUSTOM, inferGateSsoPreset("https://auth.example.com/o/app"))
-        assertEquals(listOf("corp.example", "sub.example"), parseCommaSeparatedList("@Corp.Example, sub.example, corp.example", lowercase = true, stripAt = true))
+        assertEquals(
+            listOf("corp.example", "sub.example"),
+            parseCommaSeparatedList("@Corp.Example, sub.example, corp.example", lowercase = true, stripAt = true)
+        )
         assertEquals("off", effectiveUserSsoMode("resident", "required"))
         assertEquals("required", effectiveUserSsoMode("admin", "required"))
 
@@ -383,7 +506,7 @@ class AdminFeaturesTest {
             defaultForNew = true,
             showOnLogin = false,
             nativeGoogle = false,
-            enabled = true,
+            enabled = true
         )
         assertEquals("Corp Okta", payload.name)
         assertEquals(null, payload.clientSecret)
@@ -393,31 +516,43 @@ class AdminFeaturesTest {
 
         server.enqueue(
             MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
-                .setBody("""{"providers":[{"id":"p1","name":"Corp Okta","issuer":"https://corp.okta.com/oauth2/default","redirectUri":"https://gate.example.com/api/sso/p1/callback","redirectUris":["https://gate.example.com/api/sso/p1/callback","https://portal.oakridge.example/api/sso/p1/callback"]}],"callbackBaseUrl":"https://gate.example.com"}"""),
+                .setBody(
+                    """{"providers":[{"id":"p1","name":"Corp Okta","issuer":"https://corp.okta.com/oauth2/default","redirectUri":"https://gate.example.com/api/sso/p1/callback","redirectUris":["https://gate.example.com/api/sso/p1/callback","https://portal.oakridge.example/api/sso/p1/callback"]}],"callbackBaseUrl":"https://gate.example.com"}"""
+                )
         )
         server.enqueue(
             MockResponse().setResponseCode(201).addHeader("Content-Type", "application/json")
-                .setBody("""{"provider":{"id":"p1","name":"Corp Okta","issuer":"https://corp.okta.com/oauth2/default","clientId":"0oa123"}}"""),
+                .setBody(
+                    """{"provider":{"id":"p1","name":"Corp Okta","issuer":"https://corp.okta.com/oauth2/default","clientId":"0oa123"}}"""
+                )
         )
         server.enqueue(
             MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
-                .setBody("""{"provider":{"id":"p1","name":"Corp Okta","issuer":"https://corp.okta.com/oauth2/default","clientId":"0oa123"}}"""),
+                .setBody(
+                    """{"provider":{"id":"p1","name":"Corp Okta","issuer":"https://corp.okta.com/oauth2/default","clientId":"0oa123"}}"""
+                )
         )
         server.enqueue(
             MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
-                .setBody("""{"ok":true,"issuerMatch":true,"issuer":"https://corp.okta.com/oauth2/default","jwksCount":2}"""),
+                .setBody(
+                    """{"ok":true,"issuerMatch":true,"issuer":"https://corp.okta.com/oauth2/default","jwksCount":2}"""
+                )
         )
         server.enqueue(
             MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
-                .setBody("""{"ok":true,"updatedCount":3,"users":[{"username":"alice","role":"editor","ssoMode":"required","ssoProviderId":"p1"}]}"""),
+                .setBody(
+                    """{"ok":true,"updatedCount":3,"users":[{"username":"alice","role":"editor","ssoMode":"required","ssoProviderId":"p1"}]}"""
+                )
         )
         server.enqueue(
             MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
-                .setBody("""{"ok":true}"""),
+                .setBody("""{"ok":true}""")
         )
         server.enqueue(
             MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
-                .setBody("""{"users":[{"username":"alice","role":"editor","ssoMode":"optional","ssoProviderId":"p1"}]}"""),
+                .setBody(
+                    """{"users":[{"username":"alice","role":"editor","ssoMode":"optional","ssoProviderId":"p1"}]}"""
+                )
         )
 
         val list = api.getGateSsoProviders("2145550100")
@@ -425,9 +560,9 @@ class AdminFeaturesTest {
         assertEquals(
             listOf(
                 "https://gate.example.com/api/sso/p1/callback",
-                "https://portal.oakridge.example/api/sso/p1/callback",
+                "https://portal.oakridge.example/api/sso/p1/callback"
             ),
-            list.providers.first().redirectUris,
+            list.providers.first().redirectUris
         )
         val listReq = server.takeRequest()
         assertEquals("GET", listReq.method)
@@ -472,7 +607,7 @@ class AdminFeaturesTest {
         val userUpdate = api.updateGateUser(
             "2145550100",
             "alice",
-            UpdateGateUserRequest(ssoMode = "optional", ssoProviderId = "p1"),
+            UpdateGateUserRequest(ssoMode = "optional", ssoProviderId = "p1")
         )
         assertEquals("optional", userUpdate.users.first().ssoMode)
         assertEquals("p1", userUpdate.users.first().ssoProviderId)
@@ -492,36 +627,36 @@ class AdminFeaturesTest {
             redirectUris = listOf(
                 "https://primary.example/api/sso/p1/callback",
                 "https://gate.oakridge.example/api/sso/p1/callback",
-                "https://primary.example/api/sso/p1/callback",
-            ),
+                "https://primary.example/api/sso/p1/callback"
+            )
         )
         assertEquals(
             listOf(
                 "https://primary.example/api/sso/p1/callback",
-                "https://gate.oakridge.example/api/sso/p1/callback",
+                "https://gate.oakridge.example/api/sso/p1/callback"
             ),
-            effectiveSsoRedirectUris(multiUriProvider, "https://primary.example"),
+            effectiveSsoRedirectUris(multiUriProvider, "https://primary.example")
         )
         val singleUriProvider = GateSsoProviderDto(
             id = "p2",
-            redirectUri = "https://primary.example/api/sso/p2/callback",
+            redirectUri = "https://primary.example/api/sso/p2/callback"
         )
         assertEquals(
             listOf("https://primary.example/api/sso/p2/callback"),
-            effectiveSsoRedirectUris(singleUriProvider, "https://primary.example"),
+            effectiveSsoRedirectUris(singleUriProvider, "https://primary.example")
         )
         val fallbackProvider = GateSsoProviderDto(id = "p3")
         assertEquals(
             listOf("https://primary.example/api/sso/p3/callback"),
-            effectiveSsoRedirectUris(fallbackProvider, "https://primary.example/"),
+            effectiveSsoRedirectUris(fallbackProvider, "https://primary.example/")
         )
         assertEquals(
             listOf("https://primary.example/api/sso/p3/callback"),
-            effectiveSsoRedirectUris(fallbackProvider, "https://primary.example/api/sso"),
+            effectiveSsoRedirectUris(fallbackProvider, "https://primary.example/api/sso")
         )
         assertEquals(
             listOf("https://primary.example/api/sso/p3/callback"),
-            effectiveSsoRedirectUris(fallbackProvider, "https://primary.example/api/sso/"),
+            effectiveSsoRedirectUris(fallbackProvider, "https://primary.example/api/sso/")
         )
 
         // Custom domain client-side validation
@@ -555,28 +690,37 @@ class AdminFeaturesTest {
         assertFalse(isValidCustomDomainInput("gate.123"))
         assertFalse(isValidCustomDomainInput("gate.xn--a"))
         assertFalse(isValidCustomDomainInput("${"a".repeat(64)}.org"))
-        assertFalse(isValidCustomDomainInput("${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(63)}.org"))
+        assertFalse(
+            isValidCustomDomainInput("${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(63)}.org")
+        )
 
         // Status badges & domain helpers
         assertEquals(GateDomainStatusBadge("Not configured", PillTone.NEUTRAL), gateDomainStatusBadge(null))
         assertEquals(
             GateDomainStatusBadge("Pending DNS", PillTone.WARNING),
-            gateDomainStatusBadge(GateDomainRecordDto(domain = "gate.oakridge.example", status = "pending")),
+            gateDomainStatusBadge(GateDomainRecordDto(domain = "gate.oakridge.example", status = "pending"))
         )
         assertEquals(
             GateDomainStatusBadge("Verified · HTTPS active · CNAME", PillTone.SUCCESS),
-            gateDomainStatusBadge(GateDomainRecordDto(domain = "gate.oakridge.example", status = "verified", recordType = "cname")),
+            gateDomainStatusBadge(
+                GateDomainRecordDto(domain = "gate.oakridge.example", status = "verified", recordType = "cname")
+            )
         )
         assertEquals(
             GateDomainStatusBadge("Verified · HTTPS active · A/AAAA", PillTone.SUCCESS),
-            gateDomainStatusBadge(GateDomainRecordDto(domain = "gate.oakridge.example", status = "verified", recordType = "a")),
+            gateDomainStatusBadge(
+                GateDomainRecordDto(domain = "gate.oakridge.example", status = "verified", recordType = "a")
+            )
         )
         assertEquals(
             GateDomainStatusBadge("Verified · HTTPS active", PillTone.SUCCESS),
-            gateDomainStatusBadge(GateDomainRecordDto(domain = "gate.oakridge.example", status = "verified")),
+            gateDomainStatusBadge(GateDomainRecordDto(domain = "gate.oakridge.example", status = "verified"))
         )
 
-        assertEquals("gate.oakridge.example", normalizeCustomDomainInput(" HTTPS://Gate.Oakridge.Example:443/login?a=1 "))
+        assertEquals(
+            "gate.oakridge.example",
+            normalizeCustomDomainInput(" HTTPS://Gate.Oakridge.Example:443/login?a=1 ")
+        )
         assertTrue(serverHostMatchesDomain("https://GATE.OAKRIDGE.EXAMPLE:8443", "gate.oakridge.example"))
         assertFalse(serverHostMatchesDomain("https://primary.example", "gate.oakridge.example"))
 
@@ -589,7 +733,7 @@ class AdminFeaturesTest {
         val existingState = GateDomainReply(
             enabled = true,
             domain = pendingRecord,
-            expected = GateDomainExpectedDto(cnameTarget = "app.example.net", requireTxt = true),
+            expected = GateDomainExpectedDto(cnameTarget = "app.example.net", requireTxt = true)
         )
         val merged = mergeGateDomainVerifyReply(
             current = existingState,
@@ -597,8 +741,8 @@ class AdminFeaturesTest {
                 ok = true,
                 enabled = false,
                 domain = verifiedRecord,
-                expected = GateDomainExpectedDto(),
-            ),
+                expected = GateDomainExpectedDto()
+            )
         )
         assertTrue(merged.enabled)
         assertEquals("verified", merged.domain?.status)
@@ -611,19 +755,25 @@ class AdminFeaturesTest {
 
         server.enqueue(
             MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
-                .setBody("""{"enabled":true,"domain":null,"expected":{"cnameTarget":"app.example.net","aTargets":["203.0.113.10"],"txtName":null,"txtValue":null,"requireTxt":true}}"""),
+                .setBody(
+                    """{"enabled":true,"domain":null,"expected":{"cnameTarget":"app.example.net","aTargets":["203.0.113.10"],"txtName":null,"txtValue":null,"requireTxt":true}}"""
+                )
         )
         server.enqueue(
             MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
-                .setBody("""{"enabled":true,"domain":{"domain":"gate.oakridge.example","status":"pending"},"expected":{"cnameTarget":"app.example.net","aTargets":["203.0.113.10"],"txtName":"_doorking-verify.gate.oakridge.example","txtValue":"doorking-verify=tok","requireTxt":true}}"""),
+                .setBody(
+                    """{"enabled":true,"domain":{"domain":"gate.oakridge.example","status":"pending"},"expected":{"cnameTarget":"app.example.net","aTargets":["203.0.113.10"],"txtName":"_doorking-verify.gate.oakridge.example","txtValue":"doorking-verify=tok","requireTxt":true}}"""
+                )
         )
         server.enqueue(
             MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
-                .setBody("""{"ok":true,"enabled":true,"domain":{"domain":"gate.oakridge.example","status":"verified","recordType":"cname","verifiedAt":"2026-12-03T12:00:00Z"},"expected":{"cnameTarget":"app.example.net","aTargets":["203.0.113.10"],"txtName":"_doorking-verify.gate.oakridge.example","txtValue":"doorking-verify=tok","requireTxt":true}}"""),
+                .setBody(
+                    """{"ok":true,"enabled":true,"domain":{"domain":"gate.oakridge.example","status":"verified","recordType":"cname","verifiedAt":"2026-12-03T12:00:00Z"},"expected":{"cnameTarget":"app.example.net","aTargets":["203.0.113.10"],"txtName":"_doorking-verify.gate.oakridge.example","txtValue":"doorking-verify=tok","requireTxt":true}}"""
+                )
         )
         server.enqueue(
             MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
-                .setBody("""{"ok":true}"""),
+                .setBody("""{"ok":true}""")
         )
 
         val fetched = api.getGateDomain("2145550100")
@@ -701,7 +851,7 @@ class AdminFeaturesTest {
             updatedBy = null,
             updatedAt = null,
             platformEmailEnabled = false,
-            platformFromAddress = null,
+            platformFromAddress = null
         )
         val defaultForm = gateEmailFormStateFrom(disabledPlatform)
         assertFalse(hasCustomGateEmailSettings(disabledPlatform))
@@ -714,7 +864,7 @@ class AdminFeaturesTest {
             testedAt = "2026-12-03T12:00:00.000Z",
             updatedBy = "admin",
             updatedAt = "2026-12-03T12:00:00.000Z",
-            platformEmailEnabled = true,
+            platformEmailEnabled = true
         )
         assertFalse(hasCustomGateEmailSettings(testedDefaultPlatform))
         assertTrue(hasCustomGateEmailSettings(testedDefaultPlatform.copy(fromName = "Oakridge Estates")))
@@ -723,7 +873,7 @@ class AdminFeaturesTest {
         // Enabled platform default: test allowed when clean, blocked when dirty
         val enabledPlatform = disabledPlatform.copy(
             platformEmailEnabled = true,
-            platformFromAddress = "gate@doorking.example.net",
+            platformFromAddress = "gate@doorking.example.net"
         )
         assertTrue(canSendTestGateEmail(enabledPlatform, defaultForm))
         val editedDefaultForm = defaultForm.copy(fromName = "Oakridge Estates", replyTo = "board@example.org")
@@ -749,13 +899,13 @@ class AdminFeaturesTest {
                 security = "starttls",
                 username = "gate@example.org",
                 hasPassword = true,
-                fromAddress = "gate@example.org",
+                fromAddress = "gate@example.org"
             ),
             testedAt = "2026-12-03T12:00:00.000Z",
             updatedBy = "admin",
             updatedAt = "2026-12-03T11:55:00.000Z",
             platformEmailEnabled = false,
-            platformFromAddress = null,
+            platformFromAddress = null
         )
         val smtpForm = gateEmailFormStateFrom(savedSmtp)
         assertTrue(hasCustomGateEmailSettings(savedSmtp))
@@ -764,7 +914,9 @@ class AdminFeaturesTest {
         assertTrue(isGateEmailFormValid(savedSmtp, smtpForm))
         // Custom SMTP can still send test emails even when platformEmailEnabled == false
         assertTrue(canSendTestGateEmail(savedSmtp, smtpForm))
-        assertTrue(gateEmailPasswordHelperText(savedHasPassword = true, identityChanged = false).contains("Leave blank"))
+        assertTrue(
+            gateEmailPasswordHelperText(savedHasPassword = true, identityChanged = false).contains("Leave blank")
+        )
         val changedHelperText = gateEmailPasswordHelperText(savedHasPassword = true, identityChanged = true)
         assertTrue(changedHelperText.contains("Host, port, security mode, or username changed"))
 
@@ -798,7 +950,8 @@ class AdminFeaturesTest {
         val keepPassReq = buildUpdateGateEmailRequest(smtpForm.copy(fromName = "Oakridge HOA"))
         assertEquals("smtp", keepPassReq.mode)
         assertEquals(null, keepPassReq.smtp?.password)
-        val newPassReq = buildUpdateGateEmailRequest(changedHostForm.copy(port = 465, security = "smtps", password = "new-app-pass"))
+        val newPassReq =
+            buildUpdateGateEmailRequest(changedHostForm.copy(port = 465, security = "smtps", password = "new-app-pass"))
         assertEquals("smtp.fastmail.com", newPassReq.smtp?.host)
         assertEquals(465, newPassReq.smtp?.port)
         assertEquals("smtps", newPassReq.smtp?.security)
@@ -813,43 +966,43 @@ class AdminFeaturesTest {
         server.enqueue(
             MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
                 .setBody(
-                    """{"mode":"default","fromName":null,"replyTo":null,"smtp":null,"testedAt":null,"updatedBy":null,"updatedAt":null,"platformEmailEnabled":true,"platformFromAddress":"gate@doorking.example.net"}""",
-                ),
+                    """{"mode":"default","fromName":null,"replyTo":null,"smtp":null,"testedAt":null,"updatedBy":null,"updatedAt":null,"platformEmailEnabled":true,"platformFromAddress":"gate@doorking.example.net"}"""
+                )
         )
         // 2. PUT /api/gates/{phone}/email (default mode with From Name + Reply-To)
         server.enqueue(
             MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
                 .setBody(
-                    """{"mode":"default","fromName":"Oakridge Estates","replyTo":"board@example.org","smtp":null,"testedAt":null,"updatedBy":"admin","updatedAt":"2026-12-03T12:00:00.000Z","platformEmailEnabled":true,"platformFromAddress":"gate@doorking.example.net"}""",
-                ),
+                    """{"mode":"default","fromName":"Oakridge Estates","replyTo":"board@example.org","smtp":null,"testedAt":null,"updatedBy":"admin","updatedAt":"2026-12-03T12:00:00.000Z","platformEmailEnabled":true,"platformFromAddress":"gate@doorking.example.net"}"""
+                )
         )
         // 3. PUT /api/gates/{phone}/email (custom SMTP)
         server.enqueue(
             MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
                 .setBody(
-                    """{"mode":"smtp","fromName":"Oakridge Estates","replyTo":"board@example.org","smtp":{"host":"smtp.fastmail.com","port":465,"security":"smtps","username":"gate@example.org","hasPassword":true,"fromAddress":"gate@example.org"},"testedAt":null,"updatedBy":"admin","updatedAt":"2026-12-03T12:01:00.000Z","platformEmailEnabled":true,"platformFromAddress":"gate@doorking.example.net"}""",
-                ),
+                    """{"mode":"smtp","fromName":"Oakridge Estates","replyTo":"board@example.org","smtp":{"host":"smtp.fastmail.com","port":465,"security":"smtps","username":"gate@example.org","hasPassword":true,"fromAddress":"gate@example.org"},"testedAt":null,"updatedBy":"admin","updatedAt":"2026-12-03T12:01:00.000Z","platformEmailEnabled":true,"platformFromAddress":"gate@doorking.example.net"}"""
+                )
         )
         // 4. POST /api/gates/{phone}/email/test (success)
         server.enqueue(
             MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
                 .setBody(
-                    """{"ok":true,"mode":"smtp","sentTo":"admin@example.org","testedAt":"2026-12-03T12:02:00.000Z","error":null}""",
-                ),
+                    """{"ok":true,"mode":"smtp","sentTo":"admin@example.org","testedAt":"2026-12-03T12:02:00.000Z","error":null}"""
+                )
         )
         // 5. POST /api/gates/{phone}/email/test (failure)
         server.enqueue(
             MockResponse().setResponseCode(502).addHeader("Content-Type", "application/json")
                 .setBody(
-                    """{"ok":false,"mode":"smtp","sentTo":null,"testedAt":null,"error":"SMTP authentication failed (535)"}""",
-                ),
+                    """{"ok":false,"mode":"smtp","sentTo":null,"testedAt":null,"error":"SMTP authentication failed (535)"}"""
+                )
         )
         // 6. DELETE /api/gates/{phone}/email (reset to default)
         server.enqueue(
             MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
                 .setBody(
-                    """{"ok":true,"email":{"mode":"default","fromName":"","replyTo":"","smtp":null,"testedAt":null,"updatedBy":null,"updatedAt":null,"platformEmailEnabled":true,"platformFromAddress":"gate@doorking.example.net"}}""",
-                ),
+                    """{"ok":true,"email":{"mode":"default","fromName":"","replyTo":"","smtp":null,"testedAt":null,"updatedBy":null,"updatedAt":null,"platformEmailEnabled":true,"platformFromAddress":"gate@doorking.example.net"}}"""
+                )
         )
 
         val fetched = api.getGateEmail("2145550100")
@@ -945,14 +1098,14 @@ class AdminFeaturesTest {
         server.enqueue(
             MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
                 .setBody(
-                    """{"ok":true,"logoUrl":"$icon","logoDarkUrl":null,"bannerUrl":"$banner","bannerDarkUrl":"$bannerDark","logoMode":"with_name","logoSlug":"oak-ridge"}""",
-                ),
+                    """{"ok":true,"logoUrl":"$icon","logoDarkUrl":null,"bannerUrl":"$banner","bannerDarkUrl":"$bannerDark","logoMode":"with_name","logoSlug":"oak-ridge"}"""
+                )
         )
         server.enqueue(
             MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
                 .setBody(
-                    """{"ok":true,"logoUrl":"$icon","logoDarkUrl":null,"bannerUrl":"$banner","bannerDarkUrl":null,"logoMode":"with_name","logoSlug":"oak-ridge"}""",
-                ),
+                    """{"ok":true,"logoUrl":"$icon","logoDarkUrl":null,"bannerUrl":"$banner","bannerDarkUrl":null,"logoMode":"with_name","logoSlug":"oak-ridge"}"""
+                )
         )
 
         val uploadRes = api.uploadGateLogo(
@@ -962,8 +1115,8 @@ class AdminFeaturesTest {
                 contentType = "image/png",
                 slot = "banner_dark",
                 logoMode = "with_name",
-                slug = null,
-            ),
+                slug = null
+            )
         )
         assertTrue(uploadRes.isSuccessful)
         assertEquals(bannerDark, uploadRes.body()?.bannerDarkUrl)
@@ -988,7 +1141,7 @@ class AdminFeaturesTest {
         systemFamily: String = GateSystemFamilies.SERIES30,
         serverInitiated: Boolean = true,
         supportsMemPlus: Boolean = false,
-        serialBauds: List<Int> = GateConnTypes.SERIAL_BAUDS,
+        serialBauds: List<Int> = GateConnTypes.SERIAL_BAUDS
     ): String = ApiClientFactory.json.encodeToString(
         GateCapabilities.serializer(),
         GateCapabilities.EMPTY_RESTRICTED.copy(
@@ -996,14 +1149,14 @@ class AdminFeaturesTest {
             fullImageSync = true,
             serverInitiated = serverInitiated,
             supportsMemPlus = supportsMemPlus,
-            serialBauds = serialBauds,
-        ),
+            serialBauds = serialBauds
+        )
     )
 
     @Test
     fun gateConnectionFormMapsLoginAndBuildsPerTypeUpdates() {
         val soapLogin = ApiClientFactory.json.decodeFromString<GateLoginDto>(
-            """{"dksUser":"op","dksPasswordSet":true,"connType":"dks_voip","systemFamily":"series30","capabilities":${capsJson()},"dksPhone":"2145550199"}""",
+            """{"dksUser":"op","dksPasswordSet":true,"connType":"dks_voip","systemFamily":"series30","capabilities":${capsJson()},"dksPhone":"2145550199"}"""
         )
         val soap = GateConnectionForm.from(soapLogin)
         assertEquals("2145550199", soap.dksPhone)
@@ -1018,7 +1171,12 @@ class AdminFeaturesTest {
         assertEquals("Enter the DKS Cloud password.", soap.copy(dksPasswordSaved = false).validationError())
         assertEquals("The master code must be 4 digits.", soap.copy(masterCode = "12").validationError())
 
-        val tcp = soap.copy(connType = GateConnTypes.NETWORK_TCP, netHost = " 10.0.0.5 ", netPort = "1041", masterCode = "4321")
+        val tcp = soap.copy(
+            connType = GateConnTypes.NETWORK_TCP,
+            netHost = " 10.0.0.5 ",
+            netPort = "1041",
+            masterCode = "4321"
+        )
         assertNull(tcp.validationError())
         val tcpUpdate = tcp.toRequest(previousConnType = GateConnTypes.DKS_VOIP)
         assertEquals(GateConnTypes.NETWORK_TCP, tcpUpdate.connType)
@@ -1031,7 +1189,7 @@ class AdminFeaturesTest {
         assertEquals("Enter the gate's network host or IP address.", tcp.copy(netHost = "").validationError())
 
         val serialLogin = ApiClientFactory.json.decodeFromString<GateLoginDto>(
-            """{"connType":"rs232","systemFamily":"series30","capabilities":${capsJson()},"serialDevice":"/dev/ttyS0"}""",
+            """{"connType":"rs232","systemFamily":"series30","capabilities":${capsJson()},"serialDevice":"/dev/ttyS0"}"""
         )
         val serial = GateConnectionForm.from(serialLogin)
         assertTrue(serial.isDirect)
@@ -1044,7 +1202,9 @@ class AdminFeaturesTest {
         assertEquals("Enter the serial device.", serial.copy(serialDevice = "").validationError())
 
         val localSerialLogin = ApiClientFactory.json.decodeFromString<GateLoginDto>(
-            """{"connType":"local_serial","systemFamily":"series30","serialBaud":9600,"capabilities":${capsJson(serverInitiated = false)}}""",
+            """{"connType":"local_serial","systemFamily":"series30","serialBaud":9600,"capabilities":${capsJson(
+                serverInitiated = false
+            )}}"""
         )
         val localSerial = GateConnectionForm.from(localSerialLogin)
         assertEquals(GateConnTypes.LOCAL_SERIAL, localSerial.connType)
@@ -1069,7 +1229,12 @@ class AdminFeaturesTest {
     @Test
     fun gateConnectionFormCoercesLocalSerialBaudAndDiffsProfileInputs() {
         val login = ApiClientFactory.json.decodeFromString<GateLoginDto>(
-            """{"connType":"local_serial","systemFamily":"series4e","serialBaud":19200,"boardModel":"1803PC","boardRevision":"A","memPlus":"Y","capabilities":${capsJson(systemFamily = GateSystemFamilies.SERIES4E, serverInitiated = false, supportsMemPlus = true, serialBauds = listOf(9600))}}""",
+            """{"connType":"local_serial","systemFamily":"series4e","serialBaud":19200,"boardModel":"1803PC","boardRevision":"A","memPlus":"Y","capabilities":${capsJson(
+                systemFamily = GateSystemFamilies.SERIES4E,
+                serverInitiated = false,
+                supportsMemPlus = true,
+                serialBauds = listOf(9600)
+            )}}"""
         )
         val form = GateConnectionForm.from(login)
         assertEquals(9600, form.serialBaud)
@@ -1086,7 +1251,7 @@ class AdminFeaturesTest {
         // Clearing model also clears stored revision to ""
         val clearedModel = form.copy(boardModel = null, boardRevision = "A").toRequest(
             previousConnType = GateConnTypes.LOCAL_SERIAL,
-            supportsMemPlus = true,
+            supportsMemPlus = true
         )
         assertEquals("", clearedModel.boardModel)
         assertEquals("", clearedModel.boardRevision)
@@ -1095,7 +1260,7 @@ class AdminFeaturesTest {
         // Changing memPlus sends new value; unsupported memPlus omits it
         val changedMem = form.copy(memPlus = "N").toRequest(
             previousConnType = GateConnTypes.LOCAL_SERIAL,
-            supportsMemPlus = true,
+            supportsMemPlus = true
         )
         assertNull(changedMem.boardModel)
         assertNull(changedMem.boardRevision)
@@ -1103,14 +1268,14 @@ class AdminFeaturesTest {
 
         val unsupportedMem = form.copy(memPlus = "N").toRequest(
             previousConnType = GateConnTypes.LOCAL_SERIAL,
-            supportsMemPlus = false,
+            supportsMemPlus = false
         )
         assertNull(unsupportedMem.memPlus)
 
         // Clearing memPlus sends ""
         val clearedMem = form.copy(memPlus = null).toRequest(
             previousConnType = GateConnTypes.LOCAL_SERIAL,
-            supportsMemPlus = true,
+            supportsMemPlus = true
         )
         assertEquals("", clearedMem.memPlus)
     }
@@ -1118,7 +1283,12 @@ class AdminFeaturesTest {
     @Test
     fun gateConnectionFormWithStoredBoardProfilePreservesUnsavedConnectionEdits() {
         val login = ApiClientFactory.json.decodeFromString<GateLoginDto>(
-            """{"connType":"local_serial","systemFamily":"series4e","serialBaud":9600,"boardModel":"1803PC","boardRevision":"A","memPlus":"Y","capabilities":${capsJson(systemFamily = GateSystemFamilies.SERIES4E, serverInitiated = false, supportsMemPlus = true, serialBauds = listOf(9600))}}""",
+            """{"connType":"local_serial","systemFamily":"series4e","serialBaud":9600,"boardModel":"1803PC","boardRevision":"A","memPlus":"Y","capabilities":${capsJson(
+                systemFamily = GateSystemFamilies.SERIES4E,
+                serverInitiated = false,
+                supportsMemPlus = true,
+                serialBauds = listOf(9600)
+            )}}"""
         )
         val edited = GateConnectionForm.from(login).copy(
             connType = GateConnTypes.NETWORK_TCP,
@@ -1126,12 +1296,12 @@ class AdminFeaturesTest {
             masterCode = "4321",
             boardModel = "1803PT",
             boardRevision = "B",
-            memPlus = "N",
+            memPlus = "N"
         )
         val updated = edited.withStoredBoardProfile(
             boardModel = " 1803PT ",
             boardRevision = "B",
-            memPlus = " n ",
+            memPlus = " n "
         )
         assertEquals(GateConnTypes.NETWORK_TCP, updated.connType)
         assertEquals("192.0.2.10", updated.netHost)
@@ -1142,7 +1312,7 @@ class AdminFeaturesTest {
 
         val nextReq = updated.toRequest(
             previousConnType = GateConnTypes.LOCAL_SERIAL,
-            supportsMemPlus = true,
+            supportsMemPlus = true
         )
         assertNull(nextReq.boardModel)
         assertNull(nextReq.boardRevision)
@@ -1163,14 +1333,14 @@ class AdminFeaturesTest {
         assertTrue(
             validateRelayEntryCodeRanges(
                 effectiveValues = mapOf("relay1EntryCodeRangeFrom" to "", "relay1EntryCodeRangeTo" to ""),
-                touchedRelays = setOf(1),
-            ).isEmpty(),
+                touchedRelays = setOf(1)
+            ).isEmpty()
         )
 
         // Half-set rejected
         val halfSet = validateRelayEntryCodeRanges(
             effectiveValues = mapOf("relay1EntryCodeRangeFrom" to "1000", "relay1EntryCodeRangeTo" to ""),
-            touchedRelays = setOf(1),
+            touchedRelays = setOf(1)
         )
         assertEquals(setOf(1), halfSet.keys)
         assertTrue(halfSet[1].orEmpty().contains("set both from and to"))
@@ -1178,14 +1348,14 @@ class AdminFeaturesTest {
         // Non-4-digit rejected
         val nonFour = validateRelayEntryCodeRanges(
             effectiveValues = mapOf("relay1EntryCodeRangeFrom" to "123", "relay1EntryCodeRangeTo" to "1250"),
-            touchedRelays = setOf(1),
+            touchedRelays = setOf(1)
         )
         assertEquals(setOf(1), nonFour.keys)
 
         // from > to rejected
         val reversed = validateRelayEntryCodeRanges(
             effectiveValues = mapOf("relay2EntryCodeRangeFrom" to "2000", "relay2EntryCodeRangeTo" to "1500"),
-            touchedRelays = setOf(2),
+            touchedRelays = setOf(2)
         )
         assertEquals(setOf(2), reversed.keys)
         assertTrue(reversed[2].orEmpty().contains("after to"))
@@ -1196,9 +1366,9 @@ class AdminFeaturesTest {
                 "relay1EntryCodeRangeFrom" to "1000",
                 "relay1EntryCodeRangeTo" to "2000",
                 "relay2EntryCodeRangeFrom" to "2000",
-                "relay2EntryCodeRangeTo" to "3000",
+                "relay2EntryCodeRangeTo" to "3000"
             ),
-            touchedRelays = setOf(2),
+            touchedRelays = setOf(2)
         )
         assertEquals(setOf(2), overlap.keys)
         assertTrue(overlap[2].orEmpty().contains("overlaps relay 1"))
@@ -1210,10 +1380,10 @@ class AdminFeaturesTest {
                     "relay0EntryCodeRangeFrom" to "999",
                     "relay0EntryCodeRangeTo" to "",
                     "relay1EntryCodeRangeFrom" to "1000",
-                    "relay1EntryCodeRangeTo" to "1999",
+                    "relay1EntryCodeRangeTo" to "1999"
                 ),
-                touchedRelays = setOf(1),
-            ).isEmpty(),
+                touchedRelays = setOf(1)
+            ).isEmpty()
         )
 
         // Hidden relay 0 skipped for error emission, but valid hidden relay 0 still catches overlap on visible relay 1
@@ -1222,10 +1392,10 @@ class AdminFeaturesTest {
                 "relay0EntryCodeRangeFrom" to "1000",
                 "relay0EntryCodeRangeTo" to "1500",
                 "relay1EntryCodeRangeFrom" to "1400",
-                "relay1EntryCodeRangeTo" to "1800",
+                "relay1EntryCodeRangeTo" to "1800"
             ),
             touchedRelays = setOf(0, 1),
-            visibleRelays = setOf(1, 2),
+            visibleRelays = setOf(1, 2)
         )
         assertEquals(setOf(1), hiddenPeerOverlap.keys)
         assertTrue(hiddenPeerOverlap[1].orEmpty().contains("overlaps relay 0"))
@@ -1236,14 +1406,14 @@ class AdminFeaturesTest {
         val caps4e = GateCapabilities.EMPTY_RESTRICTED.copy(
             systemFamily = GateSystemFamilies.SERIES4E,
             supportsRelay0 = false,
-            maxRelays = 3,
+            maxRelays = 3
         )
         assertEquals(listOf(1, 2), caps4e.filterRelays(listOf(0, 1, 2, 3, 4)))
 
         val capsLimited = GateCapabilities.EMPTY_RESTRICTED.copy(
             systemFamily = GateSystemFamilies.SERIES4E,
             supportsRelay0 = true,
-            maxRelays = 2,
+            maxRelays = 2
         )
         assertEquals(listOf(0, 1), capsLimited.filterRelays(BOARD_RELAYS_BASE))
 
@@ -1257,9 +1427,12 @@ class AdminFeaturesTest {
             gate = "",
             editable = true,
             kind = "text",
-            maxLength = 27,
+            maxLength = 27
         )
-        assertEquals("Must be at most 27 characters.", validateSettingValue1812(shortMsgRow, "A".repeat(28), maxRelays = 3))
+        assertEquals(
+            "Must be at most 27 characters.",
+            validateSettingValue1812(shortMsgRow, "A".repeat(28), maxRelays = 3)
+        )
         assertNull(validateSettingValue1812(shortMsgRow, "A".repeat(27), maxRelays = 3))
         assertEquals("A".repeat(27), sanitizeSettingTextInput("A".repeat(30), maxLength = 27))
         assertEquals("Hi!", sanitizeSettingTextInput("Hi\n!\u007f", maxLength = 27))
@@ -1271,18 +1444,18 @@ class AdminFeaturesTest {
         val transports = TransportsInfo(
             networkEnabled = false,
             serialEnabled = false,
-            bridgeEnabled = true,
+            bridgeEnabled = true
         )
         val allowed = listOf(
             GateConnTypes.DKS_CELLULAR,
             GateConnTypes.NETWORK_TCP,
             GateConnTypes.RS232,
-            GateConnTypes.SERIAL_BRIDGE,
+            GateConnTypes.SERIAL_BRIDGE
         )
         val localSerialLogin = GateLoginDto(
             connType = GateConnTypes.LOCAL_SERIAL,
             systemFamily = GateSystemFamilies.SERIES30,
-            capabilities = GateCapabilities.EMPTY_RESTRICTED.copy(allowedConnTypes = allowed),
+            capabilities = GateCapabilities.EMPTY_RESTRICTED.copy(allowedConnTypes = allowed)
         )
         // Draft switched to another type, but persisted login.connType keeps local_serial selectable
         val localSerialDraft = GateConnectionForm.from(localSerialLogin).copy(connType = GateConnTypes.DKS_CELLULAR)
@@ -1290,7 +1463,7 @@ class AdminFeaturesTest {
         val localSerialOptions = GateConnTypes.selectableOptions(
             transports = transports,
             current = localSerialLogin.connType,
-            allowedConnTypes = localSerialLogin.capabilities.allowedConnTypes,
+            allowedConnTypes = localSerialLogin.capabilities.allowedConnTypes
         ).map { it.id }
         assertTrue(GateConnTypes.LOCAL_SERIAL in localSerialOptions)
         assertTrue(GateConnTypes.DKS_CELLULAR in localSerialOptions)
@@ -1300,12 +1473,12 @@ class AdminFeaturesTest {
             val directLogin = GateLoginDto(
                 connType = disabledDirect,
                 systemFamily = GateSystemFamilies.SERIES30,
-                capabilities = GateCapabilities.EMPTY_RESTRICTED.copy(allowedConnTypes = allowed),
+                capabilities = GateCapabilities.EMPTY_RESTRICTED.copy(allowedConnTypes = allowed)
             )
             val directOptions = GateConnTypes.selectableOptions(
                 transports = transports,
                 current = directLogin.connType,
-                allowedConnTypes = directLogin.capabilities.allowedConnTypes,
+                allowedConnTypes = directLogin.capabilities.allowedConnTypes
             ).map { it.id }
             assertTrue(disabledDirect in directOptions)
         }
@@ -1314,12 +1487,12 @@ class AdminFeaturesTest {
         val otherLogin = GateLoginDto(
             connType = GateConnTypes.DKS_CELLULAR,
             systemFamily = GateSystemFamilies.SERIES30,
-            capabilities = GateCapabilities.EMPTY_RESTRICTED.copy(allowedConnTypes = allowed),
+            capabilities = GateCapabilities.EMPTY_RESTRICTED.copy(allowedConnTypes = allowed)
         )
         val otherOptions = GateConnTypes.selectableOptions(
             transports = transports,
             current = otherLogin.connType,
-            allowedConnTypes = otherLogin.capabilities.allowedConnTypes,
+            allowedConnTypes = otherLogin.capabilities.allowedConnTypes
         ).map { it.id }
         assertFalse(GateConnTypes.LOCAL_SERIAL in otherOptions)
     }

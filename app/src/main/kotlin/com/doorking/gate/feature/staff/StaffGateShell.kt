@@ -1,6 +1,5 @@
 package com.doorking.gate.feature.staff
 
-import com.doorking.gate.core.network.GateConnTypes
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.clickable
@@ -103,6 +102,7 @@ import com.doorking.gate.core.auth.ThemeMode
 import com.doorking.gate.core.media.LiveCameraDialog
 import com.doorking.gate.core.media.PdfShareHelper
 import com.doorking.gate.core.network.GateCapabilities
+import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.SessionResponse
 import com.doorking.gate.core.ui.components.BrandSurface
 import com.doorking.gate.core.ui.components.FullScreenLoading
@@ -126,7 +126,7 @@ private enum class StaffTab(val label: String) {
     RESIDENTS("Residents"),
     VENDORS("Vendors"),
     TRANSACTIONS("Activity"),
-    MORE("More"),
+    MORE("More")
 }
 
 private sealed interface MoreSubScreen {
@@ -138,10 +138,7 @@ private sealed interface MoreSubScreen {
     data object Account : MoreSubScreen
 }
 
-private data class NavHistoryEntry(
-    val tab: StaffTab,
-    val subScreen: MoreSubScreen?,
-)
+private data class NavHistoryEntry(val tab: StaffTab, val subScreen: MoreSubScreen?)
 
 private fun MoreSubScreen.encodeKey(): String = when (this) {
     MoreSubScreen.Insights -> "insights"
@@ -154,21 +151,28 @@ private fun MoreSubScreen.encodeKey(): String = when (this) {
 
 private fun decodeMoreSubScreen(key: String?): MoreSubScreen? = when {
     key.isNullOrBlank() -> null
+
     key == "insights" -> MoreSubScreen.Insights
+
     key == "history" -> MoreSubScreen.History
+
     key == "schedules" -> MoreSubScreen.Schedules
+
     key.startsWith("board:") -> {
         val sectionName = key.removePrefix("board:")
         BoardSection.entries.firstOrNull { it.name == sectionName }?.let(MoreSubScreen::Board)
     }
+
     key == "system" -> MoreSubScreen.SystemSettings
+
     key == "account" -> MoreSubScreen.Account
+
     else -> null
 }
 
 private val MoreSubScreenSaver: Saver<MoreSubScreen?, String> = Saver(
     save = { it?.encodeKey().orEmpty() },
-    restore = { decodeMoreSubScreen(it) },
+    restore = { decodeMoreSubScreen(it) }
 )
 
 private val NavHistorySaver: Saver<ArrayDeque<NavHistoryEntry>, Any> = listSaver(
@@ -182,7 +186,7 @@ private val NavHistorySaver: Saver<ArrayDeque<NavHistoryEntry>, Any> = listSaver
                 addLast(NavHistoryEntry(tab, decodeMoreSubScreen(subKey)))
             }
         }
-    },
+    }
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -197,13 +201,17 @@ fun StaffGateShell(
     onOpenResidentPortal: (() -> Unit)?,
     onSignOut: () -> Unit,
     onGateBrandingChanged: (GateBrandingState) -> Unit = {},
-    onGateConnTypeChanged: (connType: String, capabilities: GateCapabilities, boardRevision: String?) -> Unit = { _, _, _ -> },
-    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    onGateConnTypeChanged: (
+        connType: String,
+        capabilities: GateCapabilities,
+        boardRevision: String?
+    ) -> Unit = { _, _, _ -> },
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
 ) {
     val factory = remember(container, gatePhone) { StaffGateViewModel.factory(container, gatePhone) }
     val vm: StaffGateViewModel = viewModel(
         key = "staff-$gatePhone",
-        factory = factory,
+        factory = factory
     )
     val state by vm.uiState.collectAsStateWithLifecycle()
     val sessionState = container.sessionStorage.state.collectAsStateWithLifecycle()
@@ -299,24 +307,28 @@ fun StaffGateShell(
         AlertDialog(
             onDismissRequest = { pendingNavigation = null },
             title = { Text("Discard $unsavedDraft unsaved change(s)?") },
-            text = { Text("Leaving Board Settings will discard your unsaved edits. Open the Gate tab first if you want to save them to the working copy.") },
+            text = {
+                Text(
+                    "Leaving Board Settings will discard your unsaved edits. Open the Gate tab first if you want to save them to the working copy."
+                )
+            },
             confirmButton = {
                 Button(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
+                        contentColor = MaterialTheme.colorScheme.onError
                     ),
                     onClick = {
                         draftActions?.discard()
                         val go = pendingNavigation
                         pendingNavigation = null
                         go?.invoke()
-                    },
+                    }
                 ) { Text("Discard & Leave") }
             },
             dismissButton = {
                 TextButton(onClick = { pendingNavigation = null }) { Text("Keep editing") }
-            },
+            }
         )
     }
 
@@ -336,14 +348,14 @@ fun StaffGateShell(
         sessionGate?.connType,
         sessionGate?.capabilities,
         sessionGate?.openableRelays,
-        sessionGate?.boardRevision,
+        sessionGate?.boardRevision
     ) {
         if (sessionGate != null) {
             vm.setGateCapabilities(
                 sessionGate.connType,
                 sessionGate.capabilities,
                 sessionGate.openableRelays,
-                sessionGate.boardRevision,
+                sessionGate.boardRevision
             )
         }
     }
@@ -381,7 +393,7 @@ fun StaffGateShell(
             onDismiss = vm::dismissSendPreview,
             fullImageSync = state.capabilities.fullImageSync,
             writesEnabled = state.capabilities.writesEnabled,
-            systemFamily = state.capabilities.systemFamily,
+            systemFamily = state.capabilities.systemFamily
         )
     }
 
@@ -395,7 +407,7 @@ fun StaffGateShell(
             onDismiss = {
                 vm.clearJobActionError()
                 showJobDialog = false
-            },
+            }
         )
     }
 
@@ -406,7 +418,7 @@ fun StaffGateShell(
             gatePhone = gatePhone,
             channels = cameraChannels,
             okHttpClient = container.mediaOkHttpClient,
-            onDismiss = { showLiveCameraDialog = false },
+            onDismiss = { showLiveCameraDialog = false }
         )
     }
 
@@ -429,13 +441,13 @@ fun StaffGateShell(
                                     context = context,
                                     filename = "transactions-$gatePhone.csv",
                                     rows = transactions,
-                                    subject = "Gate Activity Export",
+                                    subject = "Gate Activity Export"
                                 ).onFailure { err ->
                                     snackbar.showSnackbar(err.message ?: "CSV export failed")
                                 }
                             }
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
                     ) { Text("Export Activity CSV") }
                     if (hasCamera) {
                         Button(
@@ -444,14 +456,14 @@ fun StaffGateShell(
                                 showActivityExportDialog = false
                                 vm.requestAllSnapshots()
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
                                 when {
                                     cameraRunning -> "Camera download already running"
                                     isVideoMode -> "Download Camera Videos"
                                     else -> "Download Camera Snapshots"
-                                },
+                                }
                             )
                         }
                     }
@@ -459,7 +471,7 @@ fun StaffGateShell(
             },
             confirmButton = {
                 TextButton(onClick = { showActivityExportDialog = false }) { Text("Close") }
-            },
+            }
         )
     }
 
@@ -488,7 +500,7 @@ fun StaffGateShell(
                     showJobDialog = true
                     vm.refreshJob()
                 },
-                onClose = { showGateSheet = false },
+                onClose = { showGateSheet = false }
             )
         }
     }
@@ -504,7 +516,7 @@ fun StaffGateShell(
                 onToggleRelay = vm::toggleRelay,
                 onCancelTimer = vm::cancelRelayTimer,
                 onRenameRelay = vm::updateRelayLabel,
-                onClose = { showRelaysSheet = false },
+                onClose = { showRelaysSheet = false }
             )
         }
     }
@@ -515,13 +527,15 @@ fun StaffGateShell(
         session?.hasPortalUnit,
         session?.user,
         state.prefs.residentPortal?.enabled,
-        state.residentsReply?.rows,
+        state.residentsReply?.rows
     ) {
         session?.hasPortalUnit == true ||
-            (state.prefs.residentPortal?.enabled == true &&
-                state.residentsReply?.rows?.any { row ->
-                    row.portalEnabled == true && row.portalUsername.equals(session?.user, ignoreCase = true)
-                } == true)
+            (
+                state.prefs.residentPortal?.enabled == true &&
+                    state.residentsReply?.rows?.any { row ->
+                        row.portalEnabled == true && row.portalUsername.equals(session?.user, ignoreCase = true)
+                    } == true
+                )
     }
     val rowsForTab = remember(state.residentsReply?.rows, tab, state.capabilities.systemFamily) {
         if (tab == StaffTab.RESIDENTS || tab == StaffTab.VENDORS) {
@@ -558,7 +572,13 @@ fun StaffGateShell(
                 if (!state.isSeries1812) {
                     add(Triple(StaffTab.VENDORS, "Vendors", Icons.Rounded.Work to Icons.Outlined.WorkOutline))
                 }
-                add(Triple(StaffTab.TRANSACTIONS, "Activity", Icons.AutoMirrored.Rounded.ListAlt to Icons.AutoMirrored.Outlined.ListAlt))
+                add(
+                    Triple(
+                        StaffTab.TRANSACTIONS,
+                        "Activity",
+                        Icons.AutoMirrored.Rounded.ListAlt to Icons.AutoMirrored.Outlined.ListAlt
+                    )
+                )
                 add(Triple(null, "Gate", null))
                 add(Triple(StaffTab.MORE, "More", Icons.Rounded.MoreHoriz to Icons.Outlined.MoreHoriz))
             }
@@ -583,7 +603,7 @@ fun StaffGateShell(
                                     surface = BrandSurface.COMPACT,
                                     maxHeight = 30.dp,
                                     maxWidth = 150.dp,
-                                    textStyle = MaterialTheme.typography.titleLarge,
+                                    textStyle = MaterialTheme.typography.titleLarge
                                 )
                             } else {
                                 Text(topTitle)
@@ -592,7 +612,7 @@ fun StaffGateShell(
                                 subScreen = subScreen,
                                 gateTitle = gateTitle,
                                 hasEdits = hasEdits,
-                                liveStateFlow = vm.liveState,
+                                liveStateFlow = vm.liveState
                             )
                         }
                     },
@@ -619,12 +639,12 @@ fun StaffGateShell(
                                                     rows = rowsForTab,
                                                     isVendor = isVendor,
                                                     isSeries1812 = state.isSeries1812,
-                                                    subject = if (isVendor) "Vendors Export" else "Residents Export",
+                                                    subject = if (isVendor) "Vendors Export" else "Residents Export"
                                                 ).onFailure { err ->
                                                     snackbar.showSnackbar(err.message ?: "CSV export failed")
                                                 }
                                             }
-                                        },
+                                        }
                                     ) {
                                         Icon(
                                             Icons.Rounded.Download,
@@ -632,15 +652,20 @@ fun StaffGateShell(
                                                 "Export vendors CSV"
                                             } else {
                                                 "Export residents CSV"
-                                            },
+                                            }
                                         )
                                     }
                                 }
+
                                 StaffTab.TRANSACTIONS -> {
                                     IconButton(onClick = { showActivityExportDialog = true }) {
-                                        Icon(Icons.Rounded.Download, contentDescription = "Export CSV or download cameras")
+                                        Icon(
+                                            Icons.Rounded.Download,
+                                            contentDescription = "Export CSV or download cameras"
+                                        )
                                     }
                                 }
+
                                 StaffTab.MORE -> {
                                     if (cameraChannels.isNotEmpty()) {
                                         IconButton(onClick = { showLiveCameraDialog = true }) {
@@ -662,7 +687,7 @@ fun StaffGateShell(
                                 Icon(Icons.Rounded.SwapHoriz, contentDescription = "Switch to resident portal")
                             }
                         }
-                    },
+                    }
                 )
             },
             floatingActionButton = {
@@ -671,7 +696,7 @@ fun StaffGateShell(
                     ExtendedFloatingActionButton(
                         onClick = { showAddResident = true },
                         icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                        text = { Text(label) },
+                        text = { Text(label) }
                     )
                 }
             },
@@ -700,29 +725,29 @@ fun StaffGateShell(
                                             selected = showGateSheet,
                                             unsavedDraft = unsavedDraft,
                                             hasEdits = hasEdits,
-                                            liveStateFlow = vm.liveState,
+                                            liveStateFlow = vm.liveState
                                         )
                                     } else {
                                         Icon(if (selected) icons.first else icons.second, contentDescription = null)
                                     }
                                 },
-                                label = { Text(label) },
+                                label = { Text(label) }
                             )
                         }
                     }
                 }
-            },
+            }
         ) { padding ->
             Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .consumeWindowInsets(padding)
-                    .padding(padding),
+                    .padding(padding)
             ) {
                 if (useRail) {
                     NavigationRail(
                         windowInsets = WindowInsets.displayCutout.only(WindowInsetsSides.Start),
-                        modifier = Modifier.fillMaxHeight(),
+                        modifier = Modifier.fillMaxHeight()
                     ) {
                         staffNavItems.forEach { (target, label, icons) ->
                             val selected = when (target) {
@@ -746,13 +771,13 @@ fun StaffGateShell(
                                             selected = showGateSheet,
                                             unsavedDraft = unsavedDraft,
                                             hasEdits = hasEdits,
-                                            liveStateFlow = vm.liveState,
+                                            liveStateFlow = vm.liveState
                                         )
                                     } else {
                                         Icon(if (selected) icons.first else icons.second, contentDescription = null)
                                     }
                                 },
-                                label = { Text(label) },
+                                label = { Text(label) }
                             )
                         }
                     }
@@ -762,234 +787,241 @@ fun StaffGateShell(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight(),
+                        .fillMaxHeight()
                 ) {
-        val activeSub = subScreen
-        if (activeSub != null) {
-            val sub: MoreSubScreen = activeSub
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .imePadding(),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 600.dp)
-                    .fillMaxSize(),
-            ) {
-                when (sub) {
-                    MoreSubScreen.Insights -> InsightsScreen(
-                        gatePhone = gatePhone,
-                        api = container.api,
-                        serverUrl = vm.serverUrl(),
-                        okHttpClient = container.okHttpClient,
-                        mediaOkHttpClient = container.mediaOkHttpClient,
-                        hardwareVideoDecoding = hardwareVideoDecoding,
-                    )
-                    MoreSubScreen.History -> HistoryScreen(
-                        gatePhone = gatePhone,
-                        api = container.api,
-                        readOnly = readOnly,
-                        isAdmin = isAdmin,
-                        onMessage = ::showMessage,
-                        onMutated = { vm.loadAll(initial = false) },
-                    )
-                    MoreSubScreen.Schedules -> SchedulesScreen(
-                        gatePhone = gatePhone,
-                        api = container.api,
-                        isAdmin = isAdmin,
-                        supportsServerInitiated = state.supportsServerInitiated,
-                        capabilities = sessionGate?.capabilities ?: state.capabilities,
-                        onMessage = ::showMessage,
-                    )
-                    is MoreSubScreen.Board -> BoardSettingsScreen(
-                        gatePhone = gatePhone,
-                        api = container.api,
-                        initialSection = sub.section,
-                        readOnly = readOnly,
-                        relayLabels = state.prefs.relayLabels,
-                        tracker = state.prefs.tracker,
-                        prefs = state.prefs,
-                        serverUrl = vm.serverUrl(),
-                        okHttpClient = container.okHttpClient,
-                        systemFamily = sessionGate?.systemFamily ?: state.capabilities.systemFamily,
-                        capabilities = sessionGate?.capabilities ?: state.capabilities,
-                        openableRelays = sessionGate?.openableRelays ?: state.openableRelays,
-                        onDraftChange = { draftActions = it },
-                        onMessage = ::showMessage,
-                        onSavedToWorkingCopy = { vm.loadAll(initial = false) },
-                        onReloadGate = { vm.loadAll(initial = false) },
-                    )
-                    MoreSubScreen.SystemSettings -> SystemSettingsScreen(
-                        gatePhone = gatePhone,
-                        api = container.api,
-                        cameraTestApi = container.cameraTestApi,
-                        isAdmin = isAdmin,
-                        meUsername = session?.user.orEmpty(),
-                        siteName = gateTitle,
-                        serverUrl = vm.serverUrl(),
-                        initialBranding = GateBrandingState(
-                            logoUrl = session?.gate?.logoUrl,
-                            logoDarkUrl = session?.gate?.logoDarkUrl,
-                            bannerUrl = session?.gate?.bannerUrl,
-                            bannerDarkUrl = session?.gate?.bannerDarkUrl,
-                            logoMode = session?.gate?.logoMode ?: "with_name",
-                            logoSlug = session?.gate?.logoSlug,
-                        ),
-                        initialCustomDomain = session?.gate?.customDomain,
-                        initialHubOrigin = session?.hubOrigin,
-                        initialVerifiedGateCount = session?.verifiedGateCount ?: 0,
-                        onGateBrandingChanged = onGateBrandingChanged,
-                        onMessage = ::showMessage,
-                        onGateLoginCheckStarted = {
-                            vm.clearJobActionError()
-                            vm.refreshJob()
-                            showJobDialog = true
-                        },
-                        onGateConnTypeChanged = { connType, capabilities, boardRevision ->
-                            vm.setGateCapabilities(
-                                connType = connType,
-                                capabilities = capabilities,
-                                boardRevision = boardRevision,
-                            )
-                            onGateConnTypeChanged(connType, capabilities, boardRevision)
-                        },
-                        transports = session?.transports,
-                        openableRelays = sessionGate?.openableRelays ?: state.openableRelays,
-                        boardModels = session?.boardModels.orEmpty(),
-                        boardRevisions = session?.boardRevisions.orEmpty(),
-                        capabilities = state.capabilities,
-                        initialConnType = state.connType,
-                        initialBoardRevision = state.boardRevision,
-                        onDeletedGate = onSwitchGate,
-                        onReloadGate = { vm.loadAll(initial = false) },
-                    )
-                    MoreSubScreen.Account -> AccountSettingsScreen(
-                        api = container.api,
-                        themeMode = themeMode,
-                        onSelectTheme = onSelectTheme,
-                        session = session,
-                        passkeyAuthenticator = container.passkeyAuthenticator,
-                        sessionStorage = container.sessionStorage,
-                        socialLinkEvents = container.socialLinkEvents,
-                        onMessage = ::showMessage,
-                        onSignOut = onSignOut,
-                    )
-                }
-            }
-            }
-        } else if (state.loading && state.residentsReply == null && state.transactions.isEmpty()) {
-            FullScreenLoading(
-                label = "Loading gate data…",
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-        PullToRefreshBox(
-            isRefreshing = state.refreshing,
-            onRefresh = { vm.loadAll(initial = false) },
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-            Box(
-                modifier = Modifier
-                    .widthIn(max = 600.dp)
-                    .fillMaxSize(),
-            ) {
-            when (tab) {
-                StaffTab.RESIDENTS, StaffTab.VENDORS -> DirectoryTab(
-                    state = state,
-                    isVendor = tab == StaffTab.VENDORS,
-                    canEdit = canEdit,
-                    editingTarget = editingResident,
-                    showAddSheet = showAddResident,
-                    preFilteredRows = rowsForTab,
-                    serverUrl = vm.serverUrl(),
-                    gatePhone = gatePhone,
-                    okHttpClient = container.mediaOkHttpClient,
-                    hardwareVideoDecoding = hardwareVideoDecoding,
-                    onRequestSnapshot = vm::requestSnapshot,
-                    onSuggestEntryCode = vm::suggestEntryCode,
-                    onRequestEdit = { editingResidentCode = it?.directoryCode },
-                    onDismissAdd = { showAddResident = false },
-                    onSaveDetailed = { input, onDone ->
-                        vm.saveResident(
-                            existing = input.existing,
-                            isVendor = tab == StaffTab.VENDORS,
-                            directoryCode = input.directoryCode,
-                            name = input.name,
-                            areaCode = input.areaCode,
-                            phone = input.phone,
-                            entryCode = input.entryCode,
-                            note = input.note,
-                            securityLevel = input.securityLevel,
-                            hidden = input.hidden,
-                            cards = input.cards,
-                            portalEnabled = input.portalEnabled,
-                            portalEmail = input.portalEmail,
-                            deviceOnly = input.deviceOnly,
-                            devType = input.devType,
-                            deviceNumber = input.deviceNumber,
-                            timeZones = input.timeZones,
-                            relayMode = input.relayMode,
-                            onSaved = onDone,
-                        )
-                    },
-                    onBulkAction = vm::bulkResidents,
-                    onDelete = { code ->
-                        if (editingResidentCode == code) editingResidentCode = null
-                        vm.deleteResident(code)
-                    },
-                    onShareWelcomePdf = { row ->
-                        scope.launch {
-                            vm.downloadWelcomePdf(row)
-                                .onSuccess { (filename, bytes) ->
-                                    PdfShareHelper.sharePdfBytes(context, filename, bytes)
-                                        .onFailure { snackbar.showSnackbar(it.message ?: "Share failed") }
+                    val activeSub = subScreen
+                    if (activeSub != null) {
+                        val sub: MoreSubScreen = activeSub
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .imePadding(),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .widthIn(max = 600.dp)
+                                    .fillMaxSize()
+                            ) {
+                                when (sub) {
+                                    MoreSubScreen.Insights -> InsightsScreen(
+                                        gatePhone = gatePhone,
+                                        api = container.api,
+                                        serverUrl = vm.serverUrl(),
+                                        okHttpClient = container.okHttpClient,
+                                        mediaOkHttpClient = container.mediaOkHttpClient,
+                                        hardwareVideoDecoding = hardwareVideoDecoding
+                                    )
+
+                                    MoreSubScreen.History -> HistoryScreen(
+                                        gatePhone = gatePhone,
+                                        api = container.api,
+                                        readOnly = readOnly,
+                                        isAdmin = isAdmin,
+                                        onMessage = ::showMessage,
+                                        onMutated = { vm.loadAll(initial = false) }
+                                    )
+
+                                    MoreSubScreen.Schedules -> SchedulesScreen(
+                                        gatePhone = gatePhone,
+                                        api = container.api,
+                                        isAdmin = isAdmin,
+                                        supportsServerInitiated = state.supportsServerInitiated,
+                                        capabilities = sessionGate?.capabilities ?: state.capabilities,
+                                        onMessage = ::showMessage
+                                    )
+
+                                    is MoreSubScreen.Board -> BoardSettingsScreen(
+                                        gatePhone = gatePhone,
+                                        api = container.api,
+                                        initialSection = sub.section,
+                                        readOnly = readOnly,
+                                        relayLabels = state.prefs.relayLabels,
+                                        tracker = state.prefs.tracker,
+                                        prefs = state.prefs,
+                                        serverUrl = vm.serverUrl(),
+                                        okHttpClient = container.okHttpClient,
+                                        systemFamily = sessionGate?.systemFamily ?: state.capabilities.systemFamily,
+                                        capabilities = sessionGate?.capabilities ?: state.capabilities,
+                                        openableRelays = sessionGate?.openableRelays ?: state.openableRelays,
+                                        onDraftChange = { draftActions = it },
+                                        onMessage = ::showMessage,
+                                        onSavedToWorkingCopy = { vm.loadAll(initial = false) },
+                                        onReloadGate = { vm.loadAll(initial = false) }
+                                    )
+
+                                    MoreSubScreen.SystemSettings -> SystemSettingsScreen(
+                                        gatePhone = gatePhone,
+                                        api = container.api,
+                                        cameraTestApi = container.cameraTestApi,
+                                        isAdmin = isAdmin,
+                                        meUsername = session?.user.orEmpty(),
+                                        siteName = gateTitle,
+                                        serverUrl = vm.serverUrl(),
+                                        initialBranding = GateBrandingState(
+                                            logoUrl = session?.gate?.logoUrl,
+                                            logoDarkUrl = session?.gate?.logoDarkUrl,
+                                            bannerUrl = session?.gate?.bannerUrl,
+                                            bannerDarkUrl = session?.gate?.bannerDarkUrl,
+                                            logoMode = session?.gate?.logoMode ?: "with_name",
+                                            logoSlug = session?.gate?.logoSlug
+                                        ),
+                                        initialCustomDomain = session?.gate?.customDomain,
+                                        initialHubOrigin = session?.hubOrigin,
+                                        initialVerifiedGateCount = session?.verifiedGateCount ?: 0,
+                                        onGateBrandingChanged = onGateBrandingChanged,
+                                        onMessage = ::showMessage,
+                                        onGateLoginCheckStarted = {
+                                            vm.clearJobActionError()
+                                            vm.refreshJob()
+                                            showJobDialog = true
+                                        },
+                                        onGateConnTypeChanged = { connType, capabilities, boardRevision ->
+                                            vm.setGateCapabilities(
+                                                connType = connType,
+                                                capabilities = capabilities,
+                                                boardRevision = boardRevision
+                                            )
+                                            onGateConnTypeChanged(connType, capabilities, boardRevision)
+                                        },
+                                        transports = session?.transports,
+                                        openableRelays = sessionGate?.openableRelays ?: state.openableRelays,
+                                        boardModels = session?.boardModels.orEmpty(),
+                                        boardRevisions = session?.boardRevisions.orEmpty(),
+                                        capabilities = state.capabilities,
+                                        initialConnType = state.connType,
+                                        initialBoardRevision = state.boardRevision,
+                                        onDeletedGate = onSwitchGate,
+                                        onReloadGate = { vm.loadAll(initial = false) }
+                                    )
+
+                                    MoreSubScreen.Account -> AccountSettingsScreen(
+                                        api = container.api,
+                                        themeMode = themeMode,
+                                        onSelectTheme = onSelectTheme,
+                                        session = session,
+                                        passkeyAuthenticator = container.passkeyAuthenticator,
+                                        sessionStorage = container.sessionStorage,
+                                        socialLinkEvents = container.socialLinkEvents,
+                                        onMessage = ::showMessage,
+                                        onSignOut = onSignOut
+                                    )
                                 }
-                                .onFailure { snackbar.showSnackbar(it.message ?: "PDF failed") }
+                            }
                         }
-                    },
-                    onDecideConflict = vm::decideConflict,
-                )
+                    } else if (state.loading && state.residentsReply == null && state.transactions.isEmpty()) {
+                        FullScreenLoading(
+                            label = "Loading gate data…",
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        PullToRefreshBox(
+                            isRefreshing = state.refreshing,
+                            onRefresh = { vm.loadAll(initial = false) },
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.TopCenter
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .widthIn(max = 600.dp)
+                                        .fillMaxSize()
+                                ) {
+                                    when (tab) {
+                                        StaffTab.RESIDENTS, StaffTab.VENDORS -> DirectoryTab(
+                                            state = state,
+                                            isVendor = tab == StaffTab.VENDORS,
+                                            canEdit = canEdit,
+                                            editingTarget = editingResident,
+                                            showAddSheet = showAddResident,
+                                            preFilteredRows = rowsForTab,
+                                            serverUrl = vm.serverUrl(),
+                                            gatePhone = gatePhone,
+                                            okHttpClient = container.mediaOkHttpClient,
+                                            hardwareVideoDecoding = hardwareVideoDecoding,
+                                            onRequestSnapshot = vm::requestSnapshot,
+                                            onSuggestEntryCode = vm::suggestEntryCode,
+                                            onRequestEdit = { editingResidentCode = it?.directoryCode },
+                                            onDismissAdd = { showAddResident = false },
+                                            onSaveDetailed = { input, onDone ->
+                                                vm.saveResident(
+                                                    existing = input.existing,
+                                                    isVendor = tab == StaffTab.VENDORS,
+                                                    directoryCode = input.directoryCode,
+                                                    name = input.name,
+                                                    areaCode = input.areaCode,
+                                                    phone = input.phone,
+                                                    entryCode = input.entryCode,
+                                                    note = input.note,
+                                                    securityLevel = input.securityLevel,
+                                                    hidden = input.hidden,
+                                                    cards = input.cards,
+                                                    portalEnabled = input.portalEnabled,
+                                                    portalEmail = input.portalEmail,
+                                                    deviceOnly = input.deviceOnly,
+                                                    devType = input.devType,
+                                                    deviceNumber = input.deviceNumber,
+                                                    timeZones = input.timeZones,
+                                                    relayMode = input.relayMode,
+                                                    onSaved = onDone
+                                                )
+                                            },
+                                            onBulkAction = vm::bulkResidents,
+                                            onDelete = { code ->
+                                                if (editingResidentCode == code) editingResidentCode = null
+                                                vm.deleteResident(code)
+                                            },
+                                            onShareWelcomePdf = { row ->
+                                                scope.launch {
+                                                    vm.downloadWelcomePdf(row)
+                                                        .onSuccess { (filename, bytes) ->
+                                                            PdfShareHelper.sharePdfBytes(context, filename, bytes)
+                                                                .onFailure {
+                                                                    snackbar.showSnackbar(it.message ?: "Share failed")
+                                                                }
+                                                        }
+                                                        .onFailure { snackbar.showSnackbar(it.message ?: "PDF failed") }
+                                                }
+                                            },
+                                            onDecideConflict = vm::decideConflict
+                                        )
 
-                StaffTab.TRANSACTIONS -> TransactionsTab(
-                    state = state,
-                    serverUrl = vm.serverUrl(),
-                    gatePhone = gatePhone,
-                    okHttpClient = container.mediaOkHttpClient,
-                    hardwareVideoDecoding = hardwareVideoDecoding,
-                    onLoadOlder = vm::loadOlderTransactions,
-                    onRequestSnapshot = vm::requestSnapshot,
-                    onStopSnapshots = vm::stopSnapshots,
-                )
+                                        StaffTab.TRANSACTIONS -> TransactionsTab(
+                                            state = state,
+                                            serverUrl = vm.serverUrl(),
+                                            gatePhone = gatePhone,
+                                            okHttpClient = container.mediaOkHttpClient,
+                                            hardwareVideoDecoding = hardwareVideoDecoding,
+                                            onLoadOlder = vm::loadOlderTransactions,
+                                            onRequestSnapshot = vm::requestSnapshot,
+                                            onStopSnapshots = vm::stopSnapshots
+                                        )
 
-                StaffTab.MORE -> {
-                    StaffMoreTab(
-                        session = session,
-                        liveRelaysAvailable = state.supportsLiveRelays,
-                        isSeries1812 = state.isSeries1812,
-                        connType = state.connType,
-                        capabilities = state.capabilities,
-                        boardRevision = state.boardRevision,
-                        onNavigate = { target -> navigateTo(StaffTab.MORE, target) },
-                        onOpenLiveRelays = openLiveRelays,
-                        onSwitchGate = onSwitchGate,
-                        onOpenResidentPortal = if (hasOwnPortalUnit) {
-                            onOpenResidentPortal
-                        } else {
-                            null
-                        },
-                    )
-                }
-            }
-            }
-            }
-        }
-        }
+                                        StaffTab.MORE -> {
+                                            StaffMoreTab(
+                                                session = session,
+                                                liveRelaysAvailable = state.supportsLiveRelays,
+                                                isSeries1812 = state.isSeries1812,
+                                                connType = state.connType,
+                                                capabilities = state.capabilities,
+                                                boardRevision = state.boardRevision,
+                                                onNavigate = { target -> navigateTo(StaffTab.MORE, target) },
+                                                onOpenLiveRelays = openLiveRelays,
+                                                onSwitchGate = onSwitchGate,
+                                                onOpenResidentPortal = if (hasOwnPortalUnit) {
+                                                    onOpenResidentPortal
+                                                } else {
+                                                    null
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1007,21 +1039,21 @@ private fun StaffMoreTab(
     onNavigate: (MoreSubScreen) -> Unit,
     onOpenLiveRelays: () -> Unit,
     onSwitchGate: () -> Unit,
-    onOpenResidentPortal: (() -> Unit)?,
+    onOpenResidentPortal: (() -> Unit)?
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         MoreSection(
             title = "Management & Monitoring",
             trailing = {
                 val role = session?.gate?.role.orEmpty().replaceFirstChar(Char::uppercase)
                 if (role.isNotBlank()) StatusPill(text = role, tone = PillTone.PRIMARY)
-            },
+            }
         ) {
             MoreListItem("Insights", "Dormant credentials, unknown cards & traffic", Icons.Rounded.Analytics) {
                 onNavigate(MoreSubScreen.Insights)
@@ -1042,12 +1074,16 @@ private fun StaffMoreTab(
                 } else {
                     "Relays, Facility codes, Holidays, Security Levels, Hold open, Display, Device Assoc."
                 },
-                Icons.Rounded.Tune,
+                Icons.Rounded.Tune
             ) {
                 onNavigate(MoreSubScreen.Board(BoardSection.RELAYS))
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            MoreListItem("System Settings", "Branding, DKS login, Users, Portal, API keys, Webhooks", Icons.Rounded.Settings) {
+            MoreListItem(
+                "System Settings",
+                "Branding, DKS login, Users, Portal, API keys, Webhooks",
+                Icons.Rounded.Settings
+            ) {
                 onNavigate(MoreSubScreen.SystemSettings)
             }
         }
@@ -1061,13 +1097,18 @@ private fun StaffMoreTab(
                     GateConnTypes.liveRelaysUnavailableMessage(connType, capabilities, boardRevision)
                 },
                 Icons.Rounded.LockOpen,
-                onOpenLiveRelays,
+                onOpenLiveRelays
             )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             MoreListItem("Switch Gate", "Return to all gates", Icons.Rounded.SwapHoriz, onSwitchGate)
             if (onOpenResidentPortal != null) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                MoreListItem("Resident Portal", "Switch to your unit's resident view", Icons.Rounded.Fence, onOpenResidentPortal)
+                MoreListItem(
+                    "Resident Portal",
+                    "Switch to your unit's resident view",
+                    Icons.Rounded.Fence,
+                    onOpenResidentPortal
+                )
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             MoreListItem("User Settings", session?.user.orEmpty(), Icons.Rounded.Person) {
@@ -1081,24 +1122,24 @@ private fun StaffMoreTab(
 private fun MoreSection(
     title: String,
     trailing: (@Composable () -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f)
             )
             if (trailing != null) {
                 trailing()
@@ -1107,7 +1148,7 @@ private fun MoreSection(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            color = MaterialTheme.colorScheme.surfaceContainerLow
         ) {
             Column(content = content)
         }
@@ -1115,38 +1156,33 @@ private fun MoreSection(
 }
 
 @Composable
-private fun MoreListItem(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-) {
+private fun MoreListItem(title: String, subtitle: String, icon: ImageVector, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             if (subtitle.isNotBlank()) {
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
         Icon(
             Icons.Rounded.ChevronRight,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
@@ -1156,7 +1192,7 @@ private fun StaffTopBarSubtitle(
     subScreen: MoreSubScreen?,
     gateTitle: String,
     hasEdits: Boolean,
-    liveStateFlow: StateFlow<StaffLiveState>,
+    liveStateFlow: StateFlow<StaffLiveState>
 ) {
     val live by liveStateFlow.collectAsStateWithLifecycle()
     val running = live.job?.state == "running"
@@ -1169,7 +1205,7 @@ private fun StaffTopBarSubtitle(
     Text(
         text = sub,
         style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
     )
 }
 
@@ -1178,7 +1214,7 @@ private fun StaffGateTabIcon(
     selected: Boolean,
     unsavedDraft: Int,
     hasEdits: Boolean,
-    liveStateFlow: StateFlow<StaffLiveState>,
+    liveStateFlow: StateFlow<StaffLiveState>
 ) {
     val live by liveStateFlow.collectAsStateWithLifecycle()
     val running = live.job?.state == "running"
@@ -1188,7 +1224,7 @@ private fun StaffGateTabIcon(
                 unsavedDraft > 0 -> Badge { Text("$unsavedDraft") }
                 running || hasEdits -> Badge()
             }
-        },
+        }
     ) {
         Icon(if (selected) Icons.Rounded.Fence else Icons.Outlined.Fence, contentDescription = null)
     }
@@ -1201,7 +1237,7 @@ private fun StaffJobProgressHost(
     onRefresh: () -> Unit,
     onPullResidents: () -> Unit,
     onForceOverwriteSend: (Long) -> Unit,
-    onDismiss: () -> Unit,
+    onDismiss: () -> Unit
 ) {
     val live by liveStateFlow.collectAsStateWithLifecycle()
     val job = live.job ?: return
@@ -1215,7 +1251,7 @@ private fun StaffJobProgressHost(
         onRefresh = onRefresh,
         onPullResidents = onPullResidents,
         onForceOverwriteSend = onForceOverwriteSend,
-        onDismiss = onDismiss,
+        onDismiss = onDismiss
     )
 }
 
@@ -1231,7 +1267,7 @@ private fun StaffGateSheetHost(
     onPull: (String) -> Unit,
     onOpenLiveRelays: () -> Unit,
     onShowProgress: () -> Unit,
-    onClose: () -> Unit,
+    onClose: () -> Unit
 ) {
     val live by liveStateFlow.collectAsStateWithLifecycle()
     val mergedState = remember(state, live.job) { state.copy(job = live.job) }
@@ -1245,7 +1281,7 @@ private fun StaffGateSheetHost(
         onPull = onPull,
         onOpenLiveRelays = onOpenLiveRelays,
         onShowProgress = onShowProgress,
-        onClose = onClose,
+        onClose = onClose
     )
 }
 
@@ -1258,7 +1294,7 @@ private fun StaffLiveRelaysSheetHost(
     onToggleRelay: (relay: Int, holdOpen: Boolean, holdMinutes: Int) -> Unit,
     onCancelTimer: (relay: Int) -> Unit,
     onRenameRelay: (relay: Int, newName: String) -> Unit,
-    onClose: () -> Unit,
+    onClose: () -> Unit
 ) {
     val live by liveStateFlow.collectAsStateWithLifecycle()
     val mergedState = remember(state, live) {
@@ -1266,7 +1302,7 @@ private fun StaffLiveRelaysSheetHost(
             relays = live.relays,
             relayTimers = live.relayTimers,
             relaysCheckedAt = live.relaysCheckedAt,
-            relaysBusy = live.relaysBusy,
+            relaysBusy = live.relaysBusy
         )
     }
     LiveRelaysSheetContent(
@@ -1276,6 +1312,6 @@ private fun StaffLiveRelaysSheetHost(
         onToggleRelay = onToggleRelay,
         onCancelTimer = onCancelTimer,
         onRenameRelay = onRenameRelay,
-        onClose = onClose,
+        onClose = onClose
     )
 }

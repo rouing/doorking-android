@@ -44,37 +44,55 @@ fun normalizeBridgeHost(authority: String): String? {
 fun isValidBridgeHost(value: String): Boolean = normalizeBridgeHost(value) != null
 
 private fun bridgeErrorText(code: String, field: String?): String = when (code) {
-    "field_not_allowed" -> if (field != null) "$field cannot be set this way." else "That setting cannot be changed this way."
+    "field_not_allowed" -> if (field !=
+        null
+    ) {
+        "$field cannot be set this way."
+    } else {
+        "That setting cannot be changed this way."
+    }
+
     "invalid_server_host" -> "Invalid server host. Enter a bare hostname like gate.example.com."
+
     "invalid_target" -> "Enter a bridge IPv4 address on your local network or a .local hostname."
+
     "auth_required" -> "This bridge needs a local sign-in before it can be changed."
+
     "auth_locked_out" -> "Too many failed sign-in attempts. Wait a minute and try again."
+
     "busy" -> "Another local setup session is active. Disconnect it or wait up to five minutes before trying again."
+
     "sec2_session_expired" -> "The local sign-in session timed out. Start a new session."
+
     "sec2_auth_failed" -> "The local sign-in was refused. Check the username and password."
+
     "ota_busy" -> "Another firmware update is already in progress on this bridge."
+
     "variant_mismatch" -> "That firmware file is for a different bridge board model."
+
     "invalid_size" -> "The firmware file size is not valid for this bridge."
+
     "invalid_sha256" -> "The firmware file checksum is invalid."
+
     "sha256_mismatch" -> "The firmware file checksum did not match."
+
     "ota_begin_failed" -> "The bridge could not prepare flash for the update."
+
     "ota_failed" -> "The bridge firmware update failed."
+
     "unauthorized" -> "The local OTA upload token was rejected by the bridge."
+
     else -> "The bridge reported an error ($code)."
 }
 
 @Serializable
-data class BridgeProvisionNetwork(
-    val link: String = "none",
-    val ipv4Mode: String = "dhcp",
-    val hostname: String = "",
-)
+data class BridgeProvisionNetwork(val link: String = "none", val ipv4Mode: String = "dhcp", val hostname: String = "")
 
 @Serializable
 data class BridgeProvisionServer(
     val stage: String = "no_network",
     val state: String = "unknown",
-    val host: String? = null,
+    val host: String? = null
 )
 
 /** Parsed `GET /api/prov/info` reply (`PC-5`, `DC-27`). */
@@ -94,16 +112,11 @@ data class BridgeProvisionInfo(
     val identifying: Boolean? = null,
     val bleReason: String? = null,
     val network: BridgeProvisionNetwork? = null,
-    val server: BridgeProvisionServer? = null,
+    val server: BridgeProvisionServer? = null
 )
 
 /** Progress snapshot emitted while streaming a firmware image over LAN HTTP (`POST /api/ota`). */
-data class BridgeLanOtaProgress(
-    val bytes: Long,
-    val total: Long,
-    val percent: Int,
-    val kbps: Double,
-)
+data class BridgeLanOtaProgress(val bytes: Long, val total: Long, val percent: Int, val kbps: Double)
 
 private val LAN_IPV4 = Regex("^(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(\\.(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)){3}$")
 private val LAN_LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
@@ -112,9 +125,8 @@ private val LAN_MDNS = Regex("^$LAN_LABEL(?:\\.$LAN_LABEL)*\\.local$")
 private val JsonObject.operation: String?
     get() = (this["op"] as? JsonPrimitive)?.contentOrNull
 
-private fun JsonObject.restartsBridge(): Boolean =
-    (this["restart"] as? JsonPrimitive)?.booleanOrNull == true ||
-        (this["restarting"] as? JsonPrimitive)?.booleanOrNull == true
+private fun JsonObject.restartsBridge(): Boolean = (this["restart"] as? JsonPrimitive)?.booleanOrNull == true ||
+    (this["restarting"] as? JsonPrimitive)?.booleanOrNull == true
 
 /**
  * Accepts only a private-LAN bridge target (`OP-12`): an RFC1918 or link-local (`169.254/16`) IPv4
@@ -162,11 +174,7 @@ fun isValidLanTarget(host: String): Boolean = runCatching { validateLanTarget(ho
  * @param connectAddress test seam: socket address to dial instead of [host]; the `Host` header still uses [host].
  * Without it, [host] is resolved and the socket is pinned to a validated private IPv4 address.
  */
-class BridgeLanClient internal constructor(
-    host: String,
-    private val port: Int,
-    private val connectAddress: String?,
-) {
+class BridgeLanClient internal constructor(host: String, private val port: Int, private val connectAddress: String?) {
     constructor(host: String, port: Int = DEFAULT_PORT) : this(host, port, null)
 
     val host: String = validateLanTarget(host)
@@ -202,7 +210,7 @@ class BridgeLanClient internal constructor(
         info: BridgeProvisionInfo? = null,
         username: String? = null,
         password: String? = null,
-        onProgress: ((BridgeLanOtaProgress) -> Unit)? = null,
+        onProgress: ((BridgeLanOtaProgress) -> Unit)? = null
     ) {
         requireFirmwareSize(bytes.size.toLong())
         val resolvedInfo = info ?: getInfo()
@@ -249,10 +257,8 @@ class BridgeLanClient internal constructor(
     }
 
     // Owns the cookie and cipher until logout, transport failure, or a restart reply.
-    inner class BridgeLanSec2Session internal constructor(
-        private val cookie: Long,
-        private val cipher: Sec2Cipher,
-    ) : AutoCloseable {
+    inner class BridgeLanSec2Session internal constructor(private val cookie: Long, private val cipher: Sec2Cipher) :
+        AutoCloseable {
         private val mutex = Mutex()
 
         @Volatile private var open = true
@@ -277,7 +283,7 @@ class BridgeLanClient internal constructor(
         suspend fun flashOta(
             bytes: ByteArray,
             boardVariant: String,
-            onProgress: ((BridgeLanOtaProgress) -> Unit)? = null,
+            onProgress: ((BridgeLanOtaProgress) -> Unit)? = null
         ) {
             requireFirmwareSize(bytes.size.toLong())
             mutex.withLock {
@@ -341,7 +347,7 @@ class BridgeLanClient internal constructor(
         bytes: ByteArray,
         boardVariant: String,
         onProgress: ((BridgeLanOtaProgress) -> Unit)?,
-        command: suspend (String, Int) -> JsonObject,
+        command: suspend (String, Int) -> JsonObject
     ) {
         var otaBegun = false
         try {
@@ -369,7 +375,7 @@ class BridgeLanClient internal constructor(
                 cookie = null,
                 timeoutMs = OTA_TRANSFER_TIMEOUT_MS,
                 extraHeaders = listOf("X-DKS-OTA-Token" to uploadToken),
-                onProgress = onProgress,
+                onProgress = onProgress
             )
             if (!parseJsonReply(otaReply).restartsBridge()) throw BridgeLanException("ota_failed")
         } catch (t: Throwable) {
@@ -388,8 +394,9 @@ class BridgeLanClient internal constructor(
         checkConfigureFields(payload, wifiAllowed = "wifi" in info.features)
     }
 
-    private suspend fun sendPlainCommand(json: String, timeoutMs: Int): JsonObject =
-        parseJsonReply(exchange("POST", PLAIN_CMD_PATH, json.toByteArray(Charsets.UTF_8), "application/json", null, timeoutMs))
+    private suspend fun sendPlainCommand(json: String, timeoutMs: Int): JsonObject = parseJsonReply(
+        exchange("POST", PLAIN_CMD_PATH, json.toByteArray(Charsets.UTF_8), "application/json", null, timeoutMs)
+    )
 
     private class HttpReply(val status: Int, val headers: List<Pair<String, String>>, val body: ByteArray)
 
@@ -401,7 +408,7 @@ class BridgeLanClient internal constructor(
         cookie: Long?,
         timeoutMs: Int = TIMEOUT_MS,
         extraHeaders: List<Pair<String, String>> = emptyList(),
-        onProgress: ((BridgeLanOtaProgress) -> Unit)? = null,
+        onProgress: ((BridgeLanOtaProgress) -> Unit)? = null
     ): HttpReply = withContext(Dispatchers.IO) {
         val hostHeader = if (port == DEFAULT_PORT) host else "$host:$port"
         val head = buildString {
@@ -454,8 +461,8 @@ class BridgeLanClient internal constructor(
                                                 bytes = offset.toLong(),
                                                 total = total,
                                                 percent = pct,
-                                                kbps = (offset / 1024.0) / elapsedSec,
-                                            ),
+                                                kbps = (offset / 1024.0) / elapsedSec
+                                            )
                                         )
                                     }
                                 }
@@ -464,7 +471,7 @@ class BridgeLanClient internal constructor(
                         out.flush()
                         readReply(BufferedInputStream(it.getInputStream()))
                     }
-                },
+                }
             )
         }
     }
@@ -491,8 +498,15 @@ class BridgeLanClient internal constructor(
         }
         val lines = headBytes.toString(Charsets.ISO_8859_1).split("\r\n")
         val status = lines.first().split(' ').getOrNull(1)?.toIntOrNull() ?: throw BridgeLanException("bad_response")
-        val headers = lines.drop(1).filter { ':' in it }.map { it.substringBefore(':').trim().lowercase() to it.substringAfter(':').trim() }
-        if (status in 300..399) throw BridgeLanException("redirect_refused", message = "The bridge tried to redirect the request.")
+        val headers = lines.drop(1).filter { ':' in it }.map {
+            it.substringBefore(':').trim().lowercase() to
+                it.substringAfter(':').trim()
+        }
+        if (status in
+            300..399
+        ) {
+            throw BridgeLanException("redirect_refused", message = "The bridge tried to redirect the request.")
+        }
         if (headers.any { it.first == "transfer-encoding" }) throw BridgeLanException("bad_response")
 
         val lengths = headers.filter { it.first == "content-length" }
@@ -521,10 +535,9 @@ class BridgeLanClient internal constructor(
         if (reply.status !in 200..299) parseJsonReply(reply)
     }
 
-    private fun sessionCookie(reply: HttpReply): Long? =
-        reply.headers.filter { it.first == "set-cookie" }
-            .firstNotNullOfOrNull { SESSION_COOKIE.find(it.second)?.groupValues?.get(1)?.toLongOrNull() }
-            ?.takeIf { it in 1L..U32_MAX }
+    private fun sessionCookie(reply: HttpReply): Long? = reply.headers.filter { it.first == "set-cookie" }
+        .firstNotNullOfOrNull { SESSION_COOKIE.find(it.second)?.groupValues?.get(1)?.toLongOrNull() }
+        ?.takeIf { it in 1L..U32_MAX }
 
     private fun parseJsonReply(reply: HttpReply): JsonObject = parseJsonReply(reply.status, reply.body)
 
@@ -570,7 +583,7 @@ class BridgeLanClient internal constructor(
             info: BridgeProvisionInfo? = null,
             username: String? = null,
             password: String? = null,
-            onProgress: ((BridgeLanOtaProgress) -> Unit)? = null,
+            onProgress: ((BridgeLanOtaProgress) -> Unit)? = null
         ) {
             BridgeLanClient(hostOrIp).flashLanOta(
                 bytes = bytes,
@@ -578,12 +591,19 @@ class BridgeLanClient internal constructor(
                 info = info,
                 username = username,
                 password = password,
-                onProgress = onProgress,
+                onProgress = onProgress
             )
         }
 
         private val BASE_FIELDS = setOf(
-            "op", "serverHost", "ethUseStatic", "ethIp", "ethNetmask", "ethGateway", "ethDns", "hostname",
+            "op",
+            "serverHost",
+            "ethUseStatic",
+            "ethIp",
+            "ethNetmask",
+            "ethGateway",
+            "ethDns",
+            "hostname"
         )
         private val WIFI_FIELDS = setOf("wifiSsid", "wifiPass", "wifiClear")
 
@@ -597,10 +617,7 @@ class BridgeLanClient internal constructor(
          * `CP-5`: refuses `baudRate` always, Wi-Fi fields unless [wifiAllowed], and unknown fields, for
          * `configure` commands. Other ops pass through untouched.
          */
-        fun checkConfigureFields(
-            payload: JsonObject,
-            wifiAllowed: Boolean,
-        ) {
+        fun checkConfigureFields(payload: JsonObject, wifiAllowed: Boolean) {
             if (payload.operation != "configure") return
             for (key in payload.keys) {
                 val allowed = key in BASE_FIELDS || (wifiAllowed && key in WIFI_FIELDS)
@@ -620,7 +637,9 @@ class BridgeLanClient internal constructor(
             val deviceId = str("deviceId")
             val boardVariant = str("boardVariant")
             val keySource = str("keySource")
-            if ((obj["ok"] as? JsonPrimitive)?.booleanOrNull != true || deviceId.isEmpty() || boardVariant.isEmpty() || keySource.isEmpty()) {
+            if ((obj["ok"] as? JsonPrimitive)?.booleanOrNull != true || deviceId.isEmpty() || boardVariant.isEmpty() ||
+                keySource.isEmpty()
+            ) {
                 throw BridgeLanException("invalid_json")
             }
             val linked = flag("linked")
@@ -633,7 +652,7 @@ class BridgeLanClient internal constructor(
                 BridgeProvisionNetwork(
                     link = nStr("link", "none"),
                     ipv4Mode = nStr("ipv4Mode", "dhcp"),
-                    hostname = nStr("hostname", ""),
+                    hostname = nStr("hostname", "")
                 )
             }
             val server = (obj["server"] as? JsonObject)?.let { srv ->
@@ -641,7 +660,7 @@ class BridgeLanClient internal constructor(
                 BridgeProvisionServer(
                     stage = sStr("stage") ?: "no_network",
                     state = sStr("state") ?: "unknown",
-                    host = sStr("host"),
+                    host = sStr("host")
                 )
             }
             return BridgeProvisionInfo(
@@ -661,7 +680,7 @@ class BridgeLanClient internal constructor(
                 identifying = identifying,
                 bleReason = bleReason,
                 network = network,
-                server = server,
+                server = server
             )
         }
     }

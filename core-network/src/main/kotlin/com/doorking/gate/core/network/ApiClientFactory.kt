@@ -2,6 +2,7 @@ package com.doorking.gate.core.network
 
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.auth.UNCONFIGURED_BASE_URL
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.json.Json
 import okhttp3.ConnectionPool
@@ -15,7 +16,6 @@ import retrofit2.HttpException
 import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
-import java.util.concurrent.TimeUnit
 
 object ApiClientFactory {
 
@@ -41,7 +41,7 @@ object ApiClientFactory {
         authInterceptor: DoorkingAuthInterceptor? = null,
         extraInterceptors: List<Interceptor> = emptyList(),
         connectionPool: ConnectionPool? = null,
-        scope: CoroutineScope? = null,
+        scope: CoroutineScope? = null
     ): OkHttpClient {
         val resolvedAuthInterceptor = authInterceptor ?: if (scope != null) {
             DoorkingAuthInterceptor(sessionStorage, authEvents, json, scope = scope)
@@ -77,7 +77,7 @@ object ApiClientFactory {
         onSessionCleared: () -> Unit = {},
         extraInterceptors: List<Interceptor> = emptyList(),
         connectionPool: ConnectionPool? = null,
-        scope: CoroutineScope? = null,
+        scope: CoroutineScope? = null
     ): OkHttpClient = createOkHttp(
         sessionStorage = sessionStorage,
         authEvents = authEvents,
@@ -89,7 +89,7 @@ object ApiClientFactory {
                 json = json,
                 onSessionCleared = onSessionCleared,
                 stepUpCoordinator = null,
-                scope = scope,
+                scope = scope
             )
         } else {
             DoorkingAuthInterceptor(
@@ -97,12 +97,12 @@ object ApiClientFactory {
                 authEvents = authEvents,
                 json = json,
                 onSessionCleared = onSessionCleared,
-                stepUpCoordinator = null,
+                stepUpCoordinator = null
             )
         },
         extraInterceptors = extraInterceptors,
         connectionPool = connectionPool,
-        scope = scope,
+        scope = scope
     )
 
     /**
@@ -115,7 +115,7 @@ object ApiClientFactory {
         sessionStorage: SessionStorage,
         authEvents: AuthEventBus,
         onSessionCleared: () -> Unit = {},
-        scope: CoroutineScope? = null,
+        scope: CoroutineScope? = null
     ): OkHttpClient {
         val mediaInterceptor = if (scope != null) {
             DoorkingAuthInterceptor(
@@ -124,7 +124,7 @@ object ApiClientFactory {
                 json = json,
                 onSessionCleared = onSessionCleared,
                 stepUpCoordinator = null,
-                scope = scope,
+                scope = scope
             )
         } else {
             DoorkingAuthInterceptor(
@@ -132,7 +132,7 @@ object ApiClientFactory {
                 authEvents = authEvents,
                 json = json,
                 onSessionCleared = onSessionCleared,
-                stepUpCoordinator = null,
+                stepUpCoordinator = null
             )
         }
         return baseClient.newBuilder()
@@ -148,15 +148,11 @@ object ApiClientFactory {
      * Dedicated OkHttpClient derived from [baseClient] with a 90-second read timeout for
      * long-running `testCameras` P2P diagnostics.
      */
-    fun createCameraTestOkHttp(baseClient: OkHttpClient): OkHttpClient =
-        baseClient.newBuilder()
-            .readTimeout(90, TimeUnit.SECONDS)
-            .build()
+    fun createCameraTestOkHttp(baseClient: OkHttpClient): OkHttpClient = baseClient.newBuilder()
+        .readTimeout(90, TimeUnit.SECONDS)
+        .build()
 
-    fun createApi(
-        okHttpClient: OkHttpClient,
-        baseUrl: String = UNCONFIGURED_BASE_URL,
-    ): DoorkingApi {
+    fun createApi(okHttpClient: OkHttpClient, baseUrl: String = UNCONFIGURED_BASE_URL): DoorkingApi {
         val trimmed = baseUrl.trim()
         val candidate = when {
             trimmed.isEmpty() -> UNCONFIGURED_BASE_URL

@@ -63,11 +63,10 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.TextField
 import androidx.compose.material3.Surface
-import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.computedStateOf
@@ -107,6 +106,7 @@ import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.SearchPillBar
 import com.doorking.gate.core.ui.components.SectionCard
 import com.doorking.gate.core.ui.components.StatusPill
+import com.doorking.gate.core.ui.components.SwitchRow
 import com.doorking.gate.core.ui.components.rememberExpandedModalSheetState
 import com.doorking.gate.feature.gates.formatUsPhone
 import kotlinx.coroutines.launch
@@ -114,8 +114,7 @@ import okhttp3.OkHttpClient
 
 private val DIR_MP4_EXT_REGEX = Regex("\\.mp4$", RegexOption.IGNORE_CASE)
 
-private fun normalizeDirCode(code: String): String =
-    code.trim().trimStart('0').ifEmpty { code.trim() }
+private fun normalizeDirCode(code: String): String = code.trim().trimStart('0').ifEmpty { code.trim() }
 
 /**
  * Hides reserved directory code 000 and completely empty placeholder slots (matching Web UI's `!isEmptySlot`).
@@ -135,7 +134,7 @@ fun isVisibleDirectoryRow(row: ResidentRowDto): Boolean {
 private enum class DirectorySort(val label: String) {
     NAME("Name"),
     UNIT("Unit"),
-    ENTRY_CODE("Code"),
+    ENTRY_CODE("Code")
 }
 
 private data class IndexedDirectoryRow(
@@ -143,7 +142,7 @@ private data class IndexedDirectoryRow(
     val nameLower: String,
     val dirCodeLower: String,
     val noteLower: String,
-    val sortEntryCode: String,
+    val sortEntryCode: String
 )
 
 private fun deviceLabelForCard(devices: List<DeviceRangeDto>, card: String): String {
@@ -165,14 +164,13 @@ private fun securityLevelLabel(level: Int): String = when (level) {
     else -> "${level.toString().padStart(2, '0')} · Level ${level.toString().padStart(2, '0')}"
 }
 
-internal fun parseCardInputTokens(raw: String): List<String> =
-    raw.split(CARD_SPLIT_REGEX)
-        .map { it.filter(Char::isDigit) }
-        .filter { it.isNotEmpty() }
-        .mapNotNull { digits ->
-            val n = digits.toIntOrNull()
-            if (n != null && n in 0..65405) n.toString().padStart(5, '0') else null
-        }
+internal fun parseCardInputTokens(raw: String): List<String> = raw.split(CARD_SPLIT_REGEX)
+    .map { it.filter(Char::isDigit) }
+    .filter { it.isNotEmpty() }
+    .mapNotNull { digits ->
+        val n = digits.toIntOrNull()
+        if (n != null && n in 0..65405) n.toString().padStart(5, '0') else null
+    }
 
 data class ResidentSaveInput(
     val existing: ResidentRowDto?,
@@ -191,7 +189,7 @@ data class ResidentSaveInput(
     val devType: String? = null,
     val deviceNumber: String? = null,
     val timeZones: List<Int>? = null,
-    val relayMode: String? = null,
+    val relayMode: String? = null
 )
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -219,13 +217,13 @@ fun DirectoryTab(
         phone: String,
         entryCode: String,
         note: String,
-        onDone: () -> Unit,
+        onDone: () -> Unit
     ) -> Unit = { _, _, _, _, _, _, _, _ -> },
     onSaveDetailed: ((input: ResidentSaveInput, onDone: () -> Unit) -> Unit)? = null,
     onBulkAction: ((action: String, codes: List<String>, securityLevel: Int?, onDone: () -> Unit) -> Unit)? = null,
     onDelete: (String) -> Unit,
     onShareWelcomePdf: (ResidentRowDto) -> Unit,
-    onDecideConflict: (kind: String, key: String, take: String) -> Unit,
+    onDecideConflict: (kind: String, key: String, take: String) -> Unit
 ) {
     var query by remember(isVendor) { mutableStateOf("") }
     var sort by remember(isVendor) { mutableStateOf(DirectorySort.NAME) }
@@ -249,7 +247,7 @@ fun DirectoryTab(
             items = items,
             okHttpClient = okHttpClient,
             hardwareVideoDecoding = hardwareVideoDecoding,
-            onDismiss = { viewingMedia = null },
+            onDismiss = { viewingMedia = null }
         )
     }
 
@@ -273,7 +271,7 @@ fun DirectoryTab(
                 nameLower = r.name.lowercase(),
                 dirCodeLower = r.directoryCode.lowercase(),
                 noteLower = r.note.orEmpty().lowercase(),
-                sortEntryCode = r.entryCode.ifBlank { "zzzz" },
+                sortEntryCode = r.entryCode.ifBlank { "zzzz" }
             )
         }
     }
@@ -305,14 +303,16 @@ fun DirectoryTab(
         }
     }
 
-    if (showBulkLevelDialog && state.capabilities.supportsSecurityLevels && onBulkAction != null && selectedCodes.isNotEmpty()) {
+    if (showBulkLevelDialog && state.capabilities.supportsSecurityLevels && onBulkAction != null &&
+        selectedCodes.isNotEmpty()
+    ) {
         AlertDialog(
             onDismissRequest = { showBulkLevelDialog = false },
             title = { Text("Set security level (${selectedCodes.size} selected)") },
             text = {
                 ExposedDropdownMenuBox(
                     expanded = bulkLevelMenuOpen,
-                    onExpandedChange = { bulkLevelMenuOpen = it },
+                    onExpandedChange = { bulkLevelMenuOpen = it }
                 ) {
                     TextField(
                         value = securityLevelLabel(bulkLevel),
@@ -322,11 +322,11 @@ fun DirectoryTab(
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = bulkLevelMenuOpen) },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                     )
                     ExposedDropdownMenu(
                         expanded = bulkLevelMenuOpen,
-                        onDismissRequest = { bulkLevelMenuOpen = false },
+                        onDismissRequest = { bulkLevelMenuOpen = false }
                     ) {
                         (0..30).forEach { lvl ->
                             DropdownMenuItem(
@@ -334,7 +334,7 @@ fun DirectoryTab(
                                 onClick = {
                                     bulkLevel = lvl
                                     bulkLevelMenuOpen = false
-                                },
+                                }
                             )
                         }
                     }
@@ -349,26 +349,32 @@ fun DirectoryTab(
                         onBulkAction("setSecurityLevel", codes, bulkLevel) {
                             selectedCodes = emptySet()
                         }
-                    },
+                    }
                 ) { Text("Apply") }
             },
             dismissButton = {
                 TextButton(onClick = { showBulkLevelDialog = false }) { Text("Cancel") }
-            },
+            }
         )
     }
 
     if (confirmBulkDelete && onBulkAction != null && selectedCodes.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { confirmBulkDelete = false },
-            title = { Text("Delete ${selectedCodes.size} selected entr${if (selectedCodes.size == 1) "y" else "ies"}?") },
-            text = { Text("Removes these entries in the working copy. Nothing touches the physical gate until you Send to gate.") },
+            title = {
+                Text("Delete ${selectedCodes.size} selected entr${if (selectedCodes.size == 1) "y" else "ies"}?")
+            },
+            text = {
+                Text(
+                    "Removes these entries in the working copy. Nothing touches the physical gate until you Send to gate."
+                )
+            },
             confirmButton = {
                 Button(
                     enabled = !state.editBusy,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
+                        contentColor = MaterialTheme.colorScheme.onError
                     ),
                     onClick = {
                         val codes = selectedCodes.toList()
@@ -376,12 +382,12 @@ fun DirectoryTab(
                         onBulkAction("delete", codes, null) {
                             selectedCodes = emptySet()
                         }
-                    },
+                    }
                 ) { Text("Delete") }
             },
             dismissButton = {
                 TextButton(onClick = { confirmBulkDelete = false }) { Text("Cancel") }
-            },
+            }
         )
     }
 
@@ -389,23 +395,27 @@ fun DirectoryTab(
         AlertDialog(
             onDismissRequest = { deleteConfirm = null },
             title = { Text("Delete ${target.name.ifBlank { target.directoryCode }}?") },
-            text = { Text("Removes this entry in the working copy. Nothing touches the physical gate until you Send to gate.") },
+            text = {
+                Text(
+                    "Removes this entry in the working copy. Nothing touches the physical gate until you Send to gate."
+                )
+            },
             confirmButton = {
                 Button(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
+                        contentColor = MaterialTheme.colorScheme.onError
                     ),
                     onClick = {
                         val code = target.directoryCode
                         deleteConfirm = null
                         onDelete(code)
-                    },
+                    }
                 ) { Text("Delete") }
             },
             dismissButton = {
                 TextButton(onClick = { deleteConfirm = null }) { Text("Cancel") }
-            },
+            }
         )
     }
 
@@ -418,13 +428,15 @@ fun DirectoryTab(
                 onRequestEdit(null)
                 onDismissAdd()
             },
-            sheetState = sheetState,
+            sheetState = sheetState
         ) {
             val empty1812Slots = remember(state.isSeries1812, allRows) {
                 if (!state.isSeries1812) {
                     emptyList()
                 } else {
-                    val used = allRows.filterNot(::isEmptySlot1812Row).map { it.directoryCode.trim().lowercase() }.toSet()
+                    val used = allRows.filterNot(::isEmptySlot1812Row).map {
+                        it.directoryCode.trim().lowercase()
+                    }.toSet()
                     (0 until RESIDENT_SLOT_COUNT_1812).map(::slotKey1812).filter { it.lowercase() !in used }
                 }
             }
@@ -452,14 +464,14 @@ fun DirectoryTab(
                                 input.phone,
                                 input.entryCode,
                                 input.note,
-                                onDone,
+                                onDone
                             )
                         }
                     },
                     onCancel = {
                         onRequestEdit(null)
                         onDismissAdd()
-                    },
+                    }
                 )
             } else {
                 ResidentEditorSheet(
@@ -470,7 +482,19 @@ fun DirectoryTab(
                     error = state.error,
                     capabilities = state.capabilities,
                     onSuggestEntryCode = onSuggestEntryCode,
-                    onSave = { code, name, area, phone, entryCode, note, secLevel, hidden, cards, portalEnabled, portalEmail ->
+                    onSave = {
+                            code,
+                            name,
+                            area,
+                            phone,
+                            entryCode,
+                            note,
+                            secLevel,
+                            hidden,
+                            cards,
+                            portalEnabled,
+                            portalEmail
+                        ->
                         val onDone = {
                             onRequestEdit(null)
                             onDismissAdd()
@@ -489,9 +513,9 @@ fun DirectoryTab(
                                     hidden = hidden,
                                     cards = cards,
                                     portalEnabled = portalEnabled,
-                                    portalEmail = portalEmail,
+                                    portalEmail = portalEmail
                                 ),
-                                onDone,
+                                onDone
                             )
                         } else {
                             onSave(editingTarget, code, name, area, phone, entryCode, note, onDone)
@@ -500,7 +524,7 @@ fun DirectoryTab(
                     onCancel = {
                         onRequestEdit(null)
                         onDismissAdd()
-                    },
+                    }
                 )
             }
         }
@@ -514,40 +538,40 @@ fun DirectoryTab(
             Surface(
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = "${selectedCodes.size} selected",
                         style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f)
                     )
                     if (state.capabilities.supportsSecurityLevels) {
                         FilledTonalButton(
                             enabled = !state.editBusy,
                             onClick = { showBulkLevelDialog = true },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                         ) { Text("Set level") }
                     }
                     Button(
                         enabled = !state.editBusy,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError,
+                            contentColor = MaterialTheme.colorScheme.onError
                         ),
                         onClick = { confirmBulkDelete = true },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) { Text("Delete") }
                     TextButton(
                         enabled = !state.editBusy,
                         onClick = { selectedCodes = emptySet() },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                     ) { Text("Clear") }
                 }
             }
@@ -558,7 +582,7 @@ fun DirectoryTab(
                 .weight(1f)
                 .fillMaxWidth(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (state.error != null) {
                 item(key = "error", contentType = "error") { ErrorBanner(state.error) }
@@ -568,7 +592,7 @@ fun DirectoryTab(
                 item(key = "conflicts", contentType = "conflicts") {
                     SectionCard(
                         title = "${conflicts.size} Sync Conflict${if (conflicts.size == 1) "" else "s"}",
-                        trailing = { StatusPill("Action needed", tone = PillTone.ERROR) },
+                        trailing = { StatusPill("Action needed", tone = PillTone.ERROR) }
                     ) {
                         conflicts.forEach { c ->
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -576,20 +600,20 @@ fun DirectoryTab(
                                 Text(
                                     text = "Gate: ${c.gate} · Yours: ${c.mine}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 if (canEdit) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         FilledTonalButton(
                                             onClick = { onDecideConflict(c.kind, c.key, "gate") },
-                                            modifier = Modifier.weight(1f),
+                                            modifier = Modifier.weight(1f)
                                         ) { Text("Keep Gate's") }
                                         Button(
                                             onClick = { onDecideConflict(c.kind, c.key, "mine") },
-                                            modifier = Modifier.weight(1f),
+                                            modifier = Modifier.weight(1f)
                                         ) { Text("Keep Mine") }
                                     }
                                 }
@@ -604,19 +628,19 @@ fun DirectoryTab(
                     SearchPillBar(
                         query = query,
                         onQueryChange = { query = it },
-                        placeholder = if (isVendor) "Search vendors" else "Search residents",
+                        placeholder = if (isVendor) "Search vendors" else "Search residents"
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             DirectorySort.entries.forEach { option ->
                                 FilterChip(
                                     selected = sort == option,
                                     onClick = { sort = option },
-                                    label = { Text(option.label) },
+                                    label = { Text(option.label) }
                                 )
                             }
                         }
@@ -634,7 +658,7 @@ fun DirectoryTab(
                             } else {
                                 "No matching entries"
                             },
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium
                         )
                         Text(
                             text = if (state.residentsReply == null) {
@@ -643,7 +667,7 @@ fun DirectoryTab(
                                 "Try clearing the filter or tap + to add a new entry."
                             },
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -651,7 +675,7 @@ fun DirectoryTab(
                 items(
                     items = filtered,
                     key = { it.directoryCode },
-                    contentType = { "directory_row" },
+                    contentType = { "directory_row" }
                 ) { row ->
                     val expanded by remember(row.directoryCode) {
                         computedStateOf { !inSelectionMode && expandedCode == row.directoryCode }
@@ -688,7 +712,7 @@ fun DirectoryTab(
                                     }
                                 } else {
                                     null
-                                },
+                                }
                             )
                             .semantics {
                                 stateDescription = when {
@@ -696,12 +720,12 @@ fun DirectoryTab(
                                     expanded -> "Expanded"
                                     else -> "Collapsed"
                                 }
-                            },
+                            }
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (inSelectionMode) {
                                 Icon(
@@ -716,26 +740,26 @@ fun DirectoryTab(
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant
                                     },
-                                    modifier = Modifier.size(22.dp),
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                             Text(
                                 text = row.name.ifBlank { "(Unnamed)" },
                                 style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f)
                             )
                             StatusPill(text = "Unit ${row.directoryCode}", tone = PillTone.PRIMARY)
                             if (!inSelectionMode) {
                                 Icon(
                                     imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                                     contentDescription = if (expanded) "Collapse details" else "Expand details",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             if (!state.isSeries1812 && row.entryCode.isNotBlank()) {
                                 StatusPill(text = "#${row.entryCode}", tone = PillTone.SUCCESS)
@@ -754,14 +778,23 @@ fun DirectoryTab(
                                 }
                             }
                             if (!state.capabilities.supportsDeviceTypes && row.cards.isNotEmpty()) {
-                                StatusPill(text = "${row.cards.size} card${if (row.cards.size == 1) "" else "s"}", tone = PillTone.NEUTRAL)
+                                StatusPill(
+                                    text = "${row.cards.size} card${if (row.cards.size == 1) "" else "s"}",
+                                    tone = PillTone.NEUTRAL
+                                )
                             }
                             if (state.capabilities.supportsSecurityLevels) {
                                 val secLvl = row.securityLevel?.content?.toIntOrNull()
                                 if (secLvl != null && secLvl != 1) {
                                     StatusPill(
-                                        text = if (secLvl == 0) "Disabled" else "Lvl ${secLvl.toString().padStart(2, '0')}",
-                                        tone = if (secLvl == 0) PillTone.ERROR else PillTone.NEUTRAL,
+                                        text = if (secLvl ==
+                                            0
+                                        ) {
+                                            "Disabled"
+                                        } else {
+                                            "Lvl ${secLvl.toString().padStart(2, '0')}"
+                                        },
+                                        tone = if (secLvl == 0) PillTone.ERROR else PillTone.NEUTRAL
                                     )
                                 }
                             }
@@ -776,7 +809,7 @@ fun DirectoryTab(
                                 row.timeZones?.takeIf { it.isNotEmpty() }?.let { tzs ->
                                     StatusPill(
                                         text = tzs.sorted().joinToString(" ") { "T$it" },
-                                        tone = PillTone.NEUTRAL,
+                                        tone = PillTone.NEUTRAL
                                     )
                                 }
                                 if (row.relayMode == "hold") {
@@ -787,7 +820,16 @@ fun DirectoryTab(
                                 }
                             }
                             if (row.portalEnabled == true) {
-                                StatusPill(text = if (row.portalInvited == true) "Portal invited" else "Portal", tone = PillTone.SUCCESS)
+                                StatusPill(
+                                    text = if (row.portalInvited ==
+                                        true
+                                    ) {
+                                        "Portal invited"
+                                    } else {
+                                        "Portal"
+                                    },
+                                    tone = PillTone.SUCCESS
+                                )
                             }
                             if (state.capabilities.supportsHiddenDirectory && row.hidden) {
                                 StatusPill(text = "Hidden", tone = PillTone.WARNING)
@@ -806,21 +848,24 @@ fun DirectoryTab(
                                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                         cm.setPrimaryClip(ClipData.newPlainText("Access Card", cardNum))
                                         Toast.makeText(context, "Copied #$cardNum", Toast.LENGTH_SHORT).show()
-                                    },
+                                    }
                                 )
                             }
                             if (!row.note.isNullOrBlank()) {
                                 Text(
                                     text = "Note: ${row.note}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             val recentTransactions = remember(state.transactions, row.directoryCode) {
                                 val targetKey = normalizeDirCode(row.directoryCode)
                                 state.transactions
                                     .asSequence()
-                                    .filter { it.directoryCode.isNotBlank() && normalizeDirCode(it.directoryCode) == targetKey }
+                                    .filter {
+                                        it.directoryCode.isNotBlank() &&
+                                            normalizeDirCode(it.directoryCode) == targetKey
+                                    }
                                     .take(5)
                                     .toList()
                             }
@@ -833,12 +878,12 @@ fun DirectoryTab(
                                 canOpenMedia = okHttpClient != null,
                                 onOpenMedia = { tx, items -> viewingMedia = tx to items },
                                 onRequestSnapshot = onRequestSnapshot,
-                                showTopDivider = row.cards.isNotEmpty() || !row.note.isNullOrBlank(),
+                                showTopDivider = row.cards.isNotEmpty() || !row.note.isNullOrBlank()
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 val expressiveShape = RoundedCornerShape(14.dp)
                                 if (canEdit) {
@@ -847,9 +892,13 @@ fun DirectoryTab(
                                         shape = expressiveShape,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .heightIn(min = 44.dp),
+                                            .heightIn(min = 44.dp)
                                     ) {
-                                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Icon(
+                                            Icons.Rounded.Edit,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
                                         Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                                         Text("Edit")
                                     }
@@ -860,9 +909,13 @@ fun DirectoryTab(
                                         shape = expressiveShape,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .heightIn(min = 44.dp),
+                                            .heightIn(min = 44.dp)
                                     ) {
-                                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Icon(
+                                            Icons.Rounded.PictureAsPdf,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
                                         Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                                         Text("PDF")
                                     }
@@ -873,13 +926,13 @@ fun DirectoryTab(
                                         shape = expressiveShape,
                                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                                             containerColor = MaterialTheme.colorScheme.errorContainer,
-                                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                            contentColor = MaterialTheme.colorScheme.onErrorContainer
                                         ),
-                                        modifier = Modifier.size(44.dp),
+                                        modifier = Modifier.size(44.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Delete,
-                                            contentDescription = "Delete ${row.name.ifBlank { row.directoryCode }}",
+                                            contentDescription = "Delete ${row.name.ifBlank { row.directoryCode }}"
                                         )
                                     }
                                 }
@@ -903,7 +956,7 @@ private fun ResidentRecentTransactionsSection(
     canOpenMedia: Boolean,
     onOpenMedia: (TransactionRowDto, List<MediaItemEntry>) -> Unit,
     onRequestSnapshot: ((minute: String) -> Unit)?,
-    showTopDivider: Boolean = true,
+    showTopDivider: Boolean = true
 ) {
     var expanded by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -922,7 +975,7 @@ private fun ResidentRecentTransactionsSection(
                 .clickable(
                     role = Role.Button,
                     onClickLabel = if (expanded) "Collapse recent transactions" else "Expand recent transactions",
-                    onClick = { expanded = !expanded },
+                    onClick = { expanded = !expanded }
                 )
                 .semantics(mergeDescendants = true) {
                     stateDescription = if (expanded) "Expanded" else "Collapsed"
@@ -930,26 +983,26 @@ private fun ResidentRecentTransactionsSection(
                 .heightIn(min = 44.dp)
                 .padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = "Recent transactions",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f)
             )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 StatusPill(
                     text = "${recent.size}",
-                    tone = if (recent.isNotEmpty()) PillTone.PRIMARY else PillTone.NEUTRAL,
+                    tone = if (recent.isNotEmpty()) PillTone.PRIMARY else PillTone.NEUTRAL
                 )
                 Icon(
                     imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -958,19 +1011,19 @@ private fun ResidentRecentTransactionsSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 if (!hasAnyTransactions) {
                     Text(
                         text = "No transactions yet. Pull transactions from the Gate tab.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else if (recent.isEmpty()) {
                     Text(
                         text = "No recent transactions for this entry.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
                     recent.forEachIndexed { index, tx ->
@@ -980,7 +1033,7 @@ private fun ResidentRecentTransactionsSection(
                             topStart = topCorner,
                             topEnd = topCorner,
                             bottomStart = bottomCorner,
-                            bottomEnd = bottomCorner,
+                            bottomEnd = bottomCorner
                         )
                         val accessTone = when {
                             tx.access.contains("Deny", ignoreCase = true) -> PillTone.ERROR
@@ -991,13 +1044,17 @@ private fun ResidentRecentTransactionsSection(
                         val activeSnap = state.snapshots[tx.minute]?.takeIf { it.status != "removed" }
                         val allFiles = activeSnap?.files.orEmpty()
                         val hasVideoFile = allFiles.any { it.endsWith(".mp4", ignoreCase = true) }
-                        val hasReadyMedia = canOpenMedia && hasCamera && allFiles.isNotEmpty() && (!isVideoMode || hasVideoFile)
+                        val hasReadyMedia =
+                            canOpenMedia && hasCamera && allFiles.isNotEmpty() && (!isVideoMode || hasVideoFile)
                         val thumbUrl = remember(hasReadyMedia, tx.minute, allFiles, hasVideoFile, base, gatePhone) {
                             if (!hasReadyMedia) {
                                 null
                             } else if (hasVideoFile) {
                                 allFiles.firstOrNull { it.endsWith(".mp4", ignoreCase = true) }?.let { mp4 ->
-                                    "$base/api/gates/$gatePhone/snapshots/${tx.minute}/${mp4.replace(DIR_MP4_EXT_REGEX, ".jpg")}"
+                                    "$base/api/gates/$gatePhone/snapshots/${tx.minute}/${mp4.replace(
+                                        DIR_MP4_EXT_REGEX,
+                                        ".jpg"
+                                    )}"
                                 }
                             } else {
                                 allFiles.firstOrNull { it.endsWith(".jpg", ignoreCase = true) }?.let { jpg ->
@@ -1009,19 +1066,19 @@ private fun ResidentRecentTransactionsSection(
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = itemShape,
-                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            color = MaterialTheme.colorScheme.surfaceContainer
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 FlowRow(
                                     modifier = Modifier.weight(1f),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     val combined = listOf(tx.eventType, tx.access)
                                         .filter { it.isNotBlank() }
@@ -1058,7 +1115,7 @@ private fun ResidentRecentTransactionsSection(
                                                     "Play gate video"
                                                 } else {
                                                     "View gate snapshot"
-                                                },
+                                                }
                                             ) {
                                                 val displayFiles = if (isVideoMode && hasVideoFile) {
                                                     allFiles.filter { it.endsWith(".mp4", ignoreCase = true) }
@@ -1069,12 +1126,12 @@ private fun ResidentRecentTransactionsSection(
                                                     MediaItemEntry(
                                                         label = file.substringBefore('.').uppercase(),
                                                         url = "$base/api/gates/$gatePhone/snapshots/${tx.minute}/$file",
-                                                        isVideo = file.endsWith(".mp4", ignoreCase = true),
+                                                        isVideo = file.endsWith(".mp4", ignoreCase = true)
                                                     )
                                                 }
                                                 onOpenMedia(tx, mediaEntries)
                                             },
-                                        contentAlignment = Alignment.Center,
+                                        contentAlignment = Alignment.Center
                                     ) {
                                         if (thumbUrl != null) {
                                             val imageRequest = remember(context, thumbUrl) {
@@ -1087,7 +1144,7 @@ private fun ResidentRecentTransactionsSection(
                                                 model = imageRequest,
                                                 contentDescription = null,
                                                 contentScale = ContentScale.Crop,
-                                                modifier = Modifier.matchParentSize(),
+                                                modifier = Modifier.matchParentSize()
                                             )
                                         }
                                         if (hasVideoFile) {
@@ -1096,26 +1153,28 @@ private fun ResidentRecentTransactionsSection(
                                                     .size(24.dp)
                                                     .clip(CircleShape)
                                                     .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.68f)),
-                                                contentAlignment = Alignment.Center,
+                                                contentAlignment = Alignment.Center
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.PlayArrow,
                                                     contentDescription = null,
                                                     tint = Color.White,
-                                                    modifier = Modifier.size(16.dp),
+                                                    modifier = Modifier.size(16.dp)
                                                 )
                                             }
                                         }
                                     }
-                                } else if (hasCamera && tx.camera && tx.minute.isNotBlank() && onRequestSnapshot != null) {
+                                } else if (hasCamera && tx.camera && tx.minute.isNotBlank() &&
+                                    onRequestSnapshot != null
+                                ) {
                                     FilledTonalIconButton(
                                         onClick = { onRequestSnapshot(tx.minute) },
-                                        modifier = Modifier.size(40.dp),
+                                        modifier = Modifier.size(40.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Videocam,
                                             contentDescription = if (isVideoMode) "Get video" else "Get snapshot",
-                                            modifier = Modifier.size(18.dp),
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
                                 }
@@ -1149,9 +1208,9 @@ private fun ResidentEditorSheet(
         hidden: Boolean?,
         cards: List<String>?,
         portalEnabled: Boolean?,
-        portalEmail: String?,
+        portalEmail: String?
     ) -> Unit,
-    onCancel: () -> Unit,
+    onCancel: () -> Unit
 ) {
     var directoryCode by remember(existing) { mutableStateOf(existing?.directoryCode.orEmpty()) }
     var name by remember(existing) { mutableStateOf(existing?.name.orEmpty()) }
@@ -1169,7 +1228,7 @@ private fun ResidentEditorSheet(
                 val digits = c.filter(Char::isDigit)
                 val n = digits.toIntOrNull()
                 if (n != null && n in 0..65405) n.toString().padStart(5, '0') else c
-            },
+            }
         )
     }
     var cardInput by remember(existing) { mutableStateOf("") }
@@ -1199,7 +1258,7 @@ private fun ResidentEditorSheet(
             .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
             text = when {
@@ -1207,7 +1266,7 @@ private fun ResidentEditorSheet(
                 isVendor -> "Edit vendor ${existing.directoryCode}"
                 else -> "Edit unit ${existing.directoryCode}"
             },
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.titleLarge
         )
         if (error != null) ErrorBanner(error)
         if (existing == null) {
@@ -1217,7 +1276,7 @@ private fun ResidentEditorSheet(
                 label = { Text("Directory code (leave blank for next open)") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
         }
         TextField(
@@ -1227,9 +1286,9 @@ private fun ResidentEditorSheet(
             singleLine = true,
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.Words,
-                keyboardType = KeyboardType.Ascii,
+                keyboardType = KeyboardType.Ascii
             ),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
         if (!isVendor) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1240,7 +1299,7 @@ private fun ResidentEditorSheet(
                         label = { Text("Area") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(0.9f),
+                        modifier = Modifier.weight(0.9f)
                     )
                 }
                 TextField(
@@ -1249,7 +1308,7 @@ private fun ResidentEditorSheet(
                     label = { Text("Phone (7 digits)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    modifier = Modifier.weight(1.6f),
+                    modifier = Modifier.weight(1.6f)
                 )
             }
         }
@@ -1257,7 +1316,7 @@ private fun ResidentEditorSheet(
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             TextField(
                 value = entryCode,
@@ -1265,7 +1324,7 @@ private fun ResidentEditorSheet(
                 label = { Text("Entry code ($entryDigits digits)") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f)
             )
             if (onSuggestEntryCode != null) {
                 FilledTonalButton(
@@ -1279,7 +1338,7 @@ private fun ResidentEditorSheet(
                                 .onFailure { err -> suggestError = err.message ?: "Could not suggest entry code" }
                             suggestingCode = false
                         }
-                    },
+                    }
                 ) {
                     Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
@@ -1291,7 +1350,7 @@ private fun ResidentEditorSheet(
             Text(
                 text = err,
                 color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall
             )
         }
 
@@ -1299,7 +1358,7 @@ private fun ResidentEditorSheet(
             ExposedDropdownMenuBox(
                 expanded = securityMenuOpen,
                 onExpandedChange = { securityMenuOpen = it },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 TextField(
                     value = securityLevelLabel(securityLevel),
@@ -1309,11 +1368,11 @@ private fun ResidentEditorSheet(
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = securityMenuOpen) },
                     modifier = Modifier
                         .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                        .fillMaxWidth(),
+                        .fillMaxWidth()
                 )
                 ExposedDropdownMenu(
                     expanded = securityMenuOpen,
-                    onDismissRequest = { securityMenuOpen = false },
+                    onDismissRequest = { securityMenuOpen = false }
                 ) {
                     (0..30).forEach { lvl ->
                         DropdownMenuItem(
@@ -1321,7 +1380,7 @@ private fun ResidentEditorSheet(
                             onClick = {
                                 securityLevel = lvl
                                 securityMenuOpen = false
-                            },
+                            }
                         )
                     }
                 }
@@ -1333,7 +1392,7 @@ private fun ResidentEditorSheet(
                 title = "Hide from entry-panel directory",
                 subtitle = "Keeps this resident out of the gate's A–Z directory listing",
                 checked = hidden,
-                onCheckedChange = { hidden = it },
+                onCheckedChange = { hidden = it }
             )
         }
 
@@ -1341,12 +1400,12 @@ private fun ResidentEditorSheet(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "Assigned Cards / Remotes (${cards.size}/$MAX_CARDS_PER_ENTRY)",
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleSmall
                 )
                 if (cards.isNotEmpty()) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         cards.forEach { card ->
                             val devName = deviceLabelForCard(devices, card)
@@ -1358,9 +1417,9 @@ private fun ResidentEditorSheet(
                                     Icon(
                                         imageVector = Icons.Rounded.Close,
                                         contentDescription = "Remove card $card",
-                                        modifier = Modifier.size(16.dp),
+                                        modifier = Modifier.size(16.dp)
                                     )
-                                },
+                                }
                             )
                         }
                     }
@@ -1369,7 +1428,7 @@ private fun ResidentEditorSheet(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         TextField(
                             value = cardInput,
@@ -1377,12 +1436,15 @@ private fun ResidentEditorSheet(
                             label = { Text("Card / remote # (00000–65405)") },
                             placeholder = { Text("e.g. 00042 or 00100, 00101") },
                             singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-                            modifier = Modifier.weight(1f),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Ascii,
+                                autoCorrectEnabled = false
+                            ),
+                            modifier = Modifier.weight(1f)
                         )
                         FilledTonalButton(
                             enabled = parseCardInputTokens(cardInput).isNotEmpty(),
-                            onClick = { addCardsFromInput() },
+                            onClick = { addCardsFromInput() }
                         ) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
@@ -1399,7 +1461,7 @@ private fun ResidentEditorSheet(
                 title = "Enable Resident Portal",
                 subtitle = "Lets this resident view their access details and buzz in",
                 checked = portalEnabled,
-                onCheckedChange = { portalEnabled = it },
+                onCheckedChange = { portalEnabled = it }
             )
             TextField(
                 value = portalEmail,
@@ -1413,7 +1475,7 @@ private fun ResidentEditorSheet(
                     null
                 },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
         }
 
@@ -1422,7 +1484,7 @@ private fun ResidentEditorSheet(
             onValueChange = { note = it },
             label = { Text("Local note (never sent to gate)") },
             minLines = 2,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FilledTonalButton(onClick = onCancel, enabled = !busy, modifier = Modifier.weight(1f)) {
@@ -1447,11 +1509,11 @@ private fun ResidentEditorSheet(
                         if (isVendor) null else hidden,
                         finalCards,
                         if (isVendor) null else portalEnabled,
-                        if (isVendor) null else portalEmail,
+                        if (isVendor) null else portalEmail
                     )
                 },
                 enabled = !busy && name.isNotBlank() && !portalEmailMissing,
-                modifier = Modifier.weight(1.4f),
+                modifier = Modifier.weight(1.4f)
             ) {
                 Text(if (busy) "Saving…" else "Save to working copy")
             }

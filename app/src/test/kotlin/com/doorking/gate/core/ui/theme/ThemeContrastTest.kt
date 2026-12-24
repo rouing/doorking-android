@@ -2,15 +2,15 @@ package com.doorking.gate.core.ui.theme
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
 import java.util.Locale
 import kotlin.math.cbrt
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 class ThemeContrastTest {
 
@@ -138,7 +138,7 @@ class ThemeContrastTest {
             val lB = cieLStar(colorB)
             assertTrue(
                 "Light core ladder must strictly decrease: $nameA (L*=${fmt(lA)}) > $nameB (L*=${fmt(lB)})",
-                lA > lB,
+                lA > lB
             )
         }
         val lightDimL = cieLStar(BrandLightScheme.surfaceDim)
@@ -146,11 +146,11 @@ class ThemeContrastTest {
         val lightBrightL = cieLStar(BrandLightScheme.surfaceBright)
         assertTrue(
             "Light boundary: surfaceDim (L*=${fmt(lightDimL)}) < surface (L*=${fmt(lightSurfaceL)})",
-            lightDimL < lightSurfaceL,
+            lightDimL < lightSurfaceL
         )
         assertTrue(
             "Light boundary: surface (L*=${fmt(lightSurfaceL)}) <= surfaceBright (L*=${fmt(lightBrightL)})",
-            lightSurfaceL <= lightBrightL,
+            lightSurfaceL <= lightBrightL
         )
 
         val darkCore = coreSurfaces(BrandDarkScheme)
@@ -161,7 +161,7 @@ class ThemeContrastTest {
             val lB = cieLStar(colorB)
             assertTrue(
                 "Dark core ladder must strictly increase: $nameA (L*=${fmt(lA)}) < $nameB (L*=${fmt(lB)})",
-                lA < lB,
+                lA < lB
             )
         }
         val darkDimL = cieLStar(BrandDarkScheme.surfaceDim)
@@ -169,11 +169,11 @@ class ThemeContrastTest {
         val darkBrightL = cieLStar(BrandDarkScheme.surfaceBright)
         assertTrue(
             "Dark boundary: surfaceDim (L*=${fmt(darkDimL)}) <= surface (L*=${fmt(darkSurfaceL)})",
-            darkDimL <= darkSurfaceL,
+            darkDimL <= darkSurfaceL
         )
         assertTrue(
             "Dark boundary: surface (L*=${fmt(darkSurfaceL)}) <= surfaceBright (L*=${fmt(darkBrightL)})",
-            darkSurfaceL <= darkBrightL,
+            darkSurfaceL <= darkBrightL
         )
     }
 
@@ -193,7 +193,7 @@ class ThemeContrastTest {
         val lightNeutralTones = listOf(87, 90, 92, 94, 96, 98, 100)
         val lightSemanticForegrounds = listOf(
             "SuccessLight" to SuccessLight,
-            "WarningLight" to WarningLight,
+            "WarningLight" to WarningLight
         )
         for (tone in lightNeutralTones) {
             val surface = neutralColorForTone(tone)
@@ -202,7 +202,7 @@ class ThemeContrastTest {
                 assertTrue(
                     "$name (${toHex(fg)}) on Monet neutral light Tone $tone (${toHex(surface)}): " +
                         "contrast ${fmt(ratio)}:1 < 4.5:1",
-                    ratio >= 4.5,
+                    ratio >= 4.5
                 )
             }
         }
@@ -211,7 +211,7 @@ class ThemeContrastTest {
         val darkNeutralTones = listOf(4, 6, 10, 12, 17, 22, 24)
         val darkSemanticForegrounds = listOf(
             "SuccessDark" to SuccessDark,
-            "WarningDark" to WarningDark,
+            "WarningDark" to WarningDark
         )
         for (tone in darkNeutralTones) {
             val surface = neutralColorForTone(tone)
@@ -220,7 +220,7 @@ class ThemeContrastTest {
                 assertTrue(
                     "$name (${toHex(fg)}) on Monet neutral dark Tone $tone (${toHex(surface)}): " +
                         "contrast ${fmt(ratio)}:1 < 4.5:1",
-                    ratio >= 4.5,
+                    ratio >= 4.5
                 )
             }
         }
@@ -230,20 +230,16 @@ class ThemeContrastTest {
             val ratio = contrastRatio(fg, darkUpperBound)
             assertTrue(
                 "$name (${toHex(fg)}) on dark upper bound #3B3B3B: contrast ${fmt(ratio)}:1 < 4.5:1",
-                ratio >= 4.5,
+                ratio >= 4.5
             )
         }
     }
 
-    private fun assertSchemeWcagContrast(
-        label: String,
-        scheme: ColorScheme,
-        semantic: DoorkingSemanticColors,
-    ) {
+    private fun assertSchemeWcagContrast(label: String, scheme: ColorScheme, semantic: DoorkingSemanticColors) {
         val core = coreSurfaces(scheme)
         val allSurfaces = core + listOf(
             "surfaceDim" to scheme.surfaceDim,
-            "surfaceBright" to scheme.surfaceBright,
+            "surfaceBright" to scheme.surfaceBright
         )
         val foregrounds = listOf(
             "onSurface" to scheme.onSurface,
@@ -253,7 +249,7 @@ class ThemeContrastTest {
             "tertiary" to scheme.tertiary,
             "success" to semantic.success,
             "warning" to semantic.warning,
-            "error" to scheme.error,
+            "error" to scheme.error
         )
 
         for ((fgName, fgColor) in foregrounds) {
@@ -262,7 +258,7 @@ class ThemeContrastTest {
                 assertTrue(
                     "$label $fgName (${toHex(fgColor)}) on $surfName (${toHex(surfColor)}): " +
                         "contrast ${fmt(ratio)}:1 < 4.5:1",
-                    ratio >= 4.5,
+                    ratio >= 4.5
                 )
             }
         }
@@ -272,7 +268,7 @@ class ThemeContrastTest {
             assertTrue(
                 "$label outline (${toHex(scheme.outline)}) on $surfName (${toHex(surfColor)}): " +
                     "contrast ${fmt(ratio)}:1 < 3.0:1",
-                ratio >= 3.0,
+                ratio >= 3.0
             )
         }
 
@@ -290,13 +286,13 @@ class ThemeContrastTest {
             Triple("onError/error", scheme.onError, scheme.error),
             Triple("onErrorContainer/errorContainer", scheme.onErrorContainer, scheme.errorContainer),
             Triple("inverseOnSurface/inverseSurface", scheme.inverseOnSurface, scheme.inverseSurface),
-            Triple("inversePrimary/inverseSurface", scheme.inversePrimary, scheme.inverseSurface),
+            Triple("inversePrimary/inverseSurface", scheme.inversePrimary, scheme.inverseSurface)
         )
         for ((pairName, fg, bg) in pairs) {
             val ratio = contrastRatio(fg, bg)
             assertTrue(
                 "$label pair $pairName (${toHex(fg)} on ${toHex(bg)}): contrast ${fmt(ratio)}:1 < 4.5:1",
-                ratio >= 4.5,
+                ratio >= 4.5
             )
         }
     }
@@ -307,7 +303,7 @@ class ThemeContrastTest {
         "surfaceContainerLow" to scheme.surfaceContainerLow,
         "surfaceContainer" to scheme.surfaceContainer,
         "surfaceContainerHigh" to scheme.surfaceContainerHigh,
-        "surfaceContainerHighest" to scheme.surfaceContainerHighest,
+        "surfaceContainerHighest" to scheme.surfaceContainerHighest
     )
 
     private fun assertHex(expected: String, actual: Color, role: String) {

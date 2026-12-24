@@ -23,7 +23,7 @@ class WearWidgetBuzzReceiver : BroadcastReceiver() {
             relay = relay,
             unitCode = unitCode,
             isPortal = isPortal,
-            relayName = relayName,
+            relayName = relayName
         )
     }
 

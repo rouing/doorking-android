@@ -31,19 +31,17 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -59,25 +57,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.BridgeBoardVariants
 import com.doorking.gate.core.network.BridgeDeviceInfo
-import com.doorking.gate.core.network.MAX_BRIDGE_FIRMWARE_BYTES
 import com.doorking.gate.core.network.BridgeLanOtaProgress
 import com.doorking.gate.core.network.BridgeOtaRelease
 import com.doorking.gate.core.network.BridgeProvisionInfo
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.MAX_BRIDGE_FIRMWARE_BYTES
 import com.doorking.gate.core.network.formatBoardVariant
 import com.doorking.gate.core.network.formatClaimCode
-import com.doorking.gate.core.network.requireFirmwareSize
 import com.doorking.gate.core.network.formatKeySource
 import com.doorking.gate.core.network.isValidBridgeHost
 import com.doorking.gate.core.network.isValidLanTarget
 import com.doorking.gate.core.network.normalizeBridgeHost
+import com.doorking.gate.core.network.requireFirmwareSize
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
+import com.doorking.gate.core.ui.components.SwitchRow
 import com.doorking.gate.core.ui.components.rememberExpandedModalSheetState
 import java.net.Inet4Address
 import kotlinx.coroutines.CancellationException
@@ -97,19 +97,16 @@ private const val RESOLVE_TIMEOUT_MS = 4_000L
 
 private enum class ProvisionCarrier(val label: String) {
     LAN("LAN"),
-    BLUETOOTH("Bluetooth"),
+    BLUETOOTH("Bluetooth")
 }
 
 private enum class LocalOtaSource(val label: String) {
     GITHUB("GitHub"),
     SERVER("Server"),
-    LOCAL_FILE("Local .bin"),
+    LOCAL_FILE("Local .bin")
 }
 
-private data class DiscoveredLanBridge(
-    val name: String,
-    val host: String,
-)
+private data class DiscoveredLanBridge(val name: String, val host: String)
 
 internal data class ProvisionConfigDraft(
     val serverHost: String = "",
@@ -121,7 +118,7 @@ internal data class ProvisionConfigDraft(
     val ethDns: String = "",
     val wifiSsid: String = "",
     val wifiPass: String = "",
-    val wifiClear: Boolean = false,
+    val wifiClear: Boolean = false
 ) {
     fun toConfigureJson(wifiAllowed: Boolean): String = buildJsonObject {
         put("op", "configure")
@@ -157,7 +154,9 @@ internal data class ProvisionConfigDraft(
         if (hostname.trim() != curHost) return true
         val curStatic = info.network?.ipv4Mode == "static"
         if (ethUseStatic != curStatic) return true
-        if (ethUseStatic && (ethIp.isNotBlank() || ethNetmask.isNotBlank() || ethGateway.isNotBlank() || ethDns.isNotBlank())) {
+        if (ethUseStatic &&
+            (ethIp.isNotBlank() || ethNetmask.isNotBlank() || ethGateway.isNotBlank() || ethDns.isNotBlank())
+        ) {
             return true
         }
         if (wifiAllowed && (wifiClear || wifiSsid.isNotBlank() || wifiPass.isNotEmpty())) {
@@ -171,7 +170,7 @@ private fun makeProvisionDraft(info: BridgeProvisionInfo, defaultServerHost: Str
     ProvisionConfigDraft(
         serverHost = defaultServerHost.trim().ifEmpty { info.server?.host?.trim().orEmpty() },
         hostname = info.network?.hostname.orEmpty(),
-        ethUseStatic = info.network?.ipv4Mode == "static",
+        ethUseStatic = info.network?.ipv4Mode == "static"
     )
 
 /**
@@ -191,39 +190,39 @@ internal fun BridgeProvisionSheet(
     onDismiss: () -> Unit,
     onClaimed: (bridge: BridgeDeviceInfo, assigned: Boolean) -> Unit,
     onUseForClaim: ((deviceId: String, claimCode: String) -> Unit)? = null,
-    onMessage: (String) -> Unit,
+    onMessage: (String) -> Unit
 ) {
     var carrier by remember { mutableStateOf(ProvisionCarrier.LAN) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberExpandedModalSheetState(),
+        sheetState = rememberExpandedModalSheetState()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text("Provision Bridge", style = MaterialTheme.typography.titleLarge)
                 TextButton(onClick = onDismiss) { Text("Close") }
             }
 
             PrimaryTabRow(
-                selectedTabIndex = ProvisionCarrier.entries.indexOf(carrier),
+                selectedTabIndex = ProvisionCarrier.entries.indexOf(carrier)
             ) {
                 ProvisionCarrier.entries.forEach { tab ->
                     Tab(
                         selected = carrier == tab,
                         onClick = { carrier = tab },
-                        text = { Text(tab.label, maxLines = 1) },
+                        text = { Text(tab.label, maxLines = 1) }
                     )
                 }
             }
@@ -233,7 +232,7 @@ internal fun BridgeProvisionSheet(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 when (carrier) {
                     ProvisionCarrier.LAN -> LanProvisionTab(
@@ -246,8 +245,9 @@ internal fun BridgeProvisionSheet(
                         defaultAssign = defaultAssign,
                         onClaimed = onClaimed,
                         onUseForClaim = onUseForClaim,
-                        onMessage = onMessage,
+                        onMessage = onMessage
                     )
+
                     ProvisionCarrier.BLUETOOTH -> BleProvisionTab(
                         api = api,
                         gatePhone = gatePhone,
@@ -257,7 +257,7 @@ internal fun BridgeProvisionSheet(
                         defaultAssign = defaultAssign,
                         onClaimed = onClaimed,
                         onUseForClaim = onUseForClaim,
-                        onMessage = onMessage,
+                        onMessage = onMessage
                     )
                 }
                 Box(Modifier.size(20.dp))
@@ -278,7 +278,7 @@ private fun LanProvisionTab(
     defaultAssign: Boolean,
     onClaimed: (BridgeDeviceInfo, Boolean) -> Unit,
     onUseForClaim: ((String, String) -> Unit)?,
-    onMessage: (String) -> Unit,
+    onMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -299,7 +299,8 @@ private fun LanProvisionTab(
 
     LaunchedEffect(Unit) {
         val needsPerm = Build.VERSION.SDK_INT >= ACCESS_LOCAL_NETWORK_MIN_SDK &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_LOCAL_NETWORK) !=
+            PackageManager.PERMISSION_GRANTED
         if (needsPerm) {
             permissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
         } else {
@@ -326,25 +327,25 @@ private fun LanProvisionTab(
         text = "Connect to a bridge on your local network. " +
             "Unlinked bridges never receive Wi-Fi credentials over plain LAN HTTP.",
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
     )
 
     if (permissionDenied) {
         BridgeBanner(
             severity = BridgeFeedbackSeverity.WARNING,
             text = "Local network access was denied, so bridges cannot be discovered automatically. " +
-                "Enter the bridge's IPv4 or .local address below.",
+                "Enter the bridge's IPv4 or .local address below."
         )
     } else if (found.isEmpty()) {
         Text(
             text = if (scanning) "Scanning local network for bridges…" else "Scan not started.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     } else {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             found.forEach { b ->
                 OutlinedButton(onClick = { host = b.host }) {
@@ -362,37 +363,45 @@ private fun LanProvisionTab(
         enabled = !sessionState.busy,
         isError = host.isNotEmpty() && !isValidLanTarget(host),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth()
     )
 
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Button(
             enabled = !sessionState.busy && isValidLanTarget(host),
-            onClick = { scope.launch { controller.connectLan(host) } },
+            onClick = { scope.launch { controller.connectLan(host) } }
         ) {
-            Text(if (sessionState.busy) "Connecting…" else if (sessionState.info == null) "Connect" else "Reconnect")
+            Text(
+                if (sessionState.busy) {
+                    "Connecting…"
+                } else if (sessionState.info == null) {
+                    "Connect"
+                } else {
+                    "Reconnect"
+                }
+            )
         }
 
         if (sessionState.info != null) {
             OutlinedButton(
                 enabled = !sessionState.busy && isValidLanTarget(host),
-                onClick = { scope.launch { controller.refreshLanInfo(host) } },
+                onClick = { scope.launch { controller.refreshLanInfo(host) } }
             ) { Text("Refresh info") }
 
             if (sessionState.info?.features.orEmpty().contains("identify_led")) {
                 val canBlink = sessionState.info?.sec2Required != true || sessionState.sec2Unlocked
                 OutlinedButton(
                     enabled = !sessionState.busy && canBlink,
-                    onClick = { scope.launch { controller.blinkLan(host) } },
+                    onClick = { scope.launch { controller.blinkLan(host) } }
                 ) { Text("Blink") }
             }
 
             TextButton(
                 enabled = !sessionState.busy,
-                onClick = { scope.launch { controller.disconnect() } },
+                onClick = { scope.launch { controller.disconnect() } }
             ) { Text("Disconnect") }
         }
     }
@@ -439,7 +448,7 @@ private fun LanProvisionTab(
             onAbortLocalOta = controller::abortOta,
             onClaimed = onClaimed,
             onUseForClaim = onUseForClaim,
-            onMessage = onMessage,
+            onMessage = onMessage
         )
     }
 }
@@ -455,7 +464,7 @@ private fun BleProvisionTab(
     defaultAssign: Boolean,
     onClaimed: (BridgeDeviceInfo, Boolean) -> Unit,
     onUseForClaim: ((String, String) -> Unit)?,
-    onMessage: (String) -> Unit,
+    onMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -471,7 +480,7 @@ private fun BleProvisionTab(
     }
 
     val blePermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions(),
+        ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
         val allGranted = requiredBridgeBlePermissions().all { perm -> grants[perm] == true }
         hasPermissions = allGranted
@@ -487,7 +496,9 @@ private fun BleProvisionTab(
             }
         }.onFailure { err ->
             scanning = false
-            controller.setFeedback(BridgeFeedback(BridgeFeedbackSeverity.ERROR, err.message ?: "Bluetooth scan failed."))
+            controller.setFeedback(
+                BridgeFeedback(BridgeFeedbackSeverity.ERROR, err.message ?: "Bluetooth scan failed.")
+            )
         }
     }
 
@@ -499,7 +510,7 @@ private fun BleProvisionTab(
         text = "Connect directly to an ESP32-P4 Wi-Fi 6 / Nano bridge over Bluetooth LE to set Wi-Fi, " +
             "Ethernet, server host, or flash local OTA.",
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
     )
 
     if (!isBleHardwareSupported(context)) {
@@ -513,14 +524,14 @@ private fun BleProvisionTab(
         Button(
             onClick = {
                 blePermissionLauncher.launch(requiredBridgeBlePermissions().toTypedArray())
-            },
+            }
         ) { Text("Allow Nearby devices (Bluetooth)") }
     } else if (!isBluetoothEnabled(context)) {
         BridgeBanner(BridgeFeedbackSeverity.WARNING, "Turn on Bluetooth to scan for nearby Serial Bridges.")
     } else {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (!sessionState.bleConnected) {
                 OutlinedButton(
@@ -528,25 +539,25 @@ private fun BleProvisionTab(
                     onClick = {
                         controller.setFeedback(null)
                         scanning = !scanning
-                    },
+                    }
                 ) { Text(if (scanning) "Stop scan" else "Scan Bluetooth") }
             } else {
                 OutlinedButton(
                     enabled = !sessionState.busy,
-                    onClick = { scope.launch { controller.refreshBleInfo() } },
+                    onClick = { scope.launch { controller.refreshBleInfo() } }
                 ) { Text("Refresh info") }
 
                 if (sessionState.info?.features.orEmpty().contains("identify_led")) {
                     val canBlink = sessionState.info?.sec2Required != true || sessionState.sec2Unlocked
                     OutlinedButton(
                         enabled = !sessionState.busy && canBlink,
-                        onClick = { scope.launch { controller.blinkBle() } },
+                        onClick = { scope.launch { controller.blinkBle() } }
                     ) { Text("Blink") }
                 }
 
                 TextButton(
                     enabled = !sessionState.busy,
-                    onClick = { scope.launch { controller.disconnect() } },
+                    onClick = { scope.launch { controller.disconnect() } }
                 ) { Text("Disconnect") }
             }
         }
@@ -559,7 +570,7 @@ private fun BleProvisionTab(
                     "Select a bridge to connect:"
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
@@ -570,19 +581,19 @@ private fun BleProvisionTab(
                         if (sessionState.busy) return@BubbleCard
                         scanning = false
                         scope.launch { controller.connectBle(context, dev.device) }
-                    },
+                    }
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(dev.name, style = MaterialTheme.typography.titleSmall)
                             Text(
                                 "${dev.address} · ${dev.rssi} dBm",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         StatusPill("Connect", tone = PillTone.PRIMARY)
@@ -627,7 +638,7 @@ private fun BleProvisionTab(
             onAbortLocalOta = controller::abortOta,
             onClaimed = onClaimed,
             onUseForClaim = onUseForClaim,
-            onMessage = onMessage,
+            onMessage = onMessage
         )
     }
 }
@@ -660,7 +671,7 @@ private fun ProvisionInfoAndControls(
     onAbortLocalOta: () -> Unit,
     onClaimed: (BridgeDeviceInfo, Boolean) -> Unit,
     onUseForClaim: ((String, String) -> Unit)?,
-    onMessage: (String) -> Unit,
+    onMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -670,37 +681,45 @@ private fun ProvisionInfoAndControls(
             text = info.deviceId,
             style = MaterialTheme.typography.titleSmall.copy(
                 fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-            ),
+                fontWeight = FontWeight.Bold
+            )
         )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             StatusPill(formatBoardVariant(info.boardVariant), tone = PillTone.NEUTRAL)
             StatusPill(formatKeySource(info.keySource), tone = PillTone.NEUTRAL)
-            StatusPill(if (info.linked) "Linked" else "Unlinked", tone = if (info.linked) PillTone.SUCCESS else PillTone.NEUTRAL)
+            StatusPill(
+                if (info.linked) "Linked" else "Unlinked",
+                tone = if (info.linked) PillTone.SUCCESS else PillTone.NEUTRAL
+            )
             StatusPill(
                 if (info.serialReady) "Serial ready" else "Serial not ready",
-                tone = if (info.serialReady) PillTone.SUCCESS else PillTone.WARNING,
+                tone = if (info.serialReady) PillTone.SUCCESS else PillTone.WARNING
             )
         }
-        val netLine = info.network?.let { "Network: ${it.link} (${it.ipv4Mode})${if (it.hostname.isNotBlank()) " · ${it.hostname}" else ""}" }
+        val netLine = info.network?.let {
+            "Network: ${it.link} (${it.ipv4Mode})${if (it.hostname.isNotBlank()) " · ${it.hostname}" else ""}"
+        }
         val srvLine = info.server?.let { "Server: ${it.stage} (${it.state})" }
         Text(
             text = listOfNotNull(
                 "Firmware ${info.firmware.ifBlank { "unknown" }}",
                 info.chipRev.takeIf { it.isNotBlank() }?.let { "Chip rev $it" },
                 netLine,
-                srvLine,
+                srvLine
             ).joinToString(" · "),
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         if (!info.linked && !info.claimCode.isNullOrBlank()) {
             Text(
                 text = "Claim code: ${info.claimCode}",
-                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold),
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold
+                )
             )
         }
     }
@@ -711,7 +730,7 @@ private fun ProvisionInfoAndControls(
             Text(
                 "This bridge is linked. Enter a one-time local sign-in grant or offline break-glass credential to unlock settings and local OTA.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             TextField(
                 value = sec2Username,
@@ -720,17 +739,17 @@ private fun ProvisionInfoAndControls(
                 singleLine = true,
                 enabled = !busy,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
             PasswordOutlinedField(
                 value = sec2Password,
                 onValueChange = onSec2PasswordChange,
                 label = "Local password",
-                enabled = !busy,
+                enabled = !busy
             )
             Button(
                 enabled = !busy && sec2Username.isNotBlank() && sec2Password.isNotEmpty(),
-                onClick = onUnlockSec2,
+                onClick = onUnlockSec2
             ) {
                 Text("Unlock with Security 2")
             }
@@ -738,7 +757,13 @@ private fun ProvisionInfoAndControls(
         return
     }
 
-    var draft by remember(info.deviceId, info.firmware, info.server?.host, info.network?.hostname, info.network?.ipv4Mode) {
+    var draft by remember(
+        info.deviceId,
+        info.firmware,
+        info.server?.host,
+        info.network?.hostname,
+        info.network?.ipv4Mode
+    ) {
         mutableStateOf(makeProvisionDraft(info, defaultServerHost))
     }
     var claimName by remember(info.deviceId, gatePhone) {
@@ -766,14 +791,19 @@ private fun ProvisionInfoAndControls(
             supportingText = if (!serverHostValid) {
                 {
                     Text(
-                        if (draft.serverHost.isBlank()) "Bridge server host not configured"
-                        else "Enter a valid hostname (optional :443).",
+                        if (draft.serverHost.isBlank()) {
+                            "Bridge server host not configured"
+                        } else {
+                            "Enter a valid hostname (optional :443)."
+                        }
                     )
                 }
-            } else null,
+            } else {
+                null
+            },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
         TextField(
             value = draft.hostname,
@@ -782,17 +812,17 @@ private fun ProvisionInfoAndControls(
             placeholder = { Text("dks-bridge-01") },
             enabled = !busy,
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Checkbox(
                 checked = draft.ethUseStatic,
                 enabled = !busy,
-                onCheckedChange = { draft = draft.copy(ethUseStatic = it) },
+                onCheckedChange = { draft = draft.copy(ethUseStatic = it) }
             )
             Text("Use static IPv4 on Ethernet", style = MaterialTheme.typography.bodyMedium)
         }
@@ -804,7 +834,7 @@ private fun ProvisionInfoAndControls(
                 label = { Text("Static IP") },
                 enabled = !busy,
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
             TextField(
                 value = draft.ethNetmask,
@@ -812,7 +842,7 @@ private fun ProvisionInfoAndControls(
                 label = { Text("Netmask") },
                 enabled = !busy,
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
             TextField(
                 value = draft.ethGateway,
@@ -820,7 +850,7 @@ private fun ProvisionInfoAndControls(
                 label = { Text("Gateway") },
                 enabled = !busy,
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
             TextField(
                 value = draft.ethDns,
@@ -828,7 +858,7 @@ private fun ProvisionInfoAndControls(
                 label = { Text("DNS") },
                 enabled = !busy,
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
         }
 
@@ -841,22 +871,22 @@ private fun ProvisionInfoAndControls(
                 label = { Text("Wi-Fi SSID") },
                 enabled = !busy && !draft.wifiClear,
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
             PasswordOutlinedField(
                 value = draft.wifiPass,
                 onValueChange = { draft = draft.copy(wifiPass = it) },
                 label = "Wi-Fi password",
-                enabled = !busy && !draft.wifiClear,
+                enabled = !busy && !draft.wifiClear
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Checkbox(
                     checked = draft.wifiClear,
                     enabled = !busy,
-                    onCheckedChange = { draft = draft.copy(wifiClear = it) },
+                    onCheckedChange = { draft = draft.copy(wifiClear = it) }
                 )
                 Text("Clear saved Wi-Fi credentials", style = MaterialTheme.typography.bodyMedium)
             }
@@ -864,7 +894,7 @@ private fun ProvisionInfoAndControls(
             Text(
                 text = wifiUnavailableNote,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
@@ -888,7 +918,7 @@ private fun ProvisionInfoAndControls(
                         }
                     }
                 }
-            },
+            }
         ) { Text("Save bridge settings") }
     }
 
@@ -902,7 +932,7 @@ private fun ProvisionInfoAndControls(
                 label = { Text("Bridge name") },
                 enabled = !busy,
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
             TextField(
                 value = claimCode,
@@ -911,17 +941,19 @@ private fun ProvisionInfoAndControls(
                 enabled = !busy,
                 isError = claimCode.isNotEmpty() && formatClaimCode(claimCode) == null,
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
             if (gatePhone != null) {
                 SwitchRow(
                     title = "Assign to this gate",
                     checked = assign,
                     enabled = !busy,
-                    onCheckedChange = { assign = it },
+                    onCheckedChange = { assign = it }
                 )
                 Button(
-                    enabled = !busy && claimName.isNotBlank() && formatClaimCode(claimCode) != null && (!needsConfigure || serverHostValid),
+                    enabled =
+                        !busy && claimName.isNotBlank() && formatClaimCode(claimCode) != null &&
+                            (!needsConfigure || serverHostValid),
                     onClick = {
                         scope.launch {
                             runBusy {
@@ -939,7 +971,7 @@ private fun ProvisionInfoAndControls(
                                         },
                                         onProgressText = { text ->
                                             setFeedback(BridgeFeedback(BridgeFeedbackSeverity.INFO, text))
-                                        },
+                                        }
                                     )
                                 }.onSuccess { res ->
                                     when (res) {
@@ -953,26 +985,33 @@ private fun ProvisionInfoAndControls(
                                             onMessage(msg)
                                             onClaimed(res.bridge, res.assigned)
                                         }
+
                                         SaveAndClaimResult.AlreadyRegistered -> {
                                             setFeedback(
-                                                BridgeFeedback(BridgeFeedbackSeverity.WARNING, "This bridge is already registered to a gate."),
+                                                BridgeFeedback(
+                                                    BridgeFeedbackSeverity.WARNING,
+                                                    "This bridge is already registered to a gate."
+                                                )
                                             )
                                         }
+
                                         is SaveAndClaimResult.Timeout -> {
                                             setFeedback(
                                                 BridgeFeedback(
                                                     BridgeFeedbackSeverity.WARNING,
-                                                    "Bridge did not connect to the server within ${res.maxWaitSec}s — check Wi-Fi/Ethernet and tap Save & Claim again once it's online.",
-                                                ),
+                                                    "Bridge did not connect to the server within ${res.maxWaitSec}s — check Wi-Fi/Ethernet and tap Save & Claim again once it's online."
+                                                )
                                             )
                                         }
                                     }
                                 }.onFailure { err ->
-                                    setFeedback(BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(err)))
+                                    setFeedback(
+                                        BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(err))
+                                    )
                                 }
                             }
                         }
-                    },
+                    }
                 ) {
                     Text(if (needsConfigure) "Save & Claim" else "Claim bridge")
                 }
@@ -980,7 +1019,7 @@ private fun ProvisionInfoAndControls(
                 val formattedClaim = formatClaimCode(claimCode)
                 Button(
                     enabled = formattedClaim != null,
-                    onClick = { formattedClaim?.let { onUseForClaim(info.deviceId, it) } },
+                    onClick = { formattedClaim?.let { onUseForClaim(info.deviceId, it) } }
                 ) { Text("Use for claim") }
             }
         }
@@ -999,7 +1038,7 @@ private fun ProvisionInfoAndControls(
         onFlashLocalOta = onFlashLocalOta,
         onStartOtaJob = onStartOtaJob,
         onAbortLocalOta = onAbortLocalOta,
-        context = context,
+        context = context
     )
 }
 
@@ -1016,9 +1055,19 @@ private fun LocalOtaSection(
     onFlashLocalOta: suspend (ByteArray, String, (BridgeLanOtaProgress) -> Unit) -> Unit,
     onStartOtaJob: (suspend () -> Unit) -> Job,
     onAbortLocalOta: () -> Unit,
-    context: Context,
+    context: Context
 ) {
-    var source by remember { mutableStateOf(if (gatePhone != null) LocalOtaSource.GITHUB else LocalOtaSource.LOCAL_FILE) }
+    var source by remember {
+        mutableStateOf(
+            if (gatePhone !=
+                null
+            ) {
+                LocalOtaSource.GITHUB
+            } else {
+                LocalOtaSource.LOCAL_FILE
+            }
+        )
+    }
     var serverReleases by remember(info.boardVariant) { mutableStateOf<List<BridgeOtaRelease>>(emptyList()) }
     var selectedReleaseId by remember(info.boardVariant) { mutableStateOf("") }
     var localUri by remember { mutableStateOf<Uri?>(null) }
@@ -1051,7 +1100,7 @@ private fun LocalOtaSection(
         if (!otaSupported) {
             BridgeBanner(
                 severity = BridgeFeedbackSeverity.INFO,
-                text = otaUnsupportedReason ?: "Local OTA is unavailable on this bridge.",
+                text = otaUnsupportedReason ?: "Local OTA is unavailable on this bridge."
             )
             return@BubbleCard
         }
@@ -1066,7 +1115,7 @@ private fun LocalOtaSection(
                     enabled = !otaBusy && !busy,
                     onClick = { source = opt },
                     shape = SegmentedButtonDefaults.itemShape(index = idx, count = availableSources.size),
-                    label = { Text(opt.label, maxLines = 1) },
+                    label = { Text(opt.label, maxLines = 1) }
                 )
             }
         }
@@ -1074,38 +1123,44 @@ private fun LocalOtaSection(
         when (source) {
             LocalOtaSource.GITHUB -> {
                 Text(
-                    "Downloads the latest GitHub firmware for ${formatBoardVariant(info.boardVariant)} and flashes it directly to the bridge.",
+                    "Downloads the latest GitHub firmware for ${formatBoardVariant(
+                        info.boardVariant
+                    )} and flashes it directly to the bridge.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+
             LocalOtaSource.SERVER -> {
                 if (serverReleases.isEmpty()) {
                     Text(
                         "No server firmware releases found for ${formatBoardVariant(info.boardVariant)}.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 } else {
                     val selected = serverReleases.firstOrNull { it.id == selectedReleaseId } ?: serverReleases.first()
                     BridgeDropdownField(
                         label = "Server release",
-                        selectedLabel = "v${normalizeFirmwareVersion(selected.version)} (${formatByteSize(selected.sizeBytes)})",
+                        selectedLabel = "v${normalizeFirmwareVersion(
+                            selected.version
+                        )} (${formatByteSize(selected.sizeBytes)})",
                         options = serverReleases,
                         optionLabel = { "v${normalizeFirmwareVersion(it.version)} · ${formatByteSize(it.sizeBytes)}" },
                         enabled = !otaBusy && !busy,
-                        onSelect = { selectedReleaseId = it.id },
+                        onSelect = { selectedReleaseId = it.id }
                     )
                 }
             }
+
             LocalOtaSource.LOCAL_FILE -> {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
                         enabled = !otaBusy && !busy,
-                        onClick = { filePickerLauncher.launch(arrayOf("application/octet-stream", "*/*")) },
+                        onClick = { filePickerLauncher.launch(arrayOf("application/octet-stream", "*/*")) }
                     ) { Text(if (localUri == null) "Choose .bin file" else "Change .bin file") }
                     if (localName.isNotEmpty()) {
                         StatusPill(localName, tone = PillTone.NEUTRAL)
@@ -1120,12 +1175,14 @@ private fun LocalOtaSection(
         progress?.let { p ->
             LinearProgressIndicator(
                 progress = { (p.percent / 100f).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
             Text(
-                text = "${p.percent}% · ${formatByteSize(p.bytes)} / ${formatByteSize(p.total)} · ${"%.1f".format(p.kbps)} KB/s",
+                text = "${p.percent}% · ${formatByteSize(
+                    p.bytes
+                )} / ${formatByteSize(p.total)} · ${"%.1f".format(p.kbps)} KB/s",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
@@ -1137,7 +1194,7 @@ private fun LocalOtaSection(
 
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Button(
                 enabled = canStart,
@@ -1153,8 +1210,10 @@ private fun LocalOtaSection(
                                     val dl = withContext(Dispatchers.IO) {
                                         downloadBridgeAppBinary(api, targetPhone, info.boardVariant)
                                     }
-                                    dl.bytes to (if (dl.version.isNotBlank()) "${dl.filename} (${dl.version})" else dl.filename)
+                                    dl.bytes to
+                                        (if (dl.version.isNotBlank()) "${dl.filename} (${dl.version})" else dl.filename)
                                 }
+
                                 LocalOtaSource.SERVER -> {
                                     val targetPhone = checkNotNull(gatePhone) { "gatePhone is required for server OTA" }
                                     otaStage = "Downloading server firmware…"
@@ -1163,11 +1222,13 @@ private fun LocalOtaSection(
                                             api = api,
                                             gatePhone = targetPhone,
                                             boardVariant = info.boardVariant,
-                                            releaseId = selectedReleaseId,
+                                            releaseId = selectedReleaseId
                                         )
                                     }
-                                    dl.bytes to (if (dl.version.isNotBlank()) "${dl.filename} (${dl.version})" else dl.filename)
+                                    dl.bytes to
+                                        (if (dl.version.isNotBlank()) "${dl.filename} (${dl.version})" else dl.filename)
                                 }
+
                                 LocalOtaSource.LOCAL_FILE -> {
                                     val uri = checkNotNull(localUri) { "localUri is required for local file OTA" }
                                     otaStage = "Reading local firmware file…"
@@ -1191,8 +1252,8 @@ private fun LocalOtaSection(
                             setFeedback(
                                 BridgeFeedback(
                                     BridgeFeedbackSeverity.SUCCESS,
-                                    "Local firmware update ($label) installed. The bridge is restarting.",
-                                ),
+                                    "Local firmware update ($label) installed. The bridge is restarting."
+                                )
                             )
                         } catch (ce: CancellationException) {
                             otaStage = "Aborted."
@@ -1204,7 +1265,7 @@ private fun LocalOtaSection(
                             otaBusy = false
                         }
                     }
-                },
+                }
             ) {
                 Text(if (otaBusy) "Flashing…" else "Flash OTA")
             }
@@ -1212,7 +1273,7 @@ private fun LocalOtaSection(
             if (otaBusy) {
                 OutlinedButton(
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    onClick = onAbortLocalOta,
+                    onClick = onAbortLocalOta
                 ) { Text("Abort") }
             }
         }

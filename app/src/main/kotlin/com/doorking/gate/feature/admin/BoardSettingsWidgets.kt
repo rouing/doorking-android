@@ -18,14 +18,14 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -47,12 +47,12 @@ internal fun WeekdayToggleRow(
     enabled: Boolean,
     labelPrefix: String,
     onToggle: (Int) -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         DAY_LETTERS.forEachIndexed { d, letter ->
             val selected = bits.getOrNull(d) == '1'
@@ -73,7 +73,7 @@ internal fun WeekdayToggleRow(
                 modifier = Modifier
                     .weight(1f)
                     .height(36.dp)
-                    .semantics { contentDescription = "$labelPrefix ${DAY_FULL_NAMES[d]}" },
+                    .semantics { contentDescription = "$labelPrefix ${DAY_FULL_NAMES[d]}" }
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
@@ -81,7 +81,7 @@ internal fun WeekdayToggleRow(
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         textAlign = TextAlign.Center,
-                        maxLines = 1,
+                        maxLines = 1
                     )
                 }
             }
@@ -96,14 +96,14 @@ internal fun ToneOpenDigitDropdown(
     value: String,
     enabled: Boolean,
     onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(false) }
     val displayText = if (value.isBlank()) "Off" else value
     ExposedDropdownMenuBox(
         expanded = expanded && enabled,
         onExpandedChange = { if (enabled) expanded = it },
-        modifier = modifier,
+        modifier = modifier
     ) {
         TextField(
             value = displayText,
@@ -115,11 +115,11 @@ internal fun ToneOpenDigitDropdown(
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && enabled) },
             modifier = Modifier
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = enabled)
-                .fillMaxWidth(),
+                .fillMaxWidth()
         )
         ExposedDropdownMenu(
             expanded = expanded && enabled,
-            onDismissRequest = { expanded = false },
+            onDismissRequest = { expanded = false }
         ) {
             TONE_OPEN_DIGIT_OPTIONS.forEach { (stored, text) ->
                 DropdownMenuItem(
@@ -127,7 +127,7 @@ internal fun ToneOpenDigitDropdown(
                     onClick = {
                         onSelect(stored)
                         expanded = false
-                    },
+                    }
                 )
             }
         }
@@ -140,13 +140,13 @@ internal fun DeviceAssociationRow(
     row: DeviceRangeFormState,
     enabled: Boolean,
     onChange: (DeviceRangeFormState) -> Unit,
-    onRemove: () -> Unit,
+    onRemove: () -> Unit
 ) {
     BubbleCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             StatusPill("#${index + 1}", tone = if (row.name.isNotBlank()) PillTone.PRIMARY else PillTone.NEUTRAL)
             TextField(
@@ -155,21 +155,21 @@ internal fun DeviceAssociationRow(
                 label = { Text("Device name") },
                 singleLine = true,
                 enabled = enabled,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f)
             )
             if (enabled) {
                 IconButton(onClick = onRemove) {
                     Icon(
                         Icons.Rounded.Delete,
                         contentDescription = "Remove device association #${index + 1}",
-                        tint = MaterialTheme.colorScheme.error,
+                        tint = MaterialTheme.colorScheme.error
                     )
                 }
             }
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             TextField(
                 value = row.from,
@@ -178,7 +178,7 @@ internal fun DeviceAssociationRow(
                 singleLine = true,
                 enabled = enabled,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f)
             )
             TextField(
                 value = row.to,
@@ -187,7 +187,7 @@ internal fun DeviceAssociationRow(
                 singleLine = true,
                 enabled = enabled,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f)
             )
         }
     }

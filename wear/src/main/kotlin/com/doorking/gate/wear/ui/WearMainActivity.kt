@@ -54,23 +54,23 @@ private fun WearAppRoot(app: WearDoorkingApp) {
                         onRefresh = vm::refresh,
                         onOpenEntryCode = { backStack.add(WearEntryCodeRoute) },
                         onOpenActivity = { backStack.add(WearActivityRoute) },
-                        onDismissConfirmation = vm::dismissConfirmation,
+                        onDismissConfirmation = vm::dismissConfirmation
                     )
                 }
                 entry<WearEntryCodeRoute> {
                     WearEntryCodeScreen(
                         entryCode = state.snapshot.entryCode,
                         unitLabel = state.snapshot.unitLabel,
-                        onBack = { backStack.removeLastOrNull() },
+                        onBack = { backStack.removeLastOrNull() }
                     )
                 }
                 entry<WearActivityRoute> {
                     WearActivityScreen(
                         activity = state.activity,
-                        onBack = { backStack.removeLastOrNull() },
+                        onBack = { backStack.removeLastOrNull() }
                     )
                 }
-            },
+            }
         )
     }
 }

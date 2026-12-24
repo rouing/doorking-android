@@ -24,19 +24,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -53,6 +52,7 @@ import com.doorking.gate.core.ui.components.NO_BORDER
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
+import com.doorking.gate.core.ui.components.SwitchRow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -71,7 +71,7 @@ private const val DEFAULT_CAMERA_CHANNEL_ROWS = 4
 internal data class CameraChannelFormRow(
     val channel: String = "",
     val name: String = "",
-    val relays: List<Int> = emptyList(),
+    val relays: List<Int> = emptyList()
 )
 
 internal data class CameraFormState(
@@ -87,7 +87,7 @@ internal data class CameraFormState(
     val events: String = "access",
     val keepDays: Int = 0,
     val backfillHours: String = "24",
-    val channels: List<CameraChannelFormRow> = defaultCameraChannelRows(null),
+    val channels: List<CameraChannelFormRow> = defaultCameraChannelRows(null)
 )
 
 internal fun defaultCameraChannelRows(saved: CameraSettingsDto?): List<CameraChannelFormRow> {
@@ -97,33 +97,32 @@ internal fun defaultCameraChannelRows(saved: CameraSettingsDto?): List<CameraCha
             CameraChannelFormRow(
                 channel = ch.channel.toString(),
                 name = ch.name,
-                relays = ch.relays.distinct().sorted(),
+                relays = ch.relays.distinct().sorted()
             )
         }
     }
     return List(DEFAULT_CAMERA_CHANNEL_ROWS) { CameraChannelFormRow() }
 }
 
-internal fun cameraFormStateFrom(saved: CameraSettingsDto?): CameraFormState =
-    if (saved == null) {
-        CameraFormState()
-    } else {
-        CameraFormState(
-            enabled = saved.enabled,
-            serial = saved.serial,
-            username = saved.username,
-            password = "",
-            clockOffset = saved.clockOffset.toString(),
-            mode = if (saved.mode == "video") "video" else "snapshots",
-            frames = saved.frames,
-            framesAfter = saved.framesAfter,
-            clipTries = saved.clipTries,
-            events = if (saved.events == "all") "all" else "access",
-            keepDays = saved.keepDays,
-            backfillHours = saved.backfillHours.toString(),
-            channels = defaultCameraChannelRows(saved),
-        )
-    }
+internal fun cameraFormStateFrom(saved: CameraSettingsDto?): CameraFormState = if (saved == null) {
+    CameraFormState()
+} else {
+    CameraFormState(
+        enabled = saved.enabled,
+        serial = saved.serial,
+        username = saved.username,
+        password = "",
+        clockOffset = saved.clockOffset.toString(),
+        mode = if (saved.mode == "video") "video" else "snapshots",
+        frames = saved.frames,
+        framesAfter = saved.framesAfter,
+        clipTries = saved.clipTries,
+        events = if (saved.events == "all") "all" else "access",
+        keepDays = saved.keepDays,
+        backfillHours = saved.backfillHours.toString(),
+        channels = defaultCameraChannelRows(saved)
+    )
+}
 
 internal fun shouldConfirmCameraRetention(previousKeepDays: Int, nextKeepDays: Int): Boolean =
     nextKeepDays > 0 && (previousKeepDays == 0 || nextKeepDays < previousKeepDays)
@@ -143,7 +142,7 @@ internal fun buildCameraSettingsPayload(form: CameraFormState): JsonObject {
                 put("name", JsonPrimitive(row.name.trim().take(40)))
                 put("relays", JsonArray(row.relays.distinct().sorted().map { JsonPrimitive(it) }))
             }
-        },
+        }
     )
     val clockTrimmed = form.clockOffset.trim()
     val backfillTrimmed = form.backfillHours.trim()
@@ -155,14 +154,26 @@ internal fun buildCameraSettingsPayload(form: CameraFormState): JsonObject {
             put("password", JsonPrimitive(form.password))
         }
         val clockInt = if (clockTrimmed.isEmpty()) 0 else clockTrimmed.toIntOrNull()
-        if (clockInt != null) put("clockOffset", JsonPrimitive(clockInt)) else put("clockOffset", JsonPrimitive(clockTrimmed))
+        if (clockInt !=
+            null
+        ) {
+            put("clockOffset", JsonPrimitive(clockInt))
+        } else {
+            put("clockOffset", JsonPrimitive(clockTrimmed))
+        }
         put("mode", JsonPrimitive(form.mode))
         put("frames", JsonPrimitive(form.frames))
         put("framesAfter", JsonPrimitive(form.framesAfter))
         put("clipTries", JsonPrimitive(form.clipTries))
         put("events", JsonPrimitive(form.events))
         val backfillInt = if (backfillTrimmed.isEmpty()) 24 else backfillTrimmed.toIntOrNull()
-        if (backfillInt != null) put("backfillHours", JsonPrimitive(backfillInt)) else put("backfillHours", JsonPrimitive(backfillTrimmed))
+        if (backfillInt !=
+            null
+        ) {
+            put("backfillHours", JsonPrimitive(backfillInt))
+        } else {
+            put("backfillHours", JsonPrimitive(backfillTrimmed))
+        }
         put("keepDays", JsonPrimitive(form.keepDays))
         put("channels", channelsJson)
     }
@@ -179,7 +190,7 @@ internal fun CameraSettingsSection(
     gateRelays: List<Int>,
     relayLabels: Map<String, String>,
     onMessage: (String) -> Unit,
-    onCamerasChanged: suspend () -> Unit,
+    onCamerasChanged: suspend () -> Unit
 ) {
     var form by remember(gatePhone, cameras, syncVersion) { mutableStateOf(cameraFormStateFrom(cameras)) }
     var saving by remember(gatePhone) { mutableStateOf(false) }
@@ -226,17 +237,24 @@ internal fun CameraSettingsSection(
         AlertDialog(
             onDismissRequest = { confirmRetention = false },
             title = { Text("Keep pictures for $keep days?") },
-            text = { Text("Pictures and videos older than $keep days are deleted now, and each day from then on. This cannot be undone.") },
+            text = {
+                Text(
+                    "Pictures and videos older than $keep days are deleted now, and each day from then on. This cannot be undone."
+                )
+            },
             confirmButton = {
                 Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
                     onClick = {
                         confirmRetention = false
                         performSave()
-                    },
+                    }
                 ) { Text("Save") }
             },
-            dismissButton = { TextButton(onClick = { confirmRetention = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmRetention = false }) { Text("Cancel") } }
         )
     }
 
@@ -244,10 +262,15 @@ internal fun CameraSettingsSection(
         AlertDialog(
             onDismissRequest = { confirmDeleteCamera = false },
             title = { Text("Remove camera settings?") },
-            text = { Text("Removes the recorder credentials and channel settings for this gate. Saved snapshots are kept.") },
+            text = {
+                Text("Removes the recorder credentials and channel settings for this gate. Saved snapshots are kept.")
+            },
             confirmButton = {
                 Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
                     onClick = {
                         confirmDeleteCamera = false
                         errorMessage = null
@@ -270,10 +293,10 @@ internal fun CameraSettingsSection(
                                     errorMessage = it.message ?: "Remove failed"
                                 }
                         }
-                    },
+                    }
                 ) { Text("Remove") }
             },
-            dismissButton = { TextButton(onClick = { confirmDeleteCamera = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmDeleteCamera = false }) { Text("Cancel") } }
         )
     }
 
@@ -281,10 +304,17 @@ internal fun CameraSettingsSection(
         AlertDialog(
             onDismissRequest = { confirmDeleteSnapshots = false },
             title = { Text("Delete all saved snapshots?") },
-            text = { Text("Permanently deletes every saved picture and video for this gate. This cannot be undone. Transactions still in the backfill window get new pictures on the next snapshot run.") },
+            text = {
+                Text(
+                    "Permanently deletes every saved picture and video for this gate. This cannot be undone. Transactions still in the backfill window get new pictures on the next snapshot run."
+                )
+            },
             confirmButton = {
                 Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
                     onClick = {
                         confirmDeleteSnapshots = false
                         errorMessage = null
@@ -311,17 +341,17 @@ internal fun CameraSettingsSection(
                                     errorMessage = it.message ?: "Delete failed"
                                 }
                         }
-                    },
+                    }
                 ) { Text("Delete all") }
             },
-            dismissButton = { TextButton(onClick = { confirmDeleteSnapshots = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmDeleteSnapshots = false }) { Text("Cancel") } }
         )
     }
 
     SwitchRow(
         title = "Save snapshots after transaction pulls",
         checked = form.enabled,
-        onCheckedChange = { form = form.copy(enabled = it) },
+        onCheckedChange = { form = form.copy(enabled = it) }
     )
 
     TextField(
@@ -330,7 +360,7 @@ internal fun CameraSettingsSection(
         label = { Text("Recorder serial") },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth()
     )
 
     TextField(
@@ -339,14 +369,14 @@ internal fun CameraSettingsSection(
         label = { Text("Recorder username") },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth()
     )
 
     PasswordOutlinedField(
         value = form.password,
         onValueChange = { form = form.copy(password = it) },
         label = if (hasSavedSettings) "Recorder password (blank keeps saved)" else "Recorder password",
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth()
     )
 
     TextField(
@@ -359,14 +389,18 @@ internal fun CameraSettingsSection(
         supportingText = { Text("Added to the gate's transaction time to match the recorder's clock.") },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth()
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Capture mode", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            "Capture mode",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         SingleChoiceSegmentedButtonRow(
             modifier = Modifier.fillMaxWidth(),
-            space = 2.dp,
+            space = 2.dp
         ) {
             CAMERA_MODE_OPTIONS.forEachIndexed { idx, (modeValue, label) ->
                 SegmentedButton(
@@ -377,9 +411,9 @@ internal fun CameraSettingsSection(
                     colors = SegmentedButtonDefaults.colors(
                         inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         activeBorderColor = Color.Transparent,
-                        inactiveBorderColor = Color.Transparent,
+                        inactiveBorderColor = Color.Transparent
                     ),
-                    label = { Text(label, maxLines = 1) },
+                    label = { Text(label, maxLines = 1) }
                 )
             }
         }
@@ -387,71 +421,100 @@ internal fun CameraSettingsSection(
 
     if (!isVideo) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Frames per transaction", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "Frames per transaction",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 CAMERA_FRAME_OPTIONS.forEach { count ->
                     FilterChip(
                         selected = form.frames == count,
                         onClick = { form = form.copy(frames = count) },
-                        label = { Text(count.toString()) },
+                        label = { Text(count.toString()) }
                     )
                 }
             }
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Frames after the minute", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "Frames after the minute",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 CAMERA_FRAMES_AFTER_OPTIONS.forEach { count ->
                     FilterChip(
                         selected = form.framesAfter == count,
                         onClick = { form = form.copy(framesAfter = count) },
-                        label = { Text(count.toString()) },
+                        label = { Text(count.toString()) }
                     )
                 }
             }
         }
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Video tries", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "Video tries",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 CAMERA_CLIP_TRIES_OPTIONS.forEach { tries ->
                     FilterChip(
                         selected = form.clipTries == tries,
                         onClick = { form = form.copy(clipTries = tries) },
-                        label = { Text(tries.toString()) },
+                        label = { Text(tries.toString()) }
                     )
                 }
             }
             Text(
                 text = "Saves 2-minute clips at full recorder quality from the start of each matching minute.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Transactions to capture", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            "Transactions to capture",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             CAMERA_EVENT_OPTIONS.forEach { (eventValue, label) ->
                 FilterChip(
                     selected = form.events == eventValue,
                     onClick = { form = form.copy(events = eventValue) },
-                    label = { Text(label) },
+                    label = { Text(label) }
                 )
             }
         }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Keep snapshots", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            "Keep snapshots",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             CAMERA_KEEP_DAYS_OPTIONS.forEach { (days, label) ->
                 FilterChip(
                     selected = form.keepDays == days,
                     onClick = { form = form.copy(keepDays = days) },
-                    label = { Text(label) },
+                    label = { Text(label) }
                 )
             }
         }
@@ -466,13 +529,13 @@ internal fun CameraSettingsSection(
         supportingText = { Text("0–720 hours to look back when pulling transactions.") },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth()
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = "Channels (${form.channels.size}/$MAX_CAMERA_CHANNELS)",
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleSmall
         )
         form.channels.forEachIndexed { idx, row ->
             val canRemove = form.channels.size > 1
@@ -480,7 +543,7 @@ internal fun CameraSettingsSection(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextField(
                         value = row.channel,
@@ -492,7 +555,7 @@ internal fun CameraSettingsSection(
                         label = { Text("Ch #") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.width(80.dp),
+                        modifier = Modifier.width(80.dp)
                     )
                     TextField(
                         value = row.name,
@@ -503,7 +566,7 @@ internal fun CameraSettingsSection(
                         },
                         label = { Text("Camera name") },
                         singleLine = true,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f)
                     )
                     IconButton(
                         enabled = canRemove,
@@ -511,7 +574,7 @@ internal fun CameraSettingsSection(
                             val updated = form.channels.toMutableList()
                             updated.removeAt(idx)
                             form = form.copy(channels = updated)
-                        },
+                        }
                     ) {
                         Icon(
                             Icons.Rounded.Delete,
@@ -520,14 +583,14 @@ internal fun CameraSettingsSection(
                                 MaterialTheme.colorScheme.error
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-                            },
+                            }
                         )
                     }
                 }
                 if (gateRelays.isNotEmpty()) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         FilterChip(
                             selected = row.relays.isEmpty(),
@@ -536,7 +599,7 @@ internal fun CameraSettingsSection(
                                 updated[idx] = row.copy(relays = emptyList())
                                 form = form.copy(channels = updated)
                             },
-                            label = { Text("All relays") },
+                            label = { Text("All relays") }
                         )
                         gateRelays.forEach { relay ->
                             val selected = relay in row.relays
@@ -552,7 +615,7 @@ internal fun CameraSettingsSection(
                                     updated[idx] = row.copy(relays = nextRelays)
                                     form = form.copy(channels = updated)
                                 },
-                                label = { Text(relayDisplayName(relayLabels, relay)) },
+                                label = { Text(relayDisplayName(relayLabels, relay)) }
                             )
                         }
                     }
@@ -564,7 +627,7 @@ internal fun CameraSettingsSection(
                 onClick = {
                     form = form.copy(channels = form.channels + CameraChannelFormRow())
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(ButtonDefaults.IconSpacing))
@@ -582,7 +645,7 @@ internal fun CameraSettingsSection(
             }
         },
         enabled = !busy,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth()
     ) {
         if (saving) {
             CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
@@ -619,7 +682,7 @@ internal fun CameraSettingsSection(
             }
         },
         enabled = hasSavedSettings && !busy,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth()
     ) {
         if (testing) {
             CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
@@ -634,7 +697,7 @@ internal fun CameraSettingsSection(
         onClick = { confirmDeleteCamera = true },
         enabled = hasSavedSettings && !busy,
         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth()
     ) {
         Text("Remove camera settings")
     }
@@ -643,7 +706,7 @@ internal fun CameraSettingsSection(
         onClick = { confirmDeleteSnapshots = true },
         enabled = hasSavedSettings && !busy,
         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth()
     ) {
         Text("Delete all snapshots")
     }
@@ -652,7 +715,7 @@ internal fun CameraSettingsSection(
         Text(
             text = msg,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 
@@ -669,17 +732,23 @@ internal fun CameraSettingsSection(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     StatusPill(
                         text = if (ok) "Ch ${ch.channel} OK" else "Ch ${ch.channel} Error",
-                        tone = if (ok) PillTone.SUCCESS else PillTone.ERROR,
+                        tone = if (ok) PillTone.SUCCESS else PillTone.ERROR
                     )
                     Text(
-                        text = if (ok) "$label (${ch.file})" else "$label: ${ch.error?.ifBlank { "Failed" } ?: "Failed"}",
+                        text = if (ok) {
+                            "$label (${ch.file})"
+                        } else {
+                            "$label: ${ch.error?.ifBlank {
+                                "Failed"
+                            } ?: "Failed"}"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (ok) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }

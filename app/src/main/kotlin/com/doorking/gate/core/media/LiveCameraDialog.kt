@@ -58,6 +58,10 @@ import com.doorking.gate.core.network.CameraChannelDto
 import com.doorking.gate.core.push.FirebaseHelper
 import com.doorking.gate.core.push.PerfTraceHandle
 import com.doorking.gate.core.ui.components.ErrorBanner
+import java.io.InputStream
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -68,10 +72,6 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.InputStream
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
-import kotlin.math.roundToInt
 
 private const val MAX_MJPEG_FRAME_BYTES = 4 * 1024 * 1024
 private const val MAX_DECODE_DIMENSION_PX = 1280
@@ -80,7 +80,7 @@ private const val MIN_FRAME_INTERVAL_MS = 40L
 private data class LiveFrameState(
     val frame: ImageBitmap? = null,
     val connecting: Boolean = true,
-    val error: String? = null,
+    val error: String? = null
 )
 
 /**
@@ -94,7 +94,7 @@ fun LiveCameraDialog(
     gatePhone: String,
     channels: List<CameraChannelDto>,
     okHttpClient: OkHttpClient,
-    onDismiss: () -> Unit,
+    onDismiss: () -> Unit
 ) {
     if (channels.isEmpty()) {
         LaunchedEffect(Unit) { onDismiss() }
@@ -125,7 +125,7 @@ fun LiveCameraDialog(
             val traceRef = AtomicReference<PerfTraceHandle?>(
                 FirebaseHelper.startTrace(appContext, "media_load")?.apply {
                     putAttribute("type", "live_mjpeg")
-                },
+                }
             )
             val call = streamingClient.newCall(Request.Builder().url(streamUrl).get().build())
             val cancelHandle = currentCoroutineContext().job.invokeOnCompletion { call.cancel() }
@@ -185,7 +185,7 @@ fun LiveCameraDialog(
                     streamState.update {
                         it.copy(
                             connecting = false,
-                            error = t.message ?: "Live camera connection ended",
+                            error = t.message ?: "Live camera connection ended"
                         )
                     }
                 }
@@ -200,25 +200,25 @@ fun LiveCameraDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
             shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            color = MaterialTheme.colorScheme.surfaceContainerLow
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     val activeName = channels.firstOrNull { it.channel == selectedChannel }?.name
                         ?.ifBlank { "Channel $selectedChannel" } ?: "Live Camera"
@@ -227,7 +227,7 @@ fun LiveCameraDialog(
                         Text(
                             text = "$activeName · ${if (highQuality) "High quality" else "Standard"}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     IconButton(onClick = { retryNonce++ }) {
@@ -244,22 +244,22 @@ fun LiveCameraDialog(
                         .aspectRatio(16f / 9f)
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color.Black),
-                    contentAlignment = Alignment.Center,
+                    contentAlignment = Alignment.Center
                 ) {
                     LiveFrameImage(
                         frameProvider = { liveState.value.frame },
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize()
                     )
                     if (connecting) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             CircularProgressIndicator(color = Color.White)
                             Text(
                                 "Connecting to camera…",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = Color.White,
+                                color = Color.White
                             )
                         }
                     }
@@ -269,7 +269,7 @@ fun LiveCameraDialog(
 
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     channels.forEach { ch ->
                         val sel = ch.channel == selectedChannel
@@ -284,9 +284,9 @@ fun LiveCameraDialog(
                             label = {
                                 Text(
                                     text = ch.name.ifBlank { "Ch ${ch.channel}" },
-                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium
                                 )
-                            },
+                            }
                         )
                     }
                     FilterChip(
@@ -298,9 +298,9 @@ fun LiveCameraDialog(
                         label = {
                             Text(
                                 text = if (highQuality) "HD" else "SD",
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Bold
                             )
-                        },
+                        }
                     )
                 }
             }
@@ -309,10 +309,7 @@ fun LiveCameraDialog(
 }
 
 @Composable
-private fun LiveFrameImage(
-    frameProvider: () -> ImageBitmap?,
-    modifier: Modifier = Modifier,
-) {
+private fun LiveFrameImage(frameProvider: () -> ImageBitmap?, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .semantics { contentDescription = "Live gate camera feed" }
@@ -331,9 +328,9 @@ private fun LiveFrameImage(
                 drawImage(
                     image = frame,
                     dstOffset = IntOffset(dstX, dstY),
-                    dstSize = IntSize(dstW, dstH),
+                    dstSize = IntSize(dstW, dstH)
                 )
-            },
+            }
     )
 }
 
@@ -370,9 +367,7 @@ private class MjpegFrameBuffer(initialCapacity: Int = 65536) {
     }
 }
 
-private class MjpegFrameDecoder(
-    private val maxDimensionPx: Int = MAX_DECODE_DIMENSION_PX,
-) {
+private class MjpegFrameDecoder(private val maxDimensionPx: Int = MAX_DECODE_DIMENSION_PX) {
     private val boundsOpts = BitmapFactory.Options().apply {
         inJustDecodeBounds = true
     }

@@ -99,7 +99,7 @@ class RelayWidgetConfigActivity : FragmentActivity() {
         val appWidgetId = runCatching {
             intent?.extras?.getInt(
                 AppWidgetManager.EXTRA_APPWIDGET_ID,
-                AppWidgetManager.INVALID_APPWIDGET_ID,
+                AppWidgetManager.INVALID_APPWIDGET_ID
             ) ?: AppWidgetManager.INVALID_APPWIDGET_ID
         }.getOrDefault(AppWidgetManager.INVALID_APPWIDGET_ID)
         if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
@@ -153,7 +153,7 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                 loaded = authState.loaded,
                 hasSession = hasSession,
                 biometricLockEnabled = authState.biometricLockEnabled,
-                alreadyUnlocked = isUnlocked,
+                alreadyUnlocked = isUnlocked
             )
 
             if (authState.loaded && !locked && providerVerified) {
@@ -186,7 +186,7 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                                     val validRelays = if (gate != null) {
                                         val allowed = GateRelayFilter.filter(
                                             gate.capabilities,
-                                            group.relays.map { it.relay },
+                                            group.relays.map { it.relay }
                                         ).toHashSet()
                                         group.relays.filter { it.relay in allowed }
                                     } else {
@@ -198,7 +198,9 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                             if (groups.isEmpty()) {
                                 error = if (me.portalRelays.isNotEmpty()) {
                                     val blockedCaps = me.portalRelays.firstNotNullOfOrNull {
-                                        gateMap[it.phone]?.takeIf { gate -> !gate.capabilities.liveRelays }?.capabilities
+                                        gateMap[it.phone]?.takeIf { gate ->
+                                            !gate.capabilities.liveRelays
+                                        }?.capabilities
                                     }
                                     GateConnTypes.residentBuzzUnavailableMessage(blockedCaps)
                                 } else {
@@ -221,13 +223,15 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                         !authState.loaded || !providerVerified -> {
                             FullScreenLoading(label = "Loading…")
                         }
+
                         locked -> {
                             BiometricLockOverlay(
                                 activity = this@RelayWidgetConfigActivity,
                                 onUnlocked = { biometricUnlocked.value = true },
-                                onCancel = { finish() },
+                                onCancel = { finish() }
                             )
                         }
+
                         else -> {
                             Scaffold(
                                 topBar = {
@@ -236,11 +240,11 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                                         actions = {
                                             TextButton(
                                                 enabled = !saving,
-                                                onClick = { finish() },
+                                                onClick = { finish() }
                                             ) { Text("Cancel") }
-                                        },
+                                        }
                                     )
-                                },
+                                }
                             ) { padding ->
                                 if (loading) {
                                     FullScreenLoading(label = "Loading relays…", modifier = Modifier.padding(padding))
@@ -250,7 +254,7 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                                             .fillMaxSize()
                                             .padding(padding),
                                         contentPadding = PaddingValues(16.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
                                         error?.let { err ->
                                             item(key = "err", contentType = "error") {
@@ -263,14 +267,14 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                                                     Text(
                                                         text = group.siteName.ifBlank { group.phone },
                                                         style = MaterialTheme.typography.titleSmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
                                                 }
                                             }
                                             items(
                                                 items = group.relays,
                                                 key = { opt -> "relay-${group.phone}-${opt.relay}" },
-                                                contentType = { "relay" },
+                                                contentType = { "relay" }
                                             ) { opt ->
                                                 val label = opt.name.ifBlank { "Relay ${opt.relay}" }
                                                 BubbleCard(
@@ -286,7 +290,9 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                                                                         context = applicationContext,
                                                                         appWidgetId = appWidgetId,
                                                                         gatePhone = group.phone,
-                                                                        gateName = group.siteName.ifBlank { group.phone },
+                                                                        gateName = group.siteName.ifBlank {
+                                                                            group.phone
+                                                                        },
                                                                         relay = opt.relay,
                                                                         relayName = label,
                                                                         unitCode = linkedUnits[group.phone],
@@ -295,13 +301,13 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                                                                         connType = gateInfo?.connType ?: group.connType,
                                                                         tapToActOnly = gateInfo
                                                                             ?.capabilities
-                                                                            ?.manualRelayRefreshOnly == true,
+                                                                            ?.manualRelayRefreshOnly == true
                                                                     )
                                                                 }
                                                             }.onSuccess {
                                                                 val result = Intent().putExtra(
                                                                     AppWidgetManager.EXTRA_APPWIDGET_ID,
-                                                                    appWidgetId,
+                                                                    appWidgetId
                                                                 )
                                                                 setResult(Activity.RESULT_OK, result)
                                                                 finish()
@@ -312,24 +318,24 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                                                                 saving = false
                                                             }
                                                         }
-                                                    },
+                                                    }
                                                 ) {
                                                     Row(
                                                         modifier = Modifier.fillMaxWidth(),
                                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        verticalAlignment = Alignment.CenterVertically
                                                     ) {
                                                         Icon(
                                                             imageVector = Icons.Rounded.LockOpen,
                                                             contentDescription = null,
-                                                            tint = MaterialTheme.colorScheme.primary,
+                                                            tint = MaterialTheme.colorScheme.primary
                                                         )
                                                         Column(modifier = Modifier.weight(1f)) {
                                                             Text(label, style = MaterialTheme.typography.titleMedium)
                                                             Text(
                                                                 text = group.siteName.ifBlank { group.phone },
                                                                 style = MaterialTheme.typography.bodySmall,
-                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                                             )
                                                         }
                                                     }
@@ -359,7 +365,7 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                     hasSession = !st.sessionToken.isNullOrBlank(),
                     biometricLockEnabled = st.biometricLockEnabled,
                     alreadyUnlocked = biometricUnlocked.value,
-                    backgroundDurationMs = bgMs,
+                    backgroundDurationMs = bgMs
                 )
             ) {
                 biometricUnlocked.value = false
@@ -374,11 +380,7 @@ class RelayWidgetConfigActivity : FragmentActivity() {
 }
 
 @Composable
-private fun BiometricLockOverlay(
-    activity: FragmentActivity,
-    onUnlocked: () -> Unit,
-    onCancel: () -> Unit,
-) {
+private fun BiometricLockOverlay(activity: FragmentActivity, onUnlocked: () -> Unit, onCancel: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var promptTrigger by remember { mutableIntStateOf(0) }
     val currentOnUnlocked by rememberUpdatedState(onUnlocked)
@@ -388,37 +390,37 @@ private fun BiometricLockOverlay(
             activity = activity,
             onSuccess = { currentOnUnlocked() },
             onError = { msg -> error = msg },
-            onCancelled = { /* User can tap Unlock or Cancel */ },
+            onCancelled = { /* User can tap Unlock or Cancel */ }
         )
     }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.surface
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 32.dp),
             verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Icon(
                 imageVector = Icons.Rounded.Fence,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(56.dp),
+                modifier = Modifier.size(56.dp)
             )
             Spacer(Modifier.height(16.dp))
             Text(
                 text = "Doorking Gate is locked",
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.headlineSmall
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 text = "Confirm your fingerprint or device screen lock to choose a relay.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             error?.let { err ->
                 Spacer(Modifier.height(16.dp))
@@ -430,7 +432,7 @@ private fun BiometricLockOverlay(
                     error = null
                     promptTrigger++
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Rounded.Fingerprint, contentDescription = null)
                 Spacer(Modifier.width(ButtonDefaults.IconSpacing))

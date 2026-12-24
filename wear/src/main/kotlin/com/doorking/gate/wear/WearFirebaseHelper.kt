@@ -34,12 +34,12 @@ object WearFirebaseHelper {
     private val RESIDENT_CODE_REGEX = Regex("(/residents/)(\\d+)")
     private val SNAPSHOT_PATH_REGEX = Regex("(/snapshots/)(\\d{8}-\\d{4})/([^/]+)")
     private val RESOURCE_ID_REGEX = Regex(
-        "(/(?:passkeys|biometric-keys|ai-clients|fcm|push|api-keys|webhooks|schedules|history|pull-archive|suspicious-reports|resident-requests|users)/)([^/]+)",
+        "(/(?:passkeys|biometric-keys|ai-clients|fcm|push|api-keys|webhooks|schedules|history|pull-archive|suspicious-reports|resident-requests|users)/)([^/]+)"
     )
     private val URL_IN_TEXT_REGEX = Regex("https?://[^\\s\"'<>)]+", RegexOption.IGNORE_CASE)
     private val BEARER_TOKEN_REGEX = Regex("(?i)(Bearer\\s+)[^\\s,;\"']+")
     private val SECRET_KV_REGEX = Regex(
-        "(?i)\\b(token|session|password|secret|authorization|cookie|entrycode|pin|code)\\s*([=:])\\s*[^\\s,;&\"']+",
+        "(?i)\\b(token|session|password|secret|authorization|cookie|entrycode|pin|code)\\s*([=:])\\s*[^\\s,;&\"']+"
     )
     private val EMAIL_REGEX = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
     private val LONG_HEX_TOKEN_REGEX = Regex("\\b[0-9a-fA-F]{24,}\\b")
@@ -105,8 +105,8 @@ object WearFirebaseHelper {
                             FirebaseAnalytics.ConsentStatus.GRANTED
                         } else {
                             FirebaseAnalytics.ConsentStatus.DENIED
-                        },
-                    ),
+                        }
+                    )
                 )
                 analytics.setAnalyticsCollectionEnabled(effective)
                 if (!effective) {
@@ -122,14 +122,13 @@ object WearFirebaseHelper {
      * Normalizes trace names, attribute keys/values, metric names, and analytics token values to
      * lowercase `[a-z0-9_]` tokens (collapsed underscores, trimmed, max 32 chars).
      */
-    fun sanitizeToken(raw: String): String =
-        raw.trim()
-            .lowercase(Locale.US)
-            .replace(NON_TOKEN_CHAR_REGEX, "_")
-            .replace(MULTI_UNDERSCORE_REGEX, "_")
-            .trim('_')
-            .take(32)
-            .trimEnd('_')
+    fun sanitizeToken(raw: String): String = raw.trim()
+        .lowercase(Locale.US)
+        .replace(NON_TOKEN_CHAR_REGEX, "_")
+        .replace(MULTI_UNDERSCORE_REGEX, "_")
+        .trim('_')
+        .take(32)
+        .trimEnd('_')
 
     /**
      * Scrubs gate phone numbers, resident directory codes, snapshot minutes/filenames, resource IDs,
@@ -224,7 +223,7 @@ object WearFirebaseHelper {
         if (!diagnosticsOptedIn || !isAvailable(context)) return
         val safe = sanitizeAnalyticsParams(
             eventName = "gate_buzz",
-            params = mapOf("surface" to surface, "result" to result),
+            params = mapOf("surface" to surface, "result" to result)
         ) ?: return
         runCatching {
             val bundle = Bundle().apply {
@@ -238,9 +237,7 @@ object WearFirebaseHelper {
 /**
  * Thread-safe, zero-PII wrapper around Firebase Performance [Trace] with idempotent [stop].
  */
-class WearPerfTraceHandle internal constructor(
-    private val trace: Trace,
-) {
+class WearPerfTraceHandle internal constructor(private val trace: Trace) {
     private val stopped = AtomicBoolean(false)
 
     fun putAttribute(key: String, value: String) {

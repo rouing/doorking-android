@@ -6,16 +6,18 @@ import com.doorking.gate.core.network.AuthEventBus
 import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GatePrefsDto
+import com.doorking.gate.core.network.GateRelayFilter
 import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.GateTrackerDto
 import com.doorking.gate.core.network.RelayStateCodes
 import com.doorking.gate.core.network.ResidentRowDto
-import com.doorking.gate.core.network.GateRelayFilter
 import com.doorking.gate.fakes.FakeSessionStorage
+import java.util.Collections
+import java.util.concurrent.Executors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -35,8 +37,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.util.Collections
-import java.util.concurrent.Executors
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class Staff1812Test {
@@ -83,8 +83,8 @@ class Staff1812Test {
             GateConnTypes.IM_SERVER_MODEM,
             GateConnTypes.NETWORK_TCP,
             GateConnTypes.RS232,
-            GateConnTypes.LOCAL_SERIAL,
-        ),
+            GateConnTypes.LOCAL_SERIAL
+        )
     )
 
     private fun createVm(gatePhone: String = "5550101812"): StaffGateViewModel {
@@ -92,7 +92,7 @@ class Staff1812Test {
         val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"5".repeat(64)}")
         val api = ApiClientFactory.createApi(
             ApiClientFactory.createOkHttp(storage, AuthEventBus()),
-            baseUrl = "$baseUrl/",
+            baseUrl = "$baseUrl/"
         )
         return StaffGateViewModel(gatePhone, api, storage, pollIntervalMs = 20L).also {
             activeViewModels += it
@@ -109,28 +109,36 @@ class Staff1812Test {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/api/gates/5550101812/residents" -> json(
                     200,
-                    """{"rows":[],"systemFamily":"series1812","cache":{"exists":true,"edited":false,"conflicts":[]}}""",
+                    """{"rows":[],"systemFamily":"series1812","cache":{"exists":true,"edited":false,"conflicts":[]}}"""
                 )
+
                 request.path?.startsWith("/api/gates/5550101812/data") == true -> json(
                     200,
-                    """{"transactions":{"updated":"2026-12-19T00:00:00Z","rows":[],"next":null}}""",
+                    """{"transactions":{"updated":"2026-12-19T00:00:00Z","rows":[],"next":null}}"""
                 )
+
                 request.path == "/api/gates/5550101812/prefs" && request.method == "GET" -> {
                     prefsGetCount += 1
                     val label = if (prefsGetCount == 1) "Main Gate" else "North Entry Gat"
                     json(200, """{"relayLabels":{"0":"$label","1":"Service"}}""")
                 }
+
                 request.path == "/api/gates/5550101812/prefs" && request.method == "PUT" -> {
                     prefsUpdates += request.body.readUtf8()
                     json(200, """{"relayLabels":{}}""")
                 }
+
                 request.path == "/api/gates/5550101812/settings" && request.method == "PUT" -> {
                     settingsBodies += request.body.readUtf8()
                     json(200, """{"ok":true}""")
                 }
+
                 request.path == "/api/gates/5550101812/cameras" -> json(200, """{}""")
+
                 request.path == "/api/gates/5550101812/snapshots" -> json(200, """{"snapshots":{}}""")
+
                 request.path == "/api/gates/5550101812/job" -> json(200, """{"state":"idle","log":[]}""")
+
                 else -> json(404, """{"error":"not found"}""")
             }
         }
@@ -169,15 +177,24 @@ class Staff1812Test {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/api/gates/5550101812/residents" -> json(200, """{"rows":[]}""")
-                request.path?.startsWith("/api/gates/5550101812/data") == true -> json(200, """{"transactions":{"rows":[]}}""")
+
+                request.path?.startsWith(
+                    "/api/gates/5550101812/data"
+                ) == true -> json(200, """{"transactions":{"rows":[]}}""")
+
                 request.path == "/api/gates/5550101812/prefs" -> json(200, """{"relayLabels":{"0":"Main"}}""")
+
                 request.path == "/api/gates/5550101812/settings" && request.method == "PUT" -> {
                     settingsBodies += request.body.readUtf8()
                     json(200, """{"ok":true}""")
                 }
+
                 request.path == "/api/gates/5550101812/cameras" -> json(200, """{}""")
+
                 request.path == "/api/gates/5550101812/snapshots" -> json(200, """{"snapshots":{}}""")
+
                 request.path == "/api/gates/5550101812/job" -> json(200, """{"state":"idle","log":[]}""")
+
                 else -> json(404, """{}""")
             }
         }
@@ -265,8 +282,14 @@ class Staff1812Test {
         // DirCode anomaly and empty slot detection.
         assertTrue(hasDirCodeAnomaly1812(ResidentRowDto(directoryCode = "02", slotIndex = 1, dirCodeByte = 3)))
         assertFalse(hasDirCodeAnomaly1812(ResidentRowDto(directoryCode = "02", slotIndex = 1, dirCodeByte = 2)))
-        assertFalse(hasDirCodeAnomaly1812(ResidentRowDto(directoryCode = "dev-51", slotIndex = 50, dirCodeByte = 1, deviceOnly = true)))
-        assertFalse(isEmptySlot1812Row(ResidentRowDto(directoryCode = "dev-51", devType = "transmitter", deviceNumber = "12")))
+        assertFalse(
+            hasDirCodeAnomaly1812(
+                ResidentRowDto(directoryCode = "dev-51", slotIndex = 50, dirCodeByte = 1, deviceOnly = true)
+            )
+        )
+        assertFalse(
+            isEmptySlot1812Row(ResidentRowDto(directoryCode = "dev-51", devType = "transmitter", deviceNumber = "12"))
+        )
         assertTrue(isEmptySlot1812Row(ResidentRowDto(directoryCode = "dev-52")))
     }
 }

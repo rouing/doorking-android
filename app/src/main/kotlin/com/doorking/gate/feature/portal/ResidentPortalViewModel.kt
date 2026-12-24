@@ -7,9 +7,9 @@ import androidx.lifecycle.viewModelScope
 import com.doorking.gate.AppContainer
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
-import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.CreateResidentRequestBody
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateEventStream
 import com.doorking.gate.core.network.PortalBuzzClient
 import com.doorking.gate.core.network.PortalBuzzResult
@@ -27,6 +27,7 @@ import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.push.FirebaseHelper
 import com.doorking.gate.core.push.PerfTraceHandle
 import com.doorking.gate.core.ui.formatLocalDateTime
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -40,7 +41,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
-import java.util.concurrent.atomic.AtomicInteger
 
 data class ResidentPortalUiState(
     val loading: Boolean = true,
@@ -57,7 +57,7 @@ data class ResidentPortalUiState(
     val pdfBusy: Boolean = false,
     val requestBusy: Boolean = false,
     val bannerMessage: String? = null,
-    val error: String? = null,
+    val error: String? = null
 )
 
 class ResidentPortalViewModel(
@@ -69,7 +69,7 @@ class ResidentPortalViewModel(
     private val cooldownResyncIntervalMs: Long = 15_000L,
     private val sseReconnectBaseMs: Long = 2_000L,
     private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
-    private val traceStarter: (String) -> PerfTraceHandle? = { null },
+    private val traceStarter: (String) -> PerfTraceHandle? = { null }
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ResidentPortalUiState())
@@ -143,7 +143,7 @@ class ResidentPortalViewModel(
                 _uiState.value = _uiState.value.copy(
                     loading = initial,
                     refreshing = !initial,
-                    error = null,
+                    error = null
                 )
                 runCatchingNonFatal {
                     val me = api.getPortalMe(gatePhone, codeOverride)
@@ -177,7 +177,7 @@ class ResidentPortalViewModel(
                             activity = activityRows,
                             showSnapshots = act?.showSnapshots == true,
                             requests = reqs,
-                            error = null,
+                            error = null
                         )
                         syncCooldownTicker(status)
                         if (statusPollingEnabled && sseClient != null && !sseDisabled) {
@@ -195,7 +195,7 @@ class ResidentPortalViewModel(
                         _uiState.value = _uiState.value.copy(
                             loading = false,
                             refreshing = false,
-                            error = ApiClientFactory.parseErrorMessage(err),
+                            error = ApiClientFactory.parseErrorMessage(err)
                         )
                     }
             } finally {
@@ -208,10 +208,15 @@ class ResidentPortalViewModel(
 
     fun buzz(relay: Int, relayName: String) {
         if (_uiState.value.buzzingRelay != null) return
-        if (!GateConnTypes.liveRelaysAvailable(_uiState.value.me?.gate?.connType, _uiState.value.me?.gate?.capabilities, _status.value)) {
+        if (!GateConnTypes.liveRelaysAvailable(
+                _uiState.value.me?.gate?.connType,
+                _uiState.value.me?.gate?.capabilities,
+                _status.value
+            )
+        ) {
             _uiState.value = _uiState.value.copy(
                 error = GateConnTypes.residentBuzzUnavailableMessage(_uiState.value.me?.gate?.capabilities),
-                bannerMessage = null,
+                bannerMessage = null
             )
             return
         }
@@ -227,35 +232,41 @@ class ResidentPortalViewModel(
                     is PortalBuzzResult.Opened -> {
                         outcome = if (result.alreadyOpen) "already_open" else "opened"
                         val msg = if (result.alreadyOpen) "$relayName is already open." else "$relayName opened!"
-                        val nextStatus = _status.value.copy(available = true, cooldownSeconds = result.cooldownSeconds.coerceAtLeast(0))
+                        val nextStatus = _status.value.copy(
+                            available = true,
+                            cooldownSeconds = result.cooldownSeconds.coerceAtLeast(0)
+                        )
                         _status.value = nextStatus
                         _uiState.value = _uiState.value.copy(
                             buzzingRelay = null,
                             bannerMessage = msg,
-                            status = nextStatus,
+                            status = nextStatus
                         )
                         syncCooldownTicker(nextStatus)
                         loadAll(initial = false)
                     }
+
                     PortalBuzzResult.RequiresStepUp -> {
                         outcome = "step_up"
                         _uiState.value = _uiState.value.copy(
                             buzzingRelay = null,
-                            error = "Verify your identity before opening the gate.",
+                            error = "Verify your identity before opening the gate."
                         )
                     }
+
                     is PortalBuzzResult.Busy -> {
                         outcome = "busy"
                         _uiState.value = _uiState.value.copy(
                             buzzingRelay = null,
-                            error = result.message,
+                            error = result.message
                         )
                     }
+
                     is PortalBuzzResult.Failed -> {
                         outcome = "error"
                         _uiState.value = _uiState.value.copy(
                             buzzingRelay = null,
-                            error = result.message,
+                            error = result.message
                         )
                     }
                 }
@@ -277,7 +288,11 @@ class ResidentPortalViewModel(
                 res.body() ?: error("Empty response from server")
             }
                 .onSuccess { reply ->
-                    val eta = formatLocalDateTime(reply.nextScheduledSend).takeIf { it.isNotBlank() }?.let { " Next scheduled sync: $it." } ?: ""
+                    val eta =
+                        formatLocalDateTime(reply.nextScheduledSend).takeIf {
+                            it.isNotBlank()
+                        }?.let { " Next scheduled sync: $it." }
+                            ?: ""
                     val msg = "New entry code saved (${reply.remainingToday} change(s) left today).$eta"
                     val currentMe = _uiState.value.me
                     val updatedMe = currentMe?.copy(
@@ -286,19 +301,19 @@ class ResidentPortalViewModel(
                             usedToday = currentMe.reroll.usedToday + 1,
                             remainingToday = reply.remainingToday,
                             pendingSend = true,
-                            nextScheduledSend = reply.nextScheduledSend ?: currentMe.reroll.nextScheduledSend,
-                        ),
+                            nextScheduledSend = reply.nextScheduledSend ?: currentMe.reroll.nextScheduledSend
+                        )
                     )
                     _uiState.value = _uiState.value.copy(
                         rerollBusy = false,
                         me = updatedMe,
-                        bannerMessage = msg,
+                        bannerMessage = msg
                     )
                 }
                 .onFailure { err ->
                     _uiState.value = _uiState.value.copy(
                         rerollBusy = false,
-                        error = err.message ?: "Could not change entry code",
+                        error = err.message ?: "Could not change entry code"
                     )
                 }
         }
@@ -312,7 +327,7 @@ class ResidentPortalViewModel(
             runCatchingNonFatal {
                 val res = api.setPortalVisibility(
                     gatePhone,
-                    PortalVisibilityRequest(hidden = hidden, code = unitCode),
+                    PortalVisibilityRequest(hidden = hidden, code = unitCode)
                 )
                 if (!res.isSuccessful) {
                     error(res.parseApiError("Could not update directory visibility"))
@@ -325,6 +340,7 @@ class ResidentPortalViewModel(
                     val syncSuffix = when {
                         synced?.isString == true && synced.content == "sending" ->
                             " — sending to gate now."
+
                         else -> {
                             val eta = formatLocalDateTime(reply.nextScheduledSend).takeIf { it.isNotBlank() }
                             if (eta != null) ". Next scheduled sync: $eta." else ". Saved in working copy."
@@ -332,19 +348,19 @@ class ResidentPortalViewModel(
                     }
                     val currentMe = _uiState.value.me
                     val updatedMe = currentMe?.copy(
-                        unit = currentMe.unit.copy(hidden = reply.hidden),
+                        unit = currentMe.unit.copy(hidden = reply.hidden)
                     )
                     _uiState.value = _uiState.value.copy(
                         visibilityBusy = false,
                         me = updatedMe,
-                        bannerMessage = "$stateLabel$syncSuffix",
+                        bannerMessage = "$stateLabel$syncSuffix"
                     )
                     loadAll(initial = false)
                 }
                 .onFailure { err ->
                     _uiState.value = _uiState.value.copy(
                         visibilityBusy = false,
-                        error = err.message ?: "Could not update directory visibility",
+                        error = err.message ?: "Could not update directory visibility"
                     )
                 }
         }
@@ -362,8 +378,8 @@ class ResidentPortalViewModel(
                         txSource = row.source ?: "gate",
                         txKey = txKey,
                         note = note.trim(),
-                        code = unitCode,
-                    ),
+                        code = unitCode
+                    )
                 )
                 if (!res.isSuccessful) error(res.parseApiError("Could not report activity"))
             }
@@ -377,7 +393,7 @@ class ResidentPortalViewModel(
                     }
                     _uiState.value = _uiState.value.copy(
                         activity = updated,
-                        bannerMessage = "Reported to management.",
+                        bannerMessage = "Reported to management."
                     )
                 }
                 .onFailure { err ->
@@ -398,19 +414,20 @@ class ResidentPortalViewModel(
             runCatchingNonFatal {
                 val res = api.createPortalRequest(
                     gatePhone,
-                    CreateResidentRequestBody(kind = kind, payload = payload, note = note.trim(), code = unitCode),
+                    CreateResidentRequestBody(kind = kind, payload = payload, note = note.trim(), code = unitCode)
                 )
                 if (!res.isSuccessful) error(res.parseApiError("Could not submit request"))
             }
                 .onSuccess {
-                    _uiState.value = _uiState.value.copy(requestBusy = false, bannerMessage = "Request sent to management.")
+                    _uiState.value =
+                        _uiState.value.copy(requestBusy = false, bannerMessage = "Request sent to management.")
                     onDone()
                     loadAll(initial = false)
                 }
                 .onFailure { err ->
                     _uiState.value = _uiState.value.copy(
                         requestBusy = false,
-                        error = err.message ?: "Could not submit request",
+                        error = err.message ?: "Could not submit request"
                     )
                 }
         }
@@ -436,8 +453,7 @@ class ResidentPortalViewModel(
         _uiState.value = _uiState.value.copy(bannerMessage = null, error = null)
     }
 
-    private fun needsStatusPolling(status: PortalStatusReply): Boolean =
-        !status.available || status.cooldownSeconds > 0
+    private fun needsStatusPolling(status: PortalStatusReply): Boolean = !status.available || status.cooldownSeconds > 0
 
     private fun nextPollDelayMs(status: PortalStatusReply): Long = when {
         !status.available -> pollIntervalMs
@@ -624,13 +640,12 @@ class ResidentPortalViewModel(
         fun factory(container: AppContainer, gatePhone: String): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    ResidentPortalViewModel(
-                        gatePhone = gatePhone,
-                        api = container.api,
-                        sseClient = container.gateSseClient,
-                        traceStarter = { name -> FirebaseHelper.startTrace(container.appContext, name) },
-                    ) as T
+                override fun <T : ViewModel> create(modelClass: Class<T>): T = ResidentPortalViewModel(
+                    gatePhone = gatePhone,
+                    api = container.api,
+                    sseClient = container.gateSseClient,
+                    traceStarter = { name -> FirebaseHelper.startTrace(container.appContext, name) }
+                ) as T
             }
     }
 }

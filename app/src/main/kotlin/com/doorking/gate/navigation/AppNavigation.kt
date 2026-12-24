@@ -21,9 +21,9 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -70,16 +70,9 @@ sealed interface GoogleSsoOutcome {
     data object FallbackToBrowser : GoogleSsoOutcome
 }
 
-data class PendingServerSwitch(
-    val currentServerUrl: String,
-    val targetLink: ParsedConfigureLink,
-)
+data class PendingServerSwitch(val currentServerUrl: String, val targetLink: ParsedConfigureLink)
 
-internal data class PendingSsoState(
-    val verifier: String,
-    val serverOrigin: String,
-    val createdAtMs: Long,
-)
+internal data class PendingSsoState(val verifier: String, val serverOrigin: String, val createdAtMs: Long)
 
 /**
  * Coordinates app startup session bootstrap, password / passkey / SSO sign-in, forced password changes,
@@ -90,7 +83,7 @@ internal data class PendingSsoState(
 fun DoorkingNavRoot(
     container: AppContainer,
     modifier: Modifier = Modifier,
-    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
 ) {
     val factory = remember(container) { SessionBootstrapViewModel.factory(container) }
     val vm: SessionBootstrapViewModel = viewModel(factory = factory)
@@ -119,12 +112,14 @@ fun DoorkingNavRoot(
                     backStack.add(AppRoute.Splash)
                 }
             }
+
             is BootstrapState.Ready -> {
                 if (backStack.lastOrNull() != state.startRoute) {
                     backStack.clear()
                     backStack.add(state.startRoute)
                 }
             }
+
             is BootstrapState.OfflineError -> Unit
         }
     }
@@ -134,7 +129,7 @@ fun DoorkingNavRoot(
             FirebaseHelper.registerCurrentDevice(
                 context = container.appContext,
                 api = container.api,
-                sessionStorage = container.sessionStorage,
+                sessionStorage = container.sessionStorage
             )
             vm.ensureBiometricKeyRegistered(container.appContext)
         }
@@ -145,14 +140,20 @@ fun DoorkingNavRoot(
             pending = pending,
             biometricKeyId = storedAuth.biometricKeyId,
             onRequestBiometricChallenge = { vm.requestBiometricStepUpChallenge() },
-            onSubmitBiometricSignature = { keyId, challenge, sig -> vm.submitSignedBiometricStepUp(keyId, challenge, sig) },
+            onSubmitBiometricSignature = { keyId, challenge, sig ->
+                vm.submitSignedBiometricStepUp(keyId, challenge, sig)
+            },
             onConfirmPasskey = { ctx ->
-                vm.completePasskeyStepUp(ctx).also { if (it.getOrDefault(false)) vm.ensureBiometricKeyRegistered(container.appContext) }
+                vm.completePasskeyStepUp(ctx).also {
+                    if (it.getOrDefault(false)) vm.ensureBiometricKeyRegistered(container.appContext)
+                }
             },
             onConfirmPassword = { pw ->
-                vm.completePasswordStepUp(pw).also { if (it.getOrDefault(false)) vm.ensureBiometricKeyRegistered(container.appContext) }
+                vm.completePasswordStepUp(pw).also {
+                    if (it.getOrDefault(false)) vm.ensureBiometricKeyRegistered(container.appContext)
+                }
             },
-            onResolve = container.stepUpCoordinator::resolve,
+            onResolve = container.stepUpCoordinator::resolve
         )
     }
 
@@ -170,7 +171,7 @@ fun DoorkingNavRoot(
             title = { Text("Switch DoorKing server?") },
             text = {
                 Text(
-                    "You are currently signed in to $oldHost. Switching will sign you out of $oldHost and connect DoorKing Gate to $newHost.",
+                    "You are currently signed in to $oldHost. Switching will sign you out of $oldHost and connect DoorKing Gate to $newHost."
                 )
             },
             confirmButton = {
@@ -182,7 +183,7 @@ fun DoorkingNavRoot(
                 TextButton(onClick = vm::dismissPendingServerSwitch) {
                     Text("Cancel")
                 }
-            },
+            }
         )
     }
 
@@ -197,13 +198,13 @@ fun DoorkingNavRoot(
                         .padding(padding)
                         .padding(24.dp),
                     verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     ErrorBanner(message = msg)
                     Spacer(Modifier.height(16.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Button(onClick = vm::refreshSession, modifier = Modifier.weight(1f)) {
                             Text("Retry")
@@ -244,7 +245,7 @@ fun DoorkingNavRoot(
                                     vm.signInWithSocialGoogleNative(url, providerId, ctx)
                                 },
                                 onFirstSetup = vm::completeFirstSetup,
-                                onLookupAuth = vm::lookupAuth,
+                                onLookupAuth = vm::lookupAuth
                             )
                         }
 
@@ -267,7 +268,7 @@ fun DoorkingNavRoot(
                                 onRegisterPasskey = { ctx -> vm.registerPasskeyAfterInvite(ctx) },
                                 onEnableBiometricLock = vm::enableBiometricLock,
                                 onComplete = vm::completeInviteOnboarding,
-                                onCancel = vm::cancelInvite,
+                                onCancel = vm::cancelInvite
                             )
                         }
 
@@ -275,7 +276,7 @@ fun DoorkingNavRoot(
                             ForcedPasswordChangeScreen(
                                 username = currentSession?.user.orEmpty(),
                                 onChangePassword = vm::changePassword,
-                                onSignOut = vm::signOut,
+                                onSignOut = vm::signOut
                             )
                         }
 
@@ -292,7 +293,7 @@ fun DoorkingNavRoot(
                                 },
                                 onGateOpened = vm::onGateSelected,
                                 onSignOut = vm::signOut,
-                                snackbarHostState = snackbarHostState,
+                                snackbarHostState = snackbarHostState
                             )
                         }
 
@@ -306,7 +307,7 @@ fun DoorkingNavRoot(
                                     if (backStack.size > 1) backStack.removeLastOrNull()
                                 },
                                 onSignOut = vm::signOut,
-                                snackbarHostState = snackbarHostState,
+                                snackbarHostState = snackbarHostState
                             )
                         }
 
@@ -323,7 +324,7 @@ fun DoorkingNavRoot(
                                     null
                                 },
                                 onSignOut = vm::signOut,
-                                snackbarHostState = snackbarHostState,
+                                snackbarHostState = snackbarHostState
                             )
                         }
 
@@ -343,11 +344,11 @@ fun DoorkingNavRoot(
                                 onGateConnTypeChanged = { connType, capabilities, boardRevision ->
                                     vm.updateActiveGateConnType(key.gatePhone, connType, capabilities, boardRevision)
                                 },
-                                snackbarHostState = snackbarHostState,
+                                snackbarHostState = snackbarHostState
                             )
                         }
                     }
-                },
+                }
             )
         }
         val activeRoute = backStack.lastOrNull()
@@ -362,7 +363,7 @@ fun DoorkingNavRoot(
                 hostState = snackbarHostState,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .navigationBarsPadding(),
+                    .navigationBarsPadding()
             )
         }
     }

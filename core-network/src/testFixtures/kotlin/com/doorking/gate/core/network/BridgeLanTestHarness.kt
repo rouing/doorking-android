@@ -14,18 +14,16 @@ import java.util.concurrent.LinkedBlockingQueue
 import kotlin.concurrent.thread
 
 /** Creates a loopback-capable [BridgeLanClient] for unit tests without exposing a public bypass in main. */
-fun createTestBridgeLanClient(
-    host: String,
-    port: Int,
-    connectAddress: String? = "127.0.0.1",
-): BridgeLanClient = BridgeLanClient(host, port, connectAddress)
+fun createTestBridgeLanClient(host: String, port: Int, connectAddress: String? = "127.0.0.1"): BridgeLanClient =
+    BridgeLanClient(host, port, connectAddress)
 
 /** HTTP request captured by [FakeBridge]. */
 class CapturedBridgeRequest(val head: String, val body: ByteArray) {
     val path: String get() = head.substringAfter(' ').substringBefore(' ')
 
-    fun header(name: String): String? =
-        head.split("\r\n").drop(1).firstOrNull { it.startsWith("$name:", ignoreCase = true) }?.substringAfter(':')?.trim()
+    fun header(name: String): String? = head.split("\r\n").drop(1).firstOrNull {
+        it.startsWith("$name:", ignoreCase = true)
+    }?.substringAfter(':')?.trim()
 }
 
 /** Loopback HTTP server with a fresh connection per request. */
@@ -50,7 +48,10 @@ class FakeBridge(reply: (CapturedBridgeRequest) -> ByteArray) : AutoCloseable {
                     val request = readRequest(it.getInputStream())
                     requests += request
                     val resp = reply(request)
-                    it.getOutputStream().apply { write(resp); flush() }
+                    it.getOutputStream().apply {
+                        write(resp)
+                        flush()
+                    }
                 }
             }
         }

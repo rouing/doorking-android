@@ -38,11 +38,12 @@ import com.doorking.gate.core.network.GithubBridgeOtaVariant
 import com.doorking.gate.core.network.UsbRadioKind
 import com.doorking.gate.core.network.buildBridgeConfigDiff
 import com.doorking.gate.core.network.buildE220WriteRequest
+import com.doorking.gate.core.network.buildRadioSettingsDiff
 import com.doorking.gate.core.network.configDiffNeedsRestart
 import com.doorking.gate.core.network.detectUsbRadioKind
+import com.doorking.gate.core.network.errorBodyText
 import com.doorking.gate.core.network.formatClaimCode
 import com.doorking.gate.core.network.getE220BandInfo
-import com.doorking.gate.core.network.errorBodyText
 import com.doorking.gate.core.network.isE220NoReplyError
 import com.doorking.gate.core.network.isEmpty
 import com.doorking.gate.core.network.toBridgeAppBinaryDownload
@@ -50,7 +51,6 @@ import com.doorking.gate.core.network.toWriteRequest
 import com.doorking.gate.core.network.validateBridgeConfigDraft
 import com.doorking.gate.core.network.validateE220Draft
 import com.doorking.gate.core.network.validateLogLevelTag
-import com.doorking.gate.core.network.buildRadioSettingsDiff
 import com.doorking.gate.core.network.validateRc9AtCommands
 import com.doorking.gate.core.network.validateRtcEpoch
 import java.time.Instant
@@ -74,21 +74,17 @@ enum class BridgeAdminTab(val label: String) {
     DEVICE("Device Settings"),
     RADIO("Radio & AT"),
     OTA("Firmware OTA"),
-    AUDIT("Audit"),
+    AUDIT("Audit")
 }
 
 enum class BridgeFeedbackSeverity {
     INFO,
     SUCCESS,
     WARNING,
-    ERROR,
+    ERROR
 }
 
-data class BridgeFeedback(
-    val severity: BridgeFeedbackSeverity,
-    val text: String,
-    val offerStatus: Boolean = false,
-)
+data class BridgeFeedback(val severity: BridgeFeedbackSeverity, val text: String, val offerStatus: Boolean = false)
 
 data class BridgeAdminUiState(
     val bridge: BridgeDeviceInfo,
@@ -150,7 +146,7 @@ data class BridgeAdminUiState(
     val recoverBusy: Boolean = false,
     val auditEvents: List<BridgeAuditEvent>? = null,
     val auditNextBefore: Long? = null,
-    val auditLoading: Boolean = false,
+    val auditLoading: Boolean = false
 ) {
     val features: List<String>
         get() = status?.features ?: bridge.features.orEmpty()
@@ -201,7 +197,8 @@ data class BridgeAdminUiState(
 
     companion object {
         val ACTIVE_OTA_STATES = setOf("starting", "downloading", "verifying", "rebooting")
-        val TERMINAL_OTA_STATES = setOf("idle", "none", "completed", "succeeded", "failed", "aborted", "cancelled", "error")
+        val TERMINAL_OTA_STATES =
+            setOf("idle", "none", "completed", "succeeded", "failed", "aborted", "cancelled", "error")
     }
 }
 
@@ -236,10 +233,7 @@ internal fun parseManualRtcEpoch(raw: String): Long? {
 /**
  * Result of a 1-click GitHub OTA pull + start action.
  */
-data class OneClickOtaResult(
-    val releaseId: String,
-    val targetVersion: String,
-)
+data class OneClickOtaResult(val releaseId: String, val targetVersion: String)
 
 /**
  * Pulls a GitHub release (if not already imported) and starts OTA on the bridge, serializing the
@@ -251,7 +245,7 @@ suspend fun startOneClickGithubOta(
     variant: GithubBridgeOtaVariant,
     latest: GithubBridgeOtaLatest,
     api: DoorkingApi,
-    lockRegistry: BridgeAdminLockRegistry,
+    lockRegistry: BridgeAdminLockRegistry
 ): OneClickOtaResult {
     val boardVariant = bridge.boardVariant?.takeIf { it.isNotBlank() } ?: variant.boardVariant
     var releaseId = variant.releaseId?.takeIf { variant.alreadyImported && it.isNotBlank() }
@@ -259,8 +253,8 @@ suspend fun startOneClickGithubOta(
         val imported = api.importGithubBridgeOta(
             GithubBridgeOtaImportRequest(
                 tag = latest.tag,
-                boardVariant = boardVariant,
-            ),
+                boardVariant = boardVariant
+            )
         )
         val matched = imported.imported.firstOrNull { it.boardVariant == boardVariant }
             ?: imported.skipped.firstOrNull { it.boardVariant == boardVariant }
@@ -299,14 +293,14 @@ class BridgeAdminStateHolder(
     private val pollOtaMaxBackoffMs: Long = 30_000L,
     private val pollOtaMaxPolls: Int = MAX_OTA_POLLS,
     private val pollReconnectDelayMs: Long = 3_000L,
-    private val credentialClearDelayMs: Long = 30_000L,
+    private val credentialClearDelayMs: Long = 30_000L
 ) {
     private val _state = MutableStateFlow(
         BridgeAdminUiState(
             bridge = initialBridge,
             selectedTab = initialTab,
-            waitingForOtaVersion = initialOtaTargetVersion?.let(::normalizeFirmwareVersion)?.takeIf { it.isNotEmpty() },
-        ),
+            waitingForOtaVersion = initialOtaTargetVersion?.let(::normalizeFirmwareVersion)?.takeIf { it.isNotEmpty() }
+        )
     )
     val state: StateFlow<BridgeAdminUiState> = _state.asStateFlow()
 
@@ -345,7 +339,7 @@ class BridgeAdminStateHolder(
         boardVariant = entry.boardVariant ?: boardVariant,
         chipRev = entry.chipRev ?: chipRev,
         keySource = entry.keySource ?: keySource,
-        features = entry.features ?: features,
+        features = entry.features ?: features
     )
 
     fun selectTab(tab: BridgeAdminTab) {
@@ -381,20 +375,24 @@ class BridgeAdminStateHolder(
                 attemptedTabs.add(key)
                 scope.launch { loadAudit(before = null) }
             }
+
             BridgeAdminTab.OTA -> {
                 attemptedTabs.add(key)
                 scope.launch { loadOtaData() }
             }
+
             BridgeAdminTab.STATUS -> {
                 if (!cur.adminOk) return
                 attemptedTabs.add(key)
                 scope.launch { loadStatus() }
             }
+
             BridgeAdminTab.LOGS -> {
                 if (!cur.adminOk) return
                 attemptedTabs.add(key)
                 scope.launch { loadLogs(sinceOverride = 0L) }
             }
+
             BridgeAdminTab.NETWORK -> {
                 if (!cur.adminOk) return
                 attemptedTabs.add(key)
@@ -408,6 +406,7 @@ class BridgeAdminStateHolder(
                     }
                 }
             }
+
             BridgeAdminTab.DEVICE -> {
                 if (!cur.adminOk) return
                 attemptedTabs.add(key)
@@ -422,6 +421,7 @@ class BridgeAdminStateHolder(
                     }
                 }
             }
+
             BridgeAdminTab.RADIO -> {
                 if (!cur.adminOk) return
                 if (cur.detectedRadio == UsbRadioKind.WAVESHARE && cur.radioInfo == null && !cur.radioLoading) {
@@ -448,7 +448,7 @@ class BridgeAdminStateHolder(
                     features = st.features.ifEmpty { cur.bridge.features },
                     firmware = st.firmware.ifBlank { cur.bridge.firmware },
                     serialReady = st.serial.ready,
-                    radio = st.radio.state.ifBlank { cur.bridge.radio },
+                    radio = st.radio.state.ifBlank { cur.bridge.radio }
                 )
                 val nextTab = if (cur.selectedTab == BridgeAdminTab.RADIO && nextDetected == null) {
                     BridgeAdminTab.STATUS
@@ -459,7 +459,7 @@ class BridgeAdminStateHolder(
                     bridge = patchedBridge,
                     status = st,
                     statusLoading = false,
-                    selectedTab = nextTab,
+                    selectedTab = nextTab
                 )
             }
             onStatusSynced(st.serial.ready, st.firmware)
@@ -469,7 +469,7 @@ class BridgeAdminStateHolder(
             _state.update {
                 it.copy(
                     statusLoading = false,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(t)),
+                    feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(t))
                 )
             }
             null
@@ -498,7 +498,7 @@ class BridgeAdminStateHolder(
                 it.copy(
                     logs = page,
                     logsSince = page.next.toString(),
-                    logsLoading = false,
+                    logsLoading = false
                 )
             }
         } catch (t: Throwable) {
@@ -506,7 +506,11 @@ class BridgeAdminStateHolder(
             _state.update {
                 it.copy(
                     logsLoading = false,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(t), offerStatus = true),
+                    feedback = BridgeFeedback(
+                        BridgeFeedbackSeverity.ERROR,
+                        formatBridgeAdminError(t),
+                        offerStatus = true
+                    )
                 )
             }
         }
@@ -524,7 +528,7 @@ class BridgeAdminStateHolder(
                     config = cfg,
                     configDraft = cfg,
                     useMdnsOverride = !cfg.mdnsHostname.isNullOrBlank(),
-                    configLoading = false,
+                    configLoading = false
                 )
             }
         } catch (t: Throwable) {
@@ -532,7 +536,11 @@ class BridgeAdminStateHolder(
             _state.update {
                 it.copy(
                     configLoading = false,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(t), offerStatus = true),
+                    feedback = BridgeFeedback(
+                        BridgeFeedbackSeverity.ERROR,
+                        formatBridgeAdminError(t),
+                        offerStatus = true
+                    )
                 )
             }
         }
@@ -550,7 +558,7 @@ class BridgeAdminStateHolder(
             val draft = cur.configDraft
             cur.copy(
                 useMdnsOverride = enabled,
-                configDraft = if (!enabled && draft != null) draft.copy(mdnsHostname = "") else draft,
+                configDraft = if (!enabled && draft != null) draft.copy(mdnsHostname = "") else draft
             )
         }
     }
@@ -579,12 +587,12 @@ class BridgeAdminStateHolder(
                             status = "pending",
                             trialId = reply.trialId,
                             trialSeconds = secs,
-                            remainingS = secs,
+                            remainingS = secs
                         ),
                         feedback = BridgeFeedback(
                             BridgeFeedbackSeverity.INFO,
-                            "Waiting for the bridge to reconnect within 5 minutes…",
-                        ),
+                            "Waiting for the bridge to reconnect within 5 minutes…"
+                        )
                     )
                 }
                 startTrialPolling()
@@ -597,15 +605,15 @@ class BridgeAdminStateHolder(
                         trial = null,
                         feedback = BridgeFeedback(
                             BridgeFeedbackSeverity.SUCCESS,
-                            "Settings saved. The bridge is restarting.",
-                        ),
+                            "Settings saved. The bridge is restarting."
+                        )
                     )
                 }
             } else {
                 _state.update {
                     it.copy(
                         configSaving = false,
-                        feedback = BridgeFeedback(BridgeFeedbackSeverity.SUCCESS, "Live settings saved."),
+                        feedback = BridgeFeedback(BridgeFeedbackSeverity.SUCCESS, "Live settings saved.")
                     )
                 }
                 loadConfig()
@@ -620,8 +628,8 @@ class BridgeAdminStateHolder(
                     feedback = BridgeFeedback(
                         BridgeFeedbackSeverity.ERROR,
                         "Could not save config: ${formatBridgeAdminError(t)}",
-                        offerStatus = true,
-                    ),
+                        offerStatus = true
+                    )
                 )
             }
             false
@@ -643,8 +651,8 @@ class BridgeAdminStateHolder(
                     status = stateNow.status?.copy(bleActive = nextActive),
                     feedback = BridgeFeedback(
                         BridgeFeedbackSeverity.SUCCESS,
-                        "Bluetooth provisioning (BLE) ${if (nextActive) "enabled" else "disabled"}.",
-                    ),
+                        "Bluetooth provisioning (BLE) ${if (nextActive) "enabled" else "disabled"}."
+                    )
                 )
             }
         } catch (t: Throwable) {
@@ -655,8 +663,8 @@ class BridgeAdminStateHolder(
                     feedback = BridgeFeedback(
                         BridgeFeedbackSeverity.ERROR,
                         "Could not toggle BLE: ${formatBridgeAdminError(t)}",
-                        offerStatus = true,
-                    ),
+                        offerStatus = true
+                    )
                 )
             }
         }
@@ -696,8 +704,8 @@ class BridgeAdminStateHolder(
                     trial = it.trial?.copy(status = "timeout"),
                     feedback = BridgeFeedback(
                         BridgeFeedbackSeverity.WARNING,
-                        "Stopped polling settings trial after 360 seconds. Tap Refresh to check bridge status.",
-                    ),
+                        "Stopped polling settings trial after 360 seconds. Tap Refresh to check bridge status."
+                    )
                 )
             }
         }
@@ -716,7 +724,11 @@ class BridgeAdminStateHolder(
             _state.update {
                 it.copy(
                     rtcLoading = false,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(t), offerStatus = true),
+                    feedback = BridgeFeedback(
+                        BridgeFeedbackSeverity.ERROR,
+                        formatBridgeAdminError(t),
+                        offerStatus = true
+                    )
                 )
             }
         }
@@ -742,7 +754,10 @@ class BridgeAdminStateHolder(
                 it.copy(
                     rtc = reply.rtc,
                     rtcBusy = false,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.SUCCESS, "Bridge clock synced to ${reply.rtc.iso}."),
+                    feedback = BridgeFeedback(
+                        BridgeFeedbackSeverity.SUCCESS,
+                        "Bridge clock synced to ${reply.rtc.iso}."
+                    )
                 )
             }
         } catch (t: Throwable) {
@@ -753,8 +768,8 @@ class BridgeAdminStateHolder(
                     feedback = BridgeFeedback(
                         BridgeFeedbackSeverity.ERROR,
                         "Could not sync bridge clock: ${formatBridgeAdminError(t)}",
-                        offerStatus = true,
-                    ),
+                        offerStatus = true
+                    )
                 )
             }
         }
@@ -769,8 +784,8 @@ class BridgeAdminStateHolder(
                 it.copy(
                     feedback = BridgeFeedback(
                         BridgeFeedbackSeverity.ERROR,
-                        "Enter a valid Unix epoch (seconds) or ISO-8601 date/time.",
-                    ),
+                        "Enter a valid Unix epoch (seconds) or ISO-8601 date/time."
+                    )
                 )
             }
             return
@@ -790,7 +805,7 @@ class BridgeAdminStateHolder(
                     rtc = reply.rtc,
                     rtcInput = "",
                     rtcBusy = false,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.SUCCESS, "Bridge clock set to ${reply.rtc.iso}."),
+                    feedback = BridgeFeedback(BridgeFeedbackSeverity.SUCCESS, "Bridge clock set to ${reply.rtc.iso}.")
                 )
             }
         } catch (t: Throwable) {
@@ -801,8 +816,8 @@ class BridgeAdminStateHolder(
                     feedback = BridgeFeedback(
                         BridgeFeedbackSeverity.ERROR,
                         "Could not set bridge clock: ${formatBridgeAdminError(t)}",
-                        offerStatus = true,
-                    ),
+                        offerStatus = true
+                    )
                 )
             }
         }
@@ -835,7 +850,10 @@ class BridgeAdminStateHolder(
             _state.update {
                 it.copy(
                     syslogSaving = false,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.SUCCESS, "Syslog settings applied live (no reboot)."),
+                    feedback = BridgeFeedback(
+                        BridgeFeedbackSeverity.SUCCESS,
+                        "Syslog settings applied live (no reboot)."
+                    )
                 )
             }
             loadConfig()
@@ -848,8 +866,8 @@ class BridgeAdminStateHolder(
                     feedback = BridgeFeedback(
                         BridgeFeedbackSeverity.ERROR,
                         "Could not save Syslog settings: ${formatBridgeAdminError(t)}",
-                        offerStatus = true,
-                    ),
+                        offerStatus = true
+                    )
                 )
             }
         }
@@ -882,8 +900,8 @@ class BridgeAdminStateHolder(
                     logLevelBusy = false,
                     feedback = BridgeFeedback(
                         BridgeFeedbackSeverity.SUCCESS,
-                        "Log level for ${reply.loglevel.tag} set to ${reply.loglevel.level}.",
-                    ),
+                        "Log level for ${reply.loglevel.tag} set to ${reply.loglevel.level}."
+                    )
                 )
             }
         } catch (t: Throwable) {
@@ -894,8 +912,8 @@ class BridgeAdminStateHolder(
                     feedback = BridgeFeedback(
                         BridgeFeedbackSeverity.ERROR,
                         "Could not set log level: ${formatBridgeAdminError(t)}",
-                        offerStatus = true,
-                    ),
+                        offerStatus = true
+                    )
                 )
             }
         }
@@ -914,7 +932,11 @@ class BridgeAdminStateHolder(
             _state.update {
                 it.copy(
                     coredumpLoading = false,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(t), offerStatus = true),
+                    feedback = BridgeFeedback(
+                        BridgeFeedbackSeverity.ERROR,
+                        formatBridgeAdminError(t),
+                        offerStatus = true
+                    )
                 )
             }
         }
@@ -934,7 +956,7 @@ class BridgeAdminStateHolder(
                         "No core dump stored on bridge."
                     } else {
                         "Core dump download failed (HTTP ${response.code()})."
-                    },
+                    }
                 )
             }
             val bytes = response.body()?.use { it.bytes() } ?: ByteArray(0)
@@ -942,7 +964,10 @@ class BridgeAdminStateHolder(
             _state.update {
                 it.copy(
                     coredumpBusy = false,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.SUCCESS, "Core dump downloaded (${bytes.size} bytes)."),
+                    feedback = BridgeFeedback(
+                        BridgeFeedbackSeverity.SUCCESS,
+                        "Core dump downloaded (${bytes.size} bytes)."
+                    )
                 )
             }
             bytes
@@ -951,7 +976,11 @@ class BridgeAdminStateHolder(
             _state.update {
                 it.copy(
                     coredumpBusy = false,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(t), offerStatus = true),
+                    feedback = BridgeFeedback(
+                        BridgeFeedbackSeverity.ERROR,
+                        formatBridgeAdminError(t),
+                        offerStatus = true
+                    )
                 )
             }
             null
@@ -970,7 +999,7 @@ class BridgeAdminStateHolder(
                 it.copy(
                     coredump = BridgeCoredumpSummary(present = false, totalBytes = 0L, summary = null),
                     coredumpBusy = false,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.SUCCESS, "Core dump erased."),
+                    feedback = BridgeFeedback(BridgeFeedbackSeverity.SUCCESS, "Core dump erased.")
                 )
             }
         } catch (t: Throwable) {
@@ -978,7 +1007,11 @@ class BridgeAdminStateHolder(
             _state.update {
                 it.copy(
                     coredumpBusy = false,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(t), offerStatus = true),
+                    feedback = BridgeFeedback(
+                        BridgeFeedbackSeverity.ERROR,
+                        formatBridgeAdminError(t),
+                        offerStatus = true
+                    )
                 )
             }
         }
@@ -1000,7 +1033,7 @@ class BridgeAdminStateHolder(
                     e220Draft = reply.e220.toWriteRequest(),
                     e220KeyText = "",
                     e220Loading = false,
-                    e220Error = null,
+                    e220Error = null
                 )
             }
         } catch (t: Throwable) {
@@ -1052,8 +1085,8 @@ class BridgeAdminStateHolder(
                     e220Saving = false,
                     feedback = BridgeFeedback(
                         BridgeFeedbackSeverity.SUCCESS,
-                        "SH-L1A E220 configuration saved. Flip the slide switch back to Data.",
-                    ),
+                        "SH-L1A E220 configuration saved. Flip the slide switch back to Data."
+                    )
                 )
             }
         } catch (t: Throwable) {
@@ -1080,7 +1113,7 @@ class BridgeAdminStateHolder(
                 it.copy(
                     radioInfo = info,
                     radioDraft = initialDraft,
-                    radioLoading = false,
+                    radioLoading = false
                 )
             }
         } catch (t: Throwable) {
@@ -1088,7 +1121,7 @@ class BridgeAdminStateHolder(
             _state.update {
                 it.copy(
                     radioLoading = false,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(t)),
+                    feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(t))
                 )
             }
         }
@@ -1116,12 +1149,19 @@ class BridgeAdminStateHolder(
         // Only changed fields are sent: each one costs an AT command and the server accepts at most eight.
         val change = buildRadioSettingsDiff(cur.radioInfo?.let { it.live ?: it.cached }, cur.radioDraft)
         if (change.count == 0) {
-            _state.update { it.copy(feedback = BridgeFeedback(BridgeFeedbackSeverity.INFO, "No radio changes to save.")) }
+            _state.update {
+                it.copy(feedback = BridgeFeedback(BridgeFeedbackSeverity.INFO, "No radio changes to save."))
+            }
             return
         }
         if (change.tooMany) {
             _state.update {
-                it.copy(feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, "Change at most 8 radio settings at a time, then save again."))
+                it.copy(
+                    feedback = BridgeFeedback(
+                        BridgeFeedbackSeverity.ERROR,
+                        "Change at most 8 radio settings at a time, then save again."
+                    )
+                )
             }
             return
         }
@@ -1137,8 +1177,8 @@ class BridgeAdminStateHolder(
                     atResults = res.results.ifEmpty { null },
                     feedback = BridgeFeedback(
                         if (res.ok) BridgeFeedbackSeverity.SUCCESS else BridgeFeedbackSeverity.WARNING,
-                        if (res.ok) "Radio settings applied." else "Radio update did not complete.",
-                    ),
+                        if (res.ok) "Radio settings applied." else "Radio update did not complete."
+                    )
                 )
             }
             loadRadio()
@@ -1148,7 +1188,11 @@ class BridgeAdminStateHolder(
             _state.update {
                 it.copy(
                     radioBusy = false,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(t), offerStatus = true),
+                    feedback = BridgeFeedback(
+                        BridgeFeedbackSeverity.ERROR,
+                        formatBridgeAdminError(t),
+                        offerStatus = true
+                    )
                 )
             }
         }
@@ -1161,7 +1205,9 @@ class BridgeAdminStateHolder(
         if (rawLines.isEmpty()) return
         val batch = validateRc9AtCommands(rawLines)
         if (!batch.valid) {
-            val message = batch.listError ?: batch.errors.entries.first().let { (index, reason) -> "${batch.commands[index]}: $reason" }
+            val message =
+                batch.listError
+                    ?: batch.errors.entries.first().let { (index, reason) -> "${batch.commands[index]}: $reason" }
             _state.update { it.copy(feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, message)) }
             return
         }
@@ -1169,14 +1215,23 @@ class BridgeAdminStateHolder(
         val hasSet = normalized.any { '=' in it }
         if (hasSet && !cur.atAck) {
             _state.update {
-                it.copy(feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, "Confirm far-unit compatibility before running AT write commands."))
+                it.copy(
+                    feedback = BridgeFeedback(
+                        BridgeFeedbackSeverity.ERROR,
+                        "Confirm far-unit compatibility before running AT write commands."
+                    )
+                )
             }
             return
         }
         _state.update { it.copy(radioBusy = true, feedback = null) }
         try {
             val res = lockRegistry.withLock(bridgeId) {
-                api.runBridgeRadioAt(gatePhone, bridgeId, BridgeRadioAtRequest(normalized, farUnitAcknowledged = hasSet))
+                api.runBridgeRadioAt(
+                    gatePhone,
+                    bridgeId,
+                    BridgeRadioAtRequest(normalized, farUnitAcknowledged = hasSet)
+                )
             }
             _state.update {
                 it.copy(
@@ -1184,8 +1239,8 @@ class BridgeAdminStateHolder(
                     atResults = res.results,
                     feedback = BridgeFeedback(
                         if (res.ok) BridgeFeedbackSeverity.SUCCESS else BridgeFeedbackSeverity.WARNING,
-                        if (res.ok) "AT command(s) executed." else "One or more AT commands returned an error.",
-                    ),
+                        if (res.ok) "AT command(s) executed." else "One or more AT commands returned an error."
+                    )
                 )
             }
         } catch (t: Throwable) {
@@ -1193,7 +1248,11 @@ class BridgeAdminStateHolder(
             _state.update {
                 it.copy(
                     radioBusy = false,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(t), offerStatus = true),
+                    feedback = BridgeFeedback(
+                        BridgeFeedbackSeverity.ERROR,
+                        formatBridgeAdminError(t),
+                        offerStatus = true
+                    )
                 )
             }
         }
@@ -1213,8 +1272,8 @@ class BridgeAdminStateHolder(
                     atResults = res.results.ifEmpty { it.atResults },
                     feedback = BridgeFeedback(
                         if (res.ok) BridgeFeedbackSeverity.SUCCESS else BridgeFeedbackSeverity.WARNING,
-                        if (res.ok) "Radio recovered." else "Radio recovery did not complete.",
-                    ),
+                        if (res.ok) "Radio recovered." else "Radio recovery did not complete."
+                    )
                 )
             }
             loadStatus()
@@ -1223,7 +1282,11 @@ class BridgeAdminStateHolder(
             _state.update {
                 it.copy(
                     recoverBusy = false,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(t), offerStatus = true),
+                    feedback = BridgeFeedback(
+                        BridgeFeedbackSeverity.ERROR,
+                        formatBridgeAdminError(t),
+                        offerStatus = true
+                    )
                 )
             }
         }
@@ -1240,7 +1303,7 @@ class BridgeAdminStateHolder(
             _state.update {
                 it.copy(
                     restartBusy = false,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.INFO, "Bridge is restarting…"),
+                    feedback = BridgeFeedback(BridgeFeedbackSeverity.INFO, "Bridge is restarting…")
                 )
             }
             onMessage("Bridge is restarting.")
@@ -1250,7 +1313,11 @@ class BridgeAdminStateHolder(
             _state.update {
                 it.copy(
                     restartBusy = false,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(t), offerStatus = true),
+                    feedback = BridgeFeedback(
+                        BridgeFeedbackSeverity.ERROR,
+                        formatBridgeAdminError(t),
+                        offerStatus = true
+                    )
                 )
             }
         }
@@ -1281,7 +1348,10 @@ class BridgeAdminStateHolder(
                     it.copy(
                         grantBusy = false,
                         grantResult = grant,
-                        feedback = BridgeFeedback(BridgeFeedbackSeverity.SUCCESS, "Issued one-time Security 2 grant (${grant.ttlS}s TTL)."),
+                        feedback = BridgeFeedback(
+                            BridgeFeedbackSeverity.SUCCESS,
+                            "Issued one-time Security 2 grant (${grant.ttlS}s TTL)."
+                        )
                     )
                 }
             }
@@ -1295,7 +1365,7 @@ class BridgeAdminStateHolder(
                         BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(t))
                     } else {
                         it.feedback
-                    },
+                    }
                 )
             }
         }
@@ -1320,8 +1390,8 @@ class BridgeAdminStateHolder(
                         breakGlassResult = reveal,
                         feedback = BridgeFeedback(
                             BridgeFeedbackSeverity.WARNING,
-                            "Offline break-glass password revealed and audit-logged.",
-                        ),
+                            "Offline break-glass password revealed and audit-logged."
+                        )
                     )
                 }
             }
@@ -1335,7 +1405,7 @@ class BridgeAdminStateHolder(
                         BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(t))
                     } else {
                         it.feedback
-                    },
+                    }
                 )
             }
         }
@@ -1352,7 +1422,8 @@ class BridgeAdminStateHolder(
         val variant = _state.value.bridge.boardVariant
         try {
             coroutineScope {
-                val otaJob = async { runCatchingNonFatal { api.getBridgeOtaStatus(gatePhone, bridgeId) }.getOrNull()?.ota }
+                val otaJob =
+                    async { runCatchingNonFatal { api.getBridgeOtaStatus(gatePhone, bridgeId) }.getOrNull()?.ota }
                 val relJob = async { runCatchingNonFatal { api.listBridgeOtaReleases(variant) }.getOrNull()?.releases }
                 val ghJob = async { runCatchingNonFatal { api.getGithubBridgeOtaLatest() }.getOrNull() }
                 val ota = otaJob.await()
@@ -1368,7 +1439,7 @@ class BridgeAdminStateHolder(
                         selectedReleaseId = nextSelected,
                         ghLatest = gh ?: cur.ghLatest,
                         otaReleasesLoading = false,
-                        ghLoading = false,
+                        ghLoading = false
                     )
                 }
             }
@@ -1388,7 +1459,9 @@ class BridgeAdminStateHolder(
         if (cur.ghImporting) return
         _state.update { it.copy(ghImporting = true, feedback = null) }
         try {
-            val reply = api.importGithubBridgeOta(GithubBridgeOtaImportRequest(tag = latest.tag, boardVariant = boardVariant))
+            val reply = api.importGithubBridgeOta(
+                GithubBridgeOtaImportRequest(tag = latest.tag, boardVariant = boardVariant)
+            )
             val targetRelease = reply.imported.firstOrNull { it.boardVariant == boardVariant }
                 ?: reply.skipped.firstOrNull { it.boardVariant == boardVariant }
                 ?: reply.imported.firstOrNull()
@@ -1397,7 +1470,10 @@ class BridgeAdminStateHolder(
             _state.update {
                 it.copy(
                     ghImporting = false,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.SUCCESS, "Pulled firmware v$versionLabel from GitHub onto the server."),
+                    feedback = BridgeFeedback(
+                        BridgeFeedbackSeverity.SUCCESS,
+                        "Pulled firmware v$versionLabel from GitHub onto the server."
+                    )
                 )
             }
             loadOtaData(preferredReleaseId = targetRelease?.id)
@@ -1406,7 +1482,10 @@ class BridgeAdminStateHolder(
             _state.update {
                 it.copy(
                     ghImporting = false,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, "Could not pull release from GitHub: ${formatBridgeAdminError(t)}"),
+                    feedback = BridgeFeedback(
+                        BridgeFeedbackSeverity.ERROR,
+                        "Could not pull release from GitHub: ${formatBridgeAdminError(t)}"
+                    )
                 )
             }
         }
@@ -1433,9 +1512,9 @@ class BridgeAdminStateHolder(
                         boardVariant = reply.boardVariant,
                         bytes = 0L,
                         total = release.sizeBytes,
-                        percent = 0,
+                        percent = 0
                     ),
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.INFO, "Started OTA update to v$targetVersion…"),
+                    feedback = BridgeFeedback(BridgeFeedbackSeverity.INFO, "Started OTA update to v$targetVersion…")
                 )
             }
             onMessage("Bridge update started.")
@@ -1445,7 +1524,10 @@ class BridgeAdminStateHolder(
             _state.update {
                 it.copy(
                     otaBusy = false,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, "Could not start OTA update: ${formatBridgeAdminError(t)}"),
+                    feedback = BridgeFeedback(
+                        BridgeFeedbackSeverity.ERROR,
+                        "Could not start OTA update: ${formatBridgeAdminError(t)}"
+                    )
                 )
             }
         }
@@ -1469,7 +1551,7 @@ class BridgeAdminStateHolder(
                     otaBusy = false,
                     otaStatus = next ?: it.otaStatus,
                     waitingForOtaVersion = null,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.WARNING, "OTA abort requested."),
+                    feedback = BridgeFeedback(BridgeFeedbackSeverity.WARNING, "OTA abort requested.")
                 )
             }
         } catch (t: Throwable) {
@@ -1477,7 +1559,10 @@ class BridgeAdminStateHolder(
             _state.update {
                 it.copy(
                     otaBusy = false,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, "Could not abort OTA: ${formatBridgeAdminError(t)}"),
+                    feedback = BridgeFeedback(
+                        BridgeFeedbackSeverity.ERROR,
+                        "Could not abort OTA: ${formatBridgeAdminError(t)}"
+                    )
                 )
             }
         }
@@ -1514,7 +1599,10 @@ class BridgeAdminStateHolder(
                                 _state.update {
                                     it.copy(
                                         waitingForOtaVersion = null,
-                                        feedback = BridgeFeedback(BridgeFeedbackSeverity.SUCCESS, "Firmware update installed and online."),
+                                        feedback = BridgeFeedback(
+                                            BridgeFeedbackSeverity.SUCCESS,
+                                            "Firmware update installed and online."
+                                        )
                                     )
                                 }
                                 loadStatus()
@@ -1526,8 +1614,8 @@ class BridgeAdminStateHolder(
                                     waitingForOtaVersion = null,
                                     feedback = BridgeFeedback(
                                         BridgeFeedbackSeverity.ERROR,
-                                        next.error?.takeIf { e -> e.isNotBlank() } ?: "Bridge OTA update failed.",
-                                    ),
+                                        next.error?.takeIf { e -> e.isNotBlank() } ?: "Bridge OTA update failed."
+                                    )
                                 )
                             }
                         }
@@ -1542,8 +1630,8 @@ class BridgeAdminStateHolder(
                     waitingForOtaVersion = null,
                     feedback = BridgeFeedback(
                         BridgeFeedbackSeverity.WARNING,
-                        "Stopped waiting for the firmware update. Tap Refresh to check the bridge.",
-                    ),
+                        "Stopped waiting for the firmware update. Tap Refresh to check the bridge."
+                    )
                 )
             }
         }
@@ -1567,8 +1655,8 @@ class BridgeAdminStateHolder(
                             waitingForOtaVersion = null,
                             feedback = BridgeFeedback(
                                 BridgeFeedbackSeverity.SUCCESS,
-                                "Firmware v$normalizedTarget installed and online.",
-                            ),
+                                "Firmware v$normalizedTarget installed and online."
+                            )
                         )
                     }
                     loadStatus()
@@ -1582,8 +1670,8 @@ class BridgeAdminStateHolder(
                     waitingForOtaVersion = null,
                     feedback = BridgeFeedback(
                         BridgeFeedbackSeverity.WARNING,
-                        "Bridge did not report v$normalizedTarget within ${(MAX_RECONNECT_POLLS * pollReconnectDelayMs) / 1000}s.",
-                    ),
+                        "Bridge did not report v$normalizedTarget within ${(MAX_RECONNECT_POLLS * pollReconnectDelayMs) / 1000}s."
+                    )
                 )
             }
         }
@@ -1601,7 +1689,7 @@ class BridgeAdminStateHolder(
                 cur.copy(
                     auditEvents = merged,
                     auditNextBefore = page.nextBefore,
-                    auditLoading = false,
+                    auditLoading = false
                 )
             }
         } catch (t: Throwable) {
@@ -1609,7 +1697,7 @@ class BridgeAdminStateHolder(
             _state.update {
                 it.copy(
                     auditLoading = false,
-                    feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(t)),
+                    feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, formatBridgeAdminError(t))
                 )
             }
         }
@@ -1632,13 +1720,24 @@ class BridgeAdminStateHolder(
         private val OTA_STATES_WITH_OWN_OUTCOME = setOf("succeeded", "failed", "error")
 
         // Maps a finished settings trial to user-facing severity and text (none = bridge has no trial on record).
-        internal fun trialOutcome(status: BridgeConfigTrialStatus): Pair<BridgeFeedbackSeverity, String> = when (status.status) {
-            "committed" -> BridgeFeedbackSeverity.SUCCESS to "Bridge reconnected and kept the new settings."
-            "reverted" -> BridgeFeedbackSeverity.WARNING to "Bridge did not confirm the new settings, so they were reverted."
-            "timed_out" -> BridgeFeedbackSeverity.WARNING to "The settings trial timed out. Check the bridge's current settings before trying again."
-            "failed" -> BridgeFeedbackSeverity.WARNING to (status.error ?: "Settings trial failed.")
-            else -> BridgeFeedbackSeverity.WARNING to "No settings trial is running. Tap Refresh to see the bridge's current settings."
-        }
+        internal fun trialOutcome(status: BridgeConfigTrialStatus): Pair<BridgeFeedbackSeverity, String> =
+            when (status.status) {
+                "committed" -> BridgeFeedbackSeverity.SUCCESS to "Bridge reconnected and kept the new settings."
+
+                "reverted" ->
+                    BridgeFeedbackSeverity.WARNING to
+                        "Bridge did not confirm the new settings, so they were reverted."
+
+                "timed_out" ->
+                    BridgeFeedbackSeverity.WARNING to
+                        "The settings trial timed out. Check the bridge's current settings before trying again."
+
+                "failed" -> BridgeFeedbackSeverity.WARNING to (status.error ?: "Settings trial failed.")
+
+                else ->
+                    BridgeFeedbackSeverity.WARNING to
+                        "No settings trial is running. Tap Refresh to see the bridge's current settings."
+            }
     }
 }
 
@@ -1657,7 +1756,7 @@ class BridgeSaveAndClaimController(
     private val api: DoorkingApi,
     private val pollIntervalMs: Long = 2_000L,
     private val postConfigureMaxWaitMs: Long = 60_000L,
-    private val alreadyConfiguredMaxWaitMs: Long = 30_000L,
+    private val alreadyConfiguredMaxWaitMs: Long = 30_000L
 ) {
     suspend fun saveAndClaim(
         gatePhone: String,
@@ -1667,7 +1766,7 @@ class BridgeSaveAndClaimController(
         assign: Boolean,
         needsConfigure: Boolean,
         onConfigure: suspend () -> Unit,
-        onProgressText: (String) -> Unit = {},
+        onProgressText: (String) -> Unit = {}
     ): SaveAndClaimResult {
         val formattedCode = formatClaimCode(claimCode)
             ?: error("Enter a valid 8-character claim code (XXXX-XXXX).")
@@ -1688,11 +1787,16 @@ class BridgeSaveAndClaimController(
             if (initial?.ready == true) {
                 val reply = api.registerBridge(
                     gatePhone,
-                    BridgeRegisterRequest(deviceId = deviceId, name = cleanName, claimCode = formattedCode, assign = assign),
+                    BridgeRegisterRequest(
+                        deviceId = deviceId,
+                        name = cleanName,
+                        claimCode = formattedCode,
+                        assign = assign
+                    )
                 )
                 return SaveAndClaimResult.Claimed(
                     bridge = reply.bridge ?: BridgeDeviceInfo(id = deviceId, name = cleanName),
-                    assigned = assign,
+                    assigned = assign
                 )
             }
             onProgressText("Waiting for bridge to connect to server… (0s)")
@@ -1708,11 +1812,16 @@ class BridgeSaveAndClaimController(
             if (status.ready) {
                 val reply = api.registerBridge(
                     gatePhone,
-                    BridgeRegisterRequest(deviceId = deviceId, name = cleanName, claimCode = formattedCode, assign = assign),
+                    BridgeRegisterRequest(
+                        deviceId = deviceId,
+                        name = cleanName,
+                        claimCode = formattedCode,
+                        assign = assign
+                    )
                 )
                 return SaveAndClaimResult.Claimed(
                     bridge = reply.bridge ?: BridgeDeviceInfo(id = deviceId, name = cleanName),
-                    assigned = assign,
+                    assigned = assign
                 )
             }
         }
@@ -1726,7 +1835,7 @@ suspend fun downloadBridgeAppBinary(
     gatePhone: String,
     boardVariant: String,
     releaseId: String? = null,
-    version: String? = null,
+    version: String? = null
 ) = if (!releaseId.isNullOrBlank()) {
     api.downloadBridgeOtaReleaseBinary(gatePhone, releaseId)
         .toBridgeAppBinaryDownload(fallbackVariant = boardVariant, fallbackVersion = version)

@@ -79,7 +79,8 @@ class BridgeBleProtocolTest {
         // Reject bad channel & oversized frame
         assertThrows(IllegalArgumentException::class.java) { encodeBleSec2Frame(0x03, byteArrayOf(1)) }
         assertThrows(IllegalArgumentException::class.java) { encodeBleSec2Frame(0x01, ByteArray(2046)) }
-        val badErr = assertThrows(BridgeBleException::class.java) { reassembler.push(byteArrayOf(0x09, 0x00, 0x01, 0x42)) }
+        val badErr =
+            assertThrows(BridgeBleException::class.java) { reassembler.push(byteArrayOf(0x09, 0x00, 0x01, 0x42)) }
         assertEquals("sec2_invalid_payload", badErr.code)
     }
 
@@ -98,7 +99,7 @@ class BridgeBleProtocolTest {
         val pkt = encodeBleOtaPacket(0x12345678L, byteArrayOf(0xAA.toByte(), 0xBB.toByte()))
         assertArrayEquals(
             byteArrayOf(0x78, 0x56, 0x34, 0x12, 0xAA.toByte(), 0xBB.toByte()),
-            pkt,
+            pkt
         )
 
         // 16 KiB window ACK tracker: total 40,000 bytes

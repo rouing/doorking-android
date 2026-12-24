@@ -29,7 +29,9 @@ class Sec2Cipher(sessionKey: ByteArray, initialNonce: ByteArray) {
     private var closed = false
 
     init {
-        require(key.size == BridgeSec2Client.KEY_BYTES) { "Sec2 session key must be ${BridgeSec2Client.KEY_BYTES} bytes" }
+        require(key.size == BridgeSec2Client.KEY_BYTES) {
+            "Sec2 session key must be ${BridgeSec2Client.KEY_BYTES} bytes"
+        }
         require(iv.size == BridgeSec2Client.NONCE_BYTES) { "Sec2 nonce must be ${BridgeSec2Client.NONCE_BYTES} bytes" }
         require(BridgeSec2Client.nonceCounter(iv) != 0L) { "Sec2 initial nonce counter must not be 0" }
     }
@@ -83,7 +85,7 @@ class BridgeSec2Client(
     private val username: String,
     private val password: String,
     clientPrivateA: BigInteger? = null,
-    random: SecureRandom = SecureRandom(),
+    random: SecureRandom = SecureRandom()
 ) {
     private val userBytes = username.toByteArray(Charsets.UTF_8)
     private val a: BigInteger = (clientPrivateA ?: BigInteger(1, ByteArray(32).also(random::nextBytes)))
@@ -177,7 +179,15 @@ class BridgeSec2Client(
         /** Unsigned big-endian bytes left-padded (or left-truncated) to [length]; 0 means minimal length. */
         fun toBytes(value: BigInteger, length: Int = SRP_BYTE_LEN): ByteArray {
             require(value.signum() >= 0) { "value must be non-negative" }
-            val raw = value.toByteArray().let { if (it.size > 1 && it[0].toInt() == 0) it.copyOfRange(1, it.size) else it }
+            val raw = value.toByteArray().let {
+                if (it.size > 1 &&
+                    it[0].toInt() == 0
+                ) {
+                    it.copyOfRange(1, it.size)
+                } else {
+                    it
+                }
+            }
             return when {
                 length == 0 || raw.size == length -> raw
                 raw.size > length -> raw.copyOfRange(raw.size - length, raw.size)
@@ -228,15 +238,14 @@ class BridgeSec2Client(
             write(data)
         }.toByteArray()
 
-        private fun enumField(num: Int, value: Int): ByteArray =
-            if (value == 0) {
-                ByteArray(0)
-            } else {
-                ByteArrayOutputStream().apply {
-                    varint((num shl 3).toLong())
-                    varint(value.toLong())
-                }.toByteArray()
-            }
+        private fun enumField(num: Int, value: Int): ByteArray = if (value == 0) {
+            ByteArray(0)
+        } else {
+            ByteArrayOutputStream().apply {
+                varint((num shl 3).toLong())
+                varint(value.toLong())
+            }.toByteArray()
+        }
 
         fun encodeCmd0(username: ByteArray, clientPubkey: ByteArray): ByteArray {
             val sc0 = bytesField(1, username) + bytesField(2, clientPubkey)
@@ -272,20 +281,24 @@ class BridgeSec2Client(
                 if (field == 0) throw Sec2Exception("Invalid protobuf field 0")
                 when (val wire = (tag and 7).toInt()) {
                     0 -> fields[field] = readVarint()
+
                     1 -> {
                         if (pos + 8 > buf.size) throw Sec2Exception("Truncated fixed64 field")
                         pos += 8
                     }
+
                     2 -> {
                         val len = readVarint()
                         if (len > buf.size - pos) throw Sec2Exception("Truncated length-delimited field")
                         fields[field] = buf.copyOfRange(pos, pos + len.toInt())
                         pos += len.toInt()
                     }
+
                     5 -> {
                         if (pos + 4 > buf.size) throw Sec2Exception("Truncated fixed32 field")
                         pos += 4
                     }
+
                     else -> throw Sec2Exception("Unsupported protobuf wire type $wire")
                 }
             }
@@ -300,7 +313,8 @@ class BridgeSec2Client(
             val session = decodeFields(buf)
             val secVer = session.int(2)
             if (secVer != 2) throw Sec2Exception("Unexpected SessionData sec_ver: $secVer")
-            val sec2 = decodeFields(session[12] as? ByteArray ?: throw Sec2Exception("Missing Sec2Payload in SessionData"))
+            val sec2 =
+                decodeFields(session[12] as? ByteArray ?: throw Sec2Exception("Missing Sec2Payload in SessionData"))
             val msg = sec2.int(1)
             val inner = sec2[20 + msg] as? ByteArray
             if (inner == null || msg !in 0..3) throw Sec2Exception("Unsupported or malformed Sec2Payload msg=$msg")

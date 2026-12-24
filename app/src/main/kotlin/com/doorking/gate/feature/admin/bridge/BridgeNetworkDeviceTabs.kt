@@ -19,9 +19,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextField
-import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +45,7 @@ import com.doorking.gate.core.network.validateLogLevelTag
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
+import com.doorking.gate.core.ui.components.SwitchRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -55,12 +55,12 @@ private val ETH_PHY_OPTIONS: List<Pair<Int, String>> = listOf(
     1 to "100M Full",
     2 to "100M Half",
     3 to "10M Full",
-    4 to "10M Half",
+    4 to "10M Half"
 )
 
 private val NET_MODE_OPTIONS: List<Pair<String, String>> = listOf(
     "dhcp" to "DHCP",
-    "static" to "Static IPv4",
+    "static" to "Static IPv4"
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -71,15 +71,17 @@ internal fun BridgeNetworkTabContent(
     onMdnsOverrideChange: (Boolean) -> Unit,
     onToggleBle: (Boolean) -> Unit,
     onSaveConfig: () -> Unit,
-    onReloadConfig: () -> Unit,
+    onReloadConfig: () -> Unit
 ) {
     var confirmRestartSave by remember { mutableStateOf(false) }
 
     state.trial?.takeIf { it.status == "pending" }?.let { trial ->
         BubbleCard {
             Text(
-                text = "300 s auto-revert trial in progress${trial.remainingS?.let { " (${it}s remaining)" }.orEmpty()}…",
-                style = MaterialTheme.typography.bodySmall,
+                text = "300 s auto-revert trial in progress${trial.remainingS?.let {
+                    " (${it}s remaining)"
+                }.orEmpty()}…",
+                style = MaterialTheme.typography.bodySmall
             )
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
@@ -107,7 +109,7 @@ internal fun BridgeNetworkTabContent(
             isError = "hostname" in errors,
             supportingText = errors["hostname"]?.let { msg -> { Text(msg) } },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
 
         BridgeDropdownField(
@@ -116,7 +118,7 @@ internal fun BridgeNetworkTabContent(
             options = NET_MODE_OPTIONS,
             optionLabel = { it.second },
             enabled = editable,
-            onSelect = { opt -> onUpdateDraft { it.copy(netMode = opt.first) } },
+            onSelect = { opt -> onUpdateDraft { it.copy(netMode = opt.first) } }
         )
 
         BridgeDropdownField(
@@ -127,7 +129,7 @@ internal fun BridgeNetworkTabContent(
             enabled = editable,
             isError = "ethPhyMode" in errors,
             supportingText = errors["ethPhyMode"],
-            onSelect = { opt -> onUpdateDraft { it.copy(ethPhyMode = opt.first) } },
+            onSelect = { opt -> onUpdateDraft { it.copy(ethPhyMode = opt.first) } }
         )
 
         TextField(
@@ -140,7 +142,7 @@ internal fun BridgeNetworkTabContent(
             supportingText = errors["serverHost"]?.let { msg -> { Text(msg) } },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
 
         if (draft.netMode == "static") {
@@ -153,7 +155,7 @@ internal fun BridgeNetworkTabContent(
                 supportingText = errors["ip"]?.let { msg -> { Text(msg) } },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
             TextField(
                 value = draft.mask,
@@ -164,7 +166,7 @@ internal fun BridgeNetworkTabContent(
                 supportingText = errors["mask"]?.let { msg -> { Text(msg) } },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
             TextField(
                 value = draft.gw,
@@ -175,7 +177,7 @@ internal fun BridgeNetworkTabContent(
                 supportingText = errors["gw"]?.let { msg -> { Text(msg) } },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
             TextField(
                 value = draft.dns,
@@ -186,7 +188,7 @@ internal fun BridgeNetworkTabContent(
                 supportingText = errors["dns"]?.let { msg -> { Text(msg) } },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
         }
 
@@ -201,7 +203,7 @@ internal fun BridgeNetworkTabContent(
             isError = "dnsPrimary" in errors,
             supportingText = errors["dnsPrimary"]?.let { msg -> { Text(msg) } },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
         TextField(
             value = draft.dnsBackup.orEmpty(),
@@ -212,7 +214,7 @@ internal fun BridgeNetworkTabContent(
             isError = "dnsBackup" in errors,
             supportingText = errors["dnsBackup"]?.let { msg -> { Text(msg) } },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
 
         HorizontalDivider()
@@ -221,13 +223,13 @@ internal fun BridgeNetworkTabContent(
             title = "Enable mDNS",
             checked = draft.mdnsEnabled ?: true,
             enabled = editable,
-            onCheckedChange = { checked -> onUpdateDraft { it.copy(mdnsEnabled = checked) } },
+            onCheckedChange = { checked -> onUpdateDraft { it.copy(mdnsEnabled = checked) } }
         )
         SwitchRow(
             title = "Override mDNS hostname",
             checked = state.useMdnsOverride,
             enabled = editable,
-            onCheckedChange = onMdnsOverrideChange,
+            onCheckedChange = onMdnsOverrideChange
         )
         if (state.useMdnsOverride) {
             TextField(
@@ -239,7 +241,7 @@ internal fun BridgeNetworkTabContent(
                 isError = "mdnsHostname" in errors,
                 supportingText = errors["mdnsHostname"]?.let { msg -> { Text(msg) } },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
         }
 
@@ -249,7 +251,7 @@ internal fun BridgeNetworkTabContent(
             title = "Enable SNTP",
             checked = draft.ntpEnabled ?: true,
             enabled = editable,
-            onCheckedChange = { checked -> onUpdateDraft { it.copy(ntpEnabled = checked) } },
+            onCheckedChange = { checked -> onUpdateDraft { it.copy(ntpEnabled = checked) } }
         )
         TextField(
             value = draft.ntpServer.orEmpty(),
@@ -260,7 +262,7 @@ internal fun BridgeNetworkTabContent(
             isError = "ntpServer" in errors,
             supportingText = errors["ntpServer"]?.let { msg -> { Text(msg) } },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
         TextField(
             value = draft.timezone.orEmpty(),
@@ -273,7 +275,7 @@ internal fun BridgeNetworkTabContent(
                 Text(errors["timezone"] ?: "IANA name (America/Chicago) or POSIX TZ")
             },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
 
         HorizontalDivider()
@@ -282,7 +284,7 @@ internal fun BridgeNetworkTabContent(
             title = "Enable Watchdog",
             checked = draft.watchdogEnabled ?: false,
             enabled = editable,
-            onCheckedChange = { checked -> onUpdateDraft { it.copy(watchdogEnabled = checked) } },
+            onCheckedChange = { checked -> onUpdateDraft { it.copy(watchdogEnabled = checked) } }
         )
         var timeoutText by remember(baseline.watchdogTimeoutS) {
             mutableStateOf((draft.watchdogTimeoutS ?: 300).toString())
@@ -296,13 +298,14 @@ internal fun BridgeNetworkTabContent(
             },
             label = { Text("Timeout (seconds)") },
             enabled = editable,
-            isError = "watchdogTimeoutS" in errors || (timeoutText.isNotBlank() && timeoutText.trim().toIntOrNull() == null),
+            isError =
+                "watchdogTimeoutS" in errors || (timeoutText.isNotBlank() && timeoutText.trim().toIntOrNull() == null),
             supportingText = {
                 Text(errors["watchdogTimeoutS"] ?: "120–3600 seconds")
             },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
 
         if (state.bleFeatureSupported) {
@@ -311,14 +314,14 @@ internal fun BridgeNetworkTabContent(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 SwitchRow(
                     title = "Bluetooth provisioning (BLE)",
                     checked = state.status?.bleActive == true,
                     enabled = !state.writesDisabled && !state.bleBusy,
                     onCheckedChange = onToggleBle,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f)
                 )
                 if (state.bleBusy) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -330,20 +333,20 @@ internal fun BridgeNetworkTabContent(
             BubbleCard {
                 Text(
                     text = "Wi-Fi SSID (read-only): ${draft.wifiSsid?.takeIf { it.isNotBlank() } ?: "Not configured"}",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
                     text = "Wi-Fi credentials are never changed over remote admin. " +
                         "Use Bluetooth or USB-C local provisioning to set or clear Wi-Fi.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
 
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Button(
                 enabled = editable && hasChanges && !hasErrors,
@@ -353,19 +356,19 @@ internal fun BridgeNetworkTabContent(
                     } else {
                         onSaveConfig()
                     }
-                },
+                }
             ) {
                 Text(
                     when {
                         state.configSaving -> "Saving…"
                         needsRestart -> "Save & test (300s auto-revert)"
                         else -> "Save live settings"
-                    },
+                    }
                 )
             }
             OutlinedButton(
                 enabled = state.adminOk && !state.configLoading,
-                onClick = onReloadConfig,
+                onClick = onReloadConfig
             ) {
                 Text("Reload")
             }
@@ -381,7 +384,7 @@ internal fun BridgeNetworkTabContent(
                 onConfirm = {
                     confirmRestartSave = false
                     onSaveConfig()
-                },
+                }
             )
         }
     }
@@ -405,14 +408,14 @@ internal fun BridgeDeviceTabContent(
     onDownloadCoredumpBytes: suspend () -> ByteArray?,
     onEraseCoredump: () -> Unit,
     onRevoke: () -> Unit,
-    onForget: () -> Unit,
+    onForget: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var confirmEraseCoredump by remember { mutableStateOf(false) }
 
     val saveCoredumpLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/octet-stream"),
+        ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -434,34 +437,34 @@ internal fun BridgeDeviceTabContent(
         state.rtc?.let { rtc ->
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 StatusPill("UTC: ${rtc.iso}", tone = PillTone.NEUTRAL)
                 StatusPill("Epoch: ${rtc.epoch}", tone = PillTone.NEUTRAL)
                 StatusPill(
                     if (rtc.sntpSynced) "SNTP synced" else "Not SNTP synced",
-                    tone = if (rtc.sntpSynced) PillTone.SUCCESS else PillTone.NEUTRAL,
+                    tone = if (rtc.sntpSynced) PillTone.SUCCESS else PillTone.NEUTRAL
                 )
                 StatusPill("TZ: ${rtc.timezone.ifBlank { "UTC" }}", tone = PillTone.NEUTRAL)
             }
         }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OutlinedButton(
                 enabled = state.adminOk && !state.rtcLoading && !state.rtcBusy,
-                onClick = onRefreshRtc,
+                onClick = onRefreshRtc
             ) { Text("Refresh") }
             Button(
                 enabled = !state.writesDisabled && !state.rtcLoading && !state.rtcBusy,
-                onClick = onSyncDeviceClock,
+                onClick = onSyncDeviceClock
             ) { Text(if (state.rtcBusy) "Syncing…" else "Sync from Device Clock") }
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             TextField(
                 value = state.rtcInput,
@@ -470,11 +473,11 @@ internal fun BridgeDeviceTabContent(
                 placeholder = { Text("1765756800 or 2026-12-15T12:00:00Z") },
                 enabled = !state.writesDisabled && !state.rtcBusy,
                 singleLine = true,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f)
             )
             OutlinedButton(
                 enabled = !state.writesDisabled && !state.rtcBusy && state.rtcInput.isNotBlank(),
-                onClick = onSetManualRtc,
+                onClick = onSetManualRtc
             ) { Text("Set Clock") }
         }
     }
@@ -495,7 +498,7 @@ internal fun BridgeDeviceTabContent(
                 title = "Enable Syslog",
                 checked = draft.syslogEnabled ?: false,
                 enabled = editable,
-                onCheckedChange = { checked -> onUpdateDraft { it.copy(syslogEnabled = checked) } },
+                onCheckedChange = { checked -> onUpdateDraft { it.copy(syslogEnabled = checked) } }
             )
             TextField(
                 value = draft.syslogHost.orEmpty(),
@@ -506,7 +509,7 @@ internal fun BridgeDeviceTabContent(
                 isError = "syslogHost" in errors,
                 supportingText = errors["syslogHost"]?.let { msg -> { Text(msg) } },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
             var portText by remember(state.config?.syslogPort) {
                 mutableStateOf((draft.syslogPort ?: 514).toString())
@@ -523,11 +526,11 @@ internal fun BridgeDeviceTabContent(
                 supportingText = errors["syslogPort"]?.let { msg -> { Text(msg) } },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
             Button(
                 enabled = editable && syslogHasChanges && !syslogHasErrors,
-                onClick = onSaveSyslog,
+                onClick = onSaveSyslog
             ) {
                 Text(if (state.syslogSaving) "Saving…" else "Save Syslog")
             }
@@ -539,13 +542,13 @@ internal fun BridgeDeviceTabContent(
         Text("Runtime Log Level", style = MaterialTheme.typography.titleSmall)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             BRIDGE_LOG_TAG_PRESETS.forEach { preset ->
                 FilterChip(
                     selected = state.logLevelTag.trim() == preset,
                     onClick = { onLogTagChange(preset) },
-                    label = { Text(preset) },
+                    label = { Text(preset) }
                 )
             }
         }
@@ -561,7 +564,7 @@ internal fun BridgeDeviceTabContent(
             isError = tagError != null,
             supportingText = tagError?.let { msg -> { Text(msg) } },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
         BridgeDropdownField(
             label = "Level",
@@ -569,11 +572,11 @@ internal fun BridgeDeviceTabContent(
             options = BRIDGE_LOG_LEVELS,
             optionLabel = { it },
             enabled = !state.writesDisabled && !state.logLevelBusy,
-            onSelect = onLogLevelChange,
+            onSelect = onLogLevelChange
         )
         Button(
             enabled = !state.writesDisabled && !state.logLevelBusy && tagError == null,
-            onClick = onApplyLogLevel,
+            onClick = onApplyLogLevel
         ) {
             Text(if (state.logLevelBusy) "Applying…" else "Apply Log Level")
         }
@@ -586,28 +589,32 @@ internal fun BridgeDeviceTabContent(
         Text(
             text = when {
                 cd == null -> "Not checked yet."
+
                 !cd.present -> "None stored"
-                else -> "Present · ${"%.1f".format(cd.totalBytes / 1024.0)} KB${cd.summary?.let { " · ${it.task} @ ${it.pc}" }.orEmpty()}"
+
+                else -> "Present · ${"%.1f".format(cd.totalBytes / 1024.0)} KB${cd.summary?.let {
+                    " · ${it.task} @ ${it.pc}"
+                }.orEmpty()}"
             },
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OutlinedButton(
                 enabled = state.adminOk && !state.coredumpLoading && !state.coredumpBusy,
-                onClick = onCheckCoredump,
+                onClick = onCheckCoredump
             ) { Text("Check") }
             Button(
                 enabled = state.adminOk && !state.coredumpLoading && !state.coredumpBusy && cd?.present == true,
-                onClick = { saveCoredumpLauncher.launch("coredump-${state.bridge.id}.elf") },
+                onClick = { saveCoredumpLauncher.launch("coredump-${state.bridge.id}.elf") }
             ) { Text("Download Core Dump (.elf)") }
             OutlinedButton(
                 enabled = !state.writesDisabled && !state.coredumpLoading && !state.coredumpBusy && cd?.present == true,
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                onClick = { confirmEraseCoredump = true },
+                onClick = { confirmEraseCoredump = true }
             ) { Text("Erase Core Dump") }
         }
     }
@@ -615,39 +622,39 @@ internal fun BridgeDeviceTabContent(
     // 5. Bridge Registration Danger Card
     val forgetBlocked = state.bridge.active && !state.revoked
     BubbleCard(
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f))
     ) {
         Text(
             text = "Bridge Registration",
             style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.error,
+            color = MaterialTheme.colorScheme.error
         )
         Text(
             text = "Revoking disconnects this bridge and blocks reconnection until it is forgotten and " +
                 "re-claimed. Forgetting removes the bridge from this gate.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OutlinedButton(
                 enabled = !state.revoked,
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                onClick = onRevoke,
+                onClick = onRevoke
             ) { Text("Revoke") }
             OutlinedButton(
                 enabled = !forgetBlocked,
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                onClick = onForget,
+                onClick = onForget
             ) { Text("Forget") }
         }
         if (forgetBlocked) {
             Text(
                 text = "Active bridges must be revoked or switched to another bridge before forgetting.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -662,7 +669,7 @@ internal fun BridgeDeviceTabContent(
             onConfirm = {
                 confirmEraseCoredump = false
                 onEraseCoredump()
-            },
+            }
         )
     }
 }

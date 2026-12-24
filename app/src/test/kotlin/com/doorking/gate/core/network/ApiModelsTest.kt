@@ -136,7 +136,7 @@ class ApiModelsTest {
     @Test
     fun decodesPortalVisibilityReplyAndAutoSendPrefs() {
         val sending = json.decodeFromString<PortalVisibilityReply>(
-            """{"ok":true,"hidden":true,"syncedToGate":"sending","nextScheduledSend":null}""",
+            """{"ok":true,"hidden":true,"syncedToGate":"sending","nextScheduledSend":null}"""
         )
         assertTrue(sending.ok)
         assertTrue(sending.hidden)
@@ -144,14 +144,14 @@ class ApiModelsTest {
         assertNull(sending.nextScheduledSend)
 
         val queued = json.decodeFromString<PortalVisibilityReply>(
-            """{"ok":true,"hidden":false,"syncedToGate":false,"nextScheduledSend":"2026-11-30T08:00:00Z"}""",
+            """{"ok":true,"hidden":false,"syncedToGate":false,"nextScheduledSend":"2026-11-30T08:00:00Z"}"""
         )
         assertFalse(queued.hidden)
         assertEquals(JsonPrimitive(false), queued.syncedToGate)
         assertEquals("2026-11-30T08:00:00Z", queued.nextScheduledSend)
 
         val prefs = json.decodeFromString<ResidentPortalPrefsDto>(
-            """{"enabled":true,"autoSendReroll":true,"autoSendVisibility":true}""",
+            """{"enabled":true,"autoSendReroll":true,"autoSendVisibility":true}"""
         )
         assertTrue(prefs.enabled)
         assertTrue(prefs.autoSendReroll)
@@ -195,13 +195,13 @@ class ApiModelsTest {
         assertTrue(minimalUser.portalUnits.isEmpty())
 
         val updateReply = json.decodeFromString<UpdateGateUserReply>(
-            """{"users":[$userRaw],"warning":"Email verification sent"}""",
+            """{"users":[$userRaw],"warning":"Email verification sent"}"""
         )
         assertEquals(1, updateReply.users.size)
         assertEquals("Email verification sent", updateReply.warning)
 
         val resetReply = json.decodeFromString<ForcePasswordResetReply>(
-            """{"users":[$userRaw],"resetEmailSent":true,"sessionsRevoked":3,"warning":null}""",
+            """{"users":[$userRaw],"resetEmailSent":true,"sessionsRevoked":3,"warning":null}"""
         )
         assertEquals(1, resetReply.users.size)
         assertTrue(resetReply.resetEmailSent)
@@ -209,14 +209,14 @@ class ApiModelsTest {
         assertNull(resetReply.warning)
 
         val mfaReply = json.decodeFromString<ClearUserMfaReply>(
-            """{"users":[$userRaw],"passkeysRemoved":2,"biometricKeysRemoved":1}""",
+            """{"users":[$userRaw],"passkeysRemoved":2,"biometricKeysRemoved":1}"""
         )
         assertEquals(1, mfaReply.users.size)
         assertEquals(2, mfaReply.passkeysRemoved)
         assertEquals(1, mfaReply.biometricKeysRemoved)
 
         val removeReply = json.decodeFromString<RemoveGateUserReply>(
-            """{"users":[],"portalDeactivated":true,"userDeleted":true}""",
+            """{"users":[],"portalDeactivated":true,"userDeleted":true}"""
         )
         assertTrue(removeReply.users.isEmpty())
         assertTrue(removeReply.portalDeactivated)
@@ -232,9 +232,9 @@ class ApiModelsTest {
             WearSyncProtocol.encodeSyncPayload(
                 WearSessionSyncPayload(
                     serverUrl = "  https://gate.example.com:8443  ",
-                    sessionToken = "dks_${"a".repeat(64)}",
-                ),
-            ),
+                    sessionToken = "dks_${"a".repeat(64)}"
+                )
+            )
         )
         assertNotNull(valid)
         assertEquals("https://gate.example.com:8443", valid?.serverUrl)
@@ -248,7 +248,7 @@ class ApiModelsTest {
             "https://",
             "https:///api/session",
             "",
-            "   ",
+            "   "
         )
         for (badUrl in invalidUrls) {
             val encoded = """{"serverUrl":"$badUrl","sessionToken":"dks_${"b".repeat(64)}"}"""
@@ -275,8 +275,8 @@ class ApiModelsTest {
             notifyAlerts = true,
             alertPrefs = mapOf(
                 "gateFailures" to AlertChannelPref(email = true, push = true),
-                "repeatedDenied" to AlertChannelPref(email = false, push = true),
-            ),
+                "repeatedDenied" to AlertChannelPref(email = false, push = true)
+            )
         )
         val encodedMe = json.encodeToString(MeProfileDto.serializer(), me)
         val decodedMe = json.decodeFromString(MeProfileDto.serializer(), encodedMe)
@@ -303,14 +303,14 @@ class ApiModelsTest {
                 AlertExtraRecipient(
                     email = "manager@example.com",
                     label = "Property Manager",
-                    categories = listOf("gateFailures", "repeatedDenied"),
-                ),
+                    categories = listOf("gateFailures", "repeatedDenied")
+                )
             ),
             repeatedDenied = RepeatedDeniedRule(
                 enabled = true,
                 threshold = 5,
-                windowMinutes = 15,
-            ),
+                windowMinutes = 15
+            )
         )
         val encodedAlerts = json.encodeToString(GateAlertSettings.serializer(), alerts)
         val decodedAlerts = json.decodeFromString(GateAlertSettings.serializer(), encodedAlerts)
@@ -337,7 +337,7 @@ class ApiModelsTest {
                     attempts = 1,
                     error = null,
                     createdAt = "2026-12-02T12:00:00Z",
-                    sentAt = "2026-12-02T12:00:02Z",
+                    sentAt = "2026-12-02T12:00:02Z"
                 ),
                 OutboxEmailInfo(
                     id = 43L,
@@ -349,9 +349,9 @@ class ApiModelsTest {
                     attempts = 3,
                     error = "SMTP timeout",
                     createdAt = "2026-12-02T12:05:00Z",
-                    sentAt = null,
-                ),
-            ),
+                    sentAt = null
+                )
+            )
         )
         val encodedReply = json.encodeToString(GateEmailsReply.serializer(), reply)
         val decodedReply = json.decodeFromString(GateEmailsReply.serializer(), encodedReply)
@@ -391,7 +391,7 @@ class ApiModelsTest {
                 "slug": "oak-ridge"
               }
             }
-            """.trimIndent(),
+            """.trimIndent()
         )
         assertEquals(logoPath, session.gate?.logoUrl)
         assertEquals("replace_name", session.gate?.logoMode)
@@ -416,19 +416,20 @@ class ApiModelsTest {
               "portal": {},
               "reroll": {}
             }
-            """.trimIndent(),
+            """.trimIndent()
         )
         assertEquals(logoPath, portal.logoUrl)
         assertEquals("replace_name", portal.logoMode)
         assertEquals(logoPath, portal.gate.logoUrl)
 
         val lookup = json.decodeFromString<AuthLookupResponse>(
-            """{"branding":{"siteName":"Oak Ridge","logoUrl":"$logoPath","logoMode":"with_name","slug":"oak-ridge"},"providers":[{"id":"okta","name":"Okta"}]}""",
+            """{"branding":{"siteName":"Oak Ridge","logoUrl":"$logoPath","logoMode":"with_name","slug":"oak-ridge"},"providers":[{"id":"okta","name":"Okta"}]}"""
         )
         assertEquals("Oak Ridge", lookup.branding?.siteName)
         assertEquals(1, lookup.providers.size)
 
-        val uploadReq = LogoUploadRequest(data = "AAAA", contentType = "image/png", logoMode = "replace_name", slug = "oak-ridge")
+        val uploadReq =
+            LogoUploadRequest(data = "AAAA", contentType = "image/png", logoMode = "replace_name", slug = "oak-ridge")
         val encodedUpload = json.encodeToString(LogoUploadRequest.serializer(), uploadReq)
         assertEquals(uploadReq, json.decodeFromString(LogoUploadRequest.serializer(), encodedUpload))
 
@@ -438,7 +439,7 @@ class ApiModelsTest {
         assertEquals(settingsReq, json.decodeFromString(LogoSettingsRequest.serializer(), encodedSettings))
 
         val logoReply = json.decodeFromString<LogoActionResponse>(
-            """{"ok":true,"logoUrl":"$logoPath","logoMode":"replace_name","logoSlug":"oak-ridge"}""",
+            """{"ok":true,"logoUrl":"$logoPath","logoMode":"replace_name","logoSlug":"oak-ridge"}"""
         )
         assertTrue(logoReply.ok)
         assertEquals(logoPath, logoReply.logoUrl)
@@ -490,9 +491,9 @@ class ApiModelsTest {
         assertEquals(
             listOf(
                 "https://gate.example.com/api/sso/p_okta_1/callback",
-                "https://portal.oakridge.example/api/sso/p_okta_1/callback",
+                "https://portal.oakridge.example/api/sso/p_okta_1/callback"
             ),
-            provider.redirectUris,
+            provider.redirectUris
         )
         assertEquals(listOf("corp.example"), provider.allowedDomains)
         assertEquals("groups", provider.roleMap?.claim)
@@ -521,7 +522,7 @@ class ApiModelsTest {
               "testedAt": "2026-12-03T10:20:00Z",
               "extraField": 42
             }
-            """.trimIndent(),
+            """.trimIndent()
         )
         assertTrue(testReply.ok)
         assertTrue(testReply.issuerMatch)
@@ -541,7 +542,7 @@ class ApiModelsTest {
               ],
               "ssoRequired": true
             }
-            """.trimIndent(),
+            """.trimIndent()
         )
         assertTrue(lookup.ssoRequired)
         assertEquals(2, lookup.providers.size)
@@ -557,7 +558,7 @@ class ApiModelsTest {
 
         // GateUserDto ssoMode and ssoProviderId defaults & round-trip
         val staffUser = json.decodeFromString<GateUserDto>(
-            """{"username":"jane","role":"editor","ssoMode":"required","ssoProviderId":"p_okta_1"}""",
+            """{"username":"jane","role":"editor","ssoMode":"required","ssoProviderId":"p_okta_1"}"""
         )
         assertEquals("required", staffUser.ssoMode)
         assertEquals("p_okta_1", staffUser.ssoProviderId)
@@ -576,7 +577,7 @@ class ApiModelsTest {
             clientSecret = null,
             allowedDomains = listOf("corp.example"),
             showOnLogin = false,
-            nativeGoogle = false,
+            nativeGoogle = false
         )
         val encodedWrite = json.encodeToString(GateSsoWriteRequest.serializer(), writeReq)
         assertFalse(encodedWrite.contains("\"clientSecret\""))
@@ -718,21 +719,21 @@ class ApiModelsTest {
         assertEquals("gate.oakridge.example", session.gate?.customDomain)
 
         val domainReply = json.decodeFromString<GateDomainReply>(
-            """{"enabled":true,"hubOrigin":"https://hub.example.com","verifiedGateCount":3}""",
+            """{"enabled":true,"hubOrigin":"https://hub.example.com","verifiedGateCount":3}"""
         )
         assertEquals("https://hub.example.com", domainReply.hubOrigin)
         assertEquals(3, domainReply.verifiedGateCount)
 
         // Banner-only GateBrandingDto (null logoUrl) deserializes cleanly
         val bannerOnly = json.decodeFromString<GateBrandingDto>(
-            """{"siteName":"Oak Ridge","logoUrl":null,"bannerUrl":"$banner","logoMode":"with_name"}""",
+            """{"siteName":"Oak Ridge","logoUrl":null,"bannerUrl":"$banner","logoMode":"with_name"}"""
         )
         assertNull(bannerOnly.logoUrl)
         assertEquals(banner, bannerOnly.bannerUrl)
         assertNull(bannerOnly.bannerDarkUrl)
 
         val logoReply = json.decodeFromString<LogoActionResponse>(
-            """{"ok":true,"logoUrl":"$icon","logoDarkUrl":"$iconDark","bannerUrl":"$banner","bannerDarkUrl":null,"logoMode":"with_name","logoSlug":"oak-ridge"}""",
+            """{"ok":true,"logoUrl":"$icon","logoDarkUrl":"$iconDark","bannerUrl":"$banner","bannerDarkUrl":null,"logoMode":"with_name","logoSlug":"oak-ridge"}"""
         )
         assertTrue(logoReply.ok)
         assertEquals(icon, logoReply.logoUrl)
@@ -742,12 +743,12 @@ class ApiModelsTest {
 
         val uploadDefaultSlot = json.encodeToString(
             LogoUploadRequest.serializer(),
-            LogoUploadRequest(data = "abc", contentType = "image/png"),
+            LogoUploadRequest(data = "abc", contentType = "image/png")
         )
         assertTrue(uploadDefaultSlot.contains("\"data\":\"abc\""))
         val uploadBannerDark = json.encodeToString(
             LogoUploadRequest.serializer(),
-            LogoUploadRequest(data = "abc", contentType = "image/png", slot = "banner_dark"),
+            LogoUploadRequest(data = "abc", contentType = "image/png", slot = "banner_dark")
         )
         assertTrue(uploadBannerDark.contains("\"slot\":\"banner_dark\""))
 
@@ -767,7 +768,7 @@ class ApiModelsTest {
               "portal": { "enabled": true },
               "reroll": { "usedToday": 0, "maxPerDay": 1, "remainingToday": 1 }
             }
-            """.trimIndent(),
+            """.trimIndent()
         )
         assertNull(portal.effectiveLogoUrl)
         assertEquals(banner, portal.effectiveBannerUrl)
@@ -810,16 +811,16 @@ class ApiModelsTest {
         assertTrue(defaultSession.social.isEmpty())
 
         val inviteWithSocial = json.decodeFromString<InviteCheckResponse>(
-            """{"username":"res_204","isResident":true,"allowSocialLogin":true}""",
+            """{"username":"res_204","isResident":true,"allowSocialLogin":true}"""
         )
         assertTrue(inviteWithSocial.allowSocialLogin)
         val inviteDefault = json.decodeFromString<InviteCheckResponse>(
-            """{"username":"staff_1","isResident":false}""",
+            """{"username":"staff_1","isResident":false}"""
         )
         assertFalse(inviteDefault.allowSocialLogin)
 
         val prefsDisabled = json.decodeFromString<ResidentPortalPrefs>(
-            """{"enabled":true,"allowSocialLogin":false}""",
+            """{"enabled":true,"allowSocialLogin":false}"""
         )
         assertFalse(prefsDisabled.allowSocialLogin)
         val prefsDefault = json.decodeFromString<ResidentPortalPrefs>("""{"enabled":true}""")
@@ -855,7 +856,7 @@ class ApiModelsTest {
 
         val startJson = json.encodeToString(
             SocialStartRequest.serializer(),
-            SocialStartRequest(provider = "apple", invite = "inv_123", native = true, gateSlug = "oakridge"),
+            SocialStartRequest(provider = "apple", invite = "inv_123", native = true, gateSlug = "oakridge")
         )
         assertTrue(startJson.contains("\"provider\":\"apple\""))
         assertTrue(startJson.contains("\"invite\":\"inv_123\""))
@@ -865,14 +866,14 @@ class ApiModelsTest {
         assertTrue(linkStartDefault.native)
         val linkStartJson = json.encodeToString(
             SocialLinkStartRequest.serializer(),
-            SocialLinkStartRequest(provider = "google", password = "my-password", native = true),
+            SocialLinkStartRequest(provider = "google", password = "my-password", native = true)
         )
         assertTrue(linkStartJson.contains("\"provider\":\"google\""))
         assertTrue(linkStartJson.contains("\"password\":\"my-password\""))
         assertTrue(linkStartJson.contains("\"native\":true"))
 
         val exchangeReply = json.decodeFromString<SocialNativeExchangeResponse>(
-            """{"ok":true,"sessionToken":"dks_tok","authClass":"social_resident"}""",
+            """{"ok":true,"sessionToken":"dks_tok","authClass":"social_resident"}"""
         )
         assertTrue(exchangeReply.ok)
         assertEquals("dks_tok", exchangeReply.sessionToken)
@@ -884,8 +885,9 @@ class ApiModelsTest {
         fullImageSync: Boolean = true,
         incrementalTransactions: Boolean = false,
         systemFamily: String = "series30",
-        serverInitiated: Boolean = true,
-    ): String = """{"liveRelays":$liveRelays,"fullImageSync":$fullImageSync,"incrementalTransactions":$incrementalTransactions,"serverInitiated":$serverInitiated,"systemFamily":"$systemFamily","maxRelays":19,"builtInRelays":2,"maxDirectorySlots":3000,"imageSizeBytes":0,"writesEnabled":true,"supportsTracker":true,"supportsElevators":true,"supportsApb":true,"supportsAreaCodes":true,"supportsDirDigits":true,"supportsHiddenDirectory":true,"supportsCards":true,"supportsSecurityLevels":true,"supportsFlashCodes":true,"supportsCallForward":true,"supportsDnd":true,"supportsBoardEmail":true,"supportsDeviceTypes":false,"supportsResidentTimeZones":false,"entryCodeDigits":4,"allowedConnTypes":["dks_cellular","dks_data_ip","dks_voip","im_server_modem","network_tcp","rs232","serial_bridge"],"areaCodeModes":[10,255],"supportsOutsideLineDigit":true,"supportsDownloadStamps":true,"supportsMemPlus":false,"supportsRelay0":true,"serialBauds":[9600,19200],"localRelays":false}"""
+        serverInitiated: Boolean = true
+    ): String =
+        """{"liveRelays":$liveRelays,"fullImageSync":$fullImageSync,"incrementalTransactions":$incrementalTransactions,"serverInitiated":$serverInitiated,"systemFamily":"$systemFamily","maxRelays":19,"builtInRelays":2,"maxDirectorySlots":3000,"imageSizeBytes":0,"writesEnabled":true,"supportsTracker":true,"supportsElevators":true,"supportsApb":true,"supportsAreaCodes":true,"supportsDirDigits":true,"supportsHiddenDirectory":true,"supportsCards":true,"supportsSecurityLevels":true,"supportsFlashCodes":true,"supportsCallForward":true,"supportsDnd":true,"supportsBoardEmail":true,"supportsDeviceTypes":false,"supportsResidentTimeZones":false,"entryCodeDigits":4,"allowedConnTypes":["dks_cellular","dks_data_ip","dks_voip","im_server_modem","network_tcp","rs232","serial_bridge"],"areaCodeModes":[10,255],"supportsOutsideLineDigit":true,"supportsDownloadStamps":true,"supportsMemPlus":false,"supportsRelay0":true,"serialBauds":[9600,19200],"localRelays":false}"""
 
     private fun capsWireFields(
         connType: String = "network_tcp",
@@ -893,21 +895,25 @@ class ApiModelsTest {
         liveRelays: Boolean = true,
         fullImageSync: Boolean = true,
         incrementalTransactions: Boolean = false,
-        serverInitiated: Boolean = true,
+        serverInitiated: Boolean = true
     ): String = """"connType":"$connType","systemFamily":"$systemFamily","capabilities":${
         capsJson(
             liveRelays = liveRelays,
             fullImageSync = fullImageSync,
             incrementalTransactions = incrementalTransactions,
             systemFamily = systemFamily,
-            serverInitiated = serverInitiated,
+            serverInitiated = serverInitiated
         )
     }"""
 
     @Test
     fun decodesImServerModemConnTypeAndCapabilities() {
         val gate = json.decodeFromString<GateInfoDto>(
-            """{"phoneNumber":"2145550100","connType":"im_server_modem","systemFamily":"series30","openableRelays":[0,1,2],"capabilities":${capsJson(liveRelays = false, fullImageSync = false, incrementalTransactions = true)}}""",
+            """{"phoneNumber":"2145550100","connType":"im_server_modem","systemFamily":"series30","openableRelays":[0,1,2],"capabilities":${capsJson(
+                liveRelays = false,
+                fullImageSync = false,
+                incrementalTransactions = true
+            )}}"""
         )
         assertEquals(GateConnTypes.IM_SERVER_MODEM, gate.connType)
         assertFalse(gate.capabilities.liveRelays)
@@ -915,13 +921,17 @@ class ApiModelsTest {
         assertEquals("IM Server Modem", GateConnTypes.labelFor(gate.connType))
 
         val me = json.decodeFromString<PortalMeReply>(
-            """{"gate":{"phoneNumber":"2145550100","connType":"dks_data_ip","systemFamily":"series30","openableRelays":[0,1,2],"capabilities":${capsJson(liveRelays = true, fullImageSync = true, incrementalTransactions = false)}},"unit":{"directoryCode":"101"},"portal":{},"reroll":{}}""",
+            """{"gate":{"phoneNumber":"2145550100","connType":"dks_data_ip","systemFamily":"series30","openableRelays":[0,1,2],"capabilities":${capsJson(
+                liveRelays = true,
+                fullImageSync = true,
+                incrementalTransactions = false
+            )}},"unit":{"directoryCode":"101"},"portal":{},"reroll":{}}"""
         )
         assertEquals(GateConnTypes.DKS_DATA_IP, me.gate.connType)
         assertTrue(me.gate.capabilities.fullImageSync)
 
         val status = json.decodeFromString<PortalStatusReply>(
-            """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":false}""",
+            """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":false}"""
         )
         assertFalse(GateConnTypes.liveRelaysAvailable(me.gate.capabilities, status))
         assertFalse(GateConnTypes.liveRelaysAvailable(gate.capabilities, null))
@@ -935,10 +945,27 @@ class ApiModelsTest {
         assertTrue(GateConnTypes.isDirect("serial_bridge"))
         val allTypes = GateConnTypes.options.map { it.id }
         assertTrue(GateConnTypes.selectableOptions(TransportsInfo(bridgeEnabled = true)).isEmpty())
-        assertFalse(GateConnTypes.selectableOptions(TransportsInfo(serialEnabled = true), allowedConnTypes = allTypes).any { it.id == "serial_bridge" })
-        assertTrue(GateConnTypes.selectableOptions(TransportsInfo(bridgeEnabled = true), allowedConnTypes = allTypes).any { it.id == "serial_bridge" })
-        assertEquals(listOf("serial_bridge"), GateConnTypes.selectableOptions(null, current = "serial_bridge").map { it.id })
-        val transports = json.decodeFromString<TransportsInfo>("""{"bridgeEnabled":true,"bridgeHost":"x.test","radioUpdateEnabled":true}""")
+        assertFalse(
+            GateConnTypes.selectableOptions(TransportsInfo(serialEnabled = true), allowedConnTypes = allTypes).any {
+                it.id ==
+                    "serial_bridge"
+            }
+        )
+        assertTrue(
+            GateConnTypes.selectableOptions(TransportsInfo(bridgeEnabled = true), allowedConnTypes = allTypes).any {
+                it.id ==
+                    "serial_bridge"
+            }
+        )
+        assertEquals(
+            listOf("serial_bridge"),
+            GateConnTypes.selectableOptions(null, current = "serial_bridge").map {
+                it.id
+            }
+        )
+        val transports = json.decodeFromString<TransportsInfo>(
+            """{"bridgeEnabled":true,"bridgeHost":"x.test","radioUpdateEnabled":true}"""
+        )
         assertTrue(transports.bridgeEnabled && transports.radioUpdateEnabled)
         assertEquals("x.test", transports.bridgeHost)
     }
@@ -952,21 +979,38 @@ class ApiModelsTest {
         assertEquals("quantum_link", GateConnTypes.labelFor("quantum_link"))
         assertFalse(GateConnTypes.isDirect("quantum_link"))
         assertEquals("Manage this gate's connection from the web app.", GateConnTypes.UNKNOWN_TYPE_MANAGE_MESSAGE)
-        assertFalse(GateConnTypes.liveRelaysAvailable("quantum_link", GateCapabilities.EMPTY_RESTRICTED.copy(liveRelays = true), null))
-        assertTrue(GateConnTypes.liveRelaysAvailable("rs232", GateCapabilities.EMPTY_RESTRICTED.copy(liveRelays = true), null))
+        assertFalse(
+            GateConnTypes.liveRelaysAvailable(
+                "quantum_link",
+                GateCapabilities.EMPTY_RESTRICTED.copy(liveRelays = true),
+                null
+            )
+        )
+        assertTrue(
+            GateConnTypes.liveRelaysAvailable("rs232", GateCapabilities.EMPTY_RESTRICTED.copy(liveRelays = true), null)
+        )
     }
 
     @Test
     fun decodesBridgeFieldsAndFormatsHelpers() {
         val login = json.decodeFromString<GateLoginDto>(
-            """{${capsWireFields(connType = "serial_bridge")},"bridge":{"id":"0123456789abcdef","name":"Bridge","state":"assigned","online":true,"boardVariant":"p4-eth","features":["ota"],"future":1}}""",
+            """{${capsWireFields(
+                connType = "serial_bridge"
+            )},"bridge":{"id":"0123456789abcdef","name":"Bridge","state":"assigned","online":true,"boardVariant":"p4-eth","features":["ota"],"future":1}}"""
         )
         val bridge = checkNotNull(login.bridge) { "Expected bridge info in login reply" }
         assertEquals("0123456789abcdef", bridge.id)
         assertTrue(bridge.online)
         assertTrue(json.decodeFromString<JobDto>("""{"state":"failed","linkOffline":true}""").linkOffline)
-        assertEquals("header", json.decodeFromString<SendPreviewDto>("""{"bridgeUnsafeSection":"header"}""").bridgeUnsafeSection)
-        assertTrue(json.encodeToString(GateLoginUpdateRequest(connType = "serial_bridge", bridgeDevice = "abc")).contains("\"bridgeDevice\":\"abc\""))
+        assertEquals(
+            "header",
+            json.decodeFromString<SendPreviewDto>("""{"bridgeUnsafeSection":"header"}""").bridgeUnsafeSection
+        )
+        assertTrue(
+            json.encodeToString(
+                GateLoginUpdateRequest(connType = "serial_bridge", bridgeDevice = "abc")
+            ).contains("\"bridgeDevice\":\"abc\"")
+        )
 
         assertEquals("ABCD-EFGH", formatClaimCode(" abcd efgh "))
         assertEquals(null, formatClaimCode("ABCD-EFGI"))
@@ -982,8 +1026,17 @@ class ApiModelsTest {
     @Test
     fun connTypeLabelsAndRequestEncoding() {
         assertEquals(
-            listOf("dks_cellular", "dks_data_ip", "dks_voip", "im_server_modem", "network_tcp", "rs232", "serial_bridge", "local_serial"),
-            GateConnTypes.options.map { it.id },
+            listOf(
+                "dks_cellular",
+                "dks_data_ip",
+                "dks_voip",
+                "im_server_modem",
+                "network_tcp",
+                "rs232",
+                "serial_bridge",
+                "local_serial"
+            ),
+            GateConnTypes.options.map { it.id }
         )
         assertEquals("DKS Cellular", GateConnTypes.labelFor(null))
         assertEquals("unknown_future_type", GateConnTypes.labelFor("unknown_future_type"))
@@ -992,17 +1045,17 @@ class ApiModelsTest {
 
         val add = json.encodeToString(
             AddGateRequest.serializer(),
-            AddGateRequest("2145550100", "1234", "op", "pw", connType = "dks_voip"),
+            AddGateRequest("2145550100", "1234", "op", "pw", connType = "dks_voip")
         )
         assertTrue(add.contains("\"connType\":\"dks_voip\""))
         val loginNoChange = json.encodeToString(
             GateLoginUpdateRequest.serializer(),
-            GateLoginUpdateRequest(dksUser = "op"),
+            GateLoginUpdateRequest(dksUser = "op")
         )
         assertFalse(loginNoChange.contains("connType"))
         val loginChange = json.encodeToString(
             GateLoginUpdateRequest.serializer(),
-            GateLoginUpdateRequest(dksUser = "op", connType = "im_server_modem"),
+            GateLoginUpdateRequest(dksUser = "op", connType = "im_server_modem")
         )
         assertTrue(loginChange.contains("\"connType\":\"im_server_modem\""))
     }
@@ -1013,7 +1066,7 @@ class ApiModelsTest {
         assertNull(bare.transports)
 
         val session = json.decodeFromString<SessionResponse>(
-            """{"loggedIn":true,"transports":{"networkEnabled":true,"allowedPorts":[1040,1041],"serialEnabled":false}}""",
+            """{"loggedIn":true,"transports":{"networkEnabled":true,"allowedPorts":[1040,1041],"serialEnabled":false}}"""
         )
         val transports = session.transports
         val actualTransports = checkNotNull(transports) { "Expected transports info" }
@@ -1043,24 +1096,40 @@ class ApiModelsTest {
         val soapOnly = listOf("dks_cellular", "dks_data_ip", "dks_voip", "im_server_modem")
         val allTypes = GateConnTypes.options.map { it.id }
         assertTrue(GateConnTypes.selectableOptions(null).isEmpty())
-        assertEquals(listOf(GateConnTypes.RS232), GateConnTypes.selectableOptions(null, current = GateConnTypes.RS232).map { it.id })
+        assertEquals(
+            listOf(GateConnTypes.RS232),
+            GateConnTypes.selectableOptions(null, current = GateConnTypes.RS232).map {
+                it.id
+            }
+        )
         assertEquals(soapOnly, GateConnTypes.selectableOptions(null, allowedConnTypes = allTypes).map { it.id })
-        assertEquals(soapOnly, GateConnTypes.selectableOptions(TransportsInfo(), allowedConnTypes = allTypes).map { it.id })
+        assertEquals(
+            soapOnly,
+            GateConnTypes.selectableOptions(TransportsInfo(), allowedConnTypes = allTypes).map {
+                it.id
+            }
+        )
         assertEquals(
             soapOnly + "network_tcp",
-            GateConnTypes.selectableOptions(TransportsInfo(networkEnabled = true), allowedConnTypes = allTypes).map { it.id },
+            GateConnTypes.selectableOptions(TransportsInfo(networkEnabled = true), allowedConnTypes = allTypes).map {
+                it.id
+            }
         )
         assertEquals(
             soapOnly + "rs232",
-            GateConnTypes.selectableOptions(TransportsInfo(serialEnabled = true), allowedConnTypes = allTypes).map { it.id },
+            GateConnTypes.selectableOptions(TransportsInfo(serialEnabled = true), allowedConnTypes = allTypes).map {
+                it.id
+            }
         )
         assertEquals(
             soapOnly + "rs232",
-            GateConnTypes.selectableOptions(null, current = GateConnTypes.RS232, allowedConnTypes = allTypes).map { it.id },
+            GateConnTypes.selectableOptions(null, current = GateConnTypes.RS232, allowedConnTypes = allTypes).map {
+                it.id
+            }
         )
 
         val gate = json.decodeFromString<GateInfoDto>(
-            """{"phoneNumber":"9001234567",${capsWireFields(connType = "rs232")},"openableRelays":[0,1,2]}""",
+            """{"phoneNumber":"9001234567",${capsWireFields(connType = "rs232")},"openableRelays":[0,1,2]}"""
         )
         assertTrue(GateConnTypes.liveRelaysAvailable(gate.capabilities, null))
     }
@@ -1070,8 +1139,8 @@ class ApiModelsTest {
         val tcp = json.parseToJsonElement(
             json.encodeToString(
                 AddGateRequest.serializer(),
-                AddGateRequest(masterCode = "1234", connType = "network_tcp", netHost = "10.0.0.5", netPort = 1040),
-            ),
+                AddGateRequest(masterCode = "1234", connType = "network_tcp", netHost = "10.0.0.5", netPort = 1040)
+            )
         ).jsonObject
         assertEquals("10.0.0.5", tcp["netHost"]?.jsonPrimitive?.content)
         assertEquals(1040, tcp["netPort"]?.jsonPrimitive?.int)
@@ -1082,8 +1151,8 @@ class ApiModelsTest {
         val dual = json.parseToJsonElement(
             json.encodeToString(
                 AddGateRequest.serializer(),
-                AddGateRequest(masterCode = "1234", dksUser = "op", dksPassword = "pw", dksPhone = "2145550199"),
-            ),
+                AddGateRequest(masterCode = "1234", dksUser = "op", dksPassword = "pw", dksPhone = "2145550199")
+            )
         ).jsonObject
         assertEquals("2145550199", dual["dksPhone"]?.jsonPrimitive?.content)
         assertFalse(dual.containsKey("phoneNumber"))
@@ -1091,8 +1160,8 @@ class ApiModelsTest {
         val update = json.parseToJsonElement(
             json.encodeToString(
                 GateLoginUpdateRequest.serializer(),
-                GateLoginUpdateRequest(connType = "rs232", serialDevice = "/dev/ttyUSB0", serialBaud = 19200),
-            ),
+                GateLoginUpdateRequest(connType = "rs232", serialDevice = "/dev/ttyUSB0", serialBaud = 19200)
+            )
         ).jsonObject
         assertEquals(setOf("connType", "serialDevice", "serialBaud"), update.keys)
         assertEquals(19200, update["serialBaud"]?.jsonPrimitive?.int)
@@ -1101,7 +1170,7 @@ class ApiModelsTest {
             """
             {"dksUser":"","dksPasswordSet":false,${capsWireFields(connType = "network_tcp")},
              "netHost":"gate.example.test","netPort":1041}
-            """.trimIndent(),
+            """.trimIndent()
         )
         assertEquals(GateConnTypes.NETWORK_TCP, login.connType)
         assertEquals("gate.example.test", login.netHost)
@@ -1114,8 +1183,12 @@ class ApiModelsTest {
     fun localSerialConnTypeDecodesCleanlyAndMarksServerInitiatedFalse() {
         val gate = json.decodeFromString<GateInfoDto>(
             """
-            {"phoneNumber":"9000001","siteName":"Shop Gate",${capsWireFields(connType = "local_serial", liveRelays = false, serverInitiated = false)},"openableRelays":[0,1,2]}
-            """.trimIndent(),
+            {"phoneNumber":"9000001","siteName":"Shop Gate",${capsWireFields(
+                connType = "local_serial",
+                liveRelays = false,
+                serverInitiated = false
+            )},"openableRelays":[0,1,2]}
+            """.trimIndent()
         )
         assertEquals(GateConnTypes.LOCAL_SERIAL, gate.connType)
         assertEquals("Local RS-232 (Web Serial)", GateConnTypes.labelFor(gate.connType))
@@ -1131,7 +1204,11 @@ class ApiModelsTest {
 
         // Even if serverInitiated is true for a local_serial gate, supportsServerInitiated must be false.
         val localWithFlag = json.decodeFromString<GateInfoDto>(
-            """{"phoneNumber":"9000002",${capsWireFields(connType = "local_serial", liveRelays = false, serverInitiated = true)},"openableRelays":[]}""",
+            """{"phoneNumber":"9000002",${capsWireFields(
+                connType = "local_serial",
+                liveRelays = false,
+                serverInitiated = true
+            )},"openableRelays":[]}"""
         )
         assertEquals(GateConnTypes.LOCAL_SERIAL, localWithFlag.connType)
         assertFalse(localWithFlag.supportsServerInitiated)
@@ -1139,11 +1216,14 @@ class ApiModelsTest {
         // Fail-closed decoding rejects missing required capabilities fields; explicit serverInitiated=true decodes cleanly.
         assertThrows(SerializationException::class.java) {
             json.decodeFromString<GateInfoDto>(
-                """{"phoneNumber":"2145550100","connType":"dks_cellular","systemFamily":"series30","openableRelays":[],"capabilities":{"liveRelays":true,"fullImageSync":false,"incrementalTransactions":false}}""",
+                """{"phoneNumber":"2145550100","connType":"dks_cellular","systemFamily":"series30","openableRelays":[],"capabilities":{"liveRelays":true,"fullImageSync":false,"incrementalTransactions":false}}"""
             )
         }
         val cellular = json.decodeFromString<GateInfoDto>(
-            """{"phoneNumber":"2145550100",${capsWireFields(connType = "dks_cellular", fullImageSync = false)},"openableRelays":[0,1,2]}""",
+            """{"phoneNumber":"2145550100",${capsWireFields(
+                connType = "dks_cellular",
+                fullImageSync = false
+            )},"openableRelays":[0,1,2]}"""
         )
         assertTrue(cellular.capabilities.serverInitiated)
         assertTrue(cellular.supportsServerInitiated)
@@ -1152,18 +1232,18 @@ class ApiModelsTest {
         val allTransports = TransportsInfo(networkEnabled = true, serialEnabled = true)
         assertFalse(
             GateConnTypes.selectableOptions(allTransports, allowedConnTypes = GateConnTypes.options.map { it.id })
-                .any { it.id == GateConnTypes.LOCAL_SERIAL },
+                .any { it.id == GateConnTypes.LOCAL_SERIAL }
         )
         assertTrue(
             GateConnTypes.selectableOptions(null, current = GateConnTypes.LOCAL_SERIAL)
-                .any { it.id == GateConnTypes.LOCAL_SERIAL },
+                .any { it.id == GateConnTypes.LOCAL_SERIAL }
         )
     }
 
     @Test
     fun decodesBridgeAdminStatusWithNullLastResultAndCrash() {
         val status = json.decodeFromString<BridgeAdminStatus>(
-            """{"firmware":"1.0.0","crash":null,"radio":{"state":"ok","profileVerified":true,"lastResult":null}}""",
+            """{"firmware":"1.0.0","crash":null,"radio":{"state":"ok","profileVerified":true,"lastResult":null}}"""
         )
         assertNull(status.radio.lastResult)
         assertNull(status.crash)
@@ -1172,7 +1252,9 @@ class ApiModelsTest {
 
     @Test
     fun decodesGithubBridgeOtaLatestWithNullReleaseUrl() {
-        val latest = json.decodeFromString<GithubBridgeOtaLatest>("""{"repo":"o/r","tag":"v1","version":"1","releaseUrl":null}""")
+        val latest = json.decodeFromString<GithubBridgeOtaLatest>(
+            """{"repo":"o/r","tag":"v1","version":"1","releaseUrl":null}"""
+        )
         assertNull(latest.releaseUrl)
         assertEquals("v1", latest.tag)
     }

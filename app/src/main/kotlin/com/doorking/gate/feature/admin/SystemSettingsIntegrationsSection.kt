@@ -11,14 +11,14 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextField
 import androidx.compose.material3.Text
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -41,7 +41,7 @@ internal fun ApiKeyCreateForm(
     onCreatedKeyChange: (Pair<String, String>?) -> Unit,
     onError: (String?) -> Unit,
     onCreated: suspend () -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     var keyName by remember(gatePhone) { mutableStateOf("") }
     var keyRole by remember(gatePhone) { mutableStateOf("readonly") }
@@ -52,15 +52,19 @@ internal fun ApiKeyCreateForm(
 
     BubbleCard(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier,
+        modifier = modifier
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             TextField(
                 value = keyName,
                 onValueChange = { keyName = it.take(40) },
                 label = { Text("New key name") },
                 singleLine = true,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f)
             )
             Button(
                 enabled = keyName.isNotBlank() && validSelection,
@@ -72,7 +76,10 @@ internal fun ApiKeyCreateForm(
                             } else {
                                 null
                             }
-                            val res = api.createApiKey(gatePhone, CreateApiKeyRequest(keyName.trim(), keyRole, 0, scopesToSend))
+                            val res = api.createApiKey(
+                                gatePhone,
+                                CreateApiKeyRequest(keyName.trim(), keyRole, 0, scopesToSend)
+                            )
                             if (!res.isSuccessful) error(res.parseApiError("Create failed"))
                             checkNotNull(res.body()) { "Create API key response body was empty" }
                         }
@@ -85,35 +92,40 @@ internal fun ApiKeyCreateForm(
                             }
                             .onFailure { onError(it.message ?: "Create failed") }
                     }
-                },
+                }
             ) { Text("Create") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             GATE_ROLE_OPTIONS.forEach { r ->
-                FilterChip(selected = keyRole == r, onClick = { keyRole = r }, label = { Text(r.replaceFirstChar(Char::uppercase)) })
+                FilterChip(selected = keyRole == r, onClick = {
+                    keyRole = r
+                }, label = { Text(r.replaceFirstChar(Char::uppercase)) })
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(
                 selected = !useCustomScopes,
                 onClick = { useCustomScopes = false },
-                label = { Text("Full role") },
+                label = { Text("Full role") }
             )
             FilterChip(
                 selected = useCustomScopes,
                 enabled = availableScopes.isNotEmpty(),
                 onClick = { useCustomScopes = true },
-                label = { Text("Custom scopes") },
+                label = { Text("Custom scopes") }
             )
         }
         if (scopesError != null) {
             Text(
                 text = "Could not load API key scopes: $scopesError",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
+                color = MaterialTheme.colorScheme.error
             )
         } else if (useCustomScopes) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 availableScopes.forEach { scopeName ->
                     val checked = scopeName in selectedScopes
                     FilterChip(
@@ -121,7 +133,7 @@ internal fun ApiKeyCreateForm(
                         onClick = {
                             selectedScopes = if (checked) selectedScopes - scopeName else selectedScopes + scopeName
                         },
-                        label = { Text(scopeName) },
+                        label = { Text(scopeName) }
                     )
                 }
             }
@@ -139,7 +151,7 @@ internal fun WebhookAddForm(
     onError: (String?) -> Unit,
     onMessage: (String) -> Unit,
     onAdded: suspend () -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     var whName by remember(gatePhone) { mutableStateOf("") }
     var whUrl by remember(gatePhone) { mutableStateOf("") }
@@ -148,14 +160,14 @@ internal fun WebhookAddForm(
 
     BubbleCard(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier,
+        modifier = modifier
     ) {
         TextField(
             value = whName,
             onValueChange = { whName = it },
             label = { Text("Webhook name") },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
         TextField(
             value = whUrl,
@@ -163,20 +175,25 @@ internal fun WebhookAddForm(
             label = { Text("HTTPS URL") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
         when {
             eventsError != null -> Text(
                 text = "Could not load webhook events: $eventsError",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
+                color = MaterialTheme.colorScheme.error
             )
+
             availableEvents.isEmpty() -> Text(
                 text = "No webhook events are available from the server.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
+                color = MaterialTheme.colorScheme.error
             )
-            else -> FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+
+            else -> FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 availableEvents.forEach { eventName ->
                     val checked = eventName in selectedEvents
                     FilterChip(
@@ -184,7 +201,7 @@ internal fun WebhookAddForm(
                         onClick = {
                             selectedEvents = if (checked) selectedEvents - eventName else selectedEvents + eventName
                         },
-                        label = { Text(eventName) },
+                        label = { Text(eventName) }
                     )
                 }
             }
@@ -196,7 +213,10 @@ internal fun WebhookAddForm(
                 scope.launch {
                     runCatchingNonFatal {
                         val eventsToSend = selectedEvents.filter { it in availableEvents }
-                        val res = api.createWebhook(gatePhone, CreateWebhookRequest(whName.trim(), whUrl.trim(), eventsToSend))
+                        val res = api.createWebhook(
+                            gatePhone,
+                            CreateWebhookRequest(whName.trim(), whUrl.trim(), eventsToSend)
+                        )
                         if (!res.isSuccessful) error(res.parseApiError("Add webhook failed"))
                     }
                         .onSuccess {
@@ -208,7 +228,7 @@ internal fun WebhookAddForm(
                         }
                         .onFailure { onError(it.message ?: "Add failed") }
                 }
-            },
+            }
         ) { Text("Add webhook") }
     }
 }

@@ -25,19 +25,19 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -92,7 +92,7 @@ internal fun EditGateUserDialog(
     onUsersUpdated: (List<GateUserDto>) -> Unit,
     onReloadGate: () -> Unit,
     onMessage: (String) -> Unit,
-    onDismiss: () -> Unit,
+    onDismiss: () -> Unit
 ) {
     var selectedRole by remember(user.username, user.role) { mutableStateOf(user.role) }
     var email by remember(user.username, user.email) { mutableStateOf(user.email) }
@@ -149,7 +149,7 @@ internal fun EditGateUserDialog(
                         "Sets a temporary password for ${user.username}, requires a password change on next sign-in, and revokes active sessions."
                     } else {
                         "Invalidates ${user.username}'s current password, revokes active sessions, and sends a reset email if email is configured."
-                    },
+                    }
                 )
             },
             confirmButton = {
@@ -163,7 +163,7 @@ internal fun EditGateUserDialog(
                                 api.forceGateUserPasswordReset(
                                     phone = gatePhone,
                                     username = user.username,
-                                    body = ForcePasswordResetRequest(password = tempPassword.ifBlank { null }),
+                                    body = ForcePasswordResetRequest(password = tempPassword.ifBlank { null })
                                 )
                             }
                                 .onSuccess { reply ->
@@ -172,7 +172,11 @@ internal fun EditGateUserDialog(
                                     val parts = buildList {
                                         add("Password reset forced for ${user.username}")
                                         if (reply.resetEmailSent) add("reset email sent")
-                                        if (reply.sessionsRevoked > 0) add("${reply.sessionsRevoked} session(s) signed out")
+                                        if (reply.sessionsRevoked >
+                                            0
+                                        ) {
+                                            add("${reply.sessionsRevoked} session(s) signed out")
+                                        }
                                         reply.warning?.takeIf { it.isNotBlank() }?.let { add(it) }
                                     }
                                     onMessage(parts.joinToString(" · "))
@@ -180,10 +184,10 @@ internal fun EditGateUserDialog(
                                 .onFailure { dialogError = ApiClientFactory.parseErrorMessage(it) }
                             busy = false
                         }
-                    },
+                    }
                 ) { Text("Force reset") }
             },
-            dismissButton = { TextButton(onClick = { confirmForceReset = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmForceReset = false }) { Text("Cancel") } }
         )
     }
 
@@ -193,14 +197,14 @@ internal fun EditGateUserDialog(
             title = { Text("Delete MFA for ${user.username}?") },
             text = {
                 Text(
-                    "Removes ${user.passkeyCount} passkey(s) and ${user.biometricKeyCount} biometric key(s) from ${user.username}'s account.",
+                    "Removes ${user.passkeyCount} passkey(s) and ${user.biometricKeyCount} biometric key(s) from ${user.username}'s account."
                 )
             },
             confirmButton = {
                 Button(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
+                        contentColor = MaterialTheme.colorScheme.onError
                     ),
                     onClick = {
                         confirmClearMfa = false
@@ -213,16 +217,16 @@ internal fun EditGateUserDialog(
                                 .onSuccess { reply ->
                                     if (reply.users.isNotEmpty()) onUsersUpdated(reply.users)
                                     onMessage(
-                                        "Removed ${reply.passkeysRemoved} passkey(s) and ${reply.biometricKeysRemoved} biometric key(s) for ${user.username}.",
+                                        "Removed ${reply.passkeysRemoved} passkey(s) and ${reply.biometricKeysRemoved} biometric key(s) for ${user.username}."
                                     )
                                 }
                                 .onFailure { dialogError = ApiClientFactory.parseErrorMessage(it) }
                             busy = false
                         }
-                    },
+                    }
                 ) { Text("Delete MFA") }
             },
-            dismissButton = { TextButton(onClick = { confirmClearMfa = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmClearMfa = false }) { Text("Cancel") } }
         )
     }
 
@@ -237,14 +241,14 @@ internal fun EditGateUserDialog(
                         "Deactivates portal access for ${user.username} and removes their portal user account. Their resident directory entry and gate access credentials are not deleted."
                     } else {
                         "Revokes ${user.username}'s access to this gate immediately."
-                    },
+                    }
                 )
             },
             confirmButton = {
                 Button(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
+                        contentColor = MaterialTheme.colorScheme.onError
                     ),
                     onClick = {
                         confirmRemove = false
@@ -260,8 +264,10 @@ internal fun EditGateUserDialog(
                                     val msg = when {
                                         reply.portalDeactivated && reply.userDeleted ->
                                             "Removed ${user.username} and deactivated portal access."
+
                                         reply.portalDeactivated ->
                                             "Deactivated portal access for ${user.username}."
+
                                         else ->
                                             "Removed ${user.username}."
                                     }
@@ -271,10 +277,10 @@ internal fun EditGateUserDialog(
                                 .onFailure { dialogError = ApiClientFactory.parseErrorMessage(it) }
                             busy = false
                         }
-                    },
+                    }
                 ) { Text("Remove") }
             },
-            dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancel") } }
         )
     }
 
@@ -286,7 +292,7 @@ internal fun EditGateUserDialog(
                 Text(
                     text = "Last sign-in: $lastSignIn",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         },
@@ -295,11 +301,11 @@ internal fun EditGateUserDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     StatusPill(gateRoleLabel(user.role), tone = gateRoleTone(user.role))
                     if (user.invited) StatusPill("Invited", tone = PillTone.WARNING)
@@ -318,7 +324,7 @@ internal fun EditGateUserDialog(
                     Text("Role", style = MaterialTheme.typography.labelLarge)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         roleOptions.forEach { role ->
                             FilterChip(
@@ -331,7 +337,7 @@ internal fun EditGateUserDialog(
                                         selectedSsoProviderId = null
                                     }
                                 },
-                                label = { Text(gateRoleLabel(role)) },
+                                label = { Text(gateRoleLabel(role)) }
                             )
                         }
                     }
@@ -339,7 +345,7 @@ internal fun EditGateUserDialog(
                         Text(
                             text = "Changing this user's role keeps their Resident Portal unit binding intact.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -352,14 +358,14 @@ internal fun EditGateUserDialog(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Email,
-                        autoCorrectEnabled = false,
+                        autoCorrectEnabled = false
                     ),
                     supportingText = if (user.pendingEmail.isNotBlank() && user.pendingEmail != user.email) {
                         { Text("Pending verification: ${user.pendingEmail}") }
                     } else {
                         null
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 TextField(
@@ -369,7 +375,7 @@ internal fun EditGateUserDialog(
                     label = { Text("Phone number") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 if (ssoProviders.isNotEmpty() && !selectedRole.equals("resident", ignoreCase = true)) {
@@ -384,7 +390,9 @@ internal fun EditGateUserDialog(
                                         selectedSsoMode = modeKey
                                         if (modeKey == "off") {
                                             selectedSsoProviderId = null
-                                        } else if (selectedSsoProviderId.isNullOrBlank() || ssoProviders.none { it.id == selectedSsoProviderId }) {
+                                        } else if (selectedSsoProviderId.isNullOrBlank() ||
+                                            ssoProviders.none { it.id == selectedSsoProviderId }
+                                        ) {
                                             selectedSsoProviderId =
                                                 ssoProviders.firstOrNull { it.defaultForNew && it.enabled }?.id
                                                     ?: ssoProviders.firstOrNull { it.enabled }?.id
@@ -393,7 +401,7 @@ internal fun EditGateUserDialog(
                                     },
                                     shape = SegmentedButtonDefaults.itemShape(idx, USER_SSO_MODE_OPTIONS.size),
                                     border = NO_BORDER,
-                                    label = { Text(modeLabel) },
+                                    label = { Text(modeLabel) }
                                 )
                             }
                         }
@@ -404,7 +412,7 @@ internal fun EditGateUserDialog(
                             } ?: "Select provider"
                             ExposedDropdownMenuBox(
                                 expanded = ssoProviderMenuExpanded,
-                                onExpandedChange = { if (!busy) ssoProviderMenuExpanded = !ssoProviderMenuExpanded },
+                                onExpandedChange = { if (!busy) ssoProviderMenuExpanded = !ssoProviderMenuExpanded }
                             ) {
                                 TextField(
                                     value = selectedLabel,
@@ -418,11 +426,11 @@ internal fun EditGateUserDialog(
                                     },
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = !busy),
+                                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = !busy)
                                 )
                                 ExposedDropdownMenu(
                                     expanded = ssoProviderMenuExpanded,
-                                    onDismissRequest = { ssoProviderMenuExpanded = false },
+                                    onDismissRequest = { ssoProviderMenuExpanded = false }
                                 ) {
                                     ssoProviders.forEach { p ->
                                         val itemLabel = if (p.enabled) {
@@ -435,7 +443,7 @@ internal fun EditGateUserDialog(
                                             onClick = {
                                                 selectedSsoProviderId = p.id
                                                 ssoProviderMenuExpanded = false
-                                            },
+                                            }
                                         )
                                     }
                                 }
@@ -460,8 +468,11 @@ internal fun EditGateUserDialog(
                                         email = trimmedEmail.takeIf { it != user.email },
                                         phone = trimmedPhone.takeIf { it != user.phone },
                                         ssoMode = effectiveSsoMode.takeIf { ssoChanged },
-                                        ssoProviderId = effectiveSsoProviderId.takeIf { ssoChanged && effectiveSsoMode != "off" },
-                                    ),
+                                        ssoProviderId = effectiveSsoProviderId.takeIf {
+                                            ssoChanged &&
+                                                effectiveSsoMode != "off"
+                                        }
+                                    )
                                 )
                             }
                                 .onSuccess { reply ->
@@ -475,7 +486,7 @@ internal fun EditGateUserDialog(
                                 .onFailure { dialogError = ApiClientFactory.parseErrorMessage(it) }
                             busy = false
                         }
-                    },
+                    }
                 ) { Text("Save changes") }
 
                 HorizontalDivider()
@@ -486,19 +497,19 @@ internal fun EditGateUserDialog(
                         text = "Leave blank to email a reset link and require a new password on next sign-in, " +
                             "or enter a temporary password to set immediately.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     PasswordOutlinedField(
                         value = tempPassword,
                         onValueChange = { tempPassword = it },
                         label = "Temporary password (optional)",
                         enabled = !busy,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedButton(
                         enabled = !busy,
                         onClick = { confirmForceReset = true },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
                     ) { Text("Force password reset") }
                 }
 
@@ -509,12 +520,12 @@ internal fun EditGateUserDialog(
                     Text(
                         text = "Passkeys: ${user.passkeyCount} · Biometric keys: ${user.biometricKeyCount}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedButton(
                         enabled = !busy && totalMfa > 0,
                         onClick = { confirmClearMfa = true },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(if (totalMfa > 0) "Delete MFA ($totalMfa)" else "Delete MFA")
                     }
@@ -536,7 +547,7 @@ internal fun EditGateUserDialog(
                                         .onFailure { dialogError = ApiClientFactory.parseErrorMessage(it) }
                                     busy = false
                                 }
-                            },
+                            }
                         ) { Text("Resend invite email") }
                     }
                 }
@@ -547,17 +558,17 @@ internal fun EditGateUserDialog(
                         enabled = !busy,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError,
+                            contentColor = MaterialTheme.colorScheme.onError
                         ),
                         onClick = { confirmRemove = true },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
                     ) { Text("Remove user") }
                 }
             }
         },
         confirmButton = {
             TextButton(enabled = !busy, onClick = onDismiss) { Text("Close") }
-        },
+        }
     )
 }
 
@@ -570,7 +581,7 @@ internal fun GateUserShareForm(
     onMessage: (String) -> Unit,
     onUsersUpdated: (List<GateUserDto>) -> Unit,
     onShared: suspend () -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     var mode by remember(gatePhone) { mutableIntStateOf(0) } // 0 = Share existing, 1 = Create new user
     var shareUser by remember(gatePhone) { mutableStateOf("") }
@@ -588,11 +599,11 @@ internal fun GateUserShareForm(
 
     BubbleCard(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier,
+        modifier = modifier
     ) {
         SingleChoiceSegmentedButtonRow(
             modifier = Modifier.fillMaxWidth(),
-            space = 2.dp,
+            space = 2.dp
         ) {
             modeOptions.forEachIndexed { idx, label ->
                 SegmentedButton(
@@ -603,9 +614,9 @@ internal fun GateUserShareForm(
                     colors = SegmentedButtonDefaults.colors(
                         inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         activeBorderColor = Color.Transparent,
-                        inactiveBorderColor = Color.Transparent,
+                        inactiveBorderColor = Color.Transparent
                     ),
-                    label = { Text(label, maxLines = 1) },
+                    label = { Text(label, maxLines = 1) }
                 )
             }
         }
@@ -614,7 +625,7 @@ internal fun GateUserShareForm(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 TextField(
                     value = shareUser,
@@ -623,7 +634,7 @@ internal fun GateUserShareForm(
                     label = { Text("Username or email") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f)
                 )
                 Button(
                     enabled = !busy && shareUser.isNotBlank(),
@@ -643,7 +654,7 @@ internal fun GateUserShareForm(
                                 .onFailure { onError(it.message ?: "Share failed") }
                             busy = false
                         }
-                    },
+                    }
                 ) { Text("Share") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -652,7 +663,7 @@ internal fun GateUserShareForm(
                         selected = shareRole == r,
                         enabled = !busy,
                         onClick = { shareRole = r },
-                        label = { Text(gateRoleLabel(r)) },
+                        label = { Text(gateRoleLabel(r)) }
                     )
                 }
             }
@@ -664,7 +675,7 @@ internal fun GateUserShareForm(
                 label = { Text("Username") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
             TextField(
                 value = newEmail,
@@ -674,14 +685,14 @@ internal fun GateUserShareForm(
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false),
                 supportingText = { Text("With an email and no temporary password, an invitation link is emailed.") },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
             PasswordOutlinedField(
                 value = newTempPassword,
                 onValueChange = { newTempPassword = it },
                 enabled = !busy,
                 label = "Temporary password (optional)",
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 createRoles.forEach { r ->
@@ -689,7 +700,7 @@ internal fun GateUserShareForm(
                         selected = newRole == r,
                         enabled = !busy,
                         onClick = { newRole = r },
-                        label = { Text(gateRoleLabel(r)) },
+                        label = { Text(gateRoleLabel(r)) }
                     )
                 }
             }
@@ -708,8 +719,8 @@ internal fun GateUserShareForm(
                                     username = createdUsername,
                                     role = newRole,
                                     email = newEmail.trim().ifBlank { null },
-                                    password = newTempPassword.ifBlank { null },
-                                ),
+                                    password = newTempPassword.ifBlank { null }
+                                )
                             )
                         }
                             .onSuccess { reply ->
@@ -726,13 +737,13 @@ internal fun GateUserShareForm(
                                         "Invited $createdUsername."
                                     } else {
                                         "Created user $createdUsername."
-                                    },
+                                    }
                                 )
                             }
                             .onFailure { onError(ApiClientFactory.parseErrorMessage(it)) }
                         busy = false
                     }
-                },
+                }
             ) {
                 Text(if (busy) "Creating…" else "Create user")
             }

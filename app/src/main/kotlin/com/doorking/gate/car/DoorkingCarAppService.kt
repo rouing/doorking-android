@@ -17,15 +17,14 @@ import com.doorking.gate.R
  */
 class DoorkingCarAppService : CarAppService() {
 
-    override fun createHostValidator(): HostValidator {
-        return if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+    override fun createHostValidator(): HostValidator =
+        if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
         } else {
             HostValidator.Builder(applicationContext)
                 .addAllowedHosts(R.array.car_hosts_allowlist)
                 .build()
         }
-    }
 
     override fun onCreateSession(sessionInfo: SessionInfo): Session = DoorkingCarSession()
 }

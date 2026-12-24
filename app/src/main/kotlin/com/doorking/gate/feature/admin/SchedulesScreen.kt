@@ -13,10 +13,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -34,7 +34,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -47,6 +46,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
@@ -71,7 +71,7 @@ private val ACTION_OPTIONS = listOf(
     "send" to "Send changes",
     "residents" to "Pull residents",
     "transactions" to "Pull transactions",
-    "snapshots" to "Fetch snapshots",
+    "snapshots" to "Fetch snapshots"
 )
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -82,7 +82,7 @@ fun SchedulesScreen(
     isAdmin: Boolean,
     supportsServerInitiated: Boolean = true,
     capabilities: GateCapabilities = GateCapabilities.EMPTY_RESTRICTED,
-    onMessage: (String) -> Unit = {},
+    onMessage: (String) -> Unit = {}
 ) {
     val writesEnabled = capabilities.writesEnabled
     var loading by remember { mutableStateOf(true) }
@@ -98,7 +98,11 @@ fun SchedulesScreen(
         if (initial) loading = true else refreshing = true
         error = null
         runCatchingNonFatal { api.getSchedules(gatePhone).schedules }
-            .onSuccess { schedules = it; loading = false; refreshing = false }
+            .onSuccess {
+                schedules = it
+                loading = false
+                refreshing = false
+            }
             .onFailure {
                 error = ApiClientFactory.parseErrorMessage(it)
                 loading = false
@@ -117,27 +121,33 @@ fun SchedulesScreen(
                 Button(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
+                        contentColor = MaterialTheme.colorScheme.onError
                     ),
                     onClick = {
                         deleteTarget = null
                         scope.launch {
                             runCatchingNonFatal { api.deleteSchedule(gatePhone, target.id) }
-                                .onSuccess { onMessage("Schedule deleted."); load() }
+                                .onSuccess {
+                                    onMessage("Schedule deleted.")
+                                    load()
+                                }
                                 .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
                         }
-                    },
+                    }
                 ) { Text("Delete") }
             },
-            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancel") } }
         )
     }
 
     if (showCreate || editing != null) {
         val sheetState = rememberExpandedModalSheetState()
         ModalBottomSheet(
-            onDismissRequest = { showCreate = false; editing = null },
-            sheetState = sheetState,
+            onDismissRequest = {
+                showCreate = false
+                editing = null
+            },
+            sheetState = sheetState
         ) {
             ScheduleEditorSheet(
                 existing = editing,
@@ -156,11 +166,17 @@ fun SchedulesScreen(
                             }
                             if (!res.isSuccessful) error("Save failed (HTTP ${res.code()})")
                         }
-                            .onSuccess { onMessage("Schedule saved."); load() }
+                            .onSuccess {
+                                onMessage("Schedule saved.")
+                                load()
+                            }
                             .onFailure { error = it.message ?: "Save failed" }
                     }
                 },
-                onCancel = { showCreate = false; editing = null },
+                onCancel = {
+                    showCreate = false
+                    editing = null
+                }
             )
         }
     }
@@ -173,12 +189,12 @@ fun SchedulesScreen(
     PullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = { scope.launch { load(initial = false) } },
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize()
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             error?.let { err ->
                 item(key = "err", contentType = "error") {
@@ -192,12 +208,12 @@ fun SchedulesScreen(
                         color = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                         shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
                             text = GateConnTypes.LOCAL_SERIAL_SCHEDULES_NOTE,
                             style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                         )
                     }
                 }
@@ -209,12 +225,12 @@ fun SchedulesScreen(
                         color = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                         shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
                             text = SERIES1812_SCHEDULE_TCP_NOTE,
                             style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                         )
                     }
                 }
@@ -226,12 +242,12 @@ fun SchedulesScreen(
                         color = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                         shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
                             text = SERIES1812_WRITES_DISABLED_SCHEDULES_NOTE,
                             style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                         )
                     }
                 }
@@ -253,23 +269,44 @@ fun SchedulesScreen(
                         Text(
                             "Create a schedule to automatically pull transactions, fetch camera clips, or send working-copy changes.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             } else {
                 items(schedules, key = { it.id }, contentType = { "schedule_card" }) { sch ->
-                    BubbleCard(onClick = if (isAdmin) { { editing = sch } } else null) {
+                    BubbleCard(
+                        onClick = if (isAdmin) {
+                            { editing = sch }
+                        } else {
+                            null
+                        }
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(sch.time, style = MaterialTheme.typography.titleMedium)
                                 StatusPill(
-                                    text = if (sch.queued) "Queued" else if (sch.enabled) "Enabled" else "Paused",
-                                    tone = if (sch.queued) PillTone.WARNING else if (sch.enabled) PillTone.SUCCESS else PillTone.NEUTRAL,
+                                    text = if (sch.queued) {
+                                        "Queued"
+                                    } else if (sch.enabled) {
+                                        "Enabled"
+                                    } else {
+                                        "Paused"
+                                    },
+                                    tone = if (sch.queued) {
+                                        PillTone.WARNING
+                                    } else if (sch.enabled) {
+                                        PillTone.SUCCESS
+                                    } else {
+                                        PillTone.NEUTRAL
+                                    }
                                 )
                             }
                             if (isAdmin) {
@@ -277,38 +314,56 @@ fun SchedulesScreen(
                                     IconButton(onClick = {
                                         scope.launch {
                                             runCatchingNonFatal { api.runScheduleNow(gatePhone, sch.id) }
-                                                .onSuccess { onMessage("Schedule queued to run now."); load() }
+                                                .onSuccess {
+                                                    onMessage("Schedule queued to run now.")
+                                                    load()
+                                                }
                                                 .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
                                         }
                                     }) {
-                                        Icon(Icons.Rounded.PlayArrow, contentDescription = "Run ${sch.time} schedule now")
+                                        Icon(
+                                            Icons.Rounded.PlayArrow,
+                                            contentDescription = "Run ${sch.time} schedule now"
+                                        )
                                     }
                                     IconButton(onClick = { deleteTarget = sch }) {
-                                        Icon(Icons.Rounded.Delete, contentDescription = "Delete ${sch.time} schedule", tint = MaterialTheme.colorScheme.error)
+                                        Icon(
+                                            Icons.Rounded.Delete,
+                                            contentDescription = "Delete ${sch.time} schedule",
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
                                     }
                                 }
                             }
                         }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        sch.days.sorted().forEach { d ->
-                            StatusPill(DAY_LABELS.getOrElse(d) { "$d" }, tone = PillTone.PRIMARY)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            sch.days.sorted().forEach { d ->
+                                StatusPill(DAY_LABELS.getOrElse(d) { "$d" }, tone = PillTone.PRIMARY)
+                            }
+                            sch.actions.forEach { a ->
+                                StatusPill(
+                                    ACTION_OPTIONS.firstOrNull {
+                                        it.first == a
+                                    }?.second ?: a,
+                                    tone = PillTone.NEUTRAL
+                                )
+                            }
                         }
-                        sch.actions.forEach { a ->
-                            StatusPill(ACTION_OPTIONS.firstOrNull { it.first == a }?.second ?: a, tone = PillTone.NEUTRAL)
+                        val formattedNextRun = formatLocalDateTime(sch.nextRun)
+                        if (formattedNextRun.isNotBlank()) {
+                            Text(
+                                "Next run: $formattedNextRun",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                    }
-                    val formattedNextRun = formatLocalDateTime(sch.nextRun)
-                    if (formattedNextRun.isNotBlank()) {
-                        Text(
-                            "Next run: $formattedNextRun",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
             }
         }
-    }
     }
 }
 
@@ -319,7 +374,7 @@ private fun ScheduleEditorSheet(
     supportsServerInitiated: Boolean = true,
     writesEnabled: Boolean = true,
     onSave: (ScheduleInputDto) -> Unit,
-    onCancel: () -> Unit,
+    onCancel: () -> Unit
 ) {
     val allowedOptions = remember(supportsServerInitiated) {
         if (supportsServerInitiated) ACTION_OPTIONS else ACTION_OPTIONS.filter { it.first == "snapshots" }
@@ -343,12 +398,12 @@ private fun ScheduleEditorSheet(
             .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(if (existing == null) "Add schedule" else "Edit schedule", style = MaterialTheme.typography.titleLarge)
             Row(
@@ -357,10 +412,10 @@ private fun ScheduleEditorSheet(
                     .toggleable(
                         value = enabled,
                         role = Role.Switch,
-                        onValueChange = { enabled = it },
+                        onValueChange = { enabled = it }
                     ),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text("Enabled", style = MaterialTheme.typography.labelLarge)
                 Switch(checked = enabled, onCheckedChange = null)
@@ -372,7 +427,7 @@ private fun ScheduleEditorSheet(
             value = time,
             onValueChange = { if (it.isNotBlank()) time = it },
             allowClear = false,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
 
         Text("Days", style = MaterialTheme.typography.labelLarge)
@@ -382,7 +437,7 @@ private fun ScheduleEditorSheet(
                 FilterChip(
                     selected = active,
                     onClick = { days = if (active) days - idx else days + idx },
-                    label = { Text(label) },
+                    label = { Text(label) }
                 )
             }
         }
@@ -392,14 +447,14 @@ private fun ScheduleEditorSheet(
             Text(
                 text = GateConnTypes.LOCAL_SERIAL_SCHEDULES_NOTE,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         if (supportsServerInitiated && !writesEnabled) {
             Text(
                 text = SERIES1812_WRITES_DISABLED_SCHEDULES_NOTE,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -414,7 +469,7 @@ private fun ScheduleEditorSheet(
                             actions = if (active) actions - id else actions + id
                         }
                     },
-                    label = { Text(label) },
+                    label = { Text(label) }
                 )
             }
         }
@@ -424,7 +479,16 @@ private fun ScheduleEditorSheet(
             Button(
                 enabled = HHMM_REGEX.matches(time) && days.isNotEmpty() && actions.isNotEmpty(),
                 modifier = Modifier.weight(1.4f),
-                onClick = { onSave(ScheduleInputDto(days = days.sorted(), time = time, actions = actions.toList(), enabled = enabled)) },
+                onClick = {
+                    onSave(
+                        ScheduleInputDto(
+                            days = days.sorted(),
+                            time = time,
+                            actions = actions.toList(),
+                            enabled = enabled
+                        )
+                    )
+                }
             ) { Text("Save schedule") }
         }
         Spacer(Modifier.height(16.dp))

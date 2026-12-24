@@ -11,36 +11,36 @@ import androidx.glance.wear.tooling.preview.WearWidgetPreview
 
 @Preview(
     name = "Squircle",
-    device = "spec:width=1000dp,height=1000dp,dpi=320",
+    device = "spec:width=1000dp,height=1000dp,dpi=320"
 )
 @Composable
 fun DoorkingWearWidgetSquirclePreview(
     @PreviewParameter(SquircleAllWidgetPreviewParams::class)
-    params: WearWidgetParams,
+    params: WearWidgetParams
 ) {
     WearWidgetPreview(DoorkingWearWidget(), params)
 }
 
 @Preview(
     name = "Round",
-    device = "spec:width=1000dp,height=1000dp,dpi=320",
+    device = "spec:width=1000dp,height=1000dp,dpi=320"
 )
 @Composable
 fun DoorkingWearWidgetRoundPreview(
     @PreviewParameter(RoundAllWidgetPreviewParams::class)
-    params: WearWidgetParams,
+    params: WearWidgetParams
 ) {
     WearWidgetPreview(DoorkingWearWidget(), params)
 }
 
 @Preview(
     name = "Rectangular Picker Asset",
-    device = "spec:width=1000dp,height=1000dp,dpi=320",
+    device = "spec:width=1000dp,height=1000dp,dpi=320"
 )
 @Composable
 fun DoorkingWearWidgetCatalogPreview(
     @PreviewParameter(RectangularAllWidgetPreviewParams::class)
-    params: WearWidgetParams,
+    params: WearWidgetParams
 ) {
     WearWidgetPreview(DoorkingWearWidget(), params)
 }

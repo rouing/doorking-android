@@ -46,7 +46,7 @@ class PortalBuzzClientTest {
                 Triple(409, """{"error":"Syncing"}""", PortalBuzzResult.Busy("Syncing")),
                 Triple(429, """{"error":"Wait"}""", PortalBuzzResult.Busy("Wait")),
                 Triple(503, "<html>offline</html>", PortalBuzzResult.Busy("Unable to open the gate (HTTP 503)")),
-                Triple(204, "", PortalBuzzResult.Failed("The server did not confirm the gate opened.")),
+                Triple(204, "", PortalBuzzResult.Failed("The server did not confirm the gate opened."))
             )
             val client = PortalBuzzClient(ApiClientFactory.createApi(OkHttpClient(), server.url("/").toString()))
             for ((status, body, expected) in cases) {
@@ -101,8 +101,8 @@ class PortalBuzzClientTest {
                         serverUrl = baseUrl,
                         sessionToken = "dks_${"a".repeat(64)}",
                         tokenServerOrigin = serverOriginOf(baseUrl),
-                        loaded = true,
-                    ),
+                        loaded = true
+                    )
                 )
                 override val state: StateFlow<StoredAuthState> = flow.asStateFlow()
                 override fun currentServerUrl(): String = flow.value.serverUrl
@@ -125,7 +125,7 @@ class PortalBuzzClientTest {
                 stepUpCoordinator = StepUpCoordinator {
                     promptCount++
                     true
-                },
+                }
             )
             val http = OkHttpClient.Builder().addInterceptor(interceptor).build()
             val client = PortalBuzzClient(ApiClientFactory.createApi(http, "$baseUrl/"))
@@ -134,13 +134,13 @@ class PortalBuzzClientTest {
                 MockResponse()
                     .setResponseCode(403)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"error":"Confirm your identity","stepUp":true}"""),
+                    .setBody("""{"error":"Confirm your identity","stepUp":true}""")
             )
             server.enqueue(
                 MockResponse()
                     .setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"ok":true,"alreadyOpen":false,"cooldownSeconds":5}"""),
+                    .setBody("""{"ok":true,"alreadyOpen":false,"cooldownSeconds":5}""")
             )
 
             val result = client.buzz("5550100", 1, "001", interactiveStepUp = true)

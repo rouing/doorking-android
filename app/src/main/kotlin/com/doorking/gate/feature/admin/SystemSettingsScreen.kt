@@ -31,20 +31,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import com.doorking.gate.core.ui.components.CollapsibleSectionCard
-import com.doorking.gate.feature.admin.bridge.GateBridgesSectionContent
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -65,11 +62,10 @@ import com.doorking.gate.core.network.GateLoginDto
 import com.doorking.gate.core.network.GatePrefsDto
 import com.doorking.gate.core.network.GatePrefsPatchDto
 import com.doorking.gate.core.network.GateRelayFilter
-import com.doorking.gate.core.network.GateSystemFamilies
-import com.doorking.gate.core.network.ResidentPortalPrefsPatchDto
-import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.network.GateSsoListReply
+import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.GateUserDto
+import com.doorking.gate.core.network.ResidentPortalPrefsPatchDto
 import com.doorking.gate.core.network.ResidentRequestDto
 import com.doorking.gate.core.network.ResolveReportRequest
 import com.doorking.gate.core.network.ReviewResidentRequestBody
@@ -77,27 +73,30 @@ import com.doorking.gate.core.network.SuspiciousReportDto
 import com.doorking.gate.core.network.TransportsInfo
 import com.doorking.gate.core.network.UpdateGateEmailRequest
 import com.doorking.gate.core.network.WebhookInfoDto
+import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.ui.components.BubbleCard
+import com.doorking.gate.core.ui.components.CollapsibleSectionCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
 import com.doorking.gate.core.ui.components.GateBrandingState
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
+import com.doorking.gate.core.ui.components.SwitchRow
 import com.doorking.gate.core.ui.formatLocalDate
+import com.doorking.gate.feature.admin.bridge.GateBridgesSectionContent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.jsonObject
 
-internal suspend inline fun <T> safeSystemCall(block: () -> T): T? =
-    try {
-        block()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Exception) {
-        null
-    }
+internal suspend inline fun <T> safeSystemCall(block: () -> T): T? = try {
+    block()
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    null
+}
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -116,7 +115,11 @@ fun SystemSettingsScreen(
     onGateBrandingChanged: (GateBrandingState) -> Unit = {},
     onMessage: (String) -> Unit = {},
     onGateLoginCheckStarted: () -> Unit = {},
-    onGateConnTypeChanged: (connType: String, capabilities: GateCapabilities, boardRevision: String?) -> Unit = { _, _, _ -> },
+    onGateConnTypeChanged: (
+        connType: String,
+        capabilities: GateCapabilities,
+        boardRevision: String?
+    ) -> Unit = { _, _, _ -> },
     transports: TransportsInfo? = null,
     boardModels: List<BoardModelOptionDto> = emptyList(),
     boardRevisions: List<String> = emptyList(),
@@ -125,7 +128,7 @@ fun SystemSettingsScreen(
     initialConnType: String? = null,
     initialBoardRevision: String? = null,
     onDeletedGate: () -> Unit,
-    onReloadGate: () -> Unit,
+    onReloadGate: () -> Unit
 ) {
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
@@ -180,8 +183,8 @@ fun SystemSettingsScreen(
     var branding by remember(gatePhone, initialBranding) {
         mutableStateOf(
             initialBranding.copy(
-                logoMode = initialBranding.logoMode.ifBlank { "with_name" },
-            ),
+                logoMode = initialBranding.logoMode.ifBlank { "with_name" }
+            )
         )
     }
     var sessionCustomDomain by remember(gatePhone, initialCustomDomain) { mutableStateOf(initialCustomDomain) }
@@ -346,7 +349,7 @@ fun SystemSettingsScreen(
                     emailTestResult = GateEmailTestReply(
                         ok = false,
                         mode = gateEmail?.mode ?: "default",
-                        error = msg,
+                        error = msg
                     )
                 }
         } finally {
@@ -399,7 +402,8 @@ fun SystemSettingsScreen(
                     coroutineScope {
                         val loginDef = async { safeSystemCall { api.getGateLogin(gatePhone) } }
                         val usersDef = async { safeSystemCall { api.getGateUsers(gatePhone).users } ?: emptyList() }
-                        val ssoDef = async { safeSystemCall { api.getGateSsoProviders(gatePhone) } ?: GateSsoListReply() }
+                        val ssoDef =
+                            async { safeSystemCall { api.getGateSsoProviders(gatePhone) } ?: GateSsoListReply() }
                         val domainDef = async {
                             safeSystemCall {
                                 val res = api.getGateDomain(gatePhone)
@@ -415,8 +419,14 @@ fun SystemSettingsScreen(
                         val keysDef = async { safeSystemCall { api.getApiKeys(gatePhone).apiKeys } ?: emptyList() }
                         val versionDef = async { runCatchingNonFatal { api.getVersion() } }
                         val webhooksDef = async { runCatchingNonFatal { api.getWebhooks(gatePhone) } }
-                        val reportsDef = async { safeSystemCall { api.getSuspiciousReports(gatePhone).reports } ?: emptyList() }
-                        val requestsDef = async { safeSystemCall { api.getAdminResidentRequests(gatePhone).requests } ?: emptyList() }
+                        val reportsDef = async {
+                            safeSystemCall { api.getSuspiciousReports(gatePhone).reports }
+                                ?: emptyList()
+                        }
+                        val requestsDef = async {
+                            safeSystemCall { api.getAdminResidentRequests(gatePhone).requests }
+                                ?: emptyList()
+                        }
                         val camsDef = async { safeSystemCall { api.getCameras(gatePhone).settings } }
                         val sessionDef = async { safeSystemCall { api.getSession() } }
 
@@ -468,7 +478,7 @@ fun SystemSettingsScreen(
                                     bannerUrl = refreshedGate.bannerUrl,
                                     bannerDarkUrl = refreshedGate.bannerDarkUrl,
                                     logoMode = refreshedGate.logoMode.ifBlank { "with_name" },
-                                    logoSlug = refreshedGate.logoSlug,
+                                    logoSlug = refreshedGate.logoSlug
                                 )
                                 branding = nextBranding
                                 onGateBrandingChanged(nextBranding)
@@ -480,7 +490,11 @@ fun SystemSettingsScreen(
                 }
             }
         }
-            .onSuccess { hasLoadedOnce = true; loading = false; refreshing = false }
+            .onSuccess {
+                hasLoadedOnce = true
+                loading = false
+                refreshing = false
+            }
             .onFailure {
                 error = ApiClientFactory.parseErrorMessage(it)
                 loading = false
@@ -506,7 +520,7 @@ fun SystemSettingsScreen(
             onUsersUpdated = { updated -> users = updated },
             onReloadGate = onReloadGate,
             onMessage = onMessage,
-            onDismiss = { editUserUsername = null },
+            onDismiss = { editUserUsername = null }
         )
     }
 
@@ -517,7 +531,10 @@ fun SystemSettingsScreen(
             text = { Text("Anything using this key stops working immediately. This cannot be undone.") },
             confirmButton = {
                 Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
                     onClick = {
                         revokeKeyTarget = null
                         scope.launch {
@@ -525,13 +542,16 @@ fun SystemSettingsScreen(
                                 val res = api.revokeApiKey(gatePhone, target.id)
                                 if (!res.isSuccessful) error(res.parseApiError("Revoke failed"))
                             }
-                                .onSuccess { onMessage("Revoked \"${target.name}\"."); refreshApiKeys() }
+                                .onSuccess {
+                                    onMessage("Revoked \"${target.name}\".")
+                                    refreshApiKeys()
+                                }
                                 .onFailure { error = it.message ?: "Revoke failed" }
                         }
-                    },
+                    }
                 ) { Text("Revoke") }
             },
-            dismissButton = { TextButton(onClick = { revokeKeyTarget = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { revokeKeyTarget = null }) { Text("Cancel") } }
         )
     }
 
@@ -542,7 +562,10 @@ fun SystemSettingsScreen(
             text = { Text("Stops event deliveries to ${target.url}.") },
             confirmButton = {
                 Button(
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
                     onClick = {
                         deleteWebhookTarget = null
                         scope.launch {
@@ -550,13 +573,16 @@ fun SystemSettingsScreen(
                                 val res = api.deleteWebhook(gatePhone, target.id)
                                 if (!res.isSuccessful) error(res.parseApiError("Delete failed"))
                             }
-                                .onSuccess { onMessage("Deleted webhook \"${target.name}\"."); refreshWebhooks() }
+                                .onSuccess {
+                                    onMessage("Deleted webhook \"${target.name}\".")
+                                    refreshWebhooks()
+                                }
                                 .onFailure { error = it.message ?: "Delete failed" }
                         }
-                    },
+                    }
                 ) { Text("Delete") }
             },
-            dismissButton = { TextButton(onClick = { deleteWebhookTarget = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { deleteWebhookTarget = null }) { Text("Cancel") } }
         )
     }
 
@@ -564,12 +590,16 @@ fun SystemSettingsScreen(
         AlertDialog(
             onDismissRequest = { confirmDeleteGate = false },
             title = { Text("Delete all stored gate data?") },
-            text = { Text("Permanently removes this gate, history, snapshots, and all user access from this server. Nothing on the physical gate changes.") },
+            text = {
+                Text(
+                    "Permanently removes this gate, history, snapshots, and all user access from this server. Nothing on the physical gate changes."
+                )
+            },
             confirmButton = {
                 Button(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
+                        contentColor = MaterialTheme.colorScheme.onError
                     ),
                     onClick = {
                         confirmDeleteGate = false
@@ -581,10 +611,10 @@ fun SystemSettingsScreen(
                                 .onSuccess { onDeletedGate() }
                                 .onFailure { error = it.message ?: "Delete failed" }
                         }
-                    },
+                    }
                 ) { Text("Delete all gate data") }
             },
-            dismissButton = { TextButton(onClick = { confirmDeleteGate = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmDeleteGate = false }) { Text("Cancel") } }
         )
     }
 
@@ -596,12 +626,12 @@ fun SystemSettingsScreen(
     PullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = { scope.launch { load(initial = false) } },
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize()
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             error?.let { err ->
                 item(key = "err", contentType = "error") {
@@ -618,7 +648,7 @@ fun SystemSettingsScreen(
                         onToggle = { openLogin = !openLogin },
                         helpText = "The connection type, 4-digit gate master code, and DKS Cloud login or " +
                             "direct-link target (network host or serial device) used for every pull, send, " +
-                            "live relay action, and scheduled transfer. Stored encrypted on your server.",
+                            "live relay action, and scheduled transfer. Stored encrypted on your server."
                     ) {
                         GateLoginSectionContent(
                             gatePhone = gatePhone,
@@ -636,7 +666,7 @@ fun SystemSettingsScreen(
                             onRefreshAfterConflict = { refreshLogin(syncForm = false) },
                             onCheckStarted = onGateLoginCheckStarted,
                             onConnTypeChanged = onGateConnTypeChanged,
-                            onRelayHoldsChanged = { updated -> login = login?.copy(relayHolds = updated) },
+                            onRelayHoldsChanged = { updated -> login = login?.copy(relayHolds = updated) }
                         )
                     }
                 }
@@ -649,7 +679,7 @@ fun SystemSettingsScreen(
                             expanded = openBridges,
                             onToggle = { openBridges = !openBridges },
                             helpText = "Serial bridges owned by this gate. Claim a bridge, check its status, " +
-                                "update its firmware, or provision it on your local network.",
+                                "update its firmware, or provision it on your local network."
                         ) {
                             GateBridgesSectionContent(
                                 gatePhone = gatePhone,
@@ -658,7 +688,7 @@ fun SystemSettingsScreen(
                                 bridgeHost = transports?.bridgeHost,
                                 gateConnType = login?.connType,
                                 onMessage = onMessage,
-                                onGateChanged = { refreshLogin() },
+                                onGateChanged = { refreshLogin() }
                             )
                         }
                     }
@@ -667,10 +697,12 @@ fun SystemSettingsScreen(
                 // 1b. Branding & Custom Logo
                 item(key = "branding", contentType = "section_branding") {
                     val verifiedCustomDomain = when {
-                        gateDomain != null -> gateDomain?.domain
-                            ?.takeIf { it.status.equals("verified", ignoreCase = true) }
-                            ?.domain
-                            ?.takeIf { it.isNotBlank() }
+                        gateDomain != null ->
+                            gateDomain?.domain
+                                ?.takeIf { it.status.equals("verified", ignoreCase = true) }
+                                ?.domain
+                                ?.takeIf { it.isNotBlank() }
+
                         else -> sessionCustomDomain?.takeIf { it.isNotBlank() }
                     }
                     val effectiveHubOrigin = gateDomain?.hubOrigin?.takeIf { it.isNotBlank() }
@@ -681,6 +713,7 @@ fun SystemSettingsScreen(
                             domainInfo.verifiedGateCount > 0 ||
                                 !domainInfo.hubOrigin.isNullOrBlank()
                             ) -> domainInfo.verifiedGateCount
+
                         else -> sessionVerifiedGateCount
                     }
                     CollapsibleSection(
@@ -688,7 +721,7 @@ fun SystemSettingsScreen(
                         expanded = openBranding,
                         onToggle = { openBranding = !openBranding },
                         helpText = "Upload an icon and/or wide banner with optional separate dark-mode " +
-                            "variants for headers, the gate picker, resident portal, and sign-in screen.",
+                            "variants for headers, the gate picker, resident portal, and sign-in screen."
                     ) {
                         GateBrandingSectionContent(
                             gatePhone = gatePhone,
@@ -704,7 +737,7 @@ fun SystemSettingsScreen(
                                 onGateBrandingChanged(nextBranding)
                             },
                             onError = { error = it },
-                            onMessage = onMessage,
+                            onMessage = onMessage
                         )
                     }
                 }
@@ -718,7 +751,7 @@ fun SystemSettingsScreen(
                         onToggle = { openDomain = !openDomain },
                         helpText = "Connect your own hostname (for example gate.yourcommunity.org) with " +
                             "automatic HTTPS, branded sign-in, Resident Portal links, and custom-domain " +
-                            "SSO callback URLs.",
+                            "SSO callback URLs."
                     ) {
                         GateCustomDomainSectionContent(
                             gatePhone = gatePhone,
@@ -733,7 +766,7 @@ fun SystemSettingsScreen(
                             onRefreshDomain = { refreshDomain() },
                             onRefreshSso = { refreshSso() },
                             onError = { error = it },
-                            onMessage = onMessage,
+                            onMessage = onMessage
                         )
                     }
                 }
@@ -743,7 +776,7 @@ fun SystemSettingsScreen(
                     CollapsibleSection(
                         title = "Gate Users (${users.size})",
                         expanded = openUsers,
-                        onToggle = { openUsers = !openUsers },
+                        onToggle = { openUsers = !openUsers }
                     ) {
                         users.forEach { u ->
                             val lastSignIn = remember(u.lastSignIn) {
@@ -754,39 +787,49 @@ fun SystemSettingsScreen(
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
                                         Text(u.username, style = MaterialTheme.typography.titleSmall)
                                         Text(
                                             text = "Last sign-in: $lastSignIn",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         if (u.email.isNotBlank()) {
                                             Text(
                                                 text = u.email,
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                         if (u.phone.isNotBlank()) {
                                             Text(
                                                 text = u.phone,
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                         FlowRow(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             StatusPill(gateRoleLabel(u.role), tone = gateRoleTone(u.role))
                                             if (u.invited) StatusPill("Invited", tone = PillTone.WARNING)
                                             when (effectiveUserSsoMode(u.role, u.ssoMode)) {
                                                 "required" -> StatusPill("SSO Required", tone = PillTone.WARNING)
+
                                                 "optional" -> StatusPill("SSO Optional", tone = PillTone.PRIMARY)
-                                                else -> if (u.ssoProviders.isNotEmpty()) StatusPill("SSO", tone = PillTone.PRIMARY)
+
+                                                else -> if (u.ssoProviders.isNotEmpty()) {
+                                                    StatusPill(
+                                                        "SSO",
+                                                        tone = PillTone.PRIMARY
+                                                    )
+                                                }
                                             }
                                             if (mfaCount > 0) StatusPill("$mfaCount MFA", tone = PillTone.SUCCESS)
                                             u.portalUnits.forEach { code ->
@@ -799,7 +842,7 @@ fun SystemSettingsScreen(
                                             Icon(
                                                 imageVector = Icons.Outlined.Edit,
                                                 contentDescription = "Edit ${u.username}",
-                                                tint = MaterialTheme.colorScheme.primary,
+                                                tint = MaterialTheme.colorScheme.primary
                                             )
                                         }
                                     }
@@ -812,7 +855,7 @@ fun SystemSettingsScreen(
                             onError = { error = it },
                             onMessage = onMessage,
                             onUsersUpdated = { updated -> users = updated },
-                            onShared = { refreshUsers() },
+                            onShared = { refreshUsers() }
                         )
                     }
                 }
@@ -826,7 +869,7 @@ fun SystemSettingsScreen(
                         onToggle = { openSso = !openSso },
                         helpText = "Configure per-gate OAuth / OpenID Connect Single Sign-On providers " +
                             "(Google Workspace, Microsoft Entra ID, Okta, or custom OIDC) for staff and " +
-                            "admin accounts. Resident Portal accounts always use password or passkey sign-in.",
+                            "admin accounts. Resident Portal accounts always use password or passkey sign-in."
                     ) {
                         GateSsoSectionContent(
                             gatePhone = gatePhone,
@@ -836,7 +879,7 @@ fun SystemSettingsScreen(
                             onMessage = onMessage,
                             onRefreshSso = { refreshSso() },
                             onUsersUpdated = { updated -> users = updated },
-                            onRefreshUsers = { refreshUsers() },
+                            onRefreshUsers = { refreshUsers() }
                         )
                     }
                 }
@@ -847,19 +890,22 @@ fun SystemSettingsScreen(
                     CollapsibleSection(
                         title = "Security & Resident Portal" + if (pendingCount > 0) " ($pendingCount)" else "",
                         expanded = openPortal,
-                        onToggle = { openPortal = !openPortal },
+                        onToggle = { openPortal = !openPortal }
                     ) {
                         fun savePrefsPatch(patch: GatePrefsPatchDto) {
                             scope.launch {
                                 val body = ApiClientFactory.patchJson.encodeToJsonElement(
                                     GatePrefsPatchDto.serializer(),
-                                    patch,
+                                    patch
                                 ).jsonObject
                                 runCatchingNonFatal {
                                     val res = api.updatePrefs(gatePhone, body)
                                     if (!res.isSuccessful) error(res.parseApiError("Save failed"))
                                 }
-                                    .onSuccess { refreshPrefs(); onReloadGate() }
+                                    .onSuccess {
+                                        refreshPrefs()
+                                        onReloadGate()
+                                    }
                                     .onFailure { error = it.message ?: ApiClientFactory.parseErrorMessage(it) }
                             }
                         }
@@ -873,7 +919,7 @@ fun SystemSettingsScreen(
                             checked = prefs.requireStrongAdmin,
                             onCheckedChange = { next ->
                                 savePrefsPatch(GatePrefsPatchDto(requireStrongAdmin = next))
-                            },
+                            }
                         )
 
                         val portalCfg = prefs.residentPortal
@@ -887,7 +933,7 @@ fun SystemSettingsScreen(
                         SwitchRow(
                             title = "Enable Resident Portal",
                             checked = portalEnabled,
-                            onCheckedChange = { savePortalPatch(ResidentPortalPrefsPatchDto(enabled = it)) },
+                            onCheckedChange = { savePortalPatch(ResidentPortalPrefsPatchDto(enabled = it)) }
                         )
                         if (portalEnabled) {
                             if (!effectiveCaps.liveRelays) {
@@ -895,34 +941,36 @@ fun SystemSettingsScreen(
                                     color = MaterialTheme.colorScheme.secondaryContainer,
                                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                     shape = MaterialTheme.shapes.medium,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(
                                         text = GateConnTypes.liveRelaysUnavailableMessage(
                                             login?.connType ?: initialConnType,
                                             effectiveCaps,
-                                            login?.boardRevision ?: initialBoardRevision,
+                                            login?.boardRevision ?: initialBoardRevision
                                         ),
                                         style = MaterialTheme.typography.bodySmall,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                                     )
                                 }
                             } else {
                                 SwitchRow(
                                     title = "Allow residents to Buzz Me In",
                                     checked = buzzEnabled,
-                                    onCheckedChange = { savePortalPatch(ResidentPortalPrefsPatchDto(buzzEnabled = it)) },
+                                    onCheckedChange = {
+                                        savePortalPatch(ResidentPortalPrefsPatchDto(buzzEnabled = it))
+                                    }
                                 )
                                 if (buzzEnabled) {
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(
                                             text = "Relays residents can open (admins always see all relays)",
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         FlowRow(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             gateRelays.forEach { relay ->
                                                 val selected = relay in activeBuzzRelays
@@ -930,14 +978,23 @@ fun SystemSettingsScreen(
                                                 FilterChip(
                                                     selected = selected,
                                                     onClick = {
-                                                        val next = if (selected) activeBuzzRelays.filterNot { it == relay } else activeBuzzRelays + relay
+                                                        val next = if (selected) {
+                                                            activeBuzzRelays.filterNot {
+                                                                it ==
+                                                                    relay
+                                                            }
+                                                        } else {
+                                                            activeBuzzRelays + relay
+                                                        }
                                                         savePortalPatch(
                                                             ResidentPortalPrefsPatchDto(
-                                                                buzzRelays = next.distinct().sorted().ifEmpty { listOfNotNull(gateRelays.firstOrNull()) },
-                                                            ),
+                                                                buzzRelays = next.distinct().sorted().ifEmpty {
+                                                                    listOfNotNull(gateRelays.firstOrNull())
+                                                                }
+                                                            )
                                                         )
                                                     },
-                                                    label = { Text(label) },
+                                                    label = { Text(label) }
                                                 )
                                             }
                                         }
@@ -947,19 +1004,23 @@ fun SystemSettingsScreen(
                             SwitchRow(
                                 title = "Auto-send on code regeneration",
                                 checked = autoSendReroll,
-                                onCheckedChange = { savePortalPatch(ResidentPortalPrefsPatchDto(autoSendReroll = it)) },
+                                onCheckedChange = { savePortalPatch(ResidentPortalPrefsPatchDto(autoSendReroll = it)) }
                             )
                             if (effectiveCaps.supportsHiddenDirectory) {
                                 SwitchRow(
                                     title = "Auto-send on directory visibility change",
                                     checked = autoSendVisibility,
-                                    onCheckedChange = { savePortalPatch(ResidentPortalPrefsPatchDto(autoSendVisibility = it)) },
+                                    onCheckedChange = {
+                                        savePortalPatch(ResidentPortalPrefsPatchDto(autoSendVisibility = it))
+                                    }
                                 )
                             }
                             SwitchRow(
                                 title = "Allow resident social sign-in",
                                 checked = allowSocialLogin,
-                                onCheckedChange = { savePortalPatch(ResidentPortalPrefsPatchDto(allowSocialLogin = it)) },
+                                onCheckedChange = {
+                                    savePortalPatch(ResidentPortalPrefsPatchDto(allowSocialLogin = it))
+                                }
                             )
                         }
                     }
@@ -968,34 +1029,56 @@ fun SystemSettingsScreen(
                     items(
                         items = pendingRequests,
                         key = { "req-${it.id}" },
-                        contentType = { "resident_request_row" },
+                        contentType = { "resident_request_row" }
                     ) { req ->
                         BubbleCard(
                             containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.padding(start = 8.dp),
+                            modifier = Modifier.padding(start = 8.dp)
                         ) {
                             Text("Unit ${req.directoryCode} · ${req.kind}", style = MaterialTheme.typography.titleSmall)
                             if (req.note.isNotBlank()) Text(req.note, style = MaterialTheme.typography.bodySmall)
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 OutlinedButton(
                                     modifier = Modifier.weight(1f),
                                     onClick = {
                                         scope.launch {
-                                            runCatchingNonFatal { api.reviewResidentRequest(gatePhone, req.id, ReviewResidentRequestBody("rejected")) }
-                                                .onSuccess { onMessage("Request rejected."); refreshRequests() }
+                                            runCatchingNonFatal {
+                                                api.reviewResidentRequest(
+                                                    gatePhone,
+                                                    req.id,
+                                                    ReviewResidentRequestBody("rejected")
+                                                )
+                                            }
+                                                .onSuccess {
+                                                    onMessage("Request rejected.")
+                                                    refreshRequests()
+                                                }
                                                 .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
                                         }
-                                    },
+                                    }
                                 ) { Text("Reject") }
                                 Button(
                                     modifier = Modifier.weight(1f),
                                     onClick = {
                                         scope.launch {
-                                            runCatchingNonFatal { api.reviewResidentRequest(gatePhone, req.id, ReviewResidentRequestBody("approved", apply = true)) }
-                                                .onSuccess { onMessage("Request approved."); refreshRequests(); onReloadGate() }
+                                            runCatchingNonFatal {
+                                                api.reviewResidentRequest(
+                                                    gatePhone,
+                                                    req.id,
+                                                    ReviewResidentRequestBody("approved", apply = true)
+                                                )
+                                            }
+                                                .onSuccess {
+                                                    onMessage("Request approved.")
+                                                    refreshRequests()
+                                                    onReloadGate()
+                                                }
                                                 .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
                                         }
-                                    },
+                                    }
                                 ) { Text("Approve") }
                             }
                         }
@@ -1003,11 +1086,11 @@ fun SystemSettingsScreen(
                     items(
                         items = openReports,
                         key = { "rep-${it.id}" },
-                        contentType = { "suspicious_report_row" },
+                        contentType = { "suspicious_report_row" }
                     ) { rep ->
                         BubbleCard(
                             containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.padding(start = 8.dp),
+                            modifier = Modifier.padding(start = 8.dp)
                         ) {
                             Text("Suspicious · Unit ${rep.directoryCode}", style = MaterialTheme.typography.titleSmall)
                             Text(rep.txSummary, style = MaterialTheme.typography.bodySmall)
@@ -1016,11 +1099,20 @@ fun SystemSettingsScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
                                     scope.launch {
-                                        runCatchingNonFatal { api.resolveSuspiciousReport(gatePhone, rep.id, ResolveReportRequest("Reviewed in app")) }
-                                            .onSuccess { onMessage("Report resolved."); refreshReports() }
+                                        runCatchingNonFatal {
+                                            api.resolveSuspiciousReport(
+                                                gatePhone,
+                                                rep.id,
+                                                ResolveReportRequest("Reviewed in app")
+                                            )
+                                        }
+                                            .onSuccess {
+                                                onMessage("Report resolved.")
+                                                refreshReports()
+                                            }
                                             .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
                                     }
-                                },
+                                }
                             ) { Text("Mark resolved") }
                         }
                     }
@@ -1038,7 +1130,7 @@ fun SystemSettingsScreen(
                         expanded = openEmail,
                         onToggle = { openEmail = !openEmail },
                         helpText = "Customize the sender display name, reply-to address, or connect your own " +
-                            "SMTP server for invites, alerts, and resident portal emails sent by this gate.",
+                            "SMTP server for invites, alerts, and resident portal emails sent by this gate."
                     ) {
                         GateOutboundEmailSectionContent(
                             gatePhone = gatePhone,
@@ -1051,7 +1143,7 @@ fun SystemSettingsScreen(
                             onSave = { req -> saveGateEmail(req) },
                             onDelete = { deleteGateEmail() },
                             onTest = { testGateEmail() },
-                            onClearTestResult = { emailTestResult = null },
+                            onClearTestResult = { emailTestResult = null }
                         )
                     }
                 }
@@ -1060,12 +1152,18 @@ fun SystemSettingsScreen(
                 item(key = "alerts", contentType = "section_alerts") {
                     val recipientCount = prefs.alerts?.extraRecipients?.size ?: 0
                     CollapsibleSection(
-                        title = if (recipientCount > 0) "Email & Gate Alerts ($recipientCount)" else "Email & Gate Alerts",
+                        title = if (recipientCount >
+                            0
+                        ) {
+                            "Email & Gate Alerts ($recipientCount)"
+                        } else {
+                            "Email & Gate Alerts"
+                        },
                         expanded = openAlerts,
                         onToggle = { openAlerts = !openAlerts },
                         helpText = "Configure repeated denied entry-code detection, manage up to 10 extra " +
                             "email recipients per alert category, and send a test alert to verify email " +
-                            "and push delivery.",
+                            "and push delivery."
                     ) {
                         GateAlertsSectionContent(
                             gatePhone = gatePhone,
@@ -1078,7 +1176,7 @@ fun SystemSettingsScreen(
                                 prefs = updated
                                 prefsSyncVersion++
                             },
-                            onSaved = { refreshPrefs() },
+                            onSaved = { refreshPrefs() }
                         )
                     }
                 }
@@ -1091,17 +1189,27 @@ fun SystemSettingsScreen(
                         onToggle = { openKeys = !openKeys },
                         helpText = "Scoped tokens for scripts, home automation, or MCP clients to access " +
                             "this gate without signing in. Each key is restricted to this gate and its " +
-                            "assigned role/scopes.",
+                            "assigned role/scopes."
                     ) {
                         val activeCreatedKey = createdKey
                         if (activeCreatedKey != null) {
                             BubbleCard(containerColor = MaterialTheme.colorScheme.primaryContainer) {
-                                Text("Key \"${activeCreatedKey.first}\" created — copy now:", style = MaterialTheme.typography.titleSmall)
-                                Text(activeCreatedKey.second, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+                                Text(
+                                    "Key \"${activeCreatedKey.first}\" created — copy now:",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    activeCreatedKey.second,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+                                )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(onClick = {
-                                        val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        clip.setPrimaryClip(ClipData.newPlainText("DoorKing API Key", activeCreatedKey.second))
+                                        val clip = context.getSystemService(
+                                            Context.CLIPBOARD_SERVICE
+                                        ) as ClipboardManager
+                                        clip.setPrimaryClip(
+                                            ClipData.newPlainText("DoorKing API Key", activeCreatedKey.second)
+                                        )
                                         onMessage("API key copied.")
                                     }) {
                                         Icon(Icons.Rounded.ContentCopy, contentDescription = null)
@@ -1119,16 +1227,28 @@ fun SystemSettingsScreen(
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
                                         Text(k.name, style = MaterialTheme.typography.titleSmall)
                                         Row(
                                             modifier = Modifier.horizontalScroll(rememberScrollState()),
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            StatusPill(k.role.replaceFirstChar(Char::uppercase), tone = if (k.role == "admin") PillTone.PRIMARY else PillTone.NEUTRAL)
+                                            StatusPill(
+                                                k.role.replaceFirstChar(Char::uppercase),
+                                                tone = if (k.role ==
+                                                    "admin"
+                                                ) {
+                                                    PillTone.PRIMARY
+                                                } else {
+                                                    PillTone.NEUTRAL
+                                                }
+                                            )
                                             val keyScopes = k.scopes
                                             if (!keyScopes.isNullOrEmpty()) {
                                                 StatusPill("Scoped (${keyScopes.size})", tone = PillTone.PRIMARY)
@@ -1140,7 +1260,7 @@ fun SystemSettingsScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.Delete,
                                             contentDescription = "Revoke API key ${k.name}",
-                                            tint = MaterialTheme.colorScheme.error,
+                                            tint = MaterialTheme.colorScheme.error
                                         )
                                     }
                                 }
@@ -1153,7 +1273,7 @@ fun SystemSettingsScreen(
                             scopesError = apiKeyScopesError,
                             onCreatedKeyChange = { createdKey = it },
                             onError = { error = it },
-                            onCreated = { refreshApiKeys() },
+                            onCreated = { refreshApiKeys() }
                         )
                     }
                 }
@@ -1163,20 +1283,27 @@ fun SystemSettingsScreen(
                     CollapsibleSection(
                         title = "Webhooks (${webhooks.size})",
                         expanded = openWebhooks,
-                        onToggle = { openWebhooks = !openWebhooks },
+                        onToggle = { openWebhooks = !openWebhooks }
                     ) {
                         webhooks.forEach { w ->
                             BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(w.name, style = MaterialTheme.typography.titleSmall)
-                                        Text(w.url, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(
+                                            w.url,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
                                         TextButton(onClick = {
                                             scope.launch {
                                                 runCatchingNonFatal { api.testWebhook(gatePhone, w.id) }
@@ -1185,7 +1312,11 @@ fun SystemSettingsScreen(
                                             }
                                         }) { Text("Test") }
                                         IconButton(onClick = { deleteWebhookTarget = w }) {
-                                            Icon(Icons.Rounded.Delete, contentDescription = "Delete webhook ${w.name}", tint = MaterialTheme.colorScheme.error)
+                                            Icon(
+                                                Icons.Rounded.Delete,
+                                                contentDescription = "Delete webhook ${w.name}",
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
                                         }
                                     }
                                 }
@@ -1198,7 +1329,7 @@ fun SystemSettingsScreen(
                             eventsError = webhookEventsError,
                             onError = { error = it },
                             onMessage = onMessage,
-                            onAdded = { refreshWebhooks() },
+                            onAdded = { refreshWebhooks() }
                         )
                     }
                 }
@@ -1214,7 +1345,7 @@ fun SystemSettingsScreen(
                         helpText = "A Dahua/Amcrest recorder reached through Dahua's P2P cloud. After each " +
                             "transactions pull, snapshots or 2-minute clips are saved for matching minutes " +
                             "and shown on Activity. Shared by every account managing this gate; the password " +
-                            "is encrypted on the server.",
+                            "is encrypted on the server."
                     ) {
                         CameraSettingsSection(
                             gatePhone = gatePhone,
@@ -1228,7 +1359,7 @@ fun SystemSettingsScreen(
                             onCamerasChanged = {
                                 refreshCameras()
                                 onReloadGate()
-                            },
+                            }
                         )
                     }
                 }
@@ -1238,7 +1369,7 @@ fun SystemSettingsScreen(
                         Text(
                             text = "System settings are available to gate admins only.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -1253,20 +1384,20 @@ fun SystemSettingsScreen(
                         onToggle = { openDanger = !openDanger },
                         helpText = "Removes everything your DoorKing server has stored for this gate " +
                             "(working copy, history, users, API keys). The physical gate hardware itself " +
-                            "is untouched.",
+                            "is untouched."
                     ) {
                         Text(
                             "Removes all locally stored data, history, snapshots, and user access for this gate. Nothing on the physical gate changes.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Button(
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.error,
-                                contentColor = MaterialTheme.colorScheme.onError,
+                                contentColor = MaterialTheme.colorScheme.onError
                             ),
                             modifier = Modifier.fillMaxWidth(),
-                            onClick = { confirmDeleteGate = true },
+                            onClick = { confirmDeleteGate = true }
                         ) { Text("Delete all gate data") }
                     }
                 }
@@ -1281,14 +1412,14 @@ private fun CollapsibleSection(
     expanded: Boolean,
     onToggle: () -> Unit,
     helpText: String? = null,
-    content: @Composable () -> Unit,
+    content: @Composable () -> Unit
 ) {
     CollapsibleSectionCard(
         title = title,
         expanded = expanded,
         onToggle = onToggle,
         tonal = true,
-        helpText = helpText,
+        helpText = helpText
     ) {
         content()
     }

@@ -12,10 +12,7 @@ import com.doorking.gate.core.network.SsoIdentityDto
 import com.doorking.gate.core.network.WebPushSubDto
 import kotlinx.coroutines.CancellationException
 
-internal data class DeviceCapabilities(
-    val canPinWidget: Boolean = false,
-    val biometricAvailable: Boolean = false,
-)
+internal data class DeviceCapabilities(val canPinWidget: Boolean = false, val biometricAvailable: Boolean = false)
 
 internal data class AccountLoadBundle(
     val me: MeProfileDto,
@@ -26,17 +23,16 @@ internal data class AccountLoadBundle(
     val aiClients: List<AiClientSessionDto>,
     val ssoIdentities: List<SsoIdentityDto>,
     val socialAccounts: SocialAccountsResponse?,
-    val gatesByPhone: Map<String, GateInfoDto> = emptyMap(),
+    val gatesByPhone: Map<String, GateInfoDto> = emptyMap()
 )
 
-internal suspend inline fun <T> safeAccountCall(block: () -> T): T? =
-    try {
-        block()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Exception) {
-        null
-    }
+internal suspend inline fun <T> safeAccountCall(block: () -> T): T? = try {
+    block()
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    null
+}
 
 internal fun requiresPasswordForSocialLink(session: SessionResponse?): Boolean {
     if (session == null) return false

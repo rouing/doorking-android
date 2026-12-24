@@ -69,21 +69,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-data class ParsedInviteLink(
-    val serverUrl: String,
-    val token: String,
-)
+data class ParsedInviteLink(val serverUrl: String, val token: String)
 
-data class ParsedConfigureLink(
-    val serverUrl: String,
-    val gateSlug: String?,
-)
+data class ParsedConfigureLink(val serverUrl: String, val gateSlug: String?)
 
-data class ParsedSocialCallback(
-    val code: String? = null,
-    val error: String? = null,
-    val linked: String? = null,
-)
+data class ParsedSocialCallback(val code: String? = null, val error: String? = null, val linked: String? = null)
 
 private val INVITE_TOKEN_RE = Regex("^[A-Za-z0-9_-]{16,128}$")
 private val GATE_SLUG_RE = Regex("^[a-z0-9][a-z0-9-]{0,63}$")
@@ -93,7 +83,7 @@ private val SOCIAL_LINKED_PROVIDER_RE = Regex("^[a-z0-9][a-z0-9_-]{0,63}$")
 private fun validateDeepLinkServerOrigin(
     rawServer: String?,
     allowLocalHttp: Boolean,
-    rejectQueryOrFragment: Boolean,
+    rejectQueryOrFragment: Boolean
 ): String? {
     val serverStr = rawServer?.trim().orEmpty()
     if (
@@ -131,14 +121,14 @@ private fun validateDeepLinkServerOrigin(
 fun parseInviteDeepLink(
     rawServer: String?,
     rawToken: String?,
-    allowLocalHttp: Boolean = BuildConfig.DEBUG,
+    allowLocalHttp: Boolean = BuildConfig.DEBUG
 ): ParsedInviteLink? {
     val token = rawToken?.trim().orEmpty()
     if (!INVITE_TOKEN_RE.matches(token)) return null
     val normalizedServer = validateDeepLinkServerOrigin(
         rawServer = rawServer,
         allowLocalHttp = allowLocalHttp,
-        rejectQueryOrFragment = false,
+        rejectQueryOrFragment = false
     ) ?: return null
     return ParsedInviteLink(serverUrl = normalizedServer, token = token)
 }
@@ -150,7 +140,7 @@ fun parseInviteDeepLink(uri: Uri, allowLocalHttp: Boolean = BuildConfig.DEBUG): 
     return parseInviteDeepLink(
         rawServer = uri.getQueryParameter("server"),
         rawToken = uri.getQueryParameter("token"),
-        allowLocalHttp = allowLocalHttp,
+        allowLocalHttp = allowLocalHttp
     )
 }
 
@@ -164,12 +154,12 @@ fun parseInviteDeepLink(uri: Uri, allowLocalHttp: Boolean = BuildConfig.DEBUG): 
 fun parseConfigureDeepLink(
     rawServer: String?,
     rawGate: String? = null,
-    allowLocalHttp: Boolean = BuildConfig.DEBUG,
+    allowLocalHttp: Boolean = BuildConfig.DEBUG
 ): ParsedConfigureLink? {
     val normalizedServer = validateDeepLinkServerOrigin(
         rawServer = rawServer,
         allowLocalHttp = allowLocalHttp,
-        rejectQueryOrFragment = true,
+        rejectQueryOrFragment = true
     ) ?: return null
     val gateSlug = if (rawGate == null) {
         null
@@ -192,7 +182,7 @@ internal fun parseConfigureDeepLink(
     rawPath: String?,
     rawServer: String?,
     rawGate: String? = null,
-    allowLocalHttp: Boolean = BuildConfig.DEBUG,
+    allowLocalHttp: Boolean = BuildConfig.DEBUG
 ): ParsedConfigureLink? {
     if (rawScheme != "doorking" || (rawHost != "configure" && rawHost != "signin")) return null
     val path = rawPath.orEmpty()
@@ -200,14 +190,11 @@ internal fun parseConfigureDeepLink(
     return parseConfigureDeepLink(
         rawServer = rawServer,
         rawGate = rawGate,
-        allowLocalHttp = allowLocalHttp,
+        allowLocalHttp = allowLocalHttp
     )
 }
 
-fun parseConfigureDeepLink(
-    uri: Uri?,
-    allowLocalHttp: Boolean = BuildConfig.DEBUG,
-): ParsedConfigureLink? {
+fun parseConfigureDeepLink(uri: Uri?, allowLocalHttp: Boolean = BuildConfig.DEBUG): ParsedConfigureLink? {
     if (uri == null) return null
     return parseConfigureDeepLink(
         rawScheme = uri.scheme,
@@ -215,7 +202,7 @@ fun parseConfigureDeepLink(
         rawPath = uri.path,
         rawServer = uri.getQueryParameter("server"),
         rawGate = uri.getQueryParameter("gate"),
-        allowLocalHttp = allowLocalHttp,
+        allowLocalHttp = allowLocalHttp
     )
 }
 
@@ -229,7 +216,7 @@ fun parseSocialCallbackDeepLink(
     rawPath: String?,
     rawCode: String?,
     rawError: String?,
-    rawLinked: String? = null,
+    rawLinked: String? = null
 ): ParsedSocialCallback? {
     if (rawScheme != "doorking" || rawHost != "social" || rawPath != "/callback") return null
     val err = rawError?.trim()?.takeIf { it.isNotEmpty() }?.take(320)
@@ -265,14 +252,14 @@ fun parseSocialCallbackDeepLink(uri: Uri?): ParsedSocialCallback? {
         rawPath = uri.path,
         rawCode = uri.getQueryParameter("code"),
         rawError = uri.getQueryParameter("error"),
-        rawLinked = uri.getQueryParameter("linked"),
+        rawLinked = uri.getQueryParameter("linked")
     )
 }
 
 private enum class InviteOnboardingStep {
     CREATE_PASSWORD,
     PASSKEY_SETUP,
-    BIOMETRIC_LOCK,
+    BIOMETRIC_LOCK
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -293,14 +280,14 @@ fun AcceptInviteScreen(
         serverUrl: String,
         providerId: String,
         invite: String,
-        activityContext: Context,
+        activityContext: Context
     ) -> Result<GoogleSsoOutcome> = { _, _, _, _ ->
         Result.success(GoogleSsoOutcome.FallbackToBrowser)
     },
     onRegisterPasskey: suspend (activityContext: Context) -> Result<Boolean>,
     onEnableBiometricLock: suspend () -> Unit,
     onComplete: () -> Unit,
-    onCancel: () -> Unit,
+    onCancel: () -> Unit
 ) {
     val context = LocalContext.current
     val biometricAvailable by produceState(initialValue = false, context) {
@@ -337,7 +324,7 @@ fun AcceptInviteScreen(
             text = {
                 Text(
                     "You are currently signed in as $signedInUser. Continuing with this invitation from " +
-                        "$inviteHost will sign out your current account when you accept it.",
+                        "$inviteHost will sign out your current account when you accept it."
                 )
             },
             confirmButton = {
@@ -349,7 +336,7 @@ fun AcceptInviteScreen(
                 TextButton(onClick = onCancel) {
                     Text("Cancel")
                 }
-            },
+            }
         )
     }
 
@@ -456,7 +443,7 @@ fun AcceptInviteScreen(
                 title = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(Icons.Rounded.Fence, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Text(
@@ -464,12 +451,12 @@ fun AcceptInviteScreen(
                                 "Accept invitation"
                             } else {
                                 "Secure your account"
-                            },
+                            }
                         )
                     }
-                },
+                }
             )
-        },
+        }
     ) { padding ->
         Box(
             modifier = Modifier
@@ -478,283 +465,301 @@ fun AcceptInviteScreen(
                 .padding(padding)
                 .imePadding()
                 .verticalScroll(rememberScrollState()),
-            contentAlignment = Alignment.TopCenter,
+            contentAlignment = Alignment.TopCenter
         ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 600.dp)
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            AnimatedContent(
-                targetState = step,
-                label = "invite_onboarding_step",
-            ) { currentStep ->
-                when (currentStep) {
-                    InviteOnboardingStep.CREATE_PASSWORD -> {
-                        SectionCard(
-                            title = "Finish setting up your account",
-                            tonal = true,
-                            trailing = {
-                                StatusPill(
-                                    text = inviteHost,
-                                    tone = PillTone.NEUTRAL,
-                                )
-                            },
-                        ) {
-                            if (checking) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-                                    Text("Checking invitation link…", style = MaterialTheme.typography.bodyMedium)
-                                }
-                            } else {
-                                val info = inviteInfo
-                                if (info != null) {
-                                    val identity = if (info.isResident) info.email.ifBlank { info.username } else info.username
-                                    Text(
-                                        text = if (info.isResident) {
-                                            "Welcome! You will sign in with $identity. Choose a password (at least 12 characters) to activate your Resident Portal."
-                                        } else {
-                                            "Your username is $identity. Choose a password (at least 12 characters) to finish setting up your account."
-                                        },
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    PasswordOutlinedField(
-                                        value = password,
-                                        onValueChange = { password = it },
-                                        label = "New password (12+ chars)",
-                                        enabled = !busy,
-                                        visible = showPasswords,
-                                        onToggleVisibility = { showPasswords = !showPasswords },
-                                        imeAction = ImeAction.Next,
-                                        autofillContentType = ContentType.NewPassword,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                    PasswordOutlinedField(
-                                        value = confirmPassword,
-                                        onValueChange = { confirmPassword = it },
-                                        label = "Confirm new password",
-                                        enabled = !busy,
-                                        visible = showPasswords,
-                                        showVisibilityToggle = false,
-                                        imeAction = ImeAction.Done,
-                                        onDone = submit,
-                                        autofillContentType = ContentType.NewPassword,
-                                        modifier = Modifier.fillMaxWidth(),
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 600.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                AnimatedContent(
+                    targetState = step,
+                    label = "invite_onboarding_step"
+                ) { currentStep ->
+                    when (currentStep) {
+                        InviteOnboardingStep.CREATE_PASSWORD -> {
+                            SectionCard(
+                                title = "Finish setting up your account",
+                                tonal = true,
+                                trailing = {
+                                    StatusPill(
+                                        text = inviteHost,
+                                        tone = PillTone.NEUTRAL
                                     )
                                 }
-
-                                val shownError = error ?: externalError
-                                if (shownError != null) {
-                                    ErrorBanner(shownError)
-                                }
-
-                                if (info != null) {
-                                    Button(
-                                        onClick = submit,
-                                        enabled = !busy && password.isNotBlank() && confirmPassword.isNotBlank(),
-                                        modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                if (checking) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        if (busy) {
-                                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                                        }
-                                        Text("Save and sign in")
-                                    }
-
-                                    if (info.isResident && info.allowSocialLogin && socialProviders.isNotEmpty()) {
-                                        HorizontalDivider()
-                                        Text(
-                                            text = "Or activate with a social account",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        socialProviders.forEach { provider ->
-                                            OutlinedButton(
-                                                onClick = { triggerSocialInvite(provider) },
-                                                enabled = !busy,
-                                                modifier = Modifier.fillMaxWidth(),
-                                            ) {
-                                                Icon(Icons.Rounded.OpenInBrowser, contentDescription = null)
-                                                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                                                Text("Continue with ${provider.name}")
-                                            }
-                                        }
+                                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                                        Text("Checking invitation link…", style = MaterialTheme.typography.bodyMedium)
                                     }
                                 } else {
-                                    TextButton(onClick = onCancel, modifier = Modifier.align(Alignment.End)) {
-                                        Text("Go to sign in")
+                                    val info = inviteInfo
+                                    if (info != null) {
+                                        val identity = if (info.isResident) {
+                                            info.email.ifBlank {
+                                                info.username
+                                            }
+                                        } else {
+                                            info.username
+                                        }
+                                        Text(
+                                            text = if (info.isResident) {
+                                                "Welcome! You will sign in with $identity. Choose a password (at least 12 characters) to activate your Resident Portal."
+                                            } else {
+                                                "Your username is $identity. Choose a password (at least 12 characters) to finish setting up your account."
+                                            },
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        PasswordOutlinedField(
+                                            value = password,
+                                            onValueChange = { password = it },
+                                            label = "New password (12+ chars)",
+                                            enabled = !busy,
+                                            visible = showPasswords,
+                                            onToggleVisibility = { showPasswords = !showPasswords },
+                                            imeAction = ImeAction.Next,
+                                            autofillContentType = ContentType.NewPassword,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        PasswordOutlinedField(
+                                            value = confirmPassword,
+                                            onValueChange = { confirmPassword = it },
+                                            label = "Confirm new password",
+                                            enabled = !busy,
+                                            visible = showPasswords,
+                                            showVisibilityToggle = false,
+                                            imeAction = ImeAction.Done,
+                                            onDone = submit,
+                                            autofillContentType = ContentType.NewPassword,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
                                     }
-                                }
-                            }
-                        }
-                    }
 
-                    InviteOnboardingStep.PASSKEY_SETUP -> {
-                        SectionCard(
-                            title = "Set up a passkey?",
-                            tonal = true,
-                            trailing = {
-                                StatusPill(
-                                    text = if (biometricAvailable) "Step 1 of 2" else "Optional",
-                                    tone = PillTone.PRIMARY,
-                                )
-                            },
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Key,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(28.dp),
-                                )
-                                Text(
-                                        text = "Sign in with one tap using your fingerprint, face, or screen lock " +
-                                            "— no password needed.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            error?.let { ErrorBanner(it) }
-                            Button(
-                                onClick = {
-                                    if (busy) return@Button
-                                    busy = true
-                                    error = null
-                                    scope.launch {
-                                        onRegisterPasskey(context)
-                                            .onSuccess { saved ->
-                                                busy = false
-                                                if (saved) {
-                                                    passkeySaved = true
-                                                    advanceFromPasskeyStep()
-                                                } else {
-                                                    error = "Passkey setup was cancelled. You can try again or skip for now."
+                                    val shownError = error ?: externalError
+                                    if (shownError != null) {
+                                        ErrorBanner(shownError)
+                                    }
+
+                                    if (info != null) {
+                                        Button(
+                                            onClick = submit,
+                                            enabled = !busy && password.isNotBlank() && confirmPassword.isNotBlank(),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            if (busy) {
+                                                CircularProgressIndicator(
+                                                    strokeWidth = 2.dp,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                                            }
+                                            Text("Save and sign in")
+                                        }
+
+                                        if (info.isResident && info.allowSocialLogin && socialProviders.isNotEmpty()) {
+                                            HorizontalDivider()
+                                            Text(
+                                                text = "Or activate with a social account",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            socialProviders.forEach { provider ->
+                                                OutlinedButton(
+                                                    onClick = { triggerSocialInvite(provider) },
+                                                    enabled = !busy,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Icon(Icons.Rounded.OpenInBrowser, contentDescription = null)
+                                                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                                                    Text("Continue with ${provider.name}")
                                                 }
                                             }
-                                            .onFailure { err ->
-                                                busy = false
-                                                error = err.message ?: "Could not save passkey on this device."
-                                            }
+                                        }
+                                    } else {
+                                        TextButton(onClick = onCancel, modifier = Modifier.align(Alignment.End)) {
+                                            Text("Go to sign in")
+                                        }
                                     }
-                                },
-                                enabled = !busy,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                if (busy) {
-                                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                                } else {
-                                    Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(18.dp))
                                 }
-                                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                                Text("Create passkey")
-                            }
-                            OutlinedButton(
-                                onClick = { advanceFromPasskeyStep() },
-                                enabled = !busy,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text("Not now")
                             }
                         }
-                    }
 
-                    InviteOnboardingStep.BIOMETRIC_LOCK -> {
-                        SectionCard(
-                            title = "Enable fingerprint lock?",
-                            tonal = true,
-                            trailing = {
-                                StatusPill(
-                                    text = "Step 2 of 2",
-                                    tone = PillTone.PRIMARY,
-                                )
-                            },
-                        ) {
-                            if (passkeySaved) {
-                                StatusPill(
-                                    text = "Passkey saved",
-                                    tone = PillTone.SUCCESS,
-                                )
-                            }
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                        InviteOnboardingStep.PASSKEY_SETUP -> {
+                            SectionCard(
+                                title = "Set up a passkey?",
+                                tonal = true,
+                                trailing = {
+                                    StatusPill(
+                                        text = if (biometricAvailable) "Step 1 of 2" else "Optional",
+                                        tone = PillTone.PRIMARY
+                                    )
+                                }
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Fingerprint,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(28.dp),
-                                )
-                                Text(
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Key,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                    Text(
+                                        text = "Sign in with one tap using your fingerprint, face, or screen lock " +
+                                            "— no password needed.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                error?.let { ErrorBanner(it) }
+                                Button(
+                                    onClick = {
+                                        if (busy) return@Button
+                                        busy = true
+                                        error = null
+                                        scope.launch {
+                                            onRegisterPasskey(context)
+                                                .onSuccess { saved ->
+                                                    busy = false
+                                                    if (saved) {
+                                                        passkeySaved = true
+                                                        advanceFromPasskeyStep()
+                                                    } else {
+                                                        error =
+                                                            "Passkey setup was cancelled. You can try again or skip for now."
+                                                    }
+                                                }
+                                                .onFailure { err ->
+                                                    busy = false
+                                                    error = err.message ?: "Could not save passkey on this device."
+                                                }
+                                        }
+                                    },
+                                    enabled = !busy,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    if (busy) {
+                                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                                    } else {
+                                        Icon(
+                                            Icons.Rounded.Key,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                                    Text("Create passkey")
+                                }
+                                OutlinedButton(
+                                    onClick = { advanceFromPasskeyStep() },
+                                    enabled = !busy,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Not now")
+                                }
+                            }
+                        }
+
+                        InviteOnboardingStep.BIOMETRIC_LOCK -> {
+                            SectionCard(
+                                title = "Enable fingerprint lock?",
+                                tonal = true,
+                                trailing = {
+                                    StatusPill(
+                                        text = "Step 2 of 2",
+                                        tone = PillTone.PRIMARY
+                                    )
+                                }
+                            ) {
+                                if (passkeySaved) {
+                                    StatusPill(
+                                        text = "Passkey saved",
+                                        tone = PillTone.SUCCESS
+                                    )
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Fingerprint,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                    Text(
                                         text = "Require your fingerprint or device screen lock whenever you open " +
                                             "DoorKing Gate.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            error?.let { ErrorBanner(it) }
-                            Button(
-                                onClick = {
-                                    if (busy) return@Button
-                                    val activity = BiometricUnlockManager.findFragmentActivity(context)
-                                    if (activity == null) {
-                                        error = "Could not start biometric prompt"
-                                        return@Button
-                                    }
-                                    busy = true
-                                    error = null
-                                    BiometricUnlockManager.authenticate(
-                                        activity = activity,
-                                        title = "Enable fingerprint unlock",
-                                        subtitle = "Confirm your fingerprint to lock Doorking Gate",
-                                        onSuccess = {
-                                            scope.launch {
-                                                onEnableBiometricLock()
-                                                busy = false
-                                                onComplete()
-                                            }
-                                        },
-                                        onError = { msg ->
-                                            error = msg
-                                            busy = false
-                                        },
-                                        onCancelled = {
-                                            busy = false
-                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                },
-                                enabled = !busy,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                if (busy) {
-                                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                                } else {
-                                    Icon(Icons.Rounded.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
                                 }
-                                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                                Text("Enable fingerprint lock")
-                            }
-                            OutlinedButton(
-                                onClick = { onComplete() },
-                                enabled = !busy,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text("Not now")
+                                error?.let { ErrorBanner(it) }
+                                Button(
+                                    onClick = {
+                                        if (busy) return@Button
+                                        val activity = BiometricUnlockManager.findFragmentActivity(context)
+                                        if (activity == null) {
+                                            error = "Could not start biometric prompt"
+                                            return@Button
+                                        }
+                                        busy = true
+                                        error = null
+                                        BiometricUnlockManager.authenticate(
+                                            activity = activity,
+                                            title = "Enable fingerprint unlock",
+                                            subtitle = "Confirm your fingerprint to lock Doorking Gate",
+                                            onSuccess = {
+                                                scope.launch {
+                                                    onEnableBiometricLock()
+                                                    busy = false
+                                                    onComplete()
+                                                }
+                                            },
+                                            onError = { msg ->
+                                                error = msg
+                                                busy = false
+                                            },
+                                            onCancelled = {
+                                                busy = false
+                                            }
+                                        )
+                                    },
+                                    enabled = !busy,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    if (busy) {
+                                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                                    } else {
+                                        Icon(
+                                            Icons.Rounded.Fingerprint,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                                    Text("Enable fingerprint lock")
+                                }
+                                OutlinedButton(
+                                    onClick = { onComplete() },
+                                    enabled = !busy,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Not now")
+                                }
                             }
                         }
                     }
                 }
             }
-        }
         }
     }
 }

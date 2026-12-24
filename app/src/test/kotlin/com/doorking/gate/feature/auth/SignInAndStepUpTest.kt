@@ -43,7 +43,9 @@ class SignInAndStepUpTest {
     fun stepUpCoordinatorSuspendsUntilResolved() = runTest {
         val coordinator = UiStepUpCoordinator()
         val deferred = async {
-            coordinator.confirmStepUp(ApiErrorResponse(error = "Confirm with passkey", stepUp = true, hasPasskey = true))
+            coordinator.confirmStepUp(
+                ApiErrorResponse(error = "Confirm with passkey", stepUp = true, hasPasskey = true)
+            )
         }
         testScheduler.runCurrent()
         assertNotNull(coordinator.pending.value)
@@ -58,7 +60,9 @@ class SignInAndStepUpTest {
     fun stepUpCoordinatorReturnsFalseWhenCancelled() = runTest {
         val coordinator = UiStepUpCoordinator()
         val deferred = async {
-            coordinator.confirmStepUp(ApiErrorResponse(error = "Confirm with passkey", stepUp = true, hasPasskey = true))
+            coordinator.confirmStepUp(
+                ApiErrorResponse(error = "Confirm with passkey", stepUp = true, hasPasskey = true)
+            )
         }
         testScheduler.runCurrent()
         coordinator.resolve(false)
@@ -70,7 +74,9 @@ class SignInAndStepUpTest {
     fun stepUpCoordinatorTimesOutAndClearsPendingState() = runTest {
         val coordinator = UiStepUpCoordinator()
         val deferred = async {
-            coordinator.confirmStepUp(ApiErrorResponse(error = "Confirm with passkey", stepUp = true, hasPasskey = true))
+            coordinator.confirmStepUp(
+                ApiErrorResponse(error = "Confirm with passkey", stepUp = true, hasPasskey = true)
+            )
         }
         testScheduler.runCurrent()
         assertNotNull(coordinator.pending.value)
@@ -114,8 +120,10 @@ class SignInAndStepUpTest {
     @Test
     fun fakePasskeyAuthenticatorContract() = runTest {
         val fake = object : PasskeyAuthenticator {
-            override suspend fun authenticate(activityContext: android.content.Context, requestJson: String): PasskeyResult =
-                PasskeyResult.Cancelled
+            override suspend fun authenticate(
+                activityContext: android.content.Context,
+                requestJson: String
+            ): PasskeyResult = PasskeyResult.Cancelled
         }
         // Verify cancellation type cleanly exists for UI handling without exceptions.
         assertEquals(PasskeyResult.Cancelled::class, fake::class.let { PasskeyResult.Cancelled::class })
@@ -128,11 +136,11 @@ class SignInAndStepUpTest {
         assertEquals(ParsedInviteLink("https://gate.example.com", validToken), ok)
         assertEquals(
             ParsedInviteLink("https://gate.example.com", validToken),
-            parseInviteDeepLink("https://gate.example.com:443/extra?x=1", validToken, allowLocalHttp = false),
+            parseInviteDeepLink("https://gate.example.com:443/extra?x=1", validToken, allowLocalHttp = false)
         )
         assertEquals(
             ParsedInviteLink("https://gate.example.com:8443", validToken),
-            parseInviteDeepLink("https://gate.example.com:8443/", validToken, allowLocalHttp = false),
+            parseInviteDeepLink("https://gate.example.com:8443/", validToken, allowLocalHttp = false)
         )
 
         assertNull(parseInviteDeepLink("http://gate.example.com", validToken, allowLocalHttp = false))
@@ -156,27 +164,27 @@ class SignInAndStepUpTest {
     fun parsesValidConfigureDeepLinksAndRejectsUnsafeOrMalformedInputs() {
         assertEquals(
             ParsedConfigureLink("https://gate.example.com", null),
-            parseConfigureDeepLink("https://gate.example.com/", allowLocalHttp = false),
+            parseConfigureDeepLink("https://gate.example.com/", allowLocalHttp = false)
         )
         assertEquals(
             ParsedConfigureLink("https://gate.example.com", null),
-            parseConfigureDeepLink("https://gate.example.com:443/", allowLocalHttp = false),
+            parseConfigureDeepLink("https://gate.example.com:443/", allowLocalHttp = false)
         )
         assertEquals(
             ParsedConfigureLink("https://gate.example.com:8443", "main-gate-1"),
-            parseConfigureDeepLink("https://gate.example.com:8443/", "Main-Gate-1", allowLocalHttp = false),
+            parseConfigureDeepLink("https://gate.example.com:8443/", "Main-Gate-1", allowLocalHttp = false)
         )
         assertEquals(
             ParsedConfigureLink("https://gate.example.com", "a".repeat(64)),
-            parseConfigureDeepLink("https://gate.example.com", "a".repeat(64), allowLocalHttp = false),
+            parseConfigureDeepLink("https://gate.example.com", "a".repeat(64), allowLocalHttp = false)
         )
         assertEquals(
             ParsedConfigureLink("http://localhost:3000", "dev"),
-            parseConfigureDeepLink("http://localhost:3000/", "dev", allowLocalHttp = true),
+            parseConfigureDeepLink("http://localhost:3000/", "dev", allowLocalHttp = true)
         )
         assertEquals(
             ParsedConfigureLink("http://10.0.2.2:8080", null),
-            parseConfigureDeepLink("http://10.0.2.2:8080", null, allowLocalHttp = true),
+            parseConfigureDeepLink("http://10.0.2.2:8080", null, allowLocalHttp = true)
         )
 
         // Reject missing/non-HTTPS/credentials/query/fragment/invalid gate slugs
@@ -211,8 +219,8 @@ class SignInAndStepUpTest {
                 rawPath = "",
                 rawServer = "https://gate.example.com/",
                 rawGate = "Main-Gate",
-                allowLocalHttp = false,
-            ),
+                allowLocalHttp = false
+            )
         )
         assertEquals(
             ParsedConfigureLink("https://gate.example.com", null),
@@ -222,8 +230,8 @@ class SignInAndStepUpTest {
                 rawPath = "/",
                 rawServer = "https://gate.example.com",
                 rawGate = null,
-                allowLocalHttp = false,
-            ),
+                allowLocalHttp = false
+            )
         )
         assertNull(
             parseConfigureDeepLink(
@@ -231,8 +239,8 @@ class SignInAndStepUpTest {
                 rawHost = "signin",
                 rawPath = "",
                 rawServer = "https://gate.example.com",
-                allowLocalHttp = false,
-            ),
+                allowLocalHttp = false
+            )
         )
         assertNull(
             parseConfigureDeepLink(
@@ -240,8 +248,8 @@ class SignInAndStepUpTest {
                 rawHost = "invite",
                 rawPath = "",
                 rawServer = "https://gate.example.com",
-                allowLocalHttp = false,
-            ),
+                allowLocalHttp = false
+            )
         )
         assertNull(
             parseConfigureDeepLink(
@@ -249,8 +257,8 @@ class SignInAndStepUpTest {
                 rawHost = "signin",
                 rawPath = "/extra",
                 rawServer = "https://gate.example.com",
-                allowLocalHttp = false,
-            ),
+                allowLocalHttp = false
+            )
         )
     }
 
@@ -259,37 +267,42 @@ class SignInAndStepUpTest {
         val defaultServer = "https://default.example.com"
         assertEquals(
             "https://custom.example.org/privacy",
-            resolvePrivacyPolicyUrl("https://custom.example.org/", defaultServer, allowLocalHttp = false),
+            resolvePrivacyPolicyUrl("https://custom.example.org/", defaultServer, allowLocalHttp = false)
         )
         assertEquals(
             "https://default.example.com/privacy",
-            resolvePrivacyPolicyUrl("", defaultServer, allowLocalHttp = false),
+            resolvePrivacyPolicyUrl("", defaultServer, allowLocalHttp = false)
         )
         assertEquals(
             "https://default.example.com/privacy",
-            resolvePrivacyPolicyUrl("   ", defaultServer, allowLocalHttp = false),
+            resolvePrivacyPolicyUrl("   ", defaultServer, allowLocalHttp = false)
         )
         assertEquals(
             "https://default.example.com/privacy",
-            resolvePrivacyPolicyUrl("http://insecure.example.com", defaultServer, allowLocalHttp = false),
+            resolvePrivacyPolicyUrl("http://insecure.example.com", defaultServer, allowLocalHttp = false)
         )
         assertEquals(
             "https://default.example.com/privacy",
-            resolvePrivacyPolicyUrl("https://user:pass@gate.example.com", defaultServer, allowLocalHttp = false),
+            resolvePrivacyPolicyUrl("https://user:pass@gate.example.com", defaultServer, allowLocalHttp = false)
         )
         assertEquals(
             "https://default.example.com/privacy",
-            resolvePrivacyPolicyUrl("not a valid url !!!", defaultServer, allowLocalHttp = false),
+            resolvePrivacyPolicyUrl("not a valid url !!!", defaultServer, allowLocalHttp = false)
         )
 
         // Default fallback (no override server) uses BuildConfig.PRIVACY_POLICY_URL (empty when unconfigured)
         assertEquals(
             com.doorking.gate.BuildConfig.PRIVACY_POLICY_URL,
-            resolvePrivacyPolicyUrl("", allowLocalHttp = false),
+            resolvePrivacyPolicyUrl("", allowLocalHttp = false)
         )
         assertEquals(
             "",
-            resolvePrivacyPolicyUrl("   ", defaultServerUrl = "", allowLocalHttp = false, fallbackPrivacyPolicyUrl = ""),
+            resolvePrivacyPolicyUrl(
+                "   ",
+                defaultServerUrl = "",
+                allowLocalHttp = false,
+                fallbackPrivacyPolicyUrl = ""
+            )
         )
         assertEquals(
             "",
@@ -297,18 +310,23 @@ class SignInAndStepUpTest {
                 "http://insecure.example.com",
                 defaultServerUrl = "http://also-insecure.example.com",
                 allowLocalHttp = false,
-                fallbackPrivacyPolicyUrl = "",
-            ),
+                fallbackPrivacyPolicyUrl = ""
+            )
         )
         assertEquals(
             "",
-            resolvePrivacyPolicyUrl("not a valid url !!!", allowLocalHttp = false, fallbackPrivacyPolicyUrl = ""),
+            resolvePrivacyPolicyUrl("not a valid url !!!", allowLocalHttp = false, fallbackPrivacyPolicyUrl = "")
         )
     }
 
     @Test
     fun validatesExternalBrowserUrlsStrictly() {
-        assertTrue(isValidExternalBrowserUrl("https://accounts.google.com/o/oauth2/v2/auth?client_id=1", allowLocalHttp = false))
+        assertTrue(
+            isValidExternalBrowserUrl(
+                "https://accounts.google.com/o/oauth2/v2/auth?client_id=1",
+                allowLocalHttp = false
+            )
+        )
         assertTrue(isValidExternalBrowserUrl("https://gate.example.com/privacy", allowLocalHttp = false))
         assertFalse(isValidExternalBrowserUrl("http://gate.example.com/privacy", allowLocalHttp = false))
         assertFalse(isValidExternalBrowserUrl("https://user:pass@gate.example.com/auth", allowLocalHttp = false))
@@ -366,15 +384,15 @@ class SignInAndStepUpTest {
         val validToken = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
         assertEquals(
             "https://gate.example.com/api/branding/$validToken",
-            resolveBrandingImageUrl("https://gate.example.com", "/api/branding/$validToken"),
+            resolveBrandingImageUrl("https://gate.example.com", "/api/branding/$validToken")
         )
         assertEquals(
             "https://gate.example.com/api/branding/$validToken",
-            resolveBrandingImageUrl("https://gate.example.com///", "/api/branding/$validToken"),
+            resolveBrandingImageUrl("https://gate.example.com///", "/api/branding/$validToken")
         )
         assertEquals(
             "https://gate.example.com:8443/api/branding/${validToken.uppercase()}",
-            resolveBrandingImageUrl("https://gate.example.com:8443/", "/api/branding/${validToken.uppercase()}"),
+            resolveBrandingImageUrl("https://gate.example.com:8443/", "/api/branding/${validToken.uppercase()}")
         )
 
         // Reject null/blank, external URLs, protocol-relative URLs, traversal, query/fragment, and malformed tokens
@@ -382,7 +400,9 @@ class SignInAndStepUpTest {
         assertNull(resolveBrandingImageUrl("https://gate.example.com", ""))
         assertNull(resolveBrandingImageUrl("https://gate.example.com", "   "))
         assertNull(resolveBrandingImageUrl("", "/api/branding/$validToken"))
-        assertNull(resolveBrandingImageUrl("https://gate.example.com", "https://evil.example.com/api/branding/$validToken"))
+        assertNull(
+            resolveBrandingImageUrl("https://gate.example.com", "https://evil.example.com/api/branding/$validToken")
+        )
         assertNull(resolveBrandingImageUrl("https://gate.example.com", "//evil.example.com/api/branding/$validToken"))
         assertNull(resolveBrandingImageUrl("https://gate.example.com", "/api/branding/../gates"))
         assertNull(resolveBrandingImageUrl("https://gate.example.com", "/api/branding/$validToken/../x"))
@@ -406,37 +426,53 @@ class SignInAndStepUpTest {
             // Light: banner -> icon -> bannerDark -> iconDark
             assertEquals(
                 ResolvedBrandAsset(banner, isBanner = true),
-                resolveBrandAsset(BrandSurface.HERO, isDark = false, icon, iconDark, banner, bannerDark, logoMode = mode),
+                resolveBrandAsset(
+                    BrandSurface.HERO,
+                    isDark = false,
+                    icon,
+                    iconDark,
+                    banner,
+                    bannerDark,
+                    logoMode = mode
+                )
             )
             assertEquals(
                 ResolvedBrandAsset(icon, isBanner = false),
-                resolveBrandAsset(BrandSurface.HERO, isDark = false, icon, iconDark, null, bannerDark, logoMode = mode),
+                resolveBrandAsset(BrandSurface.HERO, isDark = false, icon, iconDark, null, bannerDark, logoMode = mode)
             )
             assertEquals(
                 ResolvedBrandAsset(bannerDark, isBanner = true),
-                resolveBrandAsset(BrandSurface.HERO, isDark = false, null, iconDark, null, bannerDark, logoMode = mode),
+                resolveBrandAsset(BrandSurface.HERO, isDark = false, null, iconDark, null, bannerDark, logoMode = mode)
             )
             assertEquals(
                 ResolvedBrandAsset(iconDark, isBanner = false),
-                resolveBrandAsset(BrandSurface.HERO, isDark = false, null, iconDark, null, null, logoMode = mode),
+                resolveBrandAsset(BrandSurface.HERO, isDark = false, null, iconDark, null, null, logoMode = mode)
             )
 
             // Dark: bannerDark -> banner -> iconDark -> icon
             assertEquals(
                 ResolvedBrandAsset(bannerDark, isBanner = true),
-                resolveBrandAsset(BrandSurface.HERO, isDark = true, icon, iconDark, banner, bannerDark, logoMode = mode),
+                resolveBrandAsset(
+                    BrandSurface.HERO,
+                    isDark = true,
+                    icon,
+                    iconDark,
+                    banner,
+                    bannerDark,
+                    logoMode = mode
+                )
             )
             assertEquals(
                 ResolvedBrandAsset(banner, isBanner = true),
-                resolveBrandAsset(BrandSurface.HERO, isDark = true, icon, iconDark, banner, null, logoMode = mode),
+                resolveBrandAsset(BrandSurface.HERO, isDark = true, icon, iconDark, banner, null, logoMode = mode)
             )
             assertEquals(
                 ResolvedBrandAsset(iconDark, isBanner = false),
-                resolveBrandAsset(BrandSurface.HERO, isDark = true, icon, iconDark, null, null, logoMode = mode),
+                resolveBrandAsset(BrandSurface.HERO, isDark = true, icon, iconDark, null, null, logoMode = mode)
             )
             assertEquals(
                 ResolvedBrandAsset(icon, isBanner = false),
-                resolveBrandAsset(BrandSurface.HERO, isDark = true, icon, null, null, null, logoMode = mode),
+                resolveBrandAsset(BrandSurface.HERO, isDark = true, icon, null, null, null, logoMode = mode)
             )
         }
 
@@ -444,84 +480,180 @@ class SignInAndStepUpTest {
         // Light: icon -> banner (scaled fallback) -> iconDark -> bannerDark
         assertEquals(
             ResolvedBrandAsset(icon, isBanner = false),
-            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, icon, iconDark, banner, bannerDark),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, icon, iconDark, banner, bannerDark)
         )
         assertEquals(
             ResolvedBrandAsset(banner, isBanner = true),
-            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, null, iconDark, banner, bannerDark, logoMode = "with_name"),
+            resolveBrandAsset(
+                BrandSurface.COMPACT,
+                isDark = false,
+                null,
+                iconDark,
+                banner,
+                bannerDark,
+                logoMode = "with_name"
+            )
         )
         assertEquals(
             ResolvedBrandAsset(iconDark, isBanner = false),
-            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, null, iconDark, null, bannerDark, logoMode = "with_name"),
+            resolveBrandAsset(
+                BrandSurface.COMPACT,
+                isDark = false,
+                null,
+                iconDark,
+                null,
+                bannerDark,
+                logoMode = "with_name"
+            )
         )
         assertEquals(
             ResolvedBrandAsset(bannerDark, isBanner = true),
-            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, null, null, null, bannerDark, logoMode = "with_name"),
+            resolveBrandAsset(
+                BrandSurface.COMPACT,
+                isDark = false,
+                null,
+                null,
+                null,
+                bannerDark,
+                logoMode = "with_name"
+            )
         )
 
         // Dark: iconDark -> icon -> bannerDark -> banner (scaled fallback)
         assertEquals(
             ResolvedBrandAsset(iconDark, isBanner = false),
-            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, icon, iconDark, banner, bannerDark),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, icon, iconDark, banner, bannerDark)
         )
         assertEquals(
             ResolvedBrandAsset(icon, isBanner = false),
-            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, icon, null, banner, bannerDark, logoMode = "with_name"),
+            resolveBrandAsset(
+                BrandSurface.COMPACT,
+                isDark = true,
+                icon,
+                null,
+                banner,
+                bannerDark,
+                logoMode = "with_name"
+            )
         )
         assertEquals(
             ResolvedBrandAsset(bannerDark, isBanner = true),
-            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, null, null, banner, bannerDark, logoMode = "with_name"),
+            resolveBrandAsset(
+                BrandSurface.COMPACT,
+                isDark = true,
+                null,
+                null,
+                banner,
+                bannerDark,
+                logoMode = "with_name"
+            )
         )
         assertEquals(
             ResolvedBrandAsset(banner, isBanner = true),
-            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, null, null, banner, null, logoMode = "with_name"),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, null, null, banner, null, logoMode = "with_name")
         )
 
         // COMPACT + replace_name -> banner-first (Option A)
         // Light: banner -> icon -> bannerDark -> iconDark
         assertEquals(
             ResolvedBrandAsset(banner, isBanner = true),
-            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, icon, iconDark, banner, bannerDark, logoMode = "replace_name"),
+            resolveBrandAsset(
+                BrandSurface.COMPACT,
+                isDark = false,
+                icon,
+                iconDark,
+                banner,
+                bannerDark,
+                logoMode = "replace_name"
+            )
         )
         assertEquals(
             ResolvedBrandAsset(icon, isBanner = false),
-            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, icon, iconDark, null, bannerDark, logoMode = "replace_name"),
+            resolveBrandAsset(
+                BrandSurface.COMPACT,
+                isDark = false,
+                icon,
+                iconDark,
+                null,
+                bannerDark,
+                logoMode = "replace_name"
+            )
         )
         assertEquals(
             ResolvedBrandAsset(bannerDark, isBanner = true),
-            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, null, iconDark, null, bannerDark, logoMode = "replace_name"),
+            resolveBrandAsset(
+                BrandSurface.COMPACT,
+                isDark = false,
+                null,
+                iconDark,
+                null,
+                bannerDark,
+                logoMode = "replace_name"
+            )
         )
         assertEquals(
             ResolvedBrandAsset(iconDark, isBanner = false),
-            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, null, iconDark, null, null, logoMode = "replace_name"),
+            resolveBrandAsset(
+                BrandSurface.COMPACT,
+                isDark = false,
+                null,
+                iconDark,
+                null,
+                null,
+                logoMode = "replace_name"
+            )
         )
 
         // Dark: bannerDark -> banner -> iconDark -> icon
         assertEquals(
             ResolvedBrandAsset(bannerDark, isBanner = true),
-            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, icon, iconDark, banner, bannerDark, logoMode = "replace_name"),
+            resolveBrandAsset(
+                BrandSurface.COMPACT,
+                isDark = true,
+                icon,
+                iconDark,
+                banner,
+                bannerDark,
+                logoMode = "replace_name"
+            )
         )
         assertEquals(
             ResolvedBrandAsset(banner, isBanner = true),
-            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, icon, iconDark, banner, null, logoMode = "replace_name"),
+            resolveBrandAsset(
+                BrandSurface.COMPACT,
+                isDark = true,
+                icon,
+                iconDark,
+                banner,
+                null,
+                logoMode = "replace_name"
+            )
         )
         assertEquals(
             ResolvedBrandAsset(iconDark, isBanner = false),
-            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, icon, iconDark, null, null, logoMode = "replace_name"),
+            resolveBrandAsset(
+                BrandSurface.COMPACT,
+                isDark = true,
+                icon,
+                iconDark,
+                null,
+                null,
+                logoMode = "replace_name"
+            )
         )
         assertEquals(
             ResolvedBrandAsset(icon, isBanner = false),
-            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, icon, null, null, null, logoMode = "replace_name"),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, icon, null, null, null, logoMode = "replace_name")
         )
 
         // Empty/blank inputs return null regardless of mode
         assertEquals(
             ResolvedBrandAsset(null, isBanner = false),
-            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, " ", "", null, "   ", logoMode = "with_name"),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, " ", "", null, "   ", logoMode = "with_name")
         )
         assertEquals(
             ResolvedBrandAsset(null, isBanner = false),
-            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, " ", "", null, "   ", logoMode = "replace_name"),
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = true, " ", "", null, "   ", logoMode = "replace_name")
         )
     }
 
@@ -545,23 +677,32 @@ class SignInAndStepUpTest {
         val icon = "https://hub.example.com/api/branding/11111111111111111111111111111111"
         val banner = "https://hub.example.com/api/branding/33333333333333333333333333333333"
 
-        val compactWithNameBoth = resolveBrandAsset(BrandSurface.COMPACT, isDark = false, icon, null, banner, null, "with_name")
+        val compactWithNameBoth =
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, icon, null, banner, null, "with_name")
         assertFalse(compactWithNameBoth.isBanner)
         assertTrue(shouldShowGateName(compactWithNameBoth.url != null, compactWithNameBoth.isBanner, "with_name"))
 
-        val compactWithNameBannerOnly = resolveBrandAsset(BrandSurface.COMPACT, isDark = false, null, null, banner, null, "with_name")
+        val compactWithNameBannerOnly =
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, null, null, banner, null, "with_name")
         assertTrue(compactWithNameBannerOnly.isBanner)
-        assertFalse(shouldShowGateName(compactWithNameBannerOnly.url != null, compactWithNameBannerOnly.isBanner, "with_name"))
+        assertFalse(
+            shouldShowGateName(compactWithNameBannerOnly.url != null, compactWithNameBannerOnly.isBanner, "with_name")
+        )
 
-        val compactReplaceNameBoth = resolveBrandAsset(BrandSurface.COMPACT, isDark = false, icon, null, banner, null, "replace_name")
+        val compactReplaceNameBoth =
+            resolveBrandAsset(BrandSurface.COMPACT, isDark = false, icon, null, banner, null, "replace_name")
         assertTrue(compactReplaceNameBoth.isBanner)
-        assertFalse(shouldShowGateName(compactReplaceNameBoth.url != null, compactReplaceNameBoth.isBanner, "replace_name"))
+        assertFalse(
+            shouldShowGateName(compactReplaceNameBoth.url != null, compactReplaceNameBoth.isBanner, "replace_name")
+        )
 
-        val heroWithNameBoth = resolveBrandAsset(BrandSurface.HERO, isDark = false, icon, null, banner, null, "with_name")
+        val heroWithNameBoth =
+            resolveBrandAsset(BrandSurface.HERO, isDark = false, icon, null, banner, null, "with_name")
         assertTrue(heroWithNameBoth.isBanner)
         assertFalse(shouldShowGateName(heroWithNameBoth.url != null, heroWithNameBoth.isBanner, "with_name"))
 
-        val heroWithNameIconOnly = resolveBrandAsset(BrandSurface.HERO, isDark = false, icon, null, null, null, "with_name")
+        val heroWithNameIconOnly =
+            resolveBrandAsset(BrandSurface.HERO, isDark = false, icon, null, null, null, "with_name")
         assertFalse(heroWithNameIconOnly.isBanner)
         assertTrue(shouldShowGateName(heroWithNameIconOnly.url != null, heroWithNameIconOnly.isBanner, "with_name"))
     }
@@ -574,7 +715,7 @@ class SignInAndStepUpTest {
             hubOrigin = "https://hub.example.com/",
             fallbackServerUrl = "https://gate.oakridge.example",
             verifiedGateCount = 1,
-            slug = "oak-ridge",
+            slug = "oak-ridge"
         )
         assertTrue(singleGate.hideHubSlug)
         assertEquals("https://gate.oakridge.example", singleGate.customDomainWebUrl)
@@ -589,7 +730,7 @@ class SignInAndStepUpTest {
             hubOrigin = "https://hub.example.com/",
             fallbackServerUrl = "https://gate.oakridge.example",
             verifiedGateCount = 2,
-            slug = "oak-ridge",
+            slug = "oak-ridge"
         )
         assertFalse(multiGate.hideHubSlug)
         assertEquals("https://gate.oakridge.example", multiGate.customDomainWebUrl)
@@ -604,7 +745,7 @@ class SignInAndStepUpTest {
             hubOrigin = null,
             fallbackServerUrl = "https://gate.oakridge.example",
             verifiedGateCount = 3,
-            slug = "oak-ridge",
+            slug = "oak-ridge"
         )
         assertFalse(multiGateNoHub.hideHubSlug)
         assertNull(multiGateNoHub.hubBaseOrigin)
@@ -617,7 +758,7 @@ class SignInAndStepUpTest {
             hubOrigin = "https://hub.example.com",
             fallbackServerUrl = "https://fallback.example.com",
             verifiedGateCount = 1,
-            slug = "oak-ridge",
+            slug = "oak-ridge"
         )
         assertFalse(hubOnly.hideHubSlug)
         assertNull(hubOnly.customDomainWebUrl)
@@ -632,7 +773,7 @@ class SignInAndStepUpTest {
             hubOrigin = null,
             fallbackServerUrl = "https://server.example.com/",
             verifiedGateCount = 0,
-            slug = "oak-ridge",
+            slug = "oak-ridge"
         )
         assertFalse(fallbackOnly.hideHubSlug)
         assertEquals("https://server.example.com", fallbackOnly.hubBaseOrigin)
@@ -645,7 +786,7 @@ class SignInAndStepUpTest {
             hubOrigin = "https://hub.example.com",
             fallbackServerUrl = "https://hub.example.com",
             verifiedGateCount = 2,
-            slug = "   ",
+            slug = "   "
         )
         assertFalse(blankSlug.hideHubSlug)
         assertNull(blankSlug.hubSlugWebUrl)
@@ -657,27 +798,27 @@ class SignInAndStepUpTest {
         val globalGoogle = SsoProviderInfo(
             id = "google",
             name = "Google",
-            googleClientId = "123.apps.googleusercontent.com",
+            googleClientId = "123.apps.googleusercontent.com"
         )
         val gateOkta = SsoProviderInfo(
             id = "gate-okta",
             name = "Corp Okta",
-            googleClientId = null,
+            googleClientId = null
         )
         val duplicateGoogle = SsoProviderInfo(
             id = "google",
-            name = "Google Duplicate",
+            name = "Google Duplicate"
         )
         val gateGoogleBrowser = SsoProviderInfo(
             id = "gate-google",
             name = "Workspace Google",
             googleClientId = null,
-            hostedDomain = "corp.example",
+            hostedDomain = "corp.example"
         )
 
         val merged = mergeSsoProviders(
             serverProviders = listOf(globalGoogle),
-            discoveredProviders = listOf(duplicateGoogle, gateOkta, gateGoogleBrowser),
+            discoveredProviders = listOf(duplicateGoogle, gateOkta, gateGoogleBrowser)
         )
         assertEquals(listOf("google", "gate-okta", "gate-google"), merged.map { it.id })
         assertEquals("Google", merged[0].name)
@@ -698,26 +839,26 @@ class SignInAndStepUpTest {
         assertTrue(
             isSsoRequiredSignIn(
                 lookup = AuthLookupResponse(providers = listOf(okta), ssoRequired = true),
-                mergedProviders = listOf(okta),
-            ),
+                mergedProviders = listOf(okta)
+            )
         )
         assertFalse(
             isSsoRequiredSignIn(
                 lookup = AuthLookupResponse(providers = listOf(okta), ssoRequired = false),
-                mergedProviders = listOf(okta),
-            ),
+                mergedProviders = listOf(okta)
+            )
         )
         assertFalse(
             isSsoRequiredSignIn(
                 lookup = AuthLookupResponse(providers = emptyList(), ssoRequired = true),
-                mergedProviders = emptyList(),
-            ),
+                mergedProviders = emptyList()
+            )
         )
         assertFalse(
             isSsoRequiredSignIn(
                 lookup = null,
-                mergedProviders = listOf(okta),
-            ),
+                mergedProviders = listOf(okta)
+            )
         )
     }
 
@@ -728,7 +869,7 @@ class SignInAndStepUpTest {
             rawHost = "social",
             rawPath = "/callback",
             rawCode = "abcDEF_1234-5678",
-            rawError = null,
+            rawError = null
         )
         assertEquals(ParsedSocialCallback(code = "abcDEF_1234-5678", error = null, linked = null), validCode)
 
@@ -738,7 +879,7 @@ class SignInAndStepUpTest {
             rawPath = "/callback",
             rawCode = null,
             rawError = null,
-            rawLinked = "google",
+            rawLinked = "google"
         )
         assertEquals(ParsedSocialCallback(code = null, error = null, linked = "google"), validLinked)
 
@@ -748,7 +889,7 @@ class SignInAndStepUpTest {
             rawPath = "/callback",
             rawCode = null,
             rawError = null,
-            rawLinked = "  Microsoft  ",
+            rawLinked = "  Microsoft  "
         )
         assertEquals(ParsedSocialCallback(code = null, error = null, linked = "microsoft"), validLinkedUpper)
 
@@ -757,7 +898,7 @@ class SignInAndStepUpTest {
             rawHost = "social",
             rawPath = "/callback",
             rawCode = null,
-            rawError = "access_denied",
+            rawError = "access_denied"
         )
         assertEquals(ParsedSocialCallback(code = null, error = "access_denied", linked = null), validError)
 
@@ -779,35 +920,43 @@ class SignInAndStepUpTest {
         assertEquals("Social sign-in was cancelled.", SessionBootstrapViewModel.mapSocialErrorMessage("access_denied"))
         assertEquals(
             "This email belongs to an account that manages gates as staff. Sign in with your password, passkey, or staff SSO and link this social login in Account Settings.",
-            SessionBootstrapViewModel.mapSocialErrorMessage("This email belongs to an account that also manages gates as staff."),
+            SessionBootstrapViewModel.mapSocialErrorMessage(
+                "This email belongs to an account that also manages gates as staff."
+            )
         )
         assertEquals(
             "Social sign-in is limited to Resident Portal access. Sign in with your password, passkey, or staff SSO.",
-            SessionBootstrapViewModel.mapSocialErrorMessage("Social sign-in is only available for Resident Portal accounts."),
+            SessionBootstrapViewModel.mapSocialErrorMessage(
+                "Social sign-in is only available for Resident Portal accounts."
+            )
         )
         assertEquals(
             "Social sign-in is not enabled for this gate.",
-            SessionBootstrapViewModel.mapSocialErrorMessage("Social sign-in is not enabled for this gate."),
+            SessionBootstrapViewModel.mapSocialErrorMessage("Social sign-in is not enabled for this gate.")
         )
         assertEquals(
             "This invitation link is invalid, used, or expired. Ask your property manager to send a new one.",
-            SessionBootstrapViewModel.mapSocialErrorMessage("This invitation link is invalid, used, or expired. Ask the gate admin to send a new one."),
+            SessionBootstrapViewModel.mapSocialErrorMessage(
+                "This invitation link is invalid, used, or expired. Ask the gate admin to send a new one."
+            )
         )
         assertEquals(
             "This invitation belongs to a different community gate.",
-            SessionBootstrapViewModel.mapSocialErrorMessage("This invitation belongs to a different community gate."),
+            SessionBootstrapViewModel.mapSocialErrorMessage("This invitation belongs to a different community gate.")
         )
         assertEquals(
             "This social account is already linked to another DoorKing user.",
-            SessionBootstrapViewModel.mapSocialErrorMessage("This Google account is already linked to another user."),
+            SessionBootstrapViewModel.mapSocialErrorMessage("This Google account is already linked to another user.")
         )
         assertEquals(
             "This sign-in link has expired or was already used. Please try signing in again.",
-            SessionBootstrapViewModel.mapSocialErrorMessage("This sign-in has expired or was already used. Try again."),
+            SessionBootstrapViewModel.mapSocialErrorMessage("This sign-in has expired or was already used. Try again.")
         )
         assertEquals(
             "No Resident Portal account is linked to this social login. Accept your community invitation link or sign in with your password and link it in Account Settings.",
-            SessionBootstrapViewModel.mapSocialErrorMessage("No Resident Portal account linked to this social sign-in."),
+            SessionBootstrapViewModel.mapSocialErrorMessage(
+                "No Resident Portal account linked to this social sign-in."
+            )
         )
 
         // Unknown junk, multiline control chars, and XSS attempts must fall back cleanly and remain single-line <= 240 chars.
@@ -818,11 +967,11 @@ class SignInAndStepUpTest {
 
         assertEquals(
             "Social sign-in failed. Please try again.",
-            SessionBootstrapViewModel.mapSocialErrorMessage("javascript:alert(1) already linked to another user"),
+            SessionBootstrapViewModel.mapSocialErrorMessage("javascript:alert(1) already linked to another user")
         )
         assertEquals(
             "Social sign-in failed. Please try again.",
-            SessionBootstrapViewModel.mapSocialErrorMessage("totally unknown backend gibberish " + "x".repeat(400)),
+            SessionBootstrapViewModel.mapSocialErrorMessage("totally unknown backend gibberish " + "x".repeat(400))
         )
     }
 
@@ -836,9 +985,9 @@ class SignInAndStepUpTest {
                     hasHiddenStaffGates = false,
                     authClass = "full",
                     hasPassword = true,
-                    hasPasskey = false,
-                ),
-            ),
+                    hasPasskey = false
+                )
+            )
         )
         assertFalse(
             requiresPasswordForSocialLink(
@@ -848,9 +997,9 @@ class SignInAndStepUpTest {
                     hasHiddenStaffGates = false,
                     authClass = "social_resident",
                     hasPassword = true,
-                    hasPasskey = false,
-                ),
-            ),
+                    hasPasskey = false
+                )
+            )
         )
         assertFalse(
             requiresPasswordForSocialLink(
@@ -860,9 +1009,9 @@ class SignInAndStepUpTest {
                     hasHiddenStaffGates = false,
                     authClass = "full",
                     hasPassword = true,
-                    hasPasskey = true,
-                ),
-            ),
+                    hasPasskey = true
+                )
+            )
         )
         assertFalse(
             requiresPasswordForSocialLink(
@@ -872,9 +1021,9 @@ class SignInAndStepUpTest {
                     hasHiddenStaffGates = false,
                     authClass = "full",
                     hasPassword = false,
-                    hasPasskey = false,
-                ),
-            ),
+                    hasPasskey = false
+                )
+            )
         )
         assertFalse(
             requiresPasswordForSocialLink(
@@ -884,9 +1033,9 @@ class SignInAndStepUpTest {
                     hasHiddenStaffGates = false,
                     authClass = "full",
                     hasPassword = true,
-                    hasPasskey = false,
-                ),
-            ),
+                    hasPasskey = false
+                )
+            )
         )
         assertFalse(requiresPasswordForSocialLink(null))
     }

@@ -27,7 +27,8 @@ object CrashStore {
     private val DKS_TOKEN_RE = Regex("\\bdks_[A-Za-z0-9_-]{8,}\\b")
     private val URL_RE = Regex("https?://[^\\s\"'<>)]+")
     private val EMAIL_RE = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
-    private val FORMATTED_PHONE_RE = Regex("(?<!\\d)(?:\\+?1[-.\\s])?(?:\\(\\d{3}\\)|\\d{3})[-.\\s]\\d{3}[-.\\s]\\d{4}(?!\\d)")
+    private val FORMATTED_PHONE_RE =
+        Regex("(?<!\\d)(?:\\+?1[-.\\s])?(?:\\(\\d{3}\\)|\\d{3})[-.\\s]\\d{3}[-.\\s]\\d{4}(?!\\d)")
     private val TEN_DIGIT_PHONE_RE = Regex("(?<![\\dA-Fa-f])\\d{10}(?![\\dA-Fa-f])")
 
     fun scrub(raw: String): String = raw
@@ -41,7 +42,9 @@ object CrashStore {
     fun format(threadName: String, throwable: Throwable): String {
         val sw = StringWriter()
         sw.append("App: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n")
-        sw.append("Device: ${Build.MANUFACTURER} ${Build.MODEL} (SDK ${Build.VERSION.SDK_INT}, ${Build.SUPPORTED_ABIS.joinToString()})\n")
+        sw.append(
+            "Device: ${Build.MANUFACTURER} ${Build.MODEL} (SDK ${Build.VERSION.SDK_INT}, ${Build.SUPPORTED_ABIS.joinToString()})\n"
+        )
         sw.append("Thread: $threadName\n\n")
         throwable.printStackTrace(PrintWriter(sw))
         return scrub(sw.toString())
@@ -72,11 +75,7 @@ object CrashStore {
         }
     }
 
-    fun showInlineCrashView(
-        activity: Activity,
-        trace: String,
-        onRetry: () -> Unit,
-    ) {
+    fun showInlineCrashView(activity: Activity, trace: String, onRetry: () -> Unit) {
         val pad = (16 * activity.resources.displayMetrics.density).toInt()
         val topPad = (52 * activity.resources.displayMetrics.density).toInt()
 
@@ -142,7 +141,7 @@ object CrashStore {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 0,
-                1f,
+                1f
             )
         }
 

@@ -60,7 +60,7 @@ fun WearHomeScreen(
     onRefresh: () -> Unit,
     onOpenEntryCode: () -> Unit,
     onOpenActivity: () -> Unit,
-    onDismissConfirmation: () -> Unit,
+    onDismissConfirmation: () -> Unit
 ) {
     val listState = rememberTransformingLazyColumnState()
     val transformationSpec = rememberTransformationSpec()
@@ -74,9 +74,9 @@ fun WearHomeScreen(
         curvedText = {
             confirmationDialogCurvedText(
                 confirmation?.message.orEmpty().take(28),
-                curvedTextStyle,
+                curvedTextStyle
             )
-        },
+        }
     )
     FailureConfirmationDialog(
         visible = confirmation != null && !confirmation.success,
@@ -84,9 +84,9 @@ fun WearHomeScreen(
         curvedText = {
             confirmationDialogCurvedText(
                 confirmation?.message.orEmpty().take(28),
-                curvedTextStyle,
+                curvedTextStyle
             )
-        },
+        }
     )
 
     val keyedRelays = remember(state.snapshot.relays) {
@@ -105,7 +105,7 @@ fun WearHomeScreen(
             if (!LocalScrollCaptureInProgress.current) {
                 ScrollIndicator(
                     state = listState,
-                    modifier = Modifier.align(Alignment.CenterEnd),
+                    modifier = Modifier.align(Alignment.CenterEnd)
                 )
             }
         },
@@ -117,23 +117,23 @@ fun WearHomeScreen(
                         listState,
                         orientation = Orientation.Vertical,
                         reverseDirection = true,
-                        overscrollEffect = rememberOverscrollEffect(),
-                    ),
+                        overscrollEffect = rememberOverscrollEffect()
+                    )
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = "Refresh",
-                        modifier = Modifier.size(ButtonDefaults.IconSize),
+                        modifier = Modifier.size(ButtonDefaults.IconSize)
                     )
                 }
             }
-        },
+        }
     ) { contentPadding ->
         TransformingLazyColumn(
             state = listState,
             contentPadding = contentPadding,
             modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (!state.linked) {
                 item(key = "unlinked_header", contentType = "header") {
@@ -143,14 +143,14 @@ fun WearHomeScreen(
                             .transformedHeight(this, transformationSpec)
                             .minimumVerticalContentPadding(
                                 ListHeaderDefaults.minimumTopListContentPadding,
-                                ListHeaderDefaults.minimumBottomListContentPadding,
+                                ListHeaderDefaults.minimumBottomListContentPadding
                             ),
-                        transformation = SurfaceTransformation(transformationSpec),
+                        transformation = SurfaceTransformation(transformationSpec)
                     ) {
                         Text(
                             text = "DoorKing Gate",
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -161,14 +161,14 @@ fun WearHomeScreen(
                             .fillMaxWidth()
                             .transformedHeight(this, transformationSpec)
                             .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding),
-                        transformation = SurfaceTransformation(transformationSpec),
+                        transformation = SurfaceTransformation(transformationSpec)
                     ) {
                         Text(
                             text = state.syncStatus ?: "Open DoorKing Gate on your phone to pair",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
@@ -188,16 +188,16 @@ fun WearHomeScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Sync,
                                 contentDescription = null,
-                                modifier = Modifier.size(ButtonDefaults.IconSize),
+                                modifier = Modifier.size(ButtonDefaults.IconSize)
                             )
                         },
                         label = {
                             Text(
                                 text = if (state.syncBusy) "Syncing…" else "Sync from Phone",
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                overflow = TextOverflow.Ellipsis
                             )
-                        },
+                        }
                     )
                 }
             } else {
@@ -210,22 +210,22 @@ fun WearHomeScreen(
                             .transformedHeight(this, transformationSpec)
                             .minimumVerticalContentPadding(
                                 ListHeaderDefaults.minimumTopListContentPadding,
-                                ListHeaderDefaults.minimumBottomListContentPadding,
+                                ListHeaderDefaults.minimumBottomListContentPadding
                             ),
-                        transformation = SurfaceTransformation(transformationSpec),
+                        transformation = SurfaceTransformation(transformationSpec)
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 text = snap.gateName.ifBlank { "DoorKing Gate" },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
+                                textAlign = TextAlign.Center
                             )
                             WearGateStatusSubtitle(
                                 loading = state.loading,
                                 error = state.error,
                                 fallbackStatus = snap.statusText,
-                                cooldownStateFlow = cooldownStateFlow,
+                                cooldownStateFlow = cooldownStateFlow
                             )
                         }
                     }
@@ -238,14 +238,14 @@ fun WearHomeScreen(
                                 .fillMaxWidth()
                                 .transformedHeight(this, transformationSpec)
                                 .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding),
-                            transformation = SurfaceTransformation(transformationSpec),
+                            transformation = SurfaceTransformation(transformationSpec)
                         ) {
                             Text(
                                 text = snap.relaysUnavailableReason.ifBlank { "No openable gate relays available." },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
@@ -253,7 +253,7 @@ fun WearHomeScreen(
                     items(
                         items = keyedRelays,
                         key = { (itemKey, _) -> itemKey },
-                        contentType = { "relay_button" },
+                        contentType = { "relay_button" }
                     ) { (_, relayItem) ->
                         WearRelayBuzzButton(
                             relayItem = relayItem,
@@ -267,7 +267,7 @@ fun WearHomeScreen(
                                 .transformedHeight(this, transformationSpec)
                                 .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding),
                             transformation = SurfaceTransformation(transformationSpec),
-                            onBuzzRelay = onBuzzRelay,
+                            onBuzzRelay = onBuzzRelay
                         )
                     }
                 }
@@ -285,16 +285,16 @@ fun WearHomeScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Pin,
                                     contentDescription = null,
-                                    modifier = Modifier.size(ButtonDefaults.IconSize),
+                                    modifier = Modifier.size(ButtonDefaults.IconSize)
                                 )
                             },
                             label = {
                                 Text(
                                     text = "Entry Code",
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                            },
+                            }
                         )
                     }
                 }
@@ -311,16 +311,16 @@ fun WearHomeScreen(
                             Icon(
                                 imageVector = Icons.Rounded.History,
                                 contentDescription = null,
-                                modifier = Modifier.size(ButtonDefaults.IconSize),
+                                modifier = Modifier.size(ButtonDefaults.IconSize)
                             )
                         },
                         label = {
                             Text(
                                 text = "Recent Activity",
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                overflow = TextOverflow.Ellipsis
                             )
-                        },
+                        }
                     )
                 }
             }
@@ -333,7 +333,7 @@ private fun WearGateStatusSubtitle(
     loading: Boolean,
     error: String?,
     fallbackStatus: String,
-    cooldownStateFlow: StateFlow<WearCooldownState>,
+    cooldownStateFlow: StateFlow<WearCooldownState>
 ) {
     val cooldownState by cooldownStateFlow.collectAsStateWithLifecycle()
     val statusLabel = when {
@@ -353,7 +353,7 @@ private fun WearGateStatusSubtitle(
         },
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        textAlign = TextAlign.Center,
+        textAlign = TextAlign.Center
     )
 }
 
@@ -367,7 +367,7 @@ private fun WearRelayBuzzButton(
     cooldownStateFlow: StateFlow<WearCooldownState>,
     modifier: Modifier,
     transformation: SurfaceTransformation,
-    onBuzzRelay: (WearRelayItem) -> Unit,
+    onBuzzRelay: (WearRelayItem) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     val cooldownState by cooldownStateFlow.collectAsStateWithLifecycle()
@@ -394,22 +394,22 @@ private fun WearRelayBuzzButton(
             Icon(
                 imageVector = Icons.Rounded.LockOpen,
                 contentDescription = null,
-                modifier = Modifier.size(ButtonDefaults.IconSize),
+                modifier = Modifier.size(ButtonDefaults.IconSize)
             )
         },
         label = {
             Text(
                 text = relayItem.name,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                overflow = TextOverflow.Ellipsis
             )
         },
         secondaryLabel = {
             Text(
                 text = secondary,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                overflow = TextOverflow.Ellipsis
             )
-        },
+        }
     )
 }

@@ -54,7 +54,7 @@ fun requireBleOtaMtu(mtu: Int) {
     if (mtu < BridgeBleProtocol.MIN_OTA_MTU) {
         throw BridgeBleException(
             "mtu_too_small",
-            "Bluetooth MTU ($mtu) is too small for OTA (minimum ${BridgeBleProtocol.MIN_OTA_MTU}).",
+            "Bluetooth MTU ($mtu) is too small for OTA (minimum ${BridgeBleProtocol.MIN_OTA_MTU})."
         )
     }
 }
@@ -88,18 +88,13 @@ fun chunkBleBytes(bytes: ByteArray, maxChunkBytes: Int = BridgeBleProtocol.MIN_A
 /**
  * Encodes a UTF-8 NDJSON payload (appending `\n` if missing) and chunks it into `<= maxChunkBytes` pieces.
  */
-fun chunkBlePlainWrite(
-    payload: String,
-    maxChunkBytes: Int = BridgeBleProtocol.MIN_ATT_PAYLOAD,
-): List<ByteArray> = chunkBlePlainWrite(payload.toByteArray(Charsets.UTF_8), maxChunkBytes)
+fun chunkBlePlainWrite(payload: String, maxChunkBytes: Int = BridgeBleProtocol.MIN_ATT_PAYLOAD): List<ByteArray> =
+    chunkBlePlainWrite(payload.toByteArray(Charsets.UTF_8), maxChunkBytes)
 
 /**
  * Ensures [payload] ends with `\n` (`0x0A`) and chunks it into `<= maxChunkBytes` pieces.
  */
-fun chunkBlePlainWrite(
-    payload: ByteArray,
-    maxChunkBytes: Int = BridgeBleProtocol.MIN_ATT_PAYLOAD,
-): List<ByteArray> {
+fun chunkBlePlainWrite(payload: ByteArray, maxChunkBytes: Int = BridgeBleProtocol.MIN_ATT_PAYLOAD): List<ByteArray> {
     require(maxChunkBytes >= 1) { "maxChunkBytes must be at least 1" }
     val terminated = if (payload.isEmpty() || payload[payload.size - 1] != 0x0A.toByte()) {
         ByteArray(payload.size + 1).also {
@@ -113,9 +108,7 @@ fun chunkBlePlainWrite(
 }
 
 /** Incrementally reassembles `\n`-delimited NDJSON lines from BLE Control notifications. */
-class BleNdjsonReassembler(
-    private val maxBytes: Int = BridgeBleProtocol.MAX_NDJSON_LINE_BYTES,
-) {
+class BleNdjsonReassembler(private val maxBytes: Int = BridgeBleProtocol.MAX_NDJSON_LINE_BYTES) {
     private val buffer = ByteArrayOutputStream()
 
     val isEmpty: Boolean
@@ -151,10 +144,7 @@ class BleNdjsonReassembler(
 }
 
 /** Decoded 3-byte BLE Security 2 frame (`[channel: u8, len_be: u16, payload...]`). */
-data class BleSec2Frame(
-    val channel: Byte,
-    val payload: ByteArray,
-) {
+data class BleSec2Frame(val channel: Byte, val payload: ByteArray) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is BleSec2Frame) return false
@@ -242,15 +232,14 @@ fun encodeBleOtaPacket(offset: Long, payload: ByteArray): ByteArray {
 }
 
 /** Convenience overload for [Int] offsets. */
-fun encodeBleOtaPacket(offset: Int, payload: ByteArray): ByteArray =
-    encodeBleOtaPacket(offset.toLong(), payload)
+fun encodeBleOtaPacket(offset: Int, payload: ByteArray): ByteArray = encodeBleOtaPacket(offset.toLong(), payload)
 
 /** Parsed JSON notification from the BLE OTA characteristic (`d9a40003`). */
 data class BleOtaAck(
     val ok: Boolean,
     val offset: Long? = null,
     val error: String? = null,
-    val expectedOffset: Long? = null,
+    val expectedOffset: Long? = null
 )
 
 /** Parses a JSON ACK notification sent by `prov_ble.c` on `d9a40003`. */
@@ -266,7 +255,7 @@ fun parseBleOtaAck(json: String): BleOtaAck {
         ok = ok,
         offset = (obj["offset"] as? JsonPrimitive)?.longOrNull,
         error = (obj["error"] as? JsonPrimitive)?.contentOrNull,
-        expectedOffset = (obj["expectedOffset"] as? JsonPrimitive)?.longOrNull,
+        expectedOffset = (obj["expectedOffset"] as? JsonPrimitive)?.longOrNull
     )
 }
 
@@ -274,10 +263,7 @@ fun parseBleOtaAck(json: String): BleOtaAck {
  * Tracks 16 KiB BLE OTA ACK windows matching `prov_ble.c` (`BLE_OTA_NOTIFY_STEP = 16384`)
  * and `web-bluetooth.ts` (`BLE_OTA_WINDOW_BYTES = 16384`).
  */
-class BleOtaWindowTracker(
-    val totalBytes: Long,
-    val windowBytes: Int = BridgeBleProtocol.OTA_WINDOW_BYTES,
-) {
+class BleOtaWindowTracker(val totalBytes: Long, val windowBytes: Int = BridgeBleProtocol.OTA_WINDOW_BYTES) {
     init {
         require(totalBytes > 0L) { "totalBytes must be positive" }
         require(windowBytes > 0) { "windowBytes must be positive" }

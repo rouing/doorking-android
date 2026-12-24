@@ -6,11 +6,11 @@ import android.content.Intent
 import androidx.core.content.FileProvider
 import com.doorking.gate.core.network.ResidentRowDto
 import com.doorking.gate.core.network.TransactionRowDto
+import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.util.UUID
 
 /**
  * Saves downloaded PDFs and generated CSV exports into randomized subdirectories under `cacheDir/pdfs/`
@@ -47,11 +47,7 @@ object PdfShareHelper {
     internal fun sanitizeFilename(filename: String, fallback: String): String =
         filename.replace(Regex("[^A-Za-z0-9._-]"), "_").trimStart('.').ifBlank { fallback }
 
-    suspend fun sharePdfBytes(
-        context: Context,
-        filename: String,
-        bytes: ByteArray,
-    ): Result<Unit> = try {
+    suspend fun sharePdfBytes(context: Context, filename: String, bytes: ByteArray): Result<Unit> = try {
         val safeName = sanitizeFilename(filename, "ResidentInstructions.pdf")
         val uri = withContext(Dispatchers.IO) {
             val file = prepareExportFile(context, safeName).apply { writeBytes(bytes) }
@@ -81,7 +77,7 @@ object PdfShareHelper {
         context: Context,
         filename: String,
         csvContent: String,
-        subject: String = "DoorKing Export",
+        subject: String = "DoorKing Export"
     ): Result<Unit> = shareCsvContent(context, filename, subject) { csvContent }
 
     suspend fun shareDirectoryCsv(
@@ -90,7 +86,7 @@ object PdfShareHelper {
         rows: List<ResidentRowDto>,
         isVendor: Boolean,
         isSeries1812: Boolean = false,
-        subject: String = if (isVendor) "Vendors Export" else "Residents Export",
+        subject: String = if (isVendor) "Vendors Export" else "Residents Export"
     ): Result<Unit> = shareCsvContent(context, filename, subject) {
         buildDirectoryCsv(rows, isVendor = isVendor, isSeries1812 = isSeries1812)
     }
@@ -99,7 +95,7 @@ object PdfShareHelper {
         context: Context,
         filename: String,
         rows: List<TransactionRowDto>,
-        subject: String = "Gate Activity Export",
+        subject: String = "Gate Activity Export"
     ): Result<Unit> = shareCsvContent(context, filename, subject) {
         buildTransactionsCsv(rows)
     }
@@ -108,7 +104,7 @@ object PdfShareHelper {
         context: Context,
         filename: String,
         subject: String,
-        contentProvider: () -> String,
+        contentProvider: () -> String
     ): Result<Unit> = try {
         val safeName = sanitizeFilename(filename, "export.csv")
         val uri = withContext(Dispatchers.IO) {
@@ -142,17 +138,15 @@ object PdfShareHelper {
         return if (needsQuotes) "\"${neutralized.replace("\"", "\"\"")}\"" else neutralized
     }
 
-    fun buildDirectoryCsv(
-        rows: List<ResidentRowDto>,
-        isVendor: Boolean,
-        isSeries1812: Boolean = false,
-    ): String {
+    fun buildDirectoryCsv(rows: List<ResidentRowDto>, isVendor: Boolean, isSeries1812: Boolean = false): String {
         val sb = StringBuilder()
         if (isSeries1812) {
-            sb.appendLine("Directory Code,Name,Phone,Device Type,Device Number,Entry Code,Time Zones,Relay Mode,Note,Email")
+            sb.appendLine(
+                "Directory Code,Name,Phone,Device Type,Device Number,Entry Code,Time Zones,Relay Mode,Note,Email"
+            )
             val sortedRows = rows.sortedWith(
                 compareBy<ResidentRowDto> { it.slotIndex ?: Int.MAX_VALUE }
-                    .thenBy { it.directoryCode },
+                    .thenBy { it.directoryCode }
             )
             for (r in sortedRows) {
                 val fullPhone = "${r.areaCode}${r.phone}".trim()
@@ -167,8 +161,8 @@ object PdfShareHelper {
                         r.timeZones?.joinToString(" ") { "T$it" }.orEmpty(),
                         r.relayMode.orEmpty(),
                         r.note.orEmpty(),
-                        r.email.orEmpty(),
-                    ).joinToString(",") { csvCell(it) },
+                        r.email.orEmpty()
+                    ).joinToString(",") { csvCell(it) }
                 )
             }
         } else if (isVendor) {
@@ -180,8 +174,8 @@ object PdfShareHelper {
                         r.name,
                         r.entryCode,
                         r.cards.joinToString(" "),
-                        r.note.orEmpty(),
-                    ).joinToString(",") { csvCell(it) },
+                        r.note.orEmpty()
+                    ).joinToString(",") { csvCell(it) }
                 )
             }
         } else {
@@ -196,8 +190,8 @@ object PdfShareHelper {
                         fullPhone,
                         r.entryCode,
                         r.cards.joinToString(" "),
-                        r.note.orEmpty(),
-                    ).joinToString(",") { csvCell(it) },
+                        r.note.orEmpty()
+                    ).joinToString(",") { csvCell(it) }
                 )
             }
         }
@@ -217,8 +211,8 @@ object PdfShareHelper {
                     r.name,
                     r.access,
                     r.relay,
-                    r.directoryCode,
-                ).joinToString(",") { csvCell(it) },
+                    r.directoryCode
+                ).joinToString(",") { csvCell(it) }
             )
         }
         return sb.toString()

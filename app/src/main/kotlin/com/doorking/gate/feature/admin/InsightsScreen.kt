@@ -51,8 +51,8 @@ import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.media.MediaItemEntry
 import com.doorking.gate.core.media.MediaViewerDialog
 import com.doorking.gate.core.network.AccessAuditReply
-import com.doorking.gate.core.network.AuditTrafficDto
 import com.doorking.gate.core.network.ApiClientFactory
+import com.doorking.gate.core.network.AuditTrafficDto
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
@@ -67,11 +67,7 @@ import okhttp3.OkHttpClient
 private val LOOKBACK_DAY_OPTIONS = listOf(30, 90, 180, 365)
 private val HOURLY_AXIS_LABELS = listOf("12 AM", "6 AM", "12 PM", "6 PM", "11 PM")
 
-private data class InsightsMediaViewerState(
-    val title: String,
-    val subtitle: String,
-    val items: List<MediaItemEntry>,
-)
+private data class InsightsMediaViewerState(val title: String, val subtitle: String, val items: List<MediaItemEntry>)
 
 private fun <T> List<T>.withUniqueKeys(baseKey: (T) -> String): List<Pair<String, T>> {
     val seen = HashMap<String, Int>(size)
@@ -92,7 +88,7 @@ fun InsightsScreen(
     serverUrl: String = "",
     okHttpClient: OkHttpClient? = null,
     mediaOkHttpClient: OkHttpClient? = null,
-    hardwareVideoDecoding: Boolean = true,
+    hardwareVideoDecoding: Boolean = true
 ) {
     var days by remember { mutableIntStateOf(90) }
     var tabIndex by remember { mutableIntStateOf(0) }
@@ -115,7 +111,7 @@ fun InsightsScreen(
             items = currentViewer.items,
             okHttpClient = viewerClient,
             hardwareVideoDecoding = hardwareVideoDecoding,
-            onDismiss = { viewingMedia = null },
+            onDismiss = { viewingMedia = null }
         )
     }
 
@@ -170,25 +166,25 @@ fun InsightsScreen(
             "Dormant Codes ($dormantCodesCount)",
             "Unknown ($unknownCount)",
             "Codes ($entryCodeCount)",
-            "Daily Volume",
+            "Daily Volume"
         )
     }
 
     PullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = { scope.launch { load(days, initial = false) } },
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize()
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Borderless tonal lookback selector
             item(key = "period", contentType = "period_selector") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     LOOKBACK_DAY_OPTIONS.forEach { opt ->
                         val selected = days == opt
@@ -205,14 +201,14 @@ fun InsightsScreen(
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f)
                         ) {
                             Text(
                                 text = "${opt}d",
                                 style = MaterialTheme.typography.labelLarge,
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
-                                modifier = Modifier.padding(vertical = 8.dp),
+                                modifier = Modifier.padding(vertical = 8.dp)
                             )
                         }
                     }
@@ -254,7 +250,8 @@ fun InsightsScreen(
                                     .fillMaxWidth()
                                     .height(88.dp)
                                     .semantics {
-                                        contentDescription = "Hourly gate activity chart. Peak activity is $peakCount events around hour $peakHour."
+                                        contentDescription =
+                                            "Hourly gate activity chart. Peak activity is $peakCount events around hour $peakHour."
                                     }
                                     .drawWithCache {
                                         val gapPx = 3.dp.toPx()
@@ -281,25 +278,25 @@ fun InsightsScreen(
                                                     topLeftCornerRadius = corner,
                                                     topRightCornerRadius = corner,
                                                     bottomRightCornerRadius = CornerRadius.Zero,
-                                                    bottomLeftCornerRadius = CornerRadius.Zero,
-                                                ),
+                                                    bottomLeftCornerRadius = CornerRadius.Zero
+                                                )
                                             )
                                         }
                                         onDrawBehind {
                                             if (!emptyPath.isEmpty) drawPath(emptyPath, color = emptyBarColor)
                                             if (!activePath.isEmpty) drawPath(activePath, color = activeBarColor)
                                         }
-                                    },
+                                    }
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 HOURLY_AXIS_LABELS.forEach { axisLabel ->
                                     Text(
                                         text = axisLabel,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -313,13 +310,13 @@ fun InsightsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         tabs.forEachIndexed { idx, label ->
                             FilterChip(
                                 selected = tabIndex == idx,
                                 onClick = { tabIndex = idx },
-                                label = { Text(label, maxLines = 1) },
+                                label = { Text(label, maxLines = 1) }
                             )
                         }
                     }
@@ -337,15 +334,35 @@ fun InsightsScreen(
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(item.name.ifBlank { "Unit ${item.directoryCode}" }, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                        Text(
+                                            item.name.ifBlank {
+                                                "Unit ${item.directoryCode}"
+                                            },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            modifier = Modifier.weight(1f)
+                                        )
                                         StatusPill("Unit ${item.directoryCode}", tone = PillTone.PRIMARY)
                                     }
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
                                         StatusPill(item.type, tone = PillTone.NEUTRAL)
-                                        if (item.entryCode.isNotBlank()) StatusPill("#${item.entryCode}", tone = PillTone.SUCCESS)
-                                        StatusPill(formatLocalDate(item.lastSeen).takeIf { it.isNotBlank() }?.let { "Last seen $it" } ?: "Never seen", tone = PillTone.WARNING)
+                                        if (item.entryCode.isNotBlank()) {
+                                            StatusPill(
+                                                "#${item.entryCode}",
+                                                tone = PillTone.SUCCESS
+                                            )
+                                        }
+                                        StatusPill(
+                                            formatLocalDate(item.lastSeen).takeIf {
+                                                it.isNotBlank()
+                                            }?.let { "Last seen $it" }
+                                                ?: "Never seen",
+                                            tone = PillTone.WARNING
+                                        )
                                     }
                                 }
                             }
@@ -363,15 +380,21 @@ fun InsightsScreen(
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Text("Card #${item.cardNumber}", style = MaterialTheme.typography.titleSmall)
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                "Card #${item.cardNumber}",
+                                                style = MaterialTheme.typography.titleSmall
+                                            )
                                             if (item.name.isNotBlank()) {
                                                 Text(
                                                     text = item.name,
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
                                         }
@@ -379,11 +402,17 @@ fun InsightsScreen(
                                             StatusPill("Unit ${item.directoryCode}", tone = PillTone.PRIMARY)
                                         }
                                     }
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
                                         if (item.type.isNotBlank()) StatusPill(item.type, tone = PillTone.NEUTRAL)
                                         StatusPill(
-                                            formatLocalDate(item.lastSeen).takeIf { it.isNotBlank() }?.let { "Last seen $it" } ?: "Never seen",
-                                            tone = PillTone.WARNING,
+                                            formatLocalDate(item.lastSeen).takeIf {
+                                                it.isNotBlank()
+                                            }?.let { "Last seen $it" }
+                                                ?: "Never seen",
+                                            tone = PillTone.WARNING
                                         )
                                     }
                                 }
@@ -402,15 +431,18 @@ fun InsightsScreen(
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
                                             Text("#${item.entryCode}", style = MaterialTheme.typography.titleSmall)
                                             if (item.name.isNotBlank()) {
                                                 Text(
                                                     text = item.name,
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
                                         }
@@ -418,11 +450,17 @@ fun InsightsScreen(
                                             StatusPill("Unit ${item.directoryCode}", tone = PillTone.PRIMARY)
                                         }
                                     }
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
                                         if (item.type.isNotBlank()) StatusPill(item.type, tone = PillTone.NEUTRAL)
                                         StatusPill(
-                                            formatLocalDate(item.lastSeen).takeIf { it.isNotBlank() }?.let { "Last seen $it" } ?: "Never seen",
-                                            tone = PillTone.WARNING,
+                                            formatLocalDate(item.lastSeen).takeIf {
+                                                it.isNotBlank()
+                                            }?.let { "Last seen $it" }
+                                                ?: "Never seen",
+                                            tone = PillTone.WARNING
                                         )
                                     }
                                 }
@@ -446,19 +484,24 @@ fun InsightsScreen(
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text("Card #${item.cardNumber}", style = MaterialTheme.typography.titleSmall)
                                         StatusPill("${item.uses} uses", tone = PillTone.WARNING)
                                     }
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         if (item.admits > 0) StatusPill("${item.admits} admit", tone = PillTone.SUCCESS)
                                         if (item.denies > 0) StatusPill("${item.denies} deny", tone = PillTone.ERROR)
                                         val formattedLastSeen = formatLocalDate(item.lastSeen)
-                                        if (formattedLastSeen.isNotBlank()) StatusPill("Last $formattedLastSeen", tone = PillTone.NEUTRAL)
+                                        if (formattedLastSeen.isNotBlank()) {
+                                            StatusPill(
+                                                "Last $formattedLastSeen",
+                                                tone = PillTone.NEUTRAL
+                                            )
+                                        }
                                     }
                                     if (canViewSnapshot) {
                                         val isLoadingThis = loadingSnapshotMinute == minute
@@ -477,9 +520,13 @@ fun InsightsScreen(
                                                             if (files.isEmpty()) {
                                                                 error = "No saved camera files found for $minute."
                                                             } else {
-                                                                val hasVideo = files.any { it.endsWith(".mp4", ignoreCase = true) }
+                                                                val hasVideo = files.any {
+                                                                    it.endsWith(".mp4", ignoreCase = true)
+                                                                }
                                                                 val displayFiles = if (hasVideo) {
-                                                                    files.filter { it.endsWith(".mp4", ignoreCase = true) }
+                                                                    files.filter {
+                                                                        it.endsWith(".mp4", ignoreCase = true)
+                                                                    }
                                                                 } else {
                                                                     files
                                                                 }
@@ -488,13 +535,18 @@ fun InsightsScreen(
                                                                         label = file.substringBefore('.').uppercase(),
                                                                         url = "$base/api/gates/$gatePhone/" +
                                                                             "snapshots/$minute/$file",
-                                                                        isVideo = file.endsWith(".mp4", ignoreCase = true),
+                                                                        isVideo = file.endsWith(
+                                                                            ".mp4",
+                                                                            ignoreCase = true
+                                                                        )
                                                                     )
                                                                 }
                                                                 viewingMedia = InsightsMediaViewerState(
                                                                     title = "Card #${item.cardNumber}",
-                                                                    subtitle = formatLocalDate(item.lastSeen).ifBlank { minute },
-                                                                    items = mediaEntries,
+                                                                    subtitle = formatLocalDate(item.lastSeen).ifBlank {
+                                                                        minute
+                                                                    },
+                                                                    items = mediaEntries
                                                                 )
                                                             }
                                                         }
@@ -504,9 +556,13 @@ fun InsightsScreen(
                                                     loadingSnapshotMinute = null
                                                 }
                                             },
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                         ) {
-                                            Icon(Icons.Rounded.Videocam, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Icon(
+                                                Icons.Rounded.Videocam,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
                                             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                                             Text(if (isLoadingThis) "Loading…" else "View snapshot")
                                         }
@@ -527,15 +583,31 @@ fun InsightsScreen(
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(item.name.ifBlank { "Unit ${item.directoryCode}" }, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                                        StatusPill("#${item.entryCode}", tone = if (item.flagged) PillTone.ERROR else PillTone.PRIMARY)
+                                        Text(
+                                            item.name.ifBlank {
+                                                "Unit ${item.directoryCode}"
+                                            },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        StatusPill(
+                                            "#${item.entryCode}",
+                                            tone = if (item.flagged) PillTone.ERROR else PillTone.PRIMARY
+                                        )
                                     }
-                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
                                         StatusPill("${item.uses} uses", tone = PillTone.NEUTRAL)
                                         StatusPill("${item.distinctDays} days", tone = PillTone.NEUTRAL)
-                                        if (item.offHoursUses > 0) StatusPill("${item.offHoursUses} off-hours", tone = PillTone.WARNING)
+                                        if (item.offHoursUses >
+                                            0
+                                        ) {
+                                            StatusPill("${item.offHoursUses} off-hours", tone = PillTone.WARNING)
+                                        }
                                         if (item.flagged) StatusPill("Flagged", tone = PillTone.ERROR)
                                     }
                                 }
@@ -555,19 +627,23 @@ fun InsightsScreen(
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(day.date, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                        Text(
+                                            day.date,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            modifier = Modifier.weight(1f)
+                                        )
                                         StatusPill("${day.admits + day.denies} total", tone = PillTone.NEUTRAL)
                                     }
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         StatusPill("${day.admits} admits", tone = PillTone.SUCCESS)
                                         StatusPill(
                                             "${day.denies} denies",
-                                            tone = if (day.denies > 0) PillTone.ERROR else PillTone.NEUTRAL,
+                                            tone = if (day.denies > 0) PillTone.ERROR else PillTone.NEUTRAL
                                         )
                                     }
                                 }
@@ -581,13 +657,13 @@ fun InsightsScreen(
 }
 
 @Composable
-private fun KpiTile(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-) {
+private fun KpiTile(label: String, value: String, modifier: Modifier = Modifier) {
     BubbleCard(modifier = modifier) {
-        Text(text = label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         Text(text = value, style = MaterialTheme.typography.headlineSmall)
     }
 }

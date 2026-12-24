@@ -1,6 +1,11 @@
 package com.doorking.gate.core.network
 
 import com.doorking.gate.fakes.FakeSessionStorage
+import java.io.BufferedReader
+import java.io.IOException
+import java.io.StringReader
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.toList
@@ -18,11 +23,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.BufferedReader
-import java.io.IOException
-import java.io.StringReader
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 class GateSseClientTest {
 
@@ -87,17 +87,23 @@ class GateSseClientTest {
         val sseBody = buildString {
             append(": connected\n\n")
             append("event: job\n")
-            append("data: {\"job\":{\"state\":\"running\",\"what\":\"residents\",\"log\":[\"Receive: 50% complete\"]}}\n\n")
+            append(
+                "data: {\"job\":{\"state\":\"running\",\"what\":\"residents\",\"log\":[\"Receive: 50% complete\"]}}\n\n"
+            )
             append("event: status\n")
-            append("data: {\"available\":false,\"busyReason\":\"pulling\",\"percent\":50,\"phase\":\"Receive\",\"cooldownSeconds\":0}\n\n")
+            append(
+                "data: {\"available\":false,\"busyReason\":\"pulling\",\"percent\":50,\"phase\":\"Receive\",\"cooldownSeconds\":0}\n\n"
+            )
             append("event: job\n")
-            append("data: {\"job\":{\"state\":\"done\",\"what\":\"residents\",\"log\":[\"Session Complete: Success\"]}}\n\n")
+            append(
+                "data: {\"job\":{\"state\":\"done\",\"what\":\"residents\",\"log\":[\"Session Complete: Success\"]}}\n\n"
+            )
         }
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
                 .addHeader("Content-Type", "text/event-stream")
-                .setBody(sseBody),
+                .setBody(sseBody)
         )
 
         val received = withTimeout(5_000L) {
@@ -132,14 +138,16 @@ class GateSseClientTest {
         val mediaClient = ApiClientFactory.createMediaOkHttp(
             ApiClientFactory.createOkHttp(storage, events),
             storage,
-            events,
+            events
         )
         val sseClient = GateSseClient(baseClient = mediaClient, baseUrl = "$baseUrl/")
 
         val sseBody = buildString {
             append(": keepalive\n\n")
             append("event: status\n")
-            append("data: {\"available\":false,\"busyReason\":\"sending\",\"percent\":75,\"phase\":\"Send\",\"cooldownSeconds\":0}\n\n")
+            append(
+                "data: {\"available\":false,\"busyReason\":\"sending\",\"percent\":75,\"phase\":\"Send\",\"cooldownSeconds\":0}\n\n"
+            )
             append("event: status\n")
             append("data: {\"available\":true,\"cooldownSeconds\":15}\n\n")
         }
@@ -147,7 +155,7 @@ class GateSseClientTest {
             MockResponse()
                 .setResponseCode(200)
                 .addHeader("Content-Type", "text/event-stream")
-                .setBody(sseBody),
+                .setBody(sseBody)
         )
 
         val received = withTimeout(5_000L) {
@@ -187,7 +195,7 @@ class GateSseClientTest {
         val mediaClient = ApiClientFactory.createMediaOkHttp(
             ApiClientFactory.createOkHttp(storage, events),
             storage,
-            events,
+            events
         )
         val sseClient = GateSseClient(baseClient = mediaClient, baseUrl = "$baseUrl/")
 
@@ -202,7 +210,10 @@ class GateSseClientTest {
                 job.cancelAndJoin()
             }
             val elapsedMs = System.currentTimeMillis() - startedAtMs
-            assertTrue("SSE collector must cancel promptly (took ${elapsedMs}ms)", job.isCancelled && elapsedMs < 3_000L)
+            assertTrue(
+                "SSE collector must cancel promptly (took ${elapsedMs}ms)",
+                job.isCancelled && elapsedMs < 3_000L
+            )
         } finally {
             releaseServer.countDown()
         }
@@ -216,7 +227,7 @@ class GateSseClientTest {
         val mediaClient = ApiClientFactory.createMediaOkHttp(
             ApiClientFactory.createOkHttp(storage, events),
             storage,
-            events,
+            events
         )
         val sseClient = GateSseClient(baseClient = mediaClient, baseUrl = "$baseUrl/")
 

@@ -28,7 +28,7 @@ class AppUpdatedReceiver : BroadcastReceiver() {
                     runCatching {
                         GateWidgetUpdater.resetStuckBusyAndRefreshAll(
                             context = appCtx,
-                            forceClearBusy = true,
+                            forceClearBusy = true
                         )
                     }.onFailure { if (it is CancellationException) throw it }
                     runCatching {
@@ -44,7 +44,6 @@ class AppUpdatedReceiver : BroadcastReceiver() {
     internal companion object {
         const val RECONCILE_TIMEOUT_MS = 6_000L
 
-        internal fun isPackageReplacedAction(action: String?): Boolean =
-            action == Intent.ACTION_MY_PACKAGE_REPLACED
+        internal fun isPackageReplacedAction(action: String?): Boolean = action == Intent.ACTION_MY_PACKAGE_REPLACED
     }
 }

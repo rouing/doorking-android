@@ -37,7 +37,7 @@ data class BridgeProvisionSessionState(
     val feedback: BridgeFeedback? = null,
     val bleConnected: Boolean = false,
     val bleHasOtaCharacteristic: Boolean = false,
-    val lastSavedPayloadHash: ByteArray? = null,
+    val lastSavedPayloadHash: ByteArray? = null
 ) {
     val busy: Boolean
         get() = activeBusyOps > 0
@@ -81,23 +81,26 @@ data class BridgeProvisionSessionState(
 class BridgeProvisionSessionController(
     initialUsername: String = "",
     initialPassword: String = "",
-    private val lanClientFactory: (String) -> BridgeLanClient = ::BridgeLanClient,
+    private val lanClientFactory: (String) -> BridgeLanClient = ::BridgeLanClient
 ) {
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val opMutex = Mutex()
 
     @Volatile private var lanClient: BridgeLanClient? = null
+
     @Volatile private var lanSession: BridgeLanClient.BridgeLanSec2Session? = null
+
     @Volatile private var bleSession: AndroidBridgeBleSession? = null
     private val otaJob = AtomicReference<Job?>(null)
+
     @Volatile internal var cleanupJob: Job? = null
     private val disposed = AtomicBoolean(false)
 
     private val _state = MutableStateFlow(
         BridgeProvisionSessionState(
             sec2User = initialUsername,
-            sec2Pass = initialPassword,
-        ),
+            sec2Pass = initialPassword
+        )
     )
     val state: StateFlow<BridgeProvisionSessionState> = _state.asStateFlow()
 
@@ -105,8 +108,11 @@ class BridgeProvisionSessionController(
         if (disposed.get() || _state.value.sec2Unlocked) return
         if (username.isBlank() && password.isEmpty()) return
         _state.update { cur ->
-            if (cur.sec2User.isNotEmpty() || cur.sec2Pass.isNotEmpty()) cur
-            else cur.copy(sec2User = username, sec2Pass = password)
+            if (cur.sec2User.isNotEmpty() || cur.sec2Pass.isNotEmpty()) {
+                cur
+            } else {
+                cur.copy(sec2User = username, sec2Pass = password)
+            }
         }
     }
 
@@ -122,7 +128,7 @@ class BridgeProvisionSessionController(
         _state.update {
             it.copy(
                 activeBusyOps = it.activeBusyOps + 1,
-                feedback = if (clearFeedback) null else it.feedback,
+                feedback = if (clearFeedback) null else it.feedback
             )
         }
         try {
@@ -199,27 +205,25 @@ class BridgeProvisionSessionController(
         BridgeFeedback(BridgeFeedbackSeverity.SUCCESS, "Identify LED blink sent over LAN.")
     }
 
-    suspend fun configureLan(host: String, payloadJson: String): Boolean {
-        return opMutex.withLock {
-            val sec2Required = _state.value.info?.sec2Required == true
-            try {
-                val reply = if (sec2Required) {
-                    requireLanSessionLocked().command(payloadJson)
-                } else {
-                    requireLanClientLocked(host).sendCommand(payloadJson)
-                }
-                val hash = sha256Payload(payloadJson)
-                _state.update {
-                    it.copy(
-                        lastSavedPayloadHash = hash,
-                        sec2Unlocked = currentUnlockedLocked(),
-                    )
-                }
-                reply.restartsBridge()
-            } catch (t: Throwable) {
-                _state.update { it.copy(sec2Unlocked = currentUnlockedLocked()) }
-                throw t
+    suspend fun configureLan(host: String, payloadJson: String): Boolean = opMutex.withLock {
+        val sec2Required = _state.value.info?.sec2Required == true
+        try {
+            val reply = if (sec2Required) {
+                requireLanSessionLocked().command(payloadJson)
+            } else {
+                requireLanClientLocked(host).sendCommand(payloadJson)
             }
+            val hash = sha256Payload(payloadJson)
+            _state.update {
+                it.copy(
+                    lastSavedPayloadHash = hash,
+                    sec2Unlocked = currentUnlockedLocked()
+                )
+            }
+            reply.restartsBridge()
+        } catch (t: Throwable) {
+            _state.update { it.copy(sec2Unlocked = currentUnlockedLocked()) }
+            throw t
         }
     }
 
@@ -227,7 +231,7 @@ class BridgeProvisionSessionController(
         host: String,
         bytes: ByteArray,
         boardVariant: String,
-        onProgress: (BridgeLanOtaProgress) -> Unit,
+        onProgress: (BridgeLanOtaProgress) -> Unit
     ) {
         opMutex.withLock {
             val activeInfo = _state.value.info
@@ -239,7 +243,7 @@ class BridgeProvisionSessionController(
                         bytes = bytes,
                         boardVariant = boardVariant,
                         info = activeInfo,
-                        onProgress = onProgress,
+                        onProgress = onProgress
                     )
                 }
             } finally {
@@ -252,7 +256,7 @@ class BridgeProvisionSessionController(
 
     suspend fun connectBle(context: Context, device: android.bluetooth.BluetoothDevice) = runLocked(
         cancelOta = true,
-        errorFallback = { it.message ?: "Bluetooth connection failed." },
+        errorFallback = { it.message ?: "Bluetooth connection failed." }
     ) {
         val hadSession = lanSession != null || bleSession != null || _state.value.info != null
         closeBleLocked()
@@ -263,7 +267,7 @@ class BridgeProvisionSessionController(
                 bleConnected = false,
                 bleHasOtaCharacteristic = false,
                 lastSavedPayloadHash = null,
-                sec2Unlocked = false,
+                sec2Unlocked = false
             )
         }
         val connected = AndroidBridgeBleSession.connect(context, device)
@@ -272,14 +276,14 @@ class BridgeProvisionSessionController(
             it.copy(
                 info = connected.info,
                 bleConnected = true,
-                bleHasOtaCharacteristic = connected.hasOtaCharacteristic,
+                bleHasOtaCharacteristic = connected.hasOtaCharacteristic
             )
         }
         null
     }
 
     suspend fun refreshBleInfo() = runLocked(
-        errorFallback = { it.message ?: "Refresh failed." },
+        errorFallback = { it.message ?: "Refresh failed." }
     ) {
         val next = bleSession?.readInfo()
         if (next != null) {
@@ -304,37 +308,31 @@ class BridgeProvisionSessionController(
     }
 
     suspend fun blinkBle() = runLocked(
-        errorFallback = { it.message ?: "Identify failed." },
+        errorFallback = { it.message ?: "Identify failed." }
     ) {
         bleSession?.identify()
         BridgeFeedback(BridgeFeedbackSeverity.SUCCESS, "Identify LED blink sent over Bluetooth.")
     }
 
-    suspend fun configureBle(payloadJson: String): Boolean {
-        return opMutex.withLock {
-            val active = bleSession ?: throw BridgeBleException("not_connected", "Bluetooth session is closed.")
-            try {
-                val reply = active.configure(payloadJson)
-                val hash = sha256Payload(payloadJson)
-                _state.update {
-                    it.copy(
-                        lastSavedPayloadHash = hash,
-                        sec2Unlocked = currentUnlockedLocked(),
-                    )
-                }
-                reply.restartsBridge()
-            } catch (t: Throwable) {
-                _state.update { it.copy(sec2Unlocked = currentUnlockedLocked()) }
-                throw t
+    suspend fun configureBle(payloadJson: String): Boolean = opMutex.withLock {
+        val active = bleSession ?: throw BridgeBleException("not_connected", "Bluetooth session is closed.")
+        try {
+            val reply = active.configure(payloadJson)
+            val hash = sha256Payload(payloadJson)
+            _state.update {
+                it.copy(
+                    lastSavedPayloadHash = hash,
+                    sec2Unlocked = currentUnlockedLocked()
+                )
             }
+            reply.restartsBridge()
+        } catch (t: Throwable) {
+            _state.update { it.copy(sec2Unlocked = currentUnlockedLocked()) }
+            throw t
         }
     }
 
-    suspend fun flashBleOta(
-        bytes: ByteArray,
-        boardVariant: String,
-        onProgress: (BridgeLanOtaProgress) -> Unit,
-    ) {
+    suspend fun flashBleOta(bytes: ByteArray, boardVariant: String, onProgress: (BridgeLanOtaProgress) -> Unit) {
         opMutex.withLock {
             val active = bleSession ?: throw BridgeBleException("not_connected", "Bluetooth session is closed.")
             try {
@@ -387,7 +385,7 @@ class BridgeProvisionSessionController(
                 info = null,
                 bleConnected = false,
                 bleHasOtaCharacteristic = false,
-                lastSavedPayloadHash = null,
+                lastSavedPayloadHash = null
             )
         }
         null
@@ -414,7 +412,7 @@ class BridgeProvisionSessionController(
     private suspend fun runLocked(
         cancelOta: Boolean = false,
         errorFallback: (Throwable) -> String = ::formatBridgeAdminError,
-        block: suspend () -> BridgeFeedback?,
+        block: suspend () -> BridgeFeedback?
     ) {
         _state.update { it.copy(activeBusyOps = it.activeBusyOps + 1, feedback = null) }
         try {
@@ -425,7 +423,7 @@ class BridgeProvisionSessionController(
                     _state.update {
                         it.copy(
                             sec2Unlocked = currentUnlockedLocked(),
-                            feedback = feedback,
+                            feedback = feedback
                         )
                     }
                 } catch (t: Throwable) {
@@ -433,7 +431,7 @@ class BridgeProvisionSessionController(
                     _state.update {
                         it.copy(
                             sec2Unlocked = currentUnlockedLocked(),
-                            feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, errorFallback(t)),
+                            feedback = BridgeFeedback(BridgeFeedbackSeverity.ERROR, errorFallback(t))
                         )
                     }
                 }
@@ -446,9 +444,8 @@ class BridgeProvisionSessionController(
     private fun requireLanClientLocked(host: String): BridgeLanClient =
         lanClient ?: lanClientFactory(host).also { lanClient = it }
 
-    private fun JsonObject.restartsBridge(): Boolean =
-        (this["restart"] as? JsonPrimitive)?.booleanOrNull == true ||
-            (this["restarting"] as? JsonPrimitive)?.booleanOrNull == true
+    private fun JsonObject.restartsBridge(): Boolean = (this["restart"] as? JsonPrimitive)?.booleanOrNull == true ||
+        (this["restarting"] as? JsonPrimitive)?.booleanOrNull == true
 
     private suspend fun cancelOtaAndAwait() {
         bleSession?.abortOta()

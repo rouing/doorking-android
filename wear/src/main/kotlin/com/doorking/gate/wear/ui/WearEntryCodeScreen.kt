@@ -47,11 +47,7 @@ import kotlinx.coroutines.delay
 private const val REVEAL_DURATION_SECONDS = 30
 
 @Composable
-fun WearEntryCodeScreen(
-    entryCode: String,
-    unitLabel: String,
-    onBack: () -> Unit,
-) {
+fun WearEntryCodeScreen(entryCode: String, unitLabel: String, onBack: () -> Unit) {
     val listState = rememberTransformingLazyColumnState()
     val transformationSpec = rememberTransformationSpec()
     var revealed by remember { mutableStateOf(false) }
@@ -62,7 +58,7 @@ fun WearEntryCodeScreen(
             if (!LocalScrollCaptureInProgress.current) {
                 ScrollIndicator(
                     state = listState,
-                    modifier = Modifier.align(Alignment.CenterEnd),
+                    modifier = Modifier.align(Alignment.CenterEnd)
                 )
             }
         },
@@ -73,18 +69,18 @@ fun WearEntryCodeScreen(
                     listState,
                     orientation = Orientation.Vertical,
                     reverseDirection = true,
-                    overscrollEffect = rememberOverscrollEffect(),
-                ),
+                    overscrollEffect = rememberOverscrollEffect()
+                )
             ) {
                 Text("Back")
             }
-        },
+        }
     ) { contentPadding ->
         TransformingLazyColumn(
             state = listState,
             contentPadding = contentPadding,
             modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             item(key = "entry_header", contentType = "header") {
                 ListHeader(
@@ -93,14 +89,14 @@ fun WearEntryCodeScreen(
                         .transformedHeight(this, transformationSpec)
                         .minimumVerticalContentPadding(
                             ListHeaderDefaults.minimumTopListContentPadding,
-                            ListHeaderDefaults.minimumBottomListContentPadding,
+                            ListHeaderDefaults.minimumBottomListContentPadding
                         ),
-                    transformation = SurfaceTransformation(transformationSpec),
+                    transformation = SurfaceTransformation(transformationSpec)
                 ) {
                     Text(
                         text = "Entry Code",
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -112,11 +108,11 @@ fun WearEntryCodeScreen(
                         .fillMaxWidth()
                         .transformedHeight(this, transformationSpec)
                         .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding),
-                    transformation = SurfaceTransformation(transformationSpec),
+                    transformation = SurfaceTransformation(transformationSpec)
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         if (unitLabel.isNotBlank()) {
                             Text(
@@ -125,7 +121,7 @@ fun WearEntryCodeScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
+                                textAlign = TextAlign.Center
                             )
                             Spacer(Modifier.height(4.dp))
                         }
@@ -133,12 +129,12 @@ fun WearEntryCodeScreen(
                             text = if (revealed && entryCode.isNotBlank()) "#$entryCode" else "••••",
                             style = MaterialTheme.typography.displaySmall,
                             color = MaterialTheme.colorScheme.primary,
-                            textAlign = TextAlign.Center,
+                            textAlign = TextAlign.Center
                         )
                         Spacer(Modifier.height(4.dp))
                         WearRevealCountdownLabel(
                             revealed = revealed,
-                            onTimeout = { revealed = false },
+                            onTimeout = { revealed = false }
                         )
                     }
                 }
@@ -156,16 +152,16 @@ fun WearEntryCodeScreen(
                         Icon(
                             imageVector = if (revealed) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                             contentDescription = null,
-                            modifier = Modifier.size(ButtonDefaults.IconSize),
+                            modifier = Modifier.size(ButtonDefaults.IconSize)
                         )
                     },
                     label = {
                         Text(
                             text = if (revealed) "Hide Code" else "Reveal Code",
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            overflow = TextOverflow.Ellipsis
                         )
-                    },
+                    }
                 )
             }
         }
@@ -173,10 +169,7 @@ fun WearEntryCodeScreen(
 }
 
 @Composable
-private fun WearRevealCountdownLabel(
-    revealed: Boolean,
-    onTimeout: () -> Unit,
-) {
+private fun WearRevealCountdownLabel(revealed: Boolean, onTimeout: () -> Unit) {
     var remainingSeconds by remember(revealed) { mutableIntStateOf(REVEAL_DURATION_SECONDS) }
 
     LaunchedEffect(revealed) {
@@ -197,6 +190,6 @@ private fun WearRevealCountdownLabel(
         },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
+        textAlign = TextAlign.Center
     )
 }

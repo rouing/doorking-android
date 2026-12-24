@@ -9,6 +9,11 @@ import com.doorking.gate.core.network.GateStreamEvent
 import com.doorking.gate.core.network.PortalStatusReply
 import com.doorking.gate.core.network.SseHttpException
 import com.doorking.gate.fakes.FakeSessionStorage
+import java.io.IOException
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -35,11 +40,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.IOException
-import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ResidentPortalViewModelTest {
@@ -67,7 +67,7 @@ class ResidentPortalViewModelTest {
     private val portalGateWireFields = """"connType":"network_tcp","systemFamily":"series30","capabilities":${
         ApiClientFactory.json.encodeToString(
             GateCapabilities.serializer(),
-            GateCapabilities.EMPTY_RESTRICTED.copy(systemFamily = "series30", liveRelays = true),
+            GateCapabilities.EMPTY_RESTRICTED.copy(systemFamily = "series30", liveRelays = true)
         )
     }"""
 
@@ -91,22 +91,33 @@ class ResidentPortalViewModelTest {
                       "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"pulseSeconds":2,"maxRerollsPerDay":1,"allowRequests":true,"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},
                       "reroll":{"usedToday":0,"maxPerDay":1,"remainingToday":1,"pendingSend":false,"nextScheduledSend":null}
                     }
-                    """.trimIndent(),
+                    """.trimIndent()
                 )
+
                 request.path == "/api/portal/gates/2145550100/status" -> {
                     statusCalls.incrementAndGet()
                     json(200, """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                 }
-                request.path?.startsWith("/api/portal/gates/2145550100/activity") == true && request.method == "GET" -> json(
+
+                request.path?.startsWith(
+                    "/api/portal/gates/2145550100/activity"
+                ) == true && request.method == "GET" -> json(
                     200,
-                    """{"rows":[{"ts":1700000000000,"date":"11/22","time":"12:00","eventType":"Portal Open","access":"Admit","source":"portal","txKey":"portal:1"}],"showSnapshots":false}""",
+                    """{"rows":[{"ts":1700000000000,"date":"11/22","time":"12:00","eventType":"Portal Open","access":"Admit","source":"portal","txKey":"portal:1"}],"showSnapshots":false}"""
                 )
+
                 request.path == "/api/portal/gates/2145550100/requests" -> json(200, """{"requests":[]}""")
-                request.path == "/api/portal/gates/2145550100/buzz" -> json(200, """{"ok":true,"alreadyOpen":false,"cooldownSeconds":0}""")
+
+                request.path == "/api/portal/gates/2145550100/buzz" -> json(
+                    200,
+                    """{"ok":true,"alreadyOpen":false,"cooldownSeconds":0}"""
+                )
+
                 request.path == "/api/portal/gates/2145550100/reroll-code" -> json(
                     200,
-                    """{"entryCode":"7391","remainingToday":0,"nextScheduledSend":"2026-11-23T08:00:00Z"}""",
+                    """{"entryCode":"7391","remainingToday":0,"nextScheduledSend":"2026-11-23T08:00:00Z"}"""
                 )
+
                 else -> json(404, """{"error":"not found"}""")
             }
         }
@@ -115,7 +126,7 @@ class ResidentPortalViewModelTest {
         val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"3".repeat(64)}")
         val api = ApiClientFactory.createApi(
             ApiClientFactory.createOkHttp(storage, AuthEventBus()),
-            baseUrl = "$baseUrl/",
+            baseUrl = "$baseUrl/"
         )
 
         val vm = ResidentPortalViewModel("2145550100", api, pollIntervalMs = 60_000L).also { activeViewModels += it }
@@ -155,8 +166,9 @@ class ResidentPortalViewModelTest {
                       "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"pulseSeconds":2,"maxRerollsPerDay":1,"allowRequests":true,"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},
                       "reroll":{"usedToday":0,"maxPerDay":1,"remainingToday":1,"pendingSend":false,"nextScheduledSend":null}
                     }
-                    """.trimIndent(),
+                    """.trimIndent()
                 )
+
                 request.path == "/api/portal/gates/2145550100/status" -> {
                     val call = statusCalls.incrementAndGet()
                     if (call <= 2) {
@@ -165,8 +177,13 @@ class ResidentPortalViewModelTest {
                         json(200, """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                     }
                 }
-                request.path?.startsWith("/api/portal/gates/2145550100/activity") == true -> json(200, """{"rows":[],"showSnapshots":false}""")
+
+                request.path?.startsWith(
+                    "/api/portal/gates/2145550100/activity"
+                ) == true -> json(200, """{"rows":[],"showSnapshots":false}""")
+
                 request.path == "/api/portal/gates/2145550100/requests" -> json(200, """{"requests":[]}""")
+
                 else -> json(404, """{"error":"not found"}""")
             }
         }
@@ -175,7 +192,7 @@ class ResidentPortalViewModelTest {
         val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"6".repeat(64)}")
         val api = ApiClientFactory.createApi(
             ApiClientFactory.createOkHttp(storage, AuthEventBus()),
-            baseUrl = "$baseUrl/",
+            baseUrl = "$baseUrl/"
         )
 
         val vm = ResidentPortalViewModel(
@@ -183,7 +200,7 @@ class ResidentPortalViewModelTest {
             api = api,
             pollIntervalMs = 20L,
             cooldownTickMs = 30L,
-            cooldownResyncIntervalMs = 10_000L,
+            cooldownResyncIntervalMs = 10_000L
         ).also { activeViewModels += it }
         withTimeout(5_000) { vm.uiState.first { !it.loading } }
         assertEquals(4, vm.status.value.cooldownSeconds)
@@ -224,14 +241,20 @@ class ResidentPortalViewModelTest {
                       "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"pulseSeconds":2,"maxRerollsPerDay":1,"allowRequests":true,"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},
                       "reroll":{"usedToday":0,"maxPerDay":1,"remainingToday":1,"pendingSend":false,"nextScheduledSend":null}
                     }
-                    """.trimIndent(),
+                    """.trimIndent()
                 )
+
                 request.path == "/api/portal/gates/2145550100/status" -> {
                     statusCalls.incrementAndGet()
                     json(200, statusBody.get())
                 }
-                request.path?.startsWith("/api/portal/gates/2145550100/activity") == true -> json(200, """{"rows":[],"showSnapshots":false}""")
+
+                request.path?.startsWith(
+                    "/api/portal/gates/2145550100/activity"
+                ) == true -> json(200, """{"rows":[],"showSnapshots":false}""")
+
                 request.path == "/api/portal/gates/2145550100/requests" -> json(200, """{"requests":[]}""")
+
                 else -> json(404, """{"error":"not found"}""")
             }
         }
@@ -240,7 +263,7 @@ class ResidentPortalViewModelTest {
         val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"7".repeat(64)}")
         val api = ApiClientFactory.createApi(
             ApiClientFactory.createOkHttp(storage, AuthEventBus()),
-            baseUrl = "$baseUrl/",
+            baseUrl = "$baseUrl/"
         )
 
         val vm = ResidentPortalViewModel(
@@ -248,7 +271,7 @@ class ResidentPortalViewModelTest {
             api = api,
             pollIntervalMs = 20L,
             cooldownTickMs = 500L,
-            cooldownResyncIntervalMs = 150L,
+            cooldownResyncIntervalMs = 150L
         ).also { activeViewModels += it }
         withTimeout(5_000) { vm.uiState.first { !it.loading } }
         assertEquals(1, statusCalls.get())
@@ -294,14 +317,20 @@ class ResidentPortalViewModelTest {
                       "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"pulseSeconds":2,"maxRerollsPerDay":1,"allowRequests":true,"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},
                       "reroll":{"usedToday":0,"maxPerDay":1,"remainingToday":1,"pendingSend":false,"nextScheduledSend":null}
                     }
-                    """.trimIndent(),
+                    """.trimIndent()
                 )
+
                 request.path == "/api/portal/gates/2145550100/status" -> {
                     statusCalls.incrementAndGet()
                     json(200, """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                 }
-                request.path?.startsWith("/api/portal/gates/2145550100/activity") == true -> json(200, """{"rows":[],"showSnapshots":false}""")
+
+                request.path?.startsWith(
+                    "/api/portal/gates/2145550100/activity"
+                ) == true -> json(200, """{"rows":[],"showSnapshots":false}""")
+
                 request.path == "/api/portal/gates/2145550100/requests" -> json(200, """{"requests":[]}""")
+
                 else -> json(404, """{"error":"not found"}""")
             }
         }
@@ -320,7 +349,7 @@ class ResidentPortalViewModelTest {
         val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"8".repeat(64)}")
         val api = ApiClientFactory.createApi(
             ApiClientFactory.createOkHttp(storage, AuthEventBus()),
-            baseUrl = "$baseUrl/",
+            baseUrl = "$baseUrl/"
         )
 
         val vm = ResidentPortalViewModel(
@@ -330,7 +359,7 @@ class ResidentPortalViewModelTest {
             pollIntervalMs = 20L,
             cooldownTickMs = 30L,
             cooldownResyncIntervalMs = 50L,
-            sseReconnectBaseMs = 50L,
+            sseReconnectBaseMs = 50L
         ).also { activeViewModels += it }
         withTimeout(5_000) { vm.uiState.first { !it.loading } }
         assertEquals(1, statusCalls.get())
@@ -340,7 +369,16 @@ class ResidentPortalViewModelTest {
             while (!sseSubscribed.get()) delay(10L)
         }
 
-        sseFlow.tryEmit(PortalStatusReply(available = false, busyReason = "pulling", percent = 65, phase = "Receive", cooldownSeconds = 0, liveRelaysSupported = true))
+        sseFlow.tryEmit(
+            PortalStatusReply(
+                available = false,
+                busyReason = "pulling",
+                percent = 65,
+                phase = "Receive",
+                cooldownSeconds = 0,
+                liveRelaysSupported = true
+            )
+        )
         val busy = withTimeout(5_000) { vm.status.first { !it.available && it.percent == 65 } }
         assertFalse(busy.available)
 
@@ -374,18 +412,27 @@ class ResidentPortalViewModelTest {
                       "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"pulseSeconds":2,"maxRerollsPerDay":1,"allowRequests":true,"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},
                       "reroll":{"usedToday":0,"maxPerDay":1,"remainingToday":1,"pendingSend":false,"nextScheduledSend":null}
                     }
-                    """.trimIndent(),
+                    """.trimIndent()
                 )
+
                 request.path == "/api/portal/gates/2145550100/status" -> {
                     val n = statusCalls.incrementAndGet()
                     if (n == 1) {
-                        json(200, """{"available":false,"busyReason":"pulling","percent":30,"cooldownSeconds":0,"liveRelaysSupported":true}""")
+                        json(
+                            200,
+                            """{"available":false,"busyReason":"pulling","percent":30,"cooldownSeconds":0,"liveRelaysSupported":true}"""
+                        )
                     } else {
                         json(200, """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                     }
                 }
-                request.path?.startsWith("/api/portal/gates/2145550100/activity") == true -> json(200, """{"rows":[],"showSnapshots":false}""")
+
+                request.path?.startsWith(
+                    "/api/portal/gates/2145550100/activity"
+                ) == true -> json(200, """{"rows":[],"showSnapshots":false}""")
+
                 request.path == "/api/portal/gates/2145550100/requests" -> json(200, """{"requests":[]}""")
+
                 else -> json(404, """{"error":"not found"}""")
             }
         }
@@ -401,7 +448,7 @@ class ResidentPortalViewModelTest {
         val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"9".repeat(64)}")
         val api = ApiClientFactory.createApi(
             ApiClientFactory.createOkHttp(storage, AuthEventBus()),
-            baseUrl = "$baseUrl/",
+            baseUrl = "$baseUrl/"
         )
 
         val vm = ResidentPortalViewModel(
@@ -409,7 +456,7 @@ class ResidentPortalViewModelTest {
             api = api,
             sseClient = failingSse,
             pollIntervalMs = 20L,
-            sseReconnectBaseMs = 5_000L,
+            sseReconnectBaseMs = 5_000L
         ).also { activeViewModels += it }
         withTimeout(5_000) { vm.uiState.first { !it.loading } }
         assertFalse(vm.status.value.available)
@@ -436,18 +483,27 @@ class ResidentPortalViewModelTest {
                       "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"pulseSeconds":2,"maxRerollsPerDay":1,"allowRequests":true,"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},
                       "reroll":{"usedToday":0,"maxPerDay":1,"remainingToday":1,"pendingSend":false,"nextScheduledSend":null}
                     }
-                    """.trimIndent(),
+                    """.trimIndent()
                 )
+
                 request.path == "/api/portal/gates/2145550100/status" -> {
                     val n = statusCalls.incrementAndGet()
                     if (n == 1) {
-                        json(200, """{"available":false,"busyReason":"pulling","percent":40,"cooldownSeconds":0,"liveRelaysSupported":true}""")
+                        json(
+                            200,
+                            """{"available":false,"busyReason":"pulling","percent":40,"cooldownSeconds":0,"liveRelaysSupported":true}"""
+                        )
                     } else {
                         json(200, """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                     }
                 }
-                request.path?.startsWith("/api/portal/gates/2145550100/activity") == true -> json(200, """{"rows":[],"showSnapshots":false}""")
+
+                request.path?.startsWith(
+                    "/api/portal/gates/2145550100/activity"
+                ) == true -> json(200, """{"rows":[],"showSnapshots":false}""")
+
                 request.path == "/api/portal/gates/2145550100/requests" -> json(200, """{"requests":[]}""")
+
                 else -> json(404, """{"error":"not found"}""")
             }
         }
@@ -465,7 +521,7 @@ class ResidentPortalViewModelTest {
         val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"b".repeat(64)}")
         val api = ApiClientFactory.createApi(
             ApiClientFactory.createOkHttp(storage, AuthEventBus()),
-            baseUrl = "$baseUrl/",
+            baseUrl = "$baseUrl/"
         )
 
         val vm404 = ResidentPortalViewModel(
@@ -473,7 +529,7 @@ class ResidentPortalViewModelTest {
             api = api,
             sseClient = sse404,
             pollIntervalMs = 15L,
-            sseReconnectBaseMs = 10L,
+            sseReconnectBaseMs = 10L
         ).also { activeViewModels += it }
         withTimeout(5_000) { vm404.uiState.first { !it.loading } }
         vm404.setStatusPollingEnabled(true)
@@ -498,7 +554,7 @@ class ResidentPortalViewModelTest {
             sseClient = fastClosingSse,
             pollIntervalMs = 20L,
             sseReconnectBaseMs = 5L,
-            clockMs = { 1_000L },
+            clockMs = { 1_000L }
         ).also { activeViewModels += it }
         withTimeout(5_000) { vmFast.uiState.first { !it.loading } }
         vmFast.setStatusPollingEnabled(true)
@@ -531,23 +587,39 @@ class ResidentPortalViewModelTest {
                           "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"pulseSeconds":2,"maxRerollsPerDay":1,"allowRequests":true,"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},
                           "reroll":{"usedToday":0,"maxPerDay":1,"remainingToday":1,"pendingSend":false,"nextScheduledSend":null}
                         }
-                        """.trimIndent(),
+                        """.trimIndent()
                     )
                 }
-                request.path == "/api/portal/gates/2145550100/status" -> json(200, """{"available":true,"cooldownSeconds":0}""")
-                request.path?.startsWith("/api/portal/gates/2145550100/activity") == true -> json(200, """{"rows":[],"showSnapshots":false}""")
+
+                request.path == "/api/portal/gates/2145550100/status" -> json(
+                    200,
+                    """{"available":true,"cooldownSeconds":0}"""
+                )
+
+                request.path?.startsWith(
+                    "/api/portal/gates/2145550100/activity"
+                ) == true -> json(200, """{"rows":[],"showSnapshots":false}""")
+
                 request.path == "/api/portal/gates/2145550100/requests" -> json(200, """{"requests":[]}""")
+
                 request.path == "/api/portal/gates/2145550100/visibility" && request.method == "POST" -> {
                     val body = request.body.readUtf8()
                     lastVisibilityBody.set(body)
                     val nextHidden = body.contains(""""hidden":true""")
                     hiddenFlag.set(nextHidden)
                     if (syncResponseMode.get() == "sending") {
-                        json(200, """{"ok":true,"hidden":$nextHidden,"syncedToGate":"sending","nextScheduledSend":null}""")
+                        json(
+                            200,
+                            """{"ok":true,"hidden":$nextHidden,"syncedToGate":"sending","nextScheduledSend":null}"""
+                        )
                     } else {
-                        json(200, """{"ok":true,"hidden":$nextHidden,"syncedToGate":false,"nextScheduledSend":"2026-12-01T08:00:00Z"}""")
+                        json(
+                            200,
+                            """{"ok":true,"hidden":$nextHidden,"syncedToGate":false,"nextScheduledSend":"2026-12-01T08:00:00Z"}"""
+                        )
                     }
                 }
+
                 else -> json(404, """{"error":"not found"}""")
             }
         }
@@ -556,7 +628,7 @@ class ResidentPortalViewModelTest {
         val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"c".repeat(64)}")
         val api = ApiClientFactory.createApi(
             ApiClientFactory.createOkHttp(storage, AuthEventBus()),
-            baseUrl = "$baseUrl/",
+            baseUrl = "$baseUrl/"
         )
 
         val vm = ResidentPortalViewModel("2145550100", api, pollIntervalMs = 60_000L).also { activeViewModels += it }

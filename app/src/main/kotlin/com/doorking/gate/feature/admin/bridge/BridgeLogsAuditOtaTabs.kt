@@ -18,10 +18,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,11 +66,11 @@ internal fun BridgeLogsTabContent(
     onSinceChange: (String) -> Unit,
     onMaxChange: (String) -> Unit,
     onRefresh: () -> Unit,
-    onLoadNewer: () -> Unit,
+    onLoadNewer: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         TextField(
             value = state.logsSince,
@@ -79,7 +79,7 @@ internal fun BridgeLogsTabContent(
             enabled = state.adminOk && !state.logsLoading,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f)
         )
         TextField(
             value = state.logsMax,
@@ -88,21 +88,21 @@ internal fun BridgeLogsTabContent(
             enabled = state.adminOk && !state.logsLoading,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f)
         )
     }
 
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         OutlinedButton(
             enabled = state.adminOk && !state.logsLoading,
-            onClick = onRefresh,
+            onClick = onRefresh
         ) { Text("Refresh") }
         Button(
             enabled = state.adminOk && !state.logsLoading && state.logs != null,
-            onClick = onLoadNewer,
+            onClick = onLoadNewer
         ) { Text("Load newer") }
         if (state.logsLoading) {
             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -113,14 +113,14 @@ internal fun BridgeLogsTabContent(
     if (logs?.lost == true) {
         BridgeBanner(
             severity = BridgeFeedbackSeverity.WARNING,
-            text = "Older log lines were overwritten on the bridge.",
+            text = "Older log lines were overwritten on the bridge."
         )
     }
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         shape = MaterialTheme.shapes.small,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth()
     ) {
         val text = when {
             logs == null -> "No log output loaded."
@@ -132,27 +132,23 @@ internal fun BridgeLogsTabContent(
             style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
             modifier = Modifier
                 .horizontalScroll(rememberScrollState())
-                .padding(12.dp),
+                .padding(12.dp)
         )
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun BridgeAuditTabContent(
-    state: BridgeAdminUiState,
-    onRefresh: () -> Unit,
-    onLoadOlder: () -> Unit,
-) {
+internal fun BridgeAuditTabContent(state: BridgeAdminUiState, onRefresh: () -> Unit, onLoadOlder: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text("Bridge Audit Log", style = MaterialTheme.typography.titleSmall)
         OutlinedButton(
             enabled = !state.auditLoading,
-            onClick = onRefresh,
+            onClick = onRefresh
         ) { Text(if (state.auditLoading) "Loading…" else "Refresh") }
     }
 
@@ -165,7 +161,7 @@ internal fun BridgeAuditTabContent(
         Text(
             text = "No audit events recorded for this bridge.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 
@@ -173,7 +169,7 @@ internal fun BridgeAuditTabContent(
         BubbleCard {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 StatusPill(ev.action, tone = PillTone.PRIMARY)
                 ev.actor?.takeIf { it.isNotBlank() }?.let { actor ->
@@ -186,19 +182,19 @@ internal fun BridgeAuditTabContent(
             Text(
                 text = ev.createdAt,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             val detailStr = remember(ev.id, ev.detail) { formatBridgeAuditDetail(ev.detail) }
             if (detailStr.isNotEmpty()) {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainerHighest,
                     shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = detailStr,
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        modifier = Modifier.padding(10.dp),
+                        modifier = Modifier.padding(10.dp)
                     )
                 }
             }
@@ -209,7 +205,7 @@ internal fun BridgeAuditTabContent(
         OutlinedButton(
             enabled = !state.auditLoading,
             onClick = onLoadOlder,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         ) {
             Text(if (state.auditLoading) "Loading…" else "Load older events")
         }
@@ -224,7 +220,7 @@ internal fun BridgeOtaTabContent(
     onPullGithub: () -> Unit,
     onSelectRelease: (String) -> Unit,
     onStartOta: (BridgeOtaRelease) -> Unit,
-    onAbortOta: () -> Unit,
+    onAbortOta: () -> Unit
 ) {
     var confirmRelease by remember { mutableStateOf<BridgeOtaRelease?>(null) }
 
@@ -233,7 +229,7 @@ internal fun BridgeOtaTabContent(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text("OTA Status", style = MaterialTheme.typography.titleSmall)
                 StatusPill(
@@ -242,21 +238,25 @@ internal fun BridgeOtaTabContent(
                         "succeeded", "completed" -> PillTone.SUCCESS
                         "failed", "error", "aborted" -> PillTone.ERROR
                         else -> PillTone.PRIMARY
-                    },
+                    }
                 )
             }
             Text(
                 text = buildString {
                     append("State: ${ota.state}")
                     ota.version?.takeIf { it.isNotBlank() }?.let { append(" · v${normalizeFirmwareVersion(it)}") }
-                    if (ota.total > 0) append(" · ${ota.percent}% (${formatByteSize(ota.bytes)} / ${formatByteSize(ota.total)})")
+                    if (ota.total >
+                        0
+                    ) {
+                        append(" · ${ota.percent}% (${formatByteSize(ota.bytes)} / ${formatByteSize(ota.total)})")
+                    }
                 },
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall
             )
             if (ota.total > 0 && ota.state in BridgeAdminUiState.ACTIVE_OTA_STATES) {
                 LinearProgressIndicator(
                     progress = { (ota.percent / 100f).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
             ota.error?.takeIf { it.isNotBlank() }?.let { ErrorBanner(it) }
@@ -264,7 +264,7 @@ internal fun BridgeOtaTabContent(
                 OutlinedButton(
                     enabled = !state.otaBusy,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    onClick = onAbortOta,
+                    onClick = onAbortOta
                 ) { Text("Abort update") }
             }
         }
@@ -274,7 +274,7 @@ internal fun BridgeOtaTabContent(
         BubbleCard {
             Text(
                 text = "Waiting for bridge to reconnect on v$ver…",
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall
             )
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
@@ -285,12 +285,12 @@ internal fun BridgeOtaTabContent(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text("GitHub Releases", style = MaterialTheme.typography.titleSmall)
             OutlinedButton(
                 enabled = !state.otaReleasesLoading && !state.ghLoading,
-                onClick = onRefresh,
+                onClick = onRefresh
             ) { Text("Refresh") }
         }
         val latest = state.ghLatest
@@ -302,7 +302,7 @@ internal fun BridgeOtaTabContent(
             val isNewer = isNewerSemver(ghVer, state.bridge.firmware)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 StatusPill("Latest v$ghVer", tone = if (isNewer) PillTone.PRIMARY else PillTone.NEUTRAL)
                 StatusPill(formatBoardVariant(matchingVariant.boardVariant), tone = PillTone.NEUTRAL)
@@ -312,15 +312,17 @@ internal fun BridgeOtaTabContent(
             }
             OutlinedButton(
                 enabled = !state.ghImporting && !state.otaBusy,
-                onClick = onPullGithub,
+                onClick = onPullGithub
             ) {
                 Text(if (state.ghImporting) "Pulling…" else "Pull from GitHub")
             }
         } else {
             Text(
-                text = "Latest GitHub release metadata is unavailable for ${formatBoardVariant(state.bridge.boardVariant)}.",
+                text = "Latest GitHub release metadata is unavailable for ${formatBoardVariant(
+                    state.bridge.boardVariant
+                )}.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -334,7 +336,7 @@ internal fun BridgeOtaTabContent(
         Text(
             text = "No firmware releases imported for ${formatBoardVariant(state.bridge.boardVariant)}.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     } else {
         val releases = state.otaReleases
@@ -344,21 +346,23 @@ internal fun BridgeOtaTabContent(
             selectedLabel = "v${normalizeFirmwareVersion(selected.version)} (${formatByteSize(selected.sizeBytes)})",
             options = releases,
             optionLabel = { rel ->
-                "v${normalizeFirmwareVersion(rel.version)} · ${formatBoardVariant(rel.boardVariant)} · ${formatByteSize(rel.sizeBytes)}"
+                "v${normalizeFirmwareVersion(
+                    rel.version
+                )} · ${formatBoardVariant(rel.boardVariant)} · ${formatByteSize(rel.sizeBytes)}"
             },
             enabled = !state.otaBusy && !state.otaActive,
-            onSelect = { rel -> onSelectRelease(rel.id) },
+            onSelect = { rel -> onSelectRelease(rel.id) }
         )
         selected.notes?.takeIf { it.isNotBlank() }?.let { notes ->
             Text(
                 text = notes,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         Button(
             enabled = !state.writesDisabled && state.otaSupported && !state.otaBusy && !state.otaActive,
-            onClick = { confirmRelease = selected },
+            onClick = { confirmRelease = selected }
         ) {
             Text("Install Update")
         }
@@ -366,7 +370,7 @@ internal fun BridgeOtaTabContent(
             Text(
                 text = "This bridge firmware does not advertise the ota feature.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -374,13 +378,15 @@ internal fun BridgeOtaTabContent(
     confirmRelease?.let { rel ->
         BridgeConfirmDialog(
             title = "Install firmware v${normalizeFirmwareVersion(rel.version)}?",
-            body = "Board variant: ${formatBoardVariant(rel.boardVariant)}. The bridge downloads, verifies, and reboots; it rolls back automatically if it fails to reconnect.",
+            body = "Board variant: ${formatBoardVariant(
+                rel.boardVariant
+            )}. The bridge downloads, verifies, and reboots; it rolls back automatically if it fails to reconnect.",
             action = "Install update",
             onDismiss = { confirmRelease = null },
             onConfirm = {
                 confirmRelease = null
                 onStartOta(rel)
-            },
+            }
         )
     }
 }

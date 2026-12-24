@@ -33,7 +33,7 @@ class PdfShareHelperCsvTest {
                 areaCode = "555",
                 phone = "0300",
                 entryCode = "3456",
-                slotIndex = null,
+                slotIndex = null
             ),
             ResidentRowDto(
                 directoryCode = "02",
@@ -41,7 +41,7 @@ class PdfShareHelperCsvTest {
                 areaCode = "555",
                 phone = "0200",
                 entryCode = "2345",
-                slotIndex = null,
+                slotIndex = null
             ),
             ResidentRowDto(
                 directoryCode = "01",
@@ -55,18 +55,18 @@ class PdfShareHelperCsvTest {
                 relayMode = "Latch",
                 note = "@note",
                 email = "alice@example.com",
-                slotIndex = 10,
-            ),
+                slotIndex = 10
+            )
         )
         val csv = PdfShareHelper.buildDirectoryCsv(rows, isVendor = false, isSeries1812 = true)
         val lines = csv.trimEnd('\r', '\n').lines()
         assertEquals(
             "Directory Code,Name,Phone,Device Type,Device Number,Entry Code,Time Zones,Relay Mode,Note,Email",
-            lines[0],
+            lines[0]
         )
         assertEquals(
             "01,\"'=Alice, Smith\",5550100,Caller,12,1234,T1 T2,Latch,'@note,alice@example.com",
-            lines[1],
+            lines[1]
         )
         assertEquals("02,No Slot A,5550200,,,2345,,,,", lines[2])
         assertEquals("03,No Slot B,5550300,,,3456,,,,", lines[3])
@@ -83,8 +83,8 @@ class PdfShareHelperCsvTest {
                 phone = "0199",
                 entryCode = "4321",
                 cards = listOf("1001", "1002"),
-                note = "+note",
-            ),
+                note = "+note"
+            )
         )
         val residentCsv = PdfShareHelper.buildDirectoryCsv(rows, isVendor = false)
         val residentLines = residentCsv.trimEnd('\r', '\n').lines()
@@ -109,8 +109,8 @@ class PdfShareHelperCsvTest {
                 name = "@Bob",
                 access = "Granted",
                 relay = "1",
-                directoryCode = "01",
-            ),
+                directoryCode = "01"
+            )
         )
         val lines = PdfShareHelper.buildTransactionsCsv(rows).trimEnd('\r', '\n').lines()
         assertEquals("Date,Time,Event Type,Number,Name,Access,Relay,Directory Code", lines[0])

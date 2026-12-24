@@ -20,7 +20,7 @@ fun shouldRequireBiometricUnlock(
     hasSession: Boolean,
     biometricLockEnabled: Boolean,
     alreadyUnlocked: Boolean,
-    backgroundDurationMs: Long = 0L,
+    backgroundDurationMs: Long = 0L
 ): Boolean {
     if (!loaded || !hasSession || !biometricLockEnabled) return false
     if (!alreadyUnlocked) return true
@@ -65,7 +65,7 @@ object BiometricUnlockManager {
         subtitle: String = "Use your fingerprint to verify this action",
         onSuccess: (Signature) -> Unit,
         onError: (String) -> Unit = {},
-        onCancelled: () -> Unit = {},
+        onCancelled: () -> Unit = {}
     ) {
         val executor = ContextCompat.getMainExecutor(activity)
         val callback = object : BiometricPrompt.AuthenticationCallback() {
@@ -106,7 +106,7 @@ object BiometricUnlockManager {
         subtitle: String = "Confirm your fingerprint or device screen lock",
         onSuccess: () -> Unit,
         onError: (String) -> Unit = {},
-        onCancelled: () -> Unit = {},
+        onCancelled: () -> Unit = {}
     ) {
         val executor = ContextCompat.getMainExecutor(activity)
         val callback = object : BiometricPrompt.AuthenticationCallback() {

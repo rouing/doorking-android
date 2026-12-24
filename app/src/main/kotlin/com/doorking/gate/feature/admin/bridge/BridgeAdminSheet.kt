@@ -35,12 +35,12 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextField
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -91,7 +91,7 @@ internal fun BridgeAdminSheet(
     onStatusSynced: (serialReady: Boolean, firmware: String) -> Unit,
     onGateBridgesRefresh: suspend () -> Unit,
     onRevoke: () -> Unit,
-    onForget: () -> Unit,
+    onForget: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     // The holder outlives recompositions, so route callbacks through the latest lambdas.
@@ -109,7 +109,7 @@ internal fun BridgeAdminSheet(
             initialOtaTargetVersion = initialOtaTargetVersion,
             onMessage = { currentOnMessage(it) },
             onStatusSynced = { serialReady, firmware -> currentOnStatusSynced(serialReady, firmware) },
-            onGateBridgesRefreshRequested = { currentOnGateBridgesRefresh() },
+            onGateBridgesRefreshRequested = { currentOnGateBridgesRefresh() }
         )
     }
 
@@ -130,37 +130,39 @@ internal fun BridgeAdminSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberExpandedModalSheetState(),
+        sheetState = rememberExpandedModalSheetState()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = state.bridge.name.ifBlank { state.bridge.id },
                         style = MaterialTheme.typography.titleLarge,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${formatBoardVariant(state.bridge.boardVariant)} · ${state.bridge.displayId.ifBlank { state.bridge.id }}",
+                        text = "${formatBoardVariant(state.bridge.boardVariant)} · ${state.bridge.displayId.ifBlank {
+                            state.bridge.id
+                        }}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 IconButton(
                     enabled = state.adminOk && !state.statusLoading,
-                    onClick = { scope.launch { holder.loadStatus() } },
+                    onClick = { scope.launch { holder.loadStatus() } }
                 ) {
                     if (state.statusLoading) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -174,7 +176,7 @@ internal fun BridgeAdminSheet(
             val tabs = BridgeAdminTab.entries
             PrimaryScrollableTabRow(
                 selectedTabIndex = tabs.indexOf(state.selectedTab).coerceAtLeast(0),
-                edgePadding = 16.dp,
+                edgePadding = 16.dp
             ) {
                 tabs.forEach { tab ->
                     val isRadio = tab == BridgeAdminTab.RADIO
@@ -197,9 +199,9 @@ internal fun BridgeAdminSheet(
                                     MaterialTheme.colorScheme.error
                                 } else {
                                     MaterialTheme.colorScheme.onSurface
-                                },
+                                }
                             )
-                        },
+                        }
                     )
                 }
             }
@@ -209,12 +211,12 @@ internal fun BridgeAdminSheet(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 state.readsDisabledReason?.let { reason ->
                     BridgeBanner(
                         severity = BridgeFeedbackSeverity.WARNING,
-                        text = reason,
+                        text = reason
                     )
                 }
 
@@ -228,7 +230,7 @@ internal fun BridgeAdminSheet(
                             }
                         } else {
                             null
-                        },
+                        }
                     )
                 }
 
@@ -241,8 +243,9 @@ internal fun BridgeAdminSheet(
                         onChangeGrantTtl = holder::setGrantTtlS,
                         onIssueGrant = { scope.launch { holder.issueLocalAuthGrant() } },
                         onRequestReveal = { confirmReveal = true },
-                        onHideCredentials = holder::hideCredentials,
+                        onHideCredentials = holder::hideCredentials
                     )
+
                     BridgeAdminTab.LOGS -> BridgeLogsTabContent(
                         state = state,
                         onSinceChange = holder::updateLogsSince,
@@ -251,16 +254,18 @@ internal fun BridgeAdminSheet(
                         onLoadNewer = {
                             val next = state.logs?.next ?: return@BridgeLogsTabContent
                             scope.launch { holder.loadLogs(sinceOverride = next) }
-                        },
+                        }
                     )
+
                     BridgeAdminTab.NETWORK -> BridgeNetworkTabContent(
                         state = state,
                         onUpdateDraft = holder::updateConfigDraft,
                         onMdnsOverrideChange = holder::setMdnsOverrideEnabled,
                         onToggleBle = { enabled -> scope.launch { holder.toggleBle(enabled) } },
                         onSaveConfig = { scope.launch { holder.saveConfig() } },
-                        onReloadConfig = { scope.launch { holder.loadConfig() } },
+                        onReloadConfig = { scope.launch { holder.loadConfig() } }
                     )
+
                     BridgeAdminTab.DEVICE -> BridgeDeviceTabContent(
                         state = state,
                         onRefreshRtc = { scope.launch { holder.loadRtc() } },
@@ -277,8 +282,9 @@ internal fun BridgeAdminSheet(
                         onDownloadCoredumpBytes = { holder.downloadCoredumpBytes() },
                         onEraseCoredump = { scope.launch { holder.eraseCoredump() } },
                         onRevoke = onRevoke,
-                        onForget = onForget,
+                        onForget = onForget
                     )
+
                     BridgeAdminTab.RADIO -> BridgeRadioTabContent(
                         state = state,
                         onReadE220 = { scope.launch { holder.readE220() } },
@@ -293,23 +299,25 @@ internal fun BridgeAdminSheet(
                         onAtTextChange = holder::updateAtText,
                         onAtAckChange = holder::setAtAck,
                         onRunAt = { scope.launch { holder.runRadioAtCommands() } },
-                        onRecoverRadio = { scope.launch { holder.recoverRadio() } },
+                        onRecoverRadio = { scope.launch { holder.recoverRadio() } }
                     )
+
                     BridgeAdminTab.OTA -> BridgeOtaTabContent(
                         state = state,
                         onRefresh = { scope.launch { holder.loadOtaData() } },
                         onPullGithub = { scope.launch { holder.importGithubLatest() } },
                         onSelectRelease = holder::selectReleaseId,
                         onStartOta = { rel -> scope.launch { holder.startOta(rel) } },
-                        onAbortOta = { scope.launch { holder.abortOta() } },
+                        onAbortOta = { scope.launch { holder.abortOta() } }
                     )
+
                     BridgeAdminTab.AUDIT -> BridgeAuditTabContent(
                         state = state,
                         onRefresh = { scope.launch { holder.loadAudit(before = null) } },
                         onLoadOlder = {
                             val next = state.auditNextBefore ?: return@BridgeAuditTabContent
                             scope.launch { holder.loadAudit(before = next) }
-                        },
+                        }
                     )
                 }
 
@@ -328,7 +336,7 @@ internal fun BridgeAdminSheet(
             onConfirm = {
                 confirmRestart = false
                 scope.launch { holder.restartBridge() }
-            },
+            }
         )
     }
     if (confirmReveal) {
@@ -341,7 +349,7 @@ internal fun BridgeAdminSheet(
             onConfirm = {
                 confirmReveal = false
                 scope.launch { holder.revealBreakGlass() }
-            },
+            }
         )
     }
     if (showProvision) {
@@ -361,7 +369,7 @@ internal fun BridgeAdminSheet(
                 showProvision = false
                 scope.launch { onGateBridgesRefresh() }
             },
-            onMessage = onMessage,
+            onMessage = onMessage
         )
     }
 }
@@ -376,7 +384,7 @@ private fun BridgeStatusTabContent(
     onChangeGrantTtl: (Int) -> Unit,
     onIssueGrant: () -> Unit,
     onRequestReveal: () -> Unit,
-    onHideCredentials: () -> Unit,
+    onHideCredentials: () -> Unit
 ) {
     val context = LocalContext.current
     val st = state.status
@@ -389,7 +397,7 @@ private fun BridgeStatusTabContent(
         st.crash?.let { crash ->
             BridgeBanner(
                 severity = BridgeFeedbackSeverity.WARNING,
-                text = "The bridge restarted after a crash in ${crash.task} (${crash.pc}).",
+                text = "The bridge restarted after a crash in ${crash.task} (${crash.pc})."
             )
         }
 
@@ -398,15 +406,17 @@ private fun BridgeStatusTabContent(
             StatusInfoRow("Firmware / IDF", "${st.firmware} · ${st.idf.ifBlank { "—" }}")
             StatusInfoRow(
                 "Hardware & Key",
-                "${formatBoardVariant(st.boardVariant)} · Chip rev ${st.chipRev.ifBlank { "—" }} · ${formatKeySource(st.keySource)}",
+                "${formatBoardVariant(st.boardVariant)} · Chip rev ${st.chipRev.ifBlank {
+                    "—"
+                }} · ${formatKeySource(st.keySource)}"
             )
             StatusInfoRow(
                 "Uptime / Reset",
-                "${formatUptime(st.uptimeS)} · ${st.resetReason.ifBlank { "unknown" }}",
+                "${formatUptime(st.uptimeS)} · ${st.resetReason.ifBlank { "unknown" }}"
             )
             StatusInfoRow(
                 "Security",
-                "Flash encryption: ${if (st.flashEncryptionEnabled) "Enabled" else "Off"} · NVS encryption: ${if (st.nvsEncrypted) "Enabled" else "Off"}",
+                "Flash encryption: ${if (st.flashEncryptionEnabled) "Enabled" else "Off"} · NVS encryption: ${if (st.nvsEncrypted) "Enabled" else "Off"}"
             )
             StatusInfoRow(
                 "Network",
@@ -414,56 +424,65 @@ private fun BridgeStatusTabContent(
                     "Ethernet: ${if (st.network.ethLinkUp) "up" else "down"} · " +
                     "IPv4 (${st.network.ipv4Mode}): ${st.network.ipv4.ifBlank { "—" }} · " +
                     "GW: ${st.network.gateway.ifBlank { "—" }} · " +
-                    "DNS: ${st.network.dns.ifBlank { "—" }}",
+                    "DNS: ${st.network.dns.ifBlank { "—" }}"
             )
             if (st.boardVariant != BridgeBoardVariants.P4_ETH && !st.network.wifiSsid.isNullOrBlank()) {
                 StatusInfoRow(
                     "Wi-Fi",
-                    "SSID: ${st.network.wifiSsid} · RSSI: ${st.network.wifiRssi?.let { "$it dBm" } ?: "—"}",
+                    "SSID: ${st.network.wifiSsid} · RSSI: ${st.network.wifiRssi?.let { "$it dBm" } ?: "—"}"
                 )
             }
-            StatusInfoRow("Server", "${st.server.host?.trim().orEmpty().ifBlank { "—" }} (${st.server.state.ifBlank { "—" }})")
+            StatusInfoRow(
+                "Server",
+                "${st.server.host?.trim().orEmpty().ifBlank {
+                    "—"
+                }} (${st.server.state.ifBlank { "—" }})"
+            )
             StatusInfoRow(
                 "USB Serial",
                 "${if (st.serial.ready) "Ready" else "Not ready"} · ${st.serial.baud} baud · " +
                     "USB ${st.serial.usbVid ?: "—"}:${st.serial.usbPid ?: "—"} · " +
                     "RX ${formatByteSize(st.serial.rxBytes)} / " +
-                    "TX ${formatByteSize(st.serial.txBytes)} / Dropped ${st.serial.dropped}",
+                    "TX ${formatByteSize(st.serial.txBytes)} / Dropped ${st.serial.dropped}"
             )
             StatusInfoRow(
                 "Radio",
                 "State: ${st.radio.state} · " +
                     "Profile verified: ${if (st.radio.profileVerified) "Yes" else "No"} · " +
-                    "Last result: ${st.radio.lastResult?.ifBlank { "—" } ?: "—"}",
+                    "Last result: ${st.radio.lastResult?.ifBlank { "—" } ?: "—"}"
             )
             if (state.bleFeatureSupported || st.bleActive != null) {
                 StatusInfoRow(
                     "Bluetooth (BLE)",
-                    if (st.bleActive == true) "Active (advertising)" else "Off",
+                    if (st.bleActive == true) "Active (advertising)" else "Off"
                 )
             }
             StatusInfoRow(
                 "Heap",
-                "Internal free: ${formatByteSize(st.heap.internalFree)} (min ${formatByteSize(st.heap.internalMinFree)}) · PSRAM free: ${formatByteSize(st.heap.psramFree)}",
+                "Internal free: ${formatByteSize(
+                    st.heap.internalFree
+                )} (min ${formatByteSize(st.heap.internalMinFree)}) · PSRAM free: ${formatByteSize(st.heap.psramFree)}"
             )
             if (st.stacks.isNotEmpty()) {
                 StatusInfoRow(
                     "Task stacks",
-                    st.stacks.entries.joinToString(" · ") { "${it.key}: ${it.value} B" },
+                    st.stacks.entries.joinToString(" · ") { "${it.key}: ${it.value} B" }
                 )
             }
             StatusInfoRow(
                 "Config",
-                "Configured: ${if (st.config.configured) "Yes" else "No"} · Linked: ${if (st.config.linked) "Yes" else "No"} · Last change: ${st.config.lastChange}",
+                "Configured: ${if (st.config.configured) "Yes" else "No"} · Linked: ${if (st.config.linked) "Yes" else "No"} · Last change: ${st.config.lastChange}"
             )
             StatusInfoRow(
                 "Clock",
-                "Floor: ${if (st.clock?.floorSet == true) "Set" else "Unset"}${st.clock?.lastServerTimeAt?.takeIf { it.isNotBlank() }?.let { " · Server time: $it" }.orEmpty()}",
+                "Floor: ${if (st.clock?.floorSet == true) "Set" else "Unset"}${st.clock?.lastServerTimeAt?.takeIf {
+                    it.isNotBlank()
+                }?.let { " · Server time: $it" }.orEmpty()}"
             )
             if (st.features.isNotEmpty()) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     st.features.forEach { feat ->
                         StatusPill(feat, tone = PillTone.NEUTRAL)
@@ -475,15 +494,15 @@ private fun BridgeStatusTabContent(
 
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         OutlinedButton(
             enabled = state.adminOk && !state.statusLoading,
-            onClick = onRefresh,
+            onClick = onRefresh
         ) { Text("Refresh") }
         OutlinedButton(
             enabled = !state.writesDisabled && !state.restartBusy,
-            onClick = onRestart,
+            onClick = onRestart
         ) { Text(if (state.restartBusy) "Restarting…" else "Restart") }
         OutlinedButton(onClick = onProvision) { Text("Provision (LAN / BLE)") }
     }
@@ -493,7 +512,7 @@ private fun BridgeStatusTabContent(
     Text(
         "Use a one-time grant while online or the break-glass password while offline to unlock LAN or Bluetooth local settings.",
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
     )
 
     val ttlOptions = listOf(60 to "1 min", 300 to "5 min", 600 to "10 min")
@@ -503,38 +522,51 @@ private fun BridgeStatusTabContent(
         options = ttlOptions,
         optionLabel = { it.second },
         enabled = !state.writesDisabled && state.localAuthSupported && !state.grantBusy,
-        onSelect = { onChangeGrantTtl(it.first) },
+        onSelect = { onChangeGrantTtl(it.first) }
     )
 
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Button(
             enabled = !state.writesDisabled && state.localAuthSupported && !state.grantBusy,
-            onClick = onIssueGrant,
+            onClick = onIssueGrant
         ) { Text(if (state.grantBusy) "Issuing…" else "Local sign-in grant") }
         OutlinedButton(
             enabled = !state.bridge.online && !state.breakGlassBusy,
-            onClick = onRequestReveal,
+            onClick = onRequestReveal
         ) { Text(if (state.breakGlassBusy) "Revealing…" else "Reveal break-glass") }
     }
     if (state.bridge.online) {
         Text(
             "Offline break-glass reveal is disabled while the bridge is online. Use a one-time local sign-in grant instead.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 
     state.grantResult?.let { g ->
         BubbleCard {
-            Text("One-time grant (${g.ttlS}s, expires ${g.expiresAt}) — shown once:", style = MaterialTheme.typography.bodySmall)
-            Text("Username: ${g.username}", style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
-            Text("Password: ${g.password}", style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
+            Text(
+                "One-time grant (${g.ttlS}s, expires ${g.expiresAt}) — shown once:",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Text(
+                "Username: ${g.username}",
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+            )
+            Text(
+                "Password: ${g.password}",
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+            )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { copyTextToClipboard(context, "Bridge username", g.username) }) { Text("Copy user") }
-                TextButton(onClick = { copyTextToClipboard(context, "Bridge password", g.password) }) { Text("Copy password") }
+                TextButton(onClick = {
+                    copyTextToClipboard(context, "Bridge username", g.username)
+                }) { Text("Copy user") }
+                TextButton(onClick = {
+                    copyTextToClipboard(context, "Bridge password", g.password)
+                }) { Text("Copy password") }
                 TextButton(onClick = onHideCredentials) { Text("Hide") }
             }
         }
@@ -544,13 +576,23 @@ private fun BridgeStatusTabContent(
         BubbleCard {
             Text(
                 "Offline break-glass login (generation ${r.generation}, revealed ${r.revealedAt}) — re-rolls on next reconnect:",
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall
             )
-            Text("Username: ${r.username}", style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
-            Text("Password: ${r.password}", style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
+            Text(
+                "Username: ${r.username}",
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+            )
+            Text(
+                "Password: ${r.password}",
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace)
+            )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { copyTextToClipboard(context, "Break-glass username", r.username) }) { Text("Copy user") }
-                TextButton(onClick = { copyTextToClipboard(context, "Break-glass password", r.password) }) { Text("Copy password") }
+                TextButton(onClick = {
+                    copyTextToClipboard(context, "Break-glass username", r.username)
+                }) { Text("Copy user") }
+                TextButton(onClick = {
+                    copyTextToClipboard(context, "Break-glass password", r.password)
+                }) { Text("Copy password") }
                 TextButton(onClick = onHideCredentials) { Text("Hide") }
             }
         }
@@ -563,38 +605,32 @@ internal fun StatusInfoRow(label: String, value: String) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall
         )
     }
 }
 
 @Composable
-internal fun BridgeFeedbackBanner(
-    feedback: BridgeFeedback,
-    onOpenStatus: (() -> Unit)? = null,
-) {
+internal fun BridgeFeedbackBanner(feedback: BridgeFeedback, onOpenStatus: (() -> Unit)? = null) {
     if (feedback.severity == BridgeFeedbackSeverity.ERROR) {
         ErrorBanner(
             message = feedback.text,
-            onRetry = onOpenStatus,
+            onRetry = onOpenStatus
         )
     } else {
         BridgeBanner(
             severity = feedback.severity,
-            text = feedback.text,
+            text = feedback.text
         )
     }
 }
 
 @Composable
-internal fun BridgeBanner(
-    severity: BridgeFeedbackSeverity,
-    text: String,
-) {
+internal fun BridgeBanner(severity: BridgeFeedbackSeverity, text: String) {
     val semantic = LocalDoorkingColors.current
     val scheme = MaterialTheme.colorScheme
     val (bg, fg) = when (severity) {
@@ -607,12 +643,12 @@ internal fun BridgeBanner(
         color = bg,
         contentColor = fg,
         shape = MaterialTheme.shapes.small,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth()
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
         )
     }
 }
@@ -624,7 +660,7 @@ internal fun BridgeConfirmDialog(
     action: String,
     destructive: Boolean = false,
     onDismiss: () -> Unit,
-    onConfirm: () -> Unit,
+    onConfirm: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -635,19 +671,19 @@ internal fun BridgeConfirmDialog(
                 colors = if (destructive) {
                     ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
+                        contentColor = MaterialTheme.colorScheme.onError
                     )
                 } else {
                     ButtonDefaults.buttonColors()
                 },
-                onClick = onConfirm,
+                onClick = onConfirm
             ) {
                 Text(action)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
+        }
     )
 }
 
@@ -662,13 +698,13 @@ internal fun <T> BridgeDropdownField(
     modifier: Modifier = Modifier,
     supportingText: String? = null,
     isError: Boolean = false,
-    onSelect: (T) -> Unit,
+    onSelect: (T) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(
         expanded = expanded,
         onExpandedChange = { if (enabled) expanded = !expanded },
-        modifier = modifier,
+        modifier = modifier
     ) {
         TextField(
             value = selectedLabel,
@@ -681,11 +717,11 @@ internal fun <T> BridgeDropdownField(
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                .fillMaxWidth(),
+                .fillMaxWidth()
         )
         ExposedDropdownMenu(
             expanded = expanded,
-            onDismissRequest = { expanded = false },
+            onDismissRequest = { expanded = false }
         ) {
             options.forEach { option ->
                 DropdownMenuItem(
@@ -693,7 +729,7 @@ internal fun <T> BridgeDropdownField(
                     onClick = {
                         expanded = false
                         onSelect(option)
-                    },
+                    }
                 )
             }
         }

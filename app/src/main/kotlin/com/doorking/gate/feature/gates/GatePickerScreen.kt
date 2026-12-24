@@ -49,17 +49,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,6 +72,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -92,11 +92,11 @@ import com.doorking.gate.core.network.GateConfigDto
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateInfoDto
 import com.doorking.gate.core.network.GateSystemFamilies
-import com.doorking.gate.core.network.defaultNetPortFor
-import com.doorking.gate.feature.admin.formatBoardSummary
 import com.doorking.gate.core.network.JobDto
 import com.doorking.gate.core.network.SessionResponse
 import com.doorking.gate.core.network.TransportsInfo
+import com.doorking.gate.core.network.defaultNetPortFor
+import com.doorking.gate.core.ui.components.BoardProfileFields
 import com.doorking.gate.core.ui.components.BrandSurface
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ConnTypeDropdown
@@ -112,10 +112,10 @@ import com.doorking.gate.core.ui.components.rememberExpandedModalSheetState
 import com.doorking.gate.core.ui.components.resolveBrandAsset
 import com.doorking.gate.core.ui.components.resolveBrandingImageUrl
 import com.doorking.gate.feature.admin.bridge.formatClaimCodeInput
+import com.doorking.gate.feature.admin.formatBoardSummary
 import com.doorking.gate.feature.auth.isValidExternalBrowserUrl
 import com.doorking.gate.feature.auth.launchPinnedCustomTab
 import com.doorking.gate.feature.auth.resolvePrivacyPolicyUrl
-import com.doorking.gate.core.ui.components.BoardProfileFields
 import kotlinx.coroutines.launch
 
 private val MEMORY_SIZE_OPTIONS = listOf("1000", "2000", "3000")
@@ -124,7 +124,7 @@ private val YES_NO_OPTIONS = listOf("N", "Y")
 private val SYSTEM_FAMILY_OPTIONS = listOf(
     GateSystemFamilies.SERIES30,
     GateSystemFamilies.SERIES4E,
-    GateSystemFamilies.SERIES1812,
+    GateSystemFamilies.SERIES1812
 )
 
 private fun areaCodeModeForOption(option: String): Int? = when (option) {
@@ -143,7 +143,7 @@ fun GatePickerScreen(
     onOpenAccountSettings: () -> Unit = {},
     onGateOpened: (GateInfoDto) -> Unit,
     onSignOut: () -> Unit,
-    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
 ) {
     val factory = remember(container) { GatePickerViewModel.factory(container) }
     val vm: GatePickerViewModel = viewModel(factory = factory)
@@ -174,7 +174,7 @@ fun GatePickerScreen(
             title = { Text("Leave ${target.siteName.ifBlank { target.phoneNumber }}?") },
             text = {
                 Text(
-                    "You will lose access to this gate until an administrator invites or shares it with you again. The last administrator cannot leave a gate.",
+                    "You will lose access to this gate until an administrator invites or shares it with you again. The last administrator cannot leave a gate."
                 )
             },
             confirmButton = {
@@ -182,12 +182,12 @@ fun GatePickerScreen(
                     enabled = state.leavingPhone == null,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
+                        contentColor = MaterialTheme.colorScheme.onError
                     ),
                     onClick = {
                         confirmLeaveGate = null
                         vm.leaveGate(target.phoneNumber)
-                    },
+                    }
                 ) {
                     Text("Leave gate")
                 }
@@ -195,11 +195,11 @@ fun GatePickerScreen(
             dismissButton = {
                 TextButton(
                     enabled = state.leavingPhone == null,
-                    onClick = { confirmLeaveGate = null },
+                    onClick = { confirmLeaveGate = null }
                 ) {
                     Text("Cancel")
                 }
-            },
+            }
         )
     }
 
@@ -212,14 +212,14 @@ fun GatePickerScreen(
                     showAddSheet = false
                 }
             },
-            sheetState = sheetState,
+            sheetState = sheetState
         ) {
             AddGateSheetContent(
                 defaults = session?.defaults ?: GateConfigDto(
                     siteName = "Site",
                     memorySize = "3000",
                     areaCodes = "255 Area Codes",
-                    interface1816 = "N",
+                    interface1816 = "N"
                 ),
                 transports = session?.transports,
                 boardModels = session?.boardModels.orEmpty(),
@@ -244,7 +244,7 @@ fun GatePickerScreen(
                 onCancel = {
                     vm.resetCapabilities()
                     showAddSheet = false
-                },
+                }
             )
         }
     }
@@ -263,7 +263,7 @@ fun GatePickerScreen(
                             Text(
                                 text = username,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -272,19 +272,19 @@ fun GatePickerScreen(
                     IconButton(onClick = onOpenAccountSettings) {
                         Icon(
                             imageVector = Icons.Outlined.ManageAccounts,
-                            contentDescription = "User Settings",
+                            contentDescription = "User Settings"
                         )
                     }
                     IconButton(onClick = onCycleTheme) {
                         Icon(
                             imageVector = Icons.Rounded.Brightness6,
-                            contentDescription = "Theme: ${themeMode.name.lowercase()}",
+                            contentDescription = "Theme: ${themeMode.name.lowercase()}"
                         )
                     }
                     IconButton(onClick = onSignOut) {
                         Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = "Sign out")
                     }
-                },
+                }
             )
         },
         floatingActionButton = {
@@ -295,17 +295,17 @@ fun GatePickerScreen(
                         showAddSheet = true
                     },
                     icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
-                    text = { Text("Add gate") },
+                    text = { Text("Add gate") }
                 )
             }
-        },
+        }
     ) { padding ->
         if (state.loading) {
             FullScreenLoading(
                 label = "Loading gates…",
                 modifier = Modifier
                     .consumeWindowInsets(padding)
-                    .padding(padding),
+                    .padding(padding)
             )
             return@Scaffold
         }
@@ -318,104 +318,110 @@ fun GatePickerScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .consumeWindowInsets(padding)
-                .padding(padding),
+                .padding(padding)
         ) {
             Box(
                 modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.TopCenter,
+                contentAlignment = Alignment.TopCenter
             ) {
-            LazyColumn(
-                modifier = Modifier
-                    .widthIn(max = 600.dp)
-                    .fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 88.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (session?.hasHiddenStaffGates == true) {
-                    item(key = "hidden_staff_gates", contentType = "banner") {
-                        HiddenStaffGatesBanner(onSignOut = onSignOut)
+                LazyColumn(
+                    modifier = Modifier
+                        .widthIn(max = 600.dp)
+                        .fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 88.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (session?.hasHiddenStaffGates == true) {
+                        item(key = "hidden_staff_gates", contentType = "banner") {
+                            HiddenStaffGatesBanner(onSignOut = onSignOut)
+                        }
                     }
-                }
-                state.error?.let { err ->
-                    item(key = "error", contentType = "error") { ErrorBanner(err, onRetry = { vm.loadGates(initial = false) }) }
-                }
-                privacyError?.let { err ->
-                    item(key = "privacyError", contentType = "error") { ErrorBanner(err) }
-                }
-                state.addError?.let { err ->
-                    item(key = "addError", contentType = "error") { ErrorBanner(err) }
-                }
-                state.addJob?.let { addJob ->
-                    item(key = "addJob", contentType = "add_job") {
-                        AddGateProgressCard(
-                            job = addJob,
-                            onDismiss = vm::dismissAddJob,
-                        )
+                    state.error?.let { err ->
+                        item(key = "error", contentType = "error") {
+                            ErrorBanner(err, onRetry = { vm.loadGates(initial = false) })
+                        }
                     }
-                }
-                if (state.gates.isEmpty() && state.error == null) {
-                    item(key = "empty", contentType = "empty") {
-                        BubbleCard {
-                            Text("No gates yet", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                text = if (canAddGate) {
-                                    "Tap + to add a DoorKing gate using its phone number, master code, and DKS Cloud login."
-                                } else {
-                                    "Ask your property manager to enable Resident Portal access for your unit."
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    privacyError?.let { err ->
+                        item(key = "privacyError", contentType = "error") { ErrorBanner(err) }
+                    }
+                    state.addError?.let { err ->
+                        item(key = "addError", contentType = "error") { ErrorBanner(err) }
+                    }
+                    state.addJob?.let { addJob ->
+                        item(key = "addJob", contentType = "add_job") {
+                            AddGateProgressCard(
+                                job = addJob,
+                                onDismiss = vm::dismissAddJob
                             )
                         }
                     }
-                } else {
-                    val serverUrl = container.sessionStorage.currentServerUrl()
-                    items(items = state.gates, key = { it.phoneNumber }, contentType = { "gate_row" }) { gate ->
-                        val canLeave = !gate.role.equals("resident", ignoreCase = true)
-                        GateRowCard(
-                            gate = gate,
-                            serverUrl = serverUrl,
-                            opening = state.openingPhone == gate.phoneNumber,
-                            leaving = state.leavingPhone == gate.phoneNumber,
-                            canLeave = canLeave,
-                            enabled = state.openingPhone == null && state.leavingPhone == null,
-                            onClick = { vm.openGate(gate, onGateOpened) },
-                            onLongClick = if (canLeave) {
-                                {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    confirmLeaveGate = gate
-                                }
-                            } else {
-                                null
-                            },
-                            onLeaveClick = { confirmLeaveGate = gate },
-                        )
-                    }
-                }
-                item(key = "privacy_footer", contentType = "footer") {
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        TextButton(
-                            onClick = {
-                                privacyError = null
-                                val privacyUrl = resolvePrivacyPolicyUrl(container.sessionStorage.currentServerUrl())
-                                if (!isValidExternalBrowserUrl(privacyUrl)) {
-                                    privacyError = "Privacy Policy requires an HTTPS server URL."
+                    if (state.gates.isEmpty() && state.error == null) {
+                        item(key = "empty", contentType = "empty") {
+                            BubbleCard {
+                                Text("No gates yet", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = if (canAddGate) {
+                                        "Tap + to add a DoorKing gate using its phone number, master code, and DKS Cloud login."
+                                    } else {
+                                        "Ask your property manager to enable Resident Portal access for your unit."
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    } else {
+                        val serverUrl = container.sessionStorage.currentServerUrl()
+                        items(items = state.gates, key = { it.phoneNumber }, contentType = { "gate_row" }) { gate ->
+                            val canLeave = !gate.role.equals("resident", ignoreCase = true)
+                            GateRowCard(
+                                gate = gate,
+                                serverUrl = serverUrl,
+                                opening = state.openingPhone == gate.phoneNumber,
+                                leaving = state.leavingPhone == gate.phoneNumber,
+                                canLeave = canLeave,
+                                enabled = state.openingPhone == null && state.leavingPhone == null,
+                                onClick = { vm.openGate(gate, onGateOpened) },
+                                onLongClick = if (canLeave) {
+                                    {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        confirmLeaveGate = gate
+                                    }
                                 } else {
-                                    scope.launch {
-                                        runCatching { launchPinnedCustomTab(context, privacyUrl) }
-                                            .onFailure { err -> privacyError = err.message ?: "Could not open Privacy Policy" }
+                                    null
+                                },
+                                onLeaveClick = { confirmLeaveGate = gate }
+                            )
+                        }
+                    }
+                    item(key = "privacy_footer", contentType = "footer") {
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    privacyError = null
+                                    val privacyUrl =
+                                        resolvePrivacyPolicyUrl(container.sessionStorage.currentServerUrl())
+                                    if (!isValidExternalBrowserUrl(privacyUrl)) {
+                                        privacyError = "Privacy Policy requires an HTTPS server URL."
+                                    } else {
+                                        scope.launch {
+                                            runCatching { launchPinnedCustomTab(context, privacyUrl) }
+                                                .onFailure { err ->
+                                                    privacyError =
+                                                        err.message ?: "Could not open Privacy Policy"
+                                                }
+                                        }
                                     }
                                 }
-                            },
-                        ) {
-                            Text("Privacy Policy")
+                            ) {
+                                Text("Privacy Policy")
+                            }
                         }
                     }
                 }
-            }
             }
         }
     }
@@ -432,7 +438,7 @@ private fun GateRowCard(
     enabled: Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
-    onLeaveClick: () -> Unit,
+    onLeaveClick: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     LaunchedEffect(enabled) {
@@ -453,7 +459,7 @@ private fun GateRowCard(
         gate.logoDarkUrl,
         gate.bannerUrl,
         gate.bannerDarkUrl,
-        gate.logoMode,
+        gate.logoMode
     ) {
         resolveBrandAsset(
             surface = BrandSurface.COMPACT,
@@ -462,14 +468,14 @@ private fun GateRowCard(
             logoDarkUrl = resolveBrandingImageUrl(serverUrl, gate.logoDarkUrl),
             bannerUrl = resolveBrandingImageUrl(serverUrl, gate.bannerUrl),
             bannerDarkUrl = resolveBrandingImageUrl(serverUrl, gate.bannerDarkUrl),
-            logoMode = gate.logoMode,
+            logoMode = gate.logoMode
         )
     }
     val hasBrandLogo = resolvedBrand.url != null
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Surface(
             modifier = Modifier
@@ -481,39 +487,39 @@ private fun GateRowCard(
                             CustomAccessibilityAction("Leave gate") {
                                 onLeaveClick()
                                 true
-                            },
+                            }
                         )
                     }
                 }
                 .combinedClickable(
                     enabled = enabled,
                     onClick = onClick,
-                    onLongClick = if (canLeave) onLongClick else null,
+                    onLongClick = if (canLeave) onLongClick else null
                 ),
             shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            color = MaterialTheme.colorScheme.surfaceContainerLow
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     if (!hasBrandLogo) {
                         Icon(
                             imageVector = Icons.Rounded.Fence,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(if (resolvedBrand.isBanner) 8.dp else 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (resolvedBrand.isBanner) 8.dp else 6.dp)
                     ) {
                         GateBrandTitle(
                             siteName = gate.siteName.ifBlank { gate.phoneNumber },
@@ -526,19 +532,22 @@ private fun GateRowCard(
                             surface = BrandSurface.COMPACT,
                             maxHeight = if (resolvedBrand.isBanner) 44.dp else 32.dp,
                             maxWidth = if (resolvedBrand.isBanner) 240.dp else 160.dp,
-                            textStyle = MaterialTheme.typography.titleMedium,
+                            textStyle = MaterialTheme.typography.titleMedium
                         )
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
-                            itemVerticalAlignment = Alignment.CenterVertically,
+                            itemVerticalAlignment = Alignment.CenterVertically
                         ) {
                             StatusPill(text = formatUsPhone(gate.phoneNumber), tone = PillTone.NEUTRAL)
                             StatusPill(text = rolePill.first, tone = rolePill.second)
                             if (GateSystemFamilies.isSeries1812(gate.systemFamily)) {
                                 StatusPill(text = "1812", tone = PillTone.PRIMARY)
                             } else if (GateSystemFamilies.isSeries4e(gate.systemFamily)) {
-                                StatusPill(text = GateSystemFamilies.shortLabelFor(gate.systemFamily), tone = PillTone.NEUTRAL)
+                                StatusPill(
+                                    text = GateSystemFamilies.shortLabelFor(gate.systemFamily),
+                                    tone = PillTone.NEUTRAL
+                                )
                             }
                             if (gate.connType != GateConnTypes.DEFAULT) {
                                 StatusPill(text = GateConnTypes.labelFor(gate.connType), tone = PillTone.NEUTRAL)
@@ -549,7 +558,7 @@ private fun GateRowCard(
                             Text(
                                 text = boardSummary,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -559,7 +568,7 @@ private fun GateRowCard(
                         Icon(
                             imageVector = Icons.Rounded.ChevronRight,
                             contentDescription = "Open gate",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -569,29 +578,29 @@ private fun GateRowCard(
             if (leaving) {
                 Box(
                     modifier = Modifier.size(48.dp),
-                    contentAlignment = Alignment.Center,
+                    contentAlignment = Alignment.Center
                 ) {
                     CircularProgressIndicator(
                         strokeWidth = 2.dp,
                         color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             } else {
                 Box {
                     IconButton(
                         enabled = enabled,
-                        onClick = { menuExpanded = true },
+                        onClick = { menuExpanded = true }
                     ) {
                         Icon(
                             imageVector = Icons.Filled.MoreVert,
                             contentDescription = "More options for $displayName",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     DropdownMenu(
                         expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
+                        onDismissRequest = { menuExpanded = false }
                     ) {
                         DropdownMenuItem(
                             enabled = enabled,
@@ -600,13 +609,13 @@ private fun GateRowCard(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Outlined.ExitToApp,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error,
+                                    tint = MaterialTheme.colorScheme.error
                                 )
                             },
                             onClick = {
                                 menuExpanded = false
                                 onLeaveClick()
-                            },
+                            }
                         )
                     }
                 }
@@ -616,10 +625,7 @@ private fun GateRowCard(
 }
 
 @Composable
-private fun AddGateProgressCard(
-    job: JobDto,
-    onDismiss: () -> Unit,
-) {
+private fun AddGateProgressCard(job: JobDto, onDismiss: () -> Unit) {
     val tone = when (job.state) {
         "running" -> PillTone.PRIMARY
         "done" -> PillTone.SUCCESS
@@ -628,7 +634,7 @@ private fun AddGateProgressCard(
     }
     SectionCard(
         title = "Adding gate ${job.phoneNumber.orEmpty()}",
-        trailing = { StatusPill(text = job.state.uppercase(), tone = tone) },
+        trailing = { StatusPill(text = job.state.uppercase(), tone = tone) }
     ) {
         val jobError = job.error
         if (!jobError.isNullOrBlank()) {
@@ -638,12 +644,12 @@ private fun AddGateProgressCard(
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shape = MaterialTheme.shapes.small,
+                shape = MaterialTheme.shapes.small
             ) {
                 Text(
                     text = job.log.takeLast(8).joinToString("\n"),
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    modifier = Modifier.padding(12.dp),
+                    modifier = Modifier.padding(12.dp)
                 )
             }
         }
@@ -670,7 +676,7 @@ private fun AddGateSheetContent(
     onFetchCapabilities: (String, String?, String?, String?, String?) -> Unit,
     onFamilyChanged: (String, String, (String) -> Unit) -> Unit,
     onSubmit: (AddGateForm) -> Unit,
-    onCancel: () -> Unit,
+    onCancel: () -> Unit
 ) {
     var phone by remember { mutableStateOf("") }
     var masterCode by remember { mutableStateOf("") }
@@ -710,7 +716,7 @@ private fun AddGateSheetContent(
         GateConnTypes.selectableOptions(
             transports = transports,
             current = connType,
-            allowedConnTypes = capabilities.allowedConnTypes,
+            allowedConnTypes = capabilities.allowedConnTypes
         )
     }
 
@@ -756,8 +762,8 @@ private fun AddGateSheetContent(
             memorySize = memorySize,
             areaCodes = areaCodes,
             antiPassBack = antiPassBack,
-            interface1816 = interface1816,
-        ),
+            interface1816 = interface1816
+        )
     )
 
     Column(
@@ -766,7 +772,7 @@ private fun AddGateSheetContent(
             .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Add a gate", style = MaterialTheme.typography.titleLarge)
         Text(
@@ -776,7 +782,7 @@ private fun AddGateSheetContent(
                 "Connects via DKS Cloud and runs an initial residents pull before saving the gate."
             },
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         if (error != null) ErrorBanner(error)
         if (capabilitiesError != null) ErrorBanner(capabilitiesError)
@@ -806,7 +812,7 @@ private fun AddGateSheetContent(
                 }
             },
             enabled = !busy,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
 
         ConnTypeDropdown(
@@ -820,7 +826,7 @@ private fun AddGateSheetContent(
             },
             enabled = !busy && !resolvingFamily,
             options = connOptions,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -830,7 +836,7 @@ private fun AddGateSheetContent(
                 label = { Text(if (form.phoneRequired) "Gate phone" else "Gate phone (optional)") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                modifier = Modifier.weight(1.4f),
+                modifier = Modifier.weight(1.4f)
             )
             PasswordOutlinedField(
                 value = masterCode,
@@ -839,7 +845,7 @@ private fun AddGateSheetContent(
                 digitsOnly = true,
                 maxLength = 4,
                 showVisibilityToggle = false,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f)
             )
         }
 
@@ -850,22 +856,24 @@ private fun AddGateSheetContent(
                 port = netPort,
                 onPortChange = { netPort = it },
                 allowedPorts = transports?.allowedPorts.orEmpty(),
-                enabled = !busy,
+                enabled = !busy
             )
+
             GateConnTypes.RS232 -> SerialTargetFields(
                 device = serialDevice,
                 onDeviceChange = { serialDevice = it },
                 baud = serialBaud,
                 onBaudChange = { serialBaud = it },
                 bauds = allowedBauds,
-                enabled = !busy && !resolvingFamily,
+                enabled = !busy && !resolvingFamily
             )
+
             GateConnTypes.SERIAL_BRIDGE -> {
                 Text(
                     text = "Enter the device ID and claim code shown on the bridge (its Local Setup page or " +
                         "serial console). The bridge is claimed and assigned to this gate when it is created.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 TextField(
                     value = bridgeDevice,
@@ -875,7 +883,7 @@ private fun AddGateSheetContent(
                     singleLine = true,
                     enabled = !busy,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
                 TextField(
                     value = bridgeClaimCode,
@@ -885,7 +893,7 @@ private fun AddGateSheetContent(
                     singleLine = true,
                     enabled = !busy,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
                 TextField(
                     value = bridgeName,
@@ -893,9 +901,10 @@ private fun AddGateSheetContent(
                     label = { Text("Bridge name (optional)") },
                     singleLine = true,
                     enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
+
             else -> {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     TextField(
@@ -903,20 +912,23 @@ private fun AddGateSheetContent(
                         onValueChange = { dksUser = it },
                         label = { Text("DKS user") },
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-                        modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Ascii,
+                            autoCorrectEnabled = false
+                        ),
+                        modifier = Modifier.weight(1f)
                     )
                     PasswordOutlinedField(
                         value = dksPassword,
                         onValueChange = { dksPassword = it },
                         label = "DKS password",
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f)
                     )
                 }
                 DksSystemPhoneField(
                     value = dksPhone,
                     onValueChange = { dksPhone = it },
-                    enabled = !busy,
+                    enabled = !busy
                 )
             }
         }
@@ -926,7 +938,7 @@ private fun AddGateSheetContent(
             onValueChange = { siteName = it },
             label = { Text("Site name") },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
 
         BoardProfileFields(
@@ -950,7 +962,7 @@ private fun AddGateSheetContent(
             onMemPlusChange = { nextMem ->
                 memPlus = nextMem
                 onFetchCapabilities(systemFamily, connType, boardModel, boardRevision, nextMem)
-            },
+            }
         )
 
         if (!form.isSeries1812) {
@@ -960,7 +972,7 @@ private fun AddGateSheetContent(
                     value = memorySize,
                     options = MEMORY_SIZE_OPTIONS,
                     onSelect = { memorySize = it },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f)
                 )
                 if (areaCodeOptions.isNotEmpty()) {
                     CompactDropdown(
@@ -969,7 +981,7 @@ private fun AddGateSheetContent(
                         options = areaCodeOptions,
                         onSelect = { areaCodes = it },
                         enabled = !busy && !resolvingFamily && areaCodeOptions.size > 1,
-                        modifier = Modifier.weight(1.2f),
+                        modifier = Modifier.weight(1.2f)
                     )
                 }
             }
@@ -982,7 +994,7 @@ private fun AddGateSheetContent(
                         options = YES_NO_OPTIONS,
                         onSelect = { antiPassBack = it },
                         enabled = !busy && !resolvingFamily,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f)
                     )
                 }
                 CompactDropdown(
@@ -991,33 +1003,33 @@ private fun AddGateSheetContent(
                     options = YES_NO_OPTIONS,
                     onSelect = { interface1816 = it },
                     enabled = !busy,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             OutlinedButton(
                 onClick = onCancel,
                 enabled = !busy,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f)
             ) {
                 Text("Cancel")
             }
             Button(
                 enabled = !busy && !resolvingFamily && form.validationError(capabilities) == null,
                 modifier = Modifier.weight(1.4f),
-                onClick = { onSubmit(form) },
+                onClick = { onSubmit(form) }
             ) {
                 Text(
                     when {
                         busy -> "Starting…"
                         resolvingFamily -> "Loading…"
                         else -> "Add & Pull"
-                    },
+                    }
                 )
             }
         }
@@ -1033,7 +1045,7 @@ internal fun NetworkTargetFields(
     port: String,
     onPortChange: (String) -> Unit,
     allowedPorts: List<Int>,
-    enabled: Boolean,
+    enabled: Boolean
 ) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         TextField(
@@ -1043,7 +1055,7 @@ internal fun NetworkTargetFields(
             singleLine = true,
             enabled = enabled,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-            modifier = Modifier.weight(1.6f),
+            modifier = Modifier.weight(1.6f)
         )
         TextField(
             value = port,
@@ -1057,7 +1069,7 @@ internal fun NetworkTargetFields(
             } else {
                 null
             },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f)
         )
     }
 }
@@ -1070,7 +1082,7 @@ internal fun SerialTargetFields(
     baud: Int,
     onBaudChange: (Int) -> Unit,
     enabled: Boolean,
-    bauds: List<Int> = GateConnTypes.SERIAL_BAUDS,
+    bauds: List<Int> = GateConnTypes.SERIAL_BAUDS
 ) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         TextField(
@@ -1081,7 +1093,7 @@ internal fun SerialTargetFields(
             singleLine = true,
             enabled = enabled,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-            modifier = Modifier.weight(1.6f),
+            modifier = Modifier.weight(1.6f)
         )
         CompactDropdown(
             label = "Baud rate",
@@ -1089,18 +1101,14 @@ internal fun SerialTargetFields(
             options = bauds.ifEmpty { GateConnTypes.SERIAL_BAUDS }.map(Int::toString),
             onSelect = { selected -> selected.toIntOrNull()?.let(onBaudChange) },
             enabled = enabled,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f)
         )
     }
 }
 
 /** Optional DKS System Phone for two panels sharing one DKS Cloud System ID. */
 @Composable
-internal fun DksSystemPhoneField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    enabled: Boolean,
-) {
+internal fun DksSystemPhoneField(value: String, onValueChange: (String) -> Unit, enabled: Boolean) {
     TextField(
         value = value,
         onValueChange = onValueChange,
@@ -1109,7 +1117,7 @@ internal fun DksSystemPhoneField(
         singleLine = true,
         enabled = enabled,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth()
     )
 }
 
@@ -1121,13 +1129,13 @@ internal fun CompactDropdown(
     options: List<String>,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true,
+    enabled: Boolean = true
 ) {
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(
         expanded = expanded,
         onExpandedChange = { if (enabled) expanded = !expanded },
-        modifier = modifier,
+        modifier = modifier
     ) {
         TextField(
             value = value,
@@ -1139,11 +1147,11 @@ internal fun CompactDropdown(
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
                 .fillMaxWidth()
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = enabled),
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = enabled)
         )
         ExposedDropdownMenu(
             expanded = expanded,
-            onDismissRequest = { expanded = false },
+            onDismissRequest = { expanded = false }
         ) {
             options.forEach { option ->
                 DropdownMenuItem(
@@ -1151,7 +1159,7 @@ internal fun CompactDropdown(
                     onClick = {
                         onSelect(option)
                         expanded = false
-                    },
+                    }
                 )
             }
         }

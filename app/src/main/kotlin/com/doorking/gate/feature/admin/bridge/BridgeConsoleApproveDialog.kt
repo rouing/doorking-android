@@ -24,10 +24,10 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,7 +68,7 @@ fun BridgeConsoleApproveDialog(
     availableGates: List<GateInfoDto> = emptyList(),
     defaultGatePhone: String? = null,
     onDismiss: () -> Unit,
-    onMessage: (String) -> Unit,
+    onMessage: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var codeInput by remember(initialCode) { mutableStateOf(formatClaimCodeInput(initialCode)) }
@@ -145,8 +145,8 @@ fun BridgeConsoleApproveDialog(
                     BridgeConsoleAuthApproveRequest(
                         approve = approve,
                         gatePhone = chosenGate,
-                        name = trimmedName,
-                    ),
+                        name = trimmedName
+                    )
                 )
             }.onSuccess { reply ->
                 result = reply
@@ -154,8 +154,10 @@ fun BridgeConsoleApproveDialog(
                 val toast = when {
                     reply.status == "approved" && reply.claimed == true ->
                         "Bridge claimed and console login approved (${reply.gatesSent} gate(s) sent)."
+
                     reply.status == "approved" ->
                         "Console login approved (${reply.gatesSent} gate(s) sent)."
+
                     else -> "Console login denied."
                 }
                 onMessage(toast)
@@ -177,18 +179,18 @@ fun BridgeConsoleApproveDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
                     "Enter the 8-character code shown on the bridge's USB-C console to approve gate selection.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     TextField(
                         value = codeInput,
@@ -200,12 +202,12 @@ fun BridgeConsoleApproveDialog(
                         enabled = !submitting,
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Ascii,
-                            autoCorrectEnabled = false,
-                        ),
+                            autoCorrectEnabled = false
+                        )
                     )
                     OutlinedButton(
                         enabled = canLookup,
-                        onClick = { scope.launch { lookup(codeInput) } },
+                        onClick = { scope.launch { lookup(codeInput) } }
                     ) {
                         if (loading) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -225,18 +227,20 @@ fun BridgeConsoleApproveDialog(
                         } else {
                             MaterialTheme.colorScheme.surfaceContainerHighest
                         },
-                        shape = MaterialTheme.shapes.small,
+                        shape = MaterialTheme.shapes.small
                     ) {
                         Text(
                             text = when {
                                 approved && reply.claimed == true ->
                                     "Bridge claimed and console login approved (${reply.gatesSent} gate(s) sent to the console menu)."
+
                                 approved ->
                                     "Console login approved (${reply.gatesSent} gate(s) sent to the console menu)."
+
                                 else -> "Console login denied."
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(12.dp),
+                            modifier = Modifier.padding(12.dp)
                         )
                     }
                 }
@@ -247,17 +251,17 @@ fun BridgeConsoleApproveDialog(
                             text = item.deviceId,
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                            ),
+                                fontWeight = FontWeight.Bold
+                            )
                         )
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             StatusPill(formatBoardVariant(item.boardVariant), tone = PillTone.NEUTRAL)
                             StatusPill(
                                 if (item.linked) "Linked" else "Unlinked",
-                                tone = if (item.linked) PillTone.SUCCESS else PillTone.WARNING,
+                                tone = if (item.linked) PillTone.SUCCESS else PillTone.WARNING
                             )
                             StatusPill(
                                 item.status.replaceFirstChar { it.uppercase() },
@@ -265,7 +269,7 @@ fun BridgeConsoleApproveDialog(
                                     "pending" -> PillTone.PRIMARY
                                     "approved" -> PillTone.SUCCESS
                                     else -> PillTone.NEUTRAL
-                                },
+                                }
                             )
                         }
                         val meta = buildList {
@@ -277,7 +281,7 @@ fun BridgeConsoleApproveDialog(
                             Text(
                                 text = meta,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
 
@@ -285,7 +289,7 @@ fun BridgeConsoleApproveDialog(
                             Text(
                                 "This bridge is not yet linked to an account. Approving will claim it to your account and send your admin gates to the bridge's console menu.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             TextField(
                                 value = bridgeName,
@@ -294,7 +298,7 @@ fun BridgeConsoleApproveDialog(
                                 placeholder = { Text("Main Gate Bridge") },
                                 singleLine = true,
                                 enabled = !submitting,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
 
@@ -303,7 +307,9 @@ fun BridgeConsoleApproveDialog(
                             val unassignedLabel = if (item.linked) {
                                 "Console menu (choose on bridge)"
                             } else {
-                                "First admin gate (${adminGates.first().let { it.siteName.ifBlank { it.phoneNumber } }})"
+                                "First admin gate (${adminGates.first().let {
+                                    it.siteName.ifBlank { it.phoneNumber }
+                                }})"
                             }
                             val selectedLabel = adminGates
                                 .firstOrNull { it.phoneNumber == selectedGatePhone }
@@ -311,7 +317,7 @@ fun BridgeConsoleApproveDialog(
                                 ?: unassignedLabel
                             ExposedDropdownMenuBox(
                                 expanded = gateMenuExpanded,
-                                onExpandedChange = { if (!submitting) gateMenuExpanded = !gateMenuExpanded },
+                                onExpandedChange = { if (!submitting) gateMenuExpanded = !gateMenuExpanded }
                             ) {
                                 TextField(
                                     value = selectedLabel,
@@ -324,28 +330,32 @@ fun BridgeConsoleApproveDialog(
                                     },
                                     modifier = Modifier
                                         .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                                        .fillMaxWidth(),
+                                        .fillMaxWidth()
                                 )
                                 ExposedDropdownMenu(
                                     expanded = gateMenuExpanded,
-                                    onDismissRequest = { gateMenuExpanded = false },
+                                    onDismissRequest = { gateMenuExpanded = false }
                                 ) {
                                     DropdownMenuItem(
                                         text = { Text(unassignedLabel) },
                                         onClick = {
                                             selectedGatePhone = null
                                             gateMenuExpanded = false
-                                        },
+                                        }
                                     )
                                     adminGates.forEach { gate ->
                                         DropdownMenuItem(
                                             text = {
-                                                Text("${gate.siteName.ifBlank { gate.phoneNumber }} (${gate.phoneNumber})")
+                                                Text(
+                                                    "${gate.siteName.ifBlank {
+                                                        gate.phoneNumber
+                                                    }} (${gate.phoneNumber})"
+                                                )
                                             },
                                             onClick = {
                                                 selectedGatePhone = gate.phoneNumber
                                                 gateMenuExpanded = false
-                                            },
+                                            }
                                         )
                                     }
                                 }
@@ -356,37 +366,40 @@ fun BridgeConsoleApproveDialog(
                             Text(
                                 "You opened this from a link. Only approve a code that is showing on the bridge's own USB-C console right now.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
+                                color = MaterialTheme.colorScheme.error
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(
                                     checked = codeConfirmed,
                                     onCheckedChange = { codeConfirmed = it },
-                                    enabled = !submitting,
+                                    enabled = !submitting
                                 )
-                                Text("The code on the bridge console matches", style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    "The code on the bridge console matches",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
                             }
                         }
 
                         if (isPending) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Button(
                                     enabled = !submitting && codeConfirmed,
                                     onClick = { submitDecision(approve = true) },
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1f)
                                 ) {
                                     Text(if (submitting) "Sending…" else "Approve")
                                 }
                                 OutlinedButton(
                                     enabled = !submitting,
                                     colors = ButtonDefaults.outlinedButtonColors(
-                                        contentColor = MaterialTheme.colorScheme.error,
+                                        contentColor = MaterialTheme.colorScheme.error
                                     ),
                                     onClick = { submitDecision(approve = false) },
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1f)
                                 ) {
                                     Text("Deny")
                                 }
@@ -400,6 +413,6 @@ fun BridgeConsoleApproveDialog(
             TextButton(enabled = !submitting, onClick = onDismiss) {
                 Text("Close")
             }
-        },
+        }
     )
 }

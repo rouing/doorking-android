@@ -12,7 +12,7 @@ class PlayInAppUpdateControllerTest {
             updateAvailability = UpdateAvailability.UPDATE_AVAILABLE,
             installStatus = InstallStatus.DOWNLOADED,
             flexibleAllowed = true,
-            alreadyPromptedThisSession = true,
+            alreadyPromptedThisSession = true
         )
         assertEquals(InAppUpdateAction.PROMPT_INSTALL_READY, action)
     }
@@ -25,8 +25,8 @@ class PlayInAppUpdateControllerTest {
                 updateAvailability = UpdateAvailability.UPDATE_AVAILABLE,
                 installStatus = InstallStatus.UNKNOWN,
                 flexibleAllowed = true,
-                alreadyPromptedThisSession = false,
-            ),
+                alreadyPromptedThisSession = false
+            )
         )
         assertEquals(
             InAppUpdateAction.NONE,
@@ -34,8 +34,8 @@ class PlayInAppUpdateControllerTest {
                 updateAvailability = UpdateAvailability.UPDATE_AVAILABLE,
                 installStatus = InstallStatus.UNKNOWN,
                 flexibleAllowed = true,
-                alreadyPromptedThisSession = true,
-            ),
+                alreadyPromptedThisSession = true
+            )
         )
     }
 
@@ -47,8 +47,8 @@ class PlayInAppUpdateControllerTest {
                 updateAvailability = UpdateAvailability.UPDATE_NOT_AVAILABLE,
                 installStatus = InstallStatus.UNKNOWN,
                 flexibleAllowed = true,
-                alreadyPromptedThisSession = false,
-            ),
+                alreadyPromptedThisSession = false
+            )
         )
         assertEquals(
             InAppUpdateAction.NONE,
@@ -56,8 +56,8 @@ class PlayInAppUpdateControllerTest {
                 updateAvailability = UpdateAvailability.UPDATE_AVAILABLE,
                 installStatus = InstallStatus.UNKNOWN,
                 flexibleAllowed = false,
-                alreadyPromptedThisSession = false,
-            ),
+                alreadyPromptedThisSession = false
+            )
         )
     }
 }

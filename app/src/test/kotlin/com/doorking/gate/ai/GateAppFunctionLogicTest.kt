@@ -27,15 +27,15 @@ class GateAppFunctionLogicTest {
         liveRelays: Boolean = true,
         liveRelaysReason: String? = null,
         maxRelays: Int = 19,
-        supportsRelay0: Boolean = true,
+        supportsRelay0: Boolean = true
     ): String = ApiClientFactory.json.encodeToString(
         GateCapabilities.EMPTY_RESTRICTED.copy(
             systemFamily = family,
             liveRelays = liveRelays,
             liveRelaysReason = liveRelaysReason,
             maxRelays = maxRelays,
-            supportsRelay0 = supportsRelay0,
-        ),
+            supportsRelay0 = supportsRelay0
+        )
     )
 
     private fun gateWire(
@@ -43,10 +43,14 @@ class GateAppFunctionLogicTest {
         connType: String = "dks_cellular",
         liveRelays: Boolean = true,
         liveRelaysReason: String? = null,
-        openableRelays: String? = "[0,1]",
+        openableRelays: String? = "[0,1]"
     ): String {
         val openablePart = if (openableRelays != null) """"openableRelays":$openableRelays,""" else ""
-        return """"connType":"$connType","systemFamily":"$family",$openablePart"capabilities":${capsJson(family, liveRelays, liveRelaysReason)}"""
+        return """"connType":"$connType","systemFamily":"$family",$openablePart"capabilities":${capsJson(
+            family,
+            liveRelays,
+            liveRelaysReason
+        )}"""
     }
 
     @Before
@@ -68,7 +72,7 @@ class GateAppFunctionLogicTest {
         canBuzz: Boolean = true,
         requirePasskey: Boolean = false,
         statusText: String = "Tap to open",
-        cooldownSeconds: Int = 0,
+        cooldownSeconds: Int = 0
     ) = CarRelayTile(
         key = "$phone:$relay",
         gatePhone = phone,
@@ -79,7 +83,7 @@ class GateAppFunctionLogicTest {
         statusText = statusText,
         canBuzz = canBuzz,
         requirePasskey = requirePasskey,
-        cooldownSeconds = cooldownSeconds,
+        cooldownSeconds = cooldownSeconds
     )
 
     @Test
@@ -87,7 +91,7 @@ class GateAppFunctionLogicTest {
         val tiles = listOf(
             tile("2145550100", "Oakridge Condos", 0, "Entry"),
             tile("2145550100", "Oakridge Condos", 1, "Exit"),
-            tile("2145550200", "Cedar Creek", 0, "Entry"),
+            tile("2145550200", "Cedar Creek", 0, "Entry")
         )
         assertEquals("2145550100:0", GateAppFunctionLogic.matchRelayTile(tiles, "entry", "oakridge").key)
         assertEquals("2145550200:0", GateAppFunctionLogic.matchRelayTile(tiles, "Entry", "Cedar Creek").key)
@@ -98,7 +102,7 @@ class GateAppFunctionLogicTest {
     fun throwsAmbiguousErrorWhenMultipleGatesShareRelayName() {
         val tiles = listOf(
             tile("2145550100", "Oakridge Condos", 0, "Entry"),
-            tile("2145550200", "Cedar Creek", 0, "Entry"),
+            tile("2145550200", "Cedar Creek", 0, "Entry")
         )
         GateAppFunctionLogic.matchRelayTile(tiles, "Entry", null)
     }
@@ -115,19 +119,32 @@ class GateAppFunctionLogicTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                 "/api/session" -> MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":true,"user":"alice","gate":{"phoneNumber":"2145550100","siteName":"Oakridge Condos","role":"resident",${gateWire()}}}""")
+                    .setBody(
+                        """{"loggedIn":true,"user":"alice","gate":{"phoneNumber":"2145550100","siteName":"Oakridge Condos","role":"resident",${gateWire()}}}"""
+                    )
+
                 "/api/gates" -> MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"gates":[{"phoneNumber":"2145550100","siteName":"Oakridge Condos","role":"resident",${gateWire()}}]}""")
+                    .setBody(
+                        """{"gates":[{"phoneNumber":"2145550100","siteName":"Oakridge Condos","role":"resident",${gateWire()}}]}"""
+                    )
+
                 "/api/portal/gates/2145550100/me" -> MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge Condos",${gateWire(openableRelays = null)}},"unit":{"directoryCode":"101","name":"Alice"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelayLabels":[{"relay":0,"name":"Entry"},{"relay":1,"name":"Exit"}]},"reroll":{"remainingToday":1}}""")
+                    .setBody(
+                        """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge Condos",${gateWire(
+                            openableRelays = null
+                        )}},"unit":{"directoryCode":"101","name":"Alice"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelayLabels":[{"relay":0,"name":"Entry"},{"relay":1,"name":"Exit"}]},"reroll":{"remainingToday":1}}"""
+                    )
+
                 "/api/portal/gates/2145550100/status" -> MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
                     .setBody("""{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
+
                 "/api/portal/gates/2145550100/buzz" -> MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
                     .setBody("""{"ok":true,"alreadyOpen":false,"cooldownSeconds":0}""")
+
                 else -> MockResponse().setResponseCode(404)
             }
         }
@@ -140,7 +157,7 @@ class GateAppFunctionLogicTest {
             api = api,
             relayName = "Entry",
             gateName = "Oakridge",
-            openAppIntentProvider = { null },
+            openAppIntentProvider = { null }
         )
         assertTrue(result.opened)
         assertFalse(result.alreadyOpen)
@@ -165,7 +182,7 @@ class GateAppFunctionLogicTest {
             val storage = FakeSessionStorage(
                 initialServerUrl = baseUrl,
                 initialToken = "dks_${"9".repeat(64)}",
-                initialBiometricLockEnabled = true,
+                initialBiometricLockEnabled = true
             )
             val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
             try {
@@ -187,6 +204,7 @@ class GateAppFunctionLogicTest {
                         .addHeader("Content-Type", "application/json")
                         .setBody("""{"ok":true,"alreadyOpen":false}""")
                 }
+
                 else -> MockResponse().setResponseCode(500)
             }
         }
@@ -194,7 +212,7 @@ class GateAppFunctionLogicTest {
         val storage = FakeSessionStorage(
             initialServerUrl = baseUrl,
             initialToken = "dks_${"9".repeat(64)}",
-            initialBiometricLockEnabled = true,
+            initialBiometricLockEnabled = true
         )
         val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
 
@@ -207,7 +225,7 @@ class GateAppFunctionLogicTest {
             openAppIntentProvider = {
                 intentRequested = true
                 null
-            },
+            }
         )
         assertFalse(result.opened)
         assertFalse(buzzCalled)
@@ -224,17 +242,34 @@ class GateAppFunctionLogicTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                 "/api/session" -> MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":true,"user":"alice","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Cedar Entry","role":"resident",${gateWire("series4e", liveRelays = false, liveRelaysReason = "family")}}}""")
+                    .setBody(
+                        """{"loggedIn":true,"user":"alice","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Cedar Entry","role":"resident",${gateWire(
+                            "series4e",
+                            liveRelays = false,
+                            liveRelaysReason = "family"
+                        )}}}"""
+                    )
+
                 "/api/portal/gates/2145550100/me" -> MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"gate":{"phoneNumber":"2145550100","siteName":"Cedar Entry",${gateWire("series4e", liveRelays = false, liveRelaysReason = "family", openableRelays = null)}},"unit":{"directoryCode":"101","name":"Alice"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelayLabels":[{"relay":0,"name":"Entry"}]},"reroll":{"remainingToday":1}}""")
+                    .setBody(
+                        """{"gate":{"phoneNumber":"2145550100","siteName":"Cedar Entry",${gateWire(
+                            "series4e",
+                            liveRelays = false,
+                            liveRelaysReason = "family",
+                            openableRelays = null
+                        )}},"unit":{"directoryCode":"101","name":"Alice"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelayLabels":[{"relay":0,"name":"Entry"}]},"reroll":{"remainingToday":1}}"""
+                    )
+
                 "/api/portal/gates/2145550100/status" -> MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
                     .setBody("""{"available":true,"cooldownSeconds":0,"liveRelaysSupported":false}""")
+
                 "/api/portal/gates/2145550100/buzz" -> {
                     buzzCalled = true
                     MockResponse().setResponseCode(409)
                 }
+
                 else -> MockResponse().setResponseCode(404)
             }
         }
@@ -262,17 +297,34 @@ class GateAppFunctionLogicTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                 "/api/session" -> MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":true,"user":"alice","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge Condos","role":"resident","boardRevision":"C",${gateWire("series30", liveRelays = false, liveRelaysReason = "boardRevision")}}}""")
+                    .setBody(
+                        """{"loggedIn":true,"user":"alice","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge Condos","role":"resident","boardRevision":"C",${gateWire(
+                            "series30",
+                            liveRelays = false,
+                            liveRelaysReason = "boardRevision"
+                        )}}}"""
+                    )
+
                 "/api/portal/gates/2145550100/me" -> MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge Condos",${gateWire("series30", liveRelays = false, liveRelaysReason = "boardRevision", openableRelays = null)}},"unit":{"directoryCode":"101","name":"Alice"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelayLabels":[{"relay":0,"name":"Entry"}]},"reroll":{"remainingToday":1}}""")
+                    .setBody(
+                        """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge Condos",${gateWire(
+                            "series30",
+                            liveRelays = false,
+                            liveRelaysReason = "boardRevision",
+                            openableRelays = null
+                        )}},"unit":{"directoryCode":"101","name":"Alice"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelayLabels":[{"relay":0,"name":"Entry"}]},"reroll":{"remainingToday":1}}"""
+                    )
+
                 "/api/portal/gates/2145550100/status" -> MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
                     .setBody("""{"available":true,"cooldownSeconds":0,"liveRelaysSupported":false}""")
+
                 "/api/portal/gates/2145550100/buzz" -> {
                     buzzCalled = true
                     MockResponse().setResponseCode(409)
                 }
+
                 else -> MockResponse().setResponseCode(404)
             }
         }

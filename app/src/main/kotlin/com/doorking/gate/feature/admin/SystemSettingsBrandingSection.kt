@@ -36,21 +36,20 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -69,14 +68,15 @@ import com.doorking.gate.core.ui.components.GateBrandingState
 import com.doorking.gate.core.ui.components.NO_BORDER
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
+import com.doorking.gate.core.ui.components.SwitchRow
 import com.doorking.gate.core.ui.components.resolveDirectSignInContext
 import com.doorking.gate.core.ui.theme.BrandDarkScheme
 import com.doorking.gate.core.ui.theme.BrandLightScheme
+import java.io.ByteArrayOutputStream
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
-import kotlin.math.roundToInt
 
 private const val MAX_GATE_LOGO_DIMENSION_PX = 256
 private const val MAX_GATE_LOGO_BYTES = 512 * 1024
@@ -90,49 +90,45 @@ internal enum class GateBrandingSlot(
     val label: String,
     val maxWidthPx: Int,
     val maxHeightPx: Int,
-    val maxBytes: Int,
+    val maxBytes: Int
 ) {
     ICON(
         apiValue = "icon",
         label = "Icon",
         maxWidthPx = MAX_GATE_LOGO_DIMENSION_PX,
         maxHeightPx = MAX_GATE_LOGO_DIMENSION_PX,
-        maxBytes = MAX_GATE_LOGO_BYTES,
+        maxBytes = MAX_GATE_LOGO_BYTES
     ),
     ICON_DARK(
         apiValue = "icon_dark",
         label = "Dark-mode icon",
         maxWidthPx = MAX_GATE_LOGO_DIMENSION_PX,
         maxHeightPx = MAX_GATE_LOGO_DIMENSION_PX,
-        maxBytes = MAX_GATE_LOGO_BYTES,
+        maxBytes = MAX_GATE_LOGO_BYTES
     ),
     BANNER(
         apiValue = "banner",
         label = "Banner",
         maxWidthPx = MAX_GATE_BANNER_WIDTH_PX,
         maxHeightPx = MAX_GATE_BANNER_HEIGHT_PX,
-        maxBytes = MAX_GATE_BANNER_BYTES,
+        maxBytes = MAX_GATE_BANNER_BYTES
     ),
     BANNER_DARK(
         apiValue = "banner_dark",
         label = "Dark-mode banner",
         maxWidthPx = MAX_GATE_BANNER_WIDTH_PX,
         maxHeightPx = MAX_GATE_BANNER_HEIGHT_PX,
-        maxBytes = MAX_GATE_BANNER_BYTES,
-    ),
+        maxBytes = MAX_GATE_BANNER_BYTES
+    )
 }
 
-private data class EncodedGateLogo(
-    val base64Data: String,
-    val contentType: String,
-    val sizeBytes: Int,
-)
+private data class EncodedGateLogo(val base64Data: String, val contentType: String, val sizeBytes: Int)
 
 internal fun computeScaledBrandDimensions(
     srcWidth: Int,
     srcHeight: Int,
     maxWidth: Int,
-    maxHeight: Int,
+    maxHeight: Int
 ): Pair<Int, Int> {
     if (srcWidth <= 0 || srcHeight <= 0 || maxWidth <= 0 || maxHeight <= 0) {
         return maxOf(srcWidth, 1) to maxOf(srcHeight, 1)
@@ -142,7 +138,7 @@ internal fun computeScaledBrandDimensions(
     }
     val scale = minOf(
         maxWidth.toFloat() / srcWidth.toFloat(),
-        maxHeight.toFloat() / srcHeight.toFloat(),
+        maxHeight.toFloat() / srcHeight.toFloat()
     )
     val dstW = (srcWidth * scale).roundToInt().coerceIn(1, maxWidth)
     val dstH = (srcHeight * scale).roundToInt().coerceIn(1, maxHeight)
@@ -152,7 +148,7 @@ internal fun computeScaledBrandDimensions(
 private fun encodeGateLogoPngBase64(
     context: Context,
     uri: Uri,
-    slot: GateBrandingSlot = GateBrandingSlot.ICON,
+    slot: GateBrandingSlot = GateBrandingSlot.ICON
 ): Result<EncodedGateLogo> = runCatchingNonFatal {
     // ImageDecoder applies EXIF orientation automatically and scales directly during decode (minSdk >= 34).
     val source = ImageDecoder.createSource(context.contentResolver, uri)
@@ -167,7 +163,7 @@ private fun encodeGateLogoPngBase64(
             srcWidth = srcW,
             srcHeight = srcH,
             maxWidth = slot.maxWidthPx,
-            maxHeight = slot.maxHeightPx,
+            maxHeight = slot.maxHeightPx
         )
         if (dstW != srcW || dstH != srcH) {
             decoder.setTargetSize(dstW, dstH)
@@ -194,7 +190,7 @@ private fun encodeGateLogoPngBase64(
     EncodedGateLogo(
         base64Data = Base64.encodeToString(pngBytes, Base64.NO_WRAP),
         contentType = "image/png",
-        sizeBytes = pngBytes.size,
+        sizeBytes = pngBytes.size
     )
 }
 
@@ -211,7 +207,7 @@ internal fun GateBrandingSectionContent(
     verifiedGateCount: Int,
     onBrandingUpdated: (GateBrandingState) -> Unit,
     onError: (String?) -> Unit,
-    onMessage: (String) -> Unit,
+    onMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -251,14 +247,14 @@ internal fun GateBrandingSectionContent(
             hubOrigin = hubOrigin,
             fallbackServerUrl = serverUrl,
             verifiedGateCount = verifiedGateCount,
-            slug = if (slugValid) trimmedSlug else null,
+            slug = if (slugValid) trimmedSlug else null
         )
     }
     val settingsDirty = draftMode != savedMode || (!directCtx.hideHubSlug && trimmedSlug != savedSlug)
     val canSaveSettings = !busy && settingsDirty && (directCtx.hideHubSlug || slugValid)
 
     val pickLogoLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
+        contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         val slot = pendingUploadSlot
         pendingUploadSlot = null
@@ -278,8 +274,8 @@ internal fun GateBrandingSectionContent(
                             contentType = encoded.contentType,
                             slot = slot.apiValue,
                             logoMode = draftMode,
-                            slug = if (!directCtx.hideHubSlug && slugValid) trimmedSlug else null,
-                        ),
+                            slug = if (!directCtx.hideHubSlug && slugValid) trimmedSlug else null
+                        )
                     )
                     if (!res.isSuccessful) {
                         error(res.parseApiError("${slot.label} upload failed"))
@@ -294,8 +290,8 @@ internal fun GateBrandingSectionContent(
                                 bannerUrl = body.bannerUrl,
                                 bannerDarkUrl = body.bannerDarkUrl,
                                 logoMode = body.logoMode.ifBlank { draftMode },
-                                logoSlug = body.logoSlug,
-                            ),
+                                logoSlug = body.logoSlug
+                            )
                         )
                         if (slot == GateBrandingSlot.BANNER || slot == GateBrandingSlot.BANNER_DARK) {
                             previewSurface = BrandSurface.HERO
@@ -314,7 +310,7 @@ internal fun GateBrandingSectionContent(
     fun launchPicker(slot: GateBrandingSlot) {
         pendingUploadSlot = slot
         pickLogoLauncher.launch(
-            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
         )
     }
 
@@ -339,17 +335,22 @@ internal fun GateBrandingSectionContent(
                     when {
                         isDarkToggleRemoval && targetSlot == GateBrandingSlot.ICON_DARK ->
                             "Turning off the separate dark-mode variant will delete the uploaded dark-mode icon. Dark mode will fall back to the default icon."
+
                         isDarkToggleRemoval && targetSlot == GateBrandingSlot.BANNER_DARK ->
                             "Turning off the separate dark-mode variant will delete the uploaded dark-mode banner. Dark mode will fall back to the default banner."
+
                         targetSlot == GateBrandingSlot.ICON_DARK ->
                             "Dark mode will fall back to the default icon."
+
                         targetSlot == GateBrandingSlot.BANNER_DARK ->
                             "Dark mode will fall back to the default banner."
+
                         targetSlot == GateBrandingSlot.BANNER ->
                             "Wide surfaces such as the sign-in screen will fall back to the icon or gate name."
+
                         else ->
                             "Compact headers and gate cards will fall back to the banner (if set) or gate name."
-                    },
+                    }
                 )
             },
             confirmButton = {
@@ -357,7 +358,7 @@ internal fun GateBrandingSectionContent(
                     enabled = removingSlot == null,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
+                        contentColor = MaterialTheme.colorScheme.onError
                     ),
                     onClick = {
                         confirmRemoveSlot = null
@@ -381,7 +382,7 @@ internal fun GateBrandingSectionContent(
                                                 bannerUrl = body.bannerUrl,
                                                 bannerDarkUrl = body.bannerDarkUrl,
                                                 logoMode = body.logoMode.ifBlank { draftMode },
-                                                logoSlug = body.logoSlug,
+                                                logoSlug = body.logoSlug
                                             )
                                         } else {
                                             when (targetSlot) {
@@ -392,10 +393,14 @@ internal fun GateBrandingSectionContent(
                                             }
                                         }
                                         onBrandingUpdated(nextBranding)
-                                        if (targetSlot == GateBrandingSlot.ICON_DARK && nextBranding.logoDarkUrl.isNullOrBlank()) {
+                                        if (targetSlot == GateBrandingSlot.ICON_DARK &&
+                                            nextBranding.logoDarkUrl.isNullOrBlank()
+                                        ) {
                                             showIconDark = false
                                         }
-                                        if (targetSlot == GateBrandingSlot.BANNER_DARK && nextBranding.bannerDarkUrl.isNullOrBlank()) {
+                                        if (targetSlot == GateBrandingSlot.BANNER_DARK &&
+                                            nextBranding.bannerDarkUrl.isNullOrBlank()
+                                        ) {
                                             showBannerDark = false
                                         }
                                         onMessage("${targetSlot.label} removed.")
@@ -407,7 +412,7 @@ internal fun GateBrandingSectionContent(
                                 removingSlot = null
                             }
                         }
-                    },
+                    }
                 ) { Text("Remove") }
             },
             dismissButton = {
@@ -416,9 +421,9 @@ internal fun GateBrandingSectionContent(
                     onClick = {
                         confirmRemoveSlot = null
                         confirmRemoveDisablesDarkToggle = false
-                    },
+                    }
                 ) { Text("Cancel") }
-            },
+            }
         )
     }
 
@@ -427,32 +432,32 @@ internal fun GateBrandingSectionContent(
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = "Live preview",
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             SingleChoiceSegmentedButtonRow(space = 2.dp) {
                 val segmentedColors = SegmentedButtonDefaults.colors(
                     inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     activeBorderColor = Color.Transparent,
-                    inactiveBorderColor = Color.Transparent,
+                    inactiveBorderColor = Color.Transparent
                 )
                 SegmentedButton(
                     selected = previewSurface == BrandSurface.COMPACT,
                     onClick = { previewSurface = BrandSurface.COMPACT },
                     shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                     border = NO_BORDER,
-                    colors = segmentedColors,
+                    colors = segmentedColors
                 ) { Text("Header") }
                 SegmentedButton(
                     selected = previewSurface == BrandSurface.HERO,
                     onClick = { previewSurface = BrandSurface.HERO },
                     shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                     border = NO_BORDER,
-                    colors = segmentedColors,
+                    colors = segmentedColors
                 ) { Text("Sign-In") }
             }
         }
@@ -462,20 +467,26 @@ internal fun GateBrandingSectionContent(
             color = BrandLightScheme.surface,
             contentColor = BrandLightScheme.onSurface,
             border = BorderStroke(1.dp, BrandLightScheme.outlineVariant),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = "Light mode",
                     style = MaterialTheme.typography.labelSmall,
-                    color = BrandLightScheme.onSurfaceVariant,
+                    color = BrandLightScheme.onSurfaceVariant
                 )
                 Box(
                     modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = if (previewSurface == BrandSurface.HERO) Alignment.Center else Alignment.CenterStart,
+                    contentAlignment = if (previewSurface ==
+                        BrandSurface.HERO
+                    ) {
+                        Alignment.Center
+                    } else {
+                        Alignment.CenterStart
+                    }
                 ) {
                     GateBrandTitle(
                         siteName = siteName,
@@ -493,7 +504,7 @@ internal fun GateBrandingSectionContent(
                             MaterialTheme.typography.headlineSmall
                         } else {
                             MaterialTheme.typography.titleLarge
-                        },
+                        }
                     )
                 }
             }
@@ -504,20 +515,26 @@ internal fun GateBrandingSectionContent(
             color = BrandDarkScheme.surface,
             contentColor = BrandDarkScheme.onSurface,
             border = BorderStroke(1.dp, BrandDarkScheme.outlineVariant),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = "Dark mode",
                     style = MaterialTheme.typography.labelSmall,
-                    color = BrandDarkScheme.onSurfaceVariant,
+                    color = BrandDarkScheme.onSurfaceVariant
                 )
                 Box(
                     modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = if (previewSurface == BrandSurface.HERO) Alignment.Center else Alignment.CenterStart,
+                    contentAlignment = if (previewSurface ==
+                        BrandSurface.HERO
+                    ) {
+                        Alignment.Center
+                    } else {
+                        Alignment.CenterStart
+                    }
                 ) {
                     GateBrandTitle(
                         siteName = siteName,
@@ -535,7 +552,7 @@ internal fun GateBrandingSectionContent(
                             MaterialTheme.typography.headlineSmall
                         } else {
                             MaterialTheme.typography.titleLarge
-                        },
+                        }
                     )
                 }
             }
@@ -568,7 +585,7 @@ internal fun GateBrandingSectionContent(
                 } else {
                     showIconDark = false
                 }
-            },
+            }
         )
 
         // Wide Banner slot (light/default + opt-in dark variant)
@@ -598,7 +615,7 @@ internal fun GateBrandingSectionContent(
                 } else {
                     showBannerDark = false
                 }
-            },
+            }
         )
 
         SwitchRow(
@@ -609,7 +626,7 @@ internal fun GateBrandingSectionContent(
             enabled = !busy,
             onCheckedChange = { checked ->
                 draftMode = if (checked) "replace_name" else "with_name"
-            },
+            }
         )
 
         // Direct sign-in links: verified custom domain + conditional hub slug
@@ -617,27 +634,27 @@ internal fun GateBrandingSectionContent(
             Surface(
                 shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
                         text = "Direct Sign-In URL (Custom Domain)",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     CopyableBrandUrlRow(
                         label = "Web sign-in URL",
                         url = directCtx.customDomainWebUrl,
-                        onCopy = { copyUrl("custom domain sign-in URL", directCtx.customDomainWebUrl) },
+                        onCopy = { copyUrl("custom domain sign-in URL", directCtx.customDomainWebUrl) }
                     )
                     directCtx.customDomainOpenAppUrl?.let { openAppUrl ->
                         CopyableBrandUrlRow(
                             label = "Open-app link",
                             url = openAppUrl,
-                            onCopy = { copyUrl("custom domain open-app link", openAppUrl) },
+                            onCopy = { copyUrl("custom domain open-app link", openAppUrl) }
                         )
                     }
                 }
@@ -660,7 +677,7 @@ internal fun GateBrandingSectionContent(
                 trailingIcon = directCtx.hubSlugWebUrl?.let { shareLink ->
                     {
                         IconButton(
-                            onClick = { copyUrl("branded sign-in link", shareLink) },
+                            onClick = { copyUrl("branded sign-in link", shareLink) }
                         ) {
                             Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy branded sign-in link")
                         }
@@ -670,21 +687,24 @@ internal fun GateBrandingSectionContent(
                     Text(
                         when {
                             !slugValid -> "Must start and end with a letter or number (max 64 characters)."
+
                             directCtx.hubSlugWebUrl != null -> "Hub sign-in URL: ${directCtx.hubSlugWebUrl}"
+
                             trimmedSlug.isNotEmpty() && directCtx.hubBaseOrigin == null ->
                                 "Hub origin is not configured; slug URL preview unavailable."
+
                             else -> "Lowercase letters, numbers, and hyphens (max 64 characters)."
-                        },
+                        }
                     )
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
 
             directCtx.hubSlugOpenAppUrl?.let { openAppUrl ->
                 CopyableBrandUrlRow(
                     label = "Hub open-app link",
                     url = openAppUrl,
-                    onCopy = { copyUrl("open-app link", openAppUrl) },
+                    onCopy = { copyUrl("open-app link", openAppUrl) }
                 )
             }
         }
@@ -701,8 +721,8 @@ internal fun GateBrandingSectionContent(
                                 gatePhone,
                                 LogoSettingsRequest(
                                     logoMode = draftMode,
-                                    slug = if (directCtx.hideHubSlug) null else trimmedSlug,
-                                ),
+                                    slug = if (directCtx.hideHubSlug) null else trimmedSlug
+                                )
                             )
                             if (!res.isSuccessful) {
                                 error(res.parseApiError("Save branding settings failed"))
@@ -717,8 +737,8 @@ internal fun GateBrandingSectionContent(
                                         bannerUrl = body.bannerUrl ?: branding.bannerUrl,
                                         bannerDarkUrl = body.bannerDarkUrl ?: branding.bannerDarkUrl,
                                         logoMode = body.logoMode.ifBlank { draftMode },
-                                        logoSlug = body.logoSlug,
-                                    ),
+                                        logoSlug = body.logoSlug
+                                    )
                                 )
                                 onMessage("Branding settings saved.")
                             }
@@ -729,13 +749,13 @@ internal fun GateBrandingSectionContent(
                         savingSettings = false
                     }
                 }
-            },
+            }
         ) {
             if (savingSettings) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(16.dp),
                     strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onPrimary,
+                    color = MaterialTheme.colorScheme.onPrimary
                 )
                 Spacer(Modifier.width(8.dp))
                 Text("Saving…")
@@ -761,46 +781,46 @@ private fun BrandingAssetSlotCard(
     removingSlot: GateBrandingSlot?,
     onUpload: (GateBrandingSlot) -> Unit,
     onRequestRemove: (GateBrandingSlot) -> Unit,
-    onToggleDarkVariant: (Boolean) -> Unit,
+    onToggleDarkVariant: (Boolean) -> Unit
 ) {
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(title, style = MaterialTheme.typography.titleSmall)
                 StatusPill(
                     text = if (hasPrimary) "Uploaded" else "Not set",
-                    tone = if (hasPrimary) PillTone.SUCCESS else PillTone.NEUTRAL,
+                    tone = if (hasPrimary) PillTone.SUCCESS else PillTone.NEUTRAL
                 )
             }
             Text(
                 text = description,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FilledTonalButton(
                     enabled = !busy,
-                    onClick = { onUpload(primarySlot) },
+                    onClick = { onUpload(primarySlot) }
                 ) {
                     if (uploadingSlot == primarySlot) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
+                            strokeWidth = 2.dp
                         )
                         Spacer(Modifier.width(8.dp))
                         Text("Uploading…")
@@ -816,14 +836,14 @@ private fun BrandingAssetSlotCard(
                         enabled = !busy,
                         colors = ButtonDefaults.filledTonalButtonColors(
                             containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer
                         ),
-                        onClick = { onRequestRemove(primarySlot) },
+                        onClick = { onRequestRemove(primarySlot) }
                     ) {
                         if (removingSlot == primarySlot) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
+                                strokeWidth = 2.dp
                             )
                             Spacer(Modifier.width(8.dp))
                             Text("Removing…")
@@ -847,22 +867,22 @@ private fun BrandingAssetSlotCard(
                 },
                 checked = showDarkVariant,
                 enabled = !busy,
-                onCheckedChange = onToggleDarkVariant,
+                onCheckedChange = onToggleDarkVariant
             )
 
             if (showDarkVariant) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     FilledTonalButton(
                         enabled = !busy,
-                        onClick = { onUpload(darkSlot) },
+                        onClick = { onUpload(darkSlot) }
                     ) {
                         if (uploadingSlot == darkSlot) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
+                                strokeWidth = 2.dp
                             )
                             Spacer(Modifier.width(8.dp))
                             Text("Uploading…")
@@ -878,14 +898,14 @@ private fun BrandingAssetSlotCard(
                             enabled = !busy,
                             colors = ButtonDefaults.filledTonalButtonColors(
                                 containerColor = MaterialTheme.colorScheme.errorContainer,
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer
                             ),
-                            onClick = { onRequestRemove(darkSlot) },
+                            onClick = { onRequestRemove(darkSlot) }
                         ) {
                             if (removingSlot == darkSlot) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
+                                    strokeWidth = 2.dp
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text("Removing…")
@@ -903,25 +923,21 @@ private fun BrandingAssetSlotCard(
 }
 
 @Composable
-private fun CopyableBrandUrlRow(
-    label: String,
-    url: String,
-    onCopy: () -> Unit,
-) {
+private fun CopyableBrandUrlRow(label: String, url: String, onCopy: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 text = url,
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
             )
         }
         IconButton(onClick = onCopy) {

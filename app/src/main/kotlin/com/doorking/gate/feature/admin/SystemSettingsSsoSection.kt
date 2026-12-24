@@ -34,20 +34,19 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -73,9 +72,10 @@ import com.doorking.gate.core.ui.components.NO_BORDER
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
+import com.doorking.gate.core.ui.components.SwitchRow
 import com.doorking.gate.core.ui.formatLocalDate
-import kotlinx.coroutines.launch
 import java.net.URI
+import kotlinx.coroutines.launch
 
 private val SSO_ROLE_OPTIONS = listOf("readonly" to "Read only", "editor" to "Editor", "admin" to "Admin")
 
@@ -83,45 +83,47 @@ internal enum class GateSsoPreset(
     val label: String,
     val defaultName: String,
     val defaultIssuer: String,
-    val defaultGroupClaim: String,
+    val defaultGroupClaim: String
 ) {
     GOOGLE(
         label = "Google Workspace",
         defaultName = "Google Workspace",
         defaultIssuer = "https://accounts.google.com",
-        defaultGroupClaim = "",
+        defaultGroupClaim = ""
     ),
     ENTRA(
         label = "Microsoft Entra ID",
         defaultName = "Microsoft Entra ID",
         defaultIssuer = "https://login.microsoftonline.com/<tenant-id>/v2.0",
-        defaultGroupClaim = "groups",
+        defaultGroupClaim = "groups"
     ),
     OKTA(
         label = "Okta",
         defaultName = "Okta",
         defaultIssuer = "https://<your-domain>.okta.com/oauth2/default",
-        defaultGroupClaim = "groups",
+        defaultGroupClaim = "groups"
     ),
     CUSTOM(
         label = "Custom OIDC",
         defaultName = "",
         defaultIssuer = "",
-        defaultGroupClaim = "groups",
-    ),
+        defaultGroupClaim = "groups"
+    )
 }
 
-internal data class SsoRoleMapRow(
-    val group: String = "",
-    val role: String = "readonly",
-)
+internal data class SsoRoleMapRow(val group: String = "", val role: String = "readonly")
 
 internal fun inferGateSsoPreset(issuer: String): GateSsoPreset {
     val host = extractIssuerHost(issuer).lowercase()
     return when {
         host == "accounts.google.com" -> GateSsoPreset.GOOGLE
+
         host == "login.microsoftonline.com" -> GateSsoPreset.ENTRA
-        host.endsWith(".okta.com") || host.endsWith(".oktapreview.com") || host.endsWith(".okta-emea.com") -> GateSsoPreset.OKTA
+
+        host.endsWith(
+            ".okta.com"
+        ) || host.endsWith(".oktapreview.com") || host.endsWith(".okta-emea.com") -> GateSsoPreset.OKTA
+
         else -> GateSsoPreset.CUSTOM
     }
 }
@@ -132,19 +134,16 @@ internal fun extractIssuerHost(issuer: String): String {
     return runCatching { URI(trimmed).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: trimmed
 }
 
-internal fun parseCommaSeparatedList(
-    raw: String,
-    lowercase: Boolean = false,
-    stripAt: Boolean = false,
-): List<String> = raw
-    .split(',', ';', '\n', ' ', '\t')
-    .mapNotNull { token ->
-        var value = token.trim()
-        if (stripAt) value = value.removePrefix("@").trim()
-        if (lowercase) value = value.lowercase()
-        value.takeIf { it.isNotEmpty() }
-    }
-    .distinct()
+internal fun parseCommaSeparatedList(raw: String, lowercase: Boolean = false, stripAt: Boolean = false): List<String> =
+    raw
+        .split(',', ';', '\n', ' ', '\t')
+        .mapNotNull { token ->
+            var value = token.trim()
+            if (stripAt) value = value.removePrefix("@").trim()
+            if (lowercase) value = value.lowercase()
+            value.takeIf { it.isNotEmpty() }
+        }
+        .distinct()
 
 internal fun effectiveUserSsoMode(role: String, mode: String): String {
     if (role.equals("resident", ignoreCase = true)) return "off"
@@ -154,10 +153,7 @@ internal fun effectiveUserSsoMode(role: String, mode: String): String {
     }
 }
 
-internal fun effectiveSsoRedirectUris(
-    provider: GateSsoProviderDto,
-    callbackBaseUrl: String,
-): List<String> {
+internal fun effectiveSsoRedirectUris(provider: GateSsoProviderDto, callbackBaseUrl: String): List<String> {
     val fromList = provider.redirectUris
         .map { it.trim() }
         .filter { it.isNotEmpty() }
@@ -170,7 +166,6 @@ internal fun effectiveSsoRedirectUris(
     val prefix = if (base.endsWith("/api/sso")) base else "$base/api/sso"
     return listOf("$prefix/${provider.id}/callback")
 }
-
 
 internal fun buildGateSsoWriteRequest(
     name: String,
@@ -189,7 +184,7 @@ internal fun buildGateSsoWriteRequest(
     nativeGoogle: Boolean,
     enabled: Boolean,
     isEditing: Boolean = false,
-    hadRoleMap: Boolean = false,
+    hadRoleMap: Boolean = false
 ): GateSsoWriteRequest {
     val cleanedMap = linkedMapOf<String, String>()
     for (row in roleRows) {
@@ -202,9 +197,11 @@ internal fun buildGateSsoWriteRequest(
     val roleMap = when {
         cleanedMap.isNotEmpty() || trimmedClaim.isNotEmpty() -> GateSsoRoleMapDto(
             claim = trimmedClaim.takeIf { it.isNotEmpty() },
-            map = cleanedMap,
+            map = cleanedMap
         )
+
         isEditing && hadRoleMap -> GateSsoRoleMapDto(claim = null, map = emptyMap())
+
         else -> null
     }
     return GateSsoWriteRequest(
@@ -221,7 +218,7 @@ internal fun buildGateSsoWriteRequest(
         defaultForNew = defaultForNew,
         showOnLogin = showOnLogin,
         nativeGoogle = nativeGoogle,
-        enabled = enabled,
+        enabled = enabled
     )
 }
 
@@ -229,7 +226,7 @@ internal fun buildGateSsoWriteRequest(
 private fun SsoRedirectUrisBlock(
     uris: List<String>,
     onCopy: (String) -> Unit,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh
 ) {
     if (uris.isEmpty()) return
     if (uris.size == 1) {
@@ -239,27 +236,27 @@ private fun SsoRedirectUrisBlock(
             color = containerColor,
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { onCopy(uri) },
+                .clickable { onCopy(uri) }
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
                         text = "Redirect URI (tap to copy)",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
                         text = uri,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
                     )
                 }
                 IconButton(onClick = { onCopy(uri) }) {
@@ -267,7 +264,7 @@ private fun SsoRedirectUrisBlock(
                         imageVector = Icons.Rounded.ContentCopy,
                         contentDescription = "Copy Redirect URI",
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -276,18 +273,18 @@ private fun SsoRedirectUrisBlock(
         Surface(
             shape = MaterialTheme.shapes.small,
             color = containerColor,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = "Redirect URIs (add all in your IdP)",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 uris.forEachIndexed { index, uri ->
                     if (index > 0) {
@@ -298,19 +295,19 @@ private fun SsoRedirectUrisBlock(
                             .fillMaxWidth()
                             .clickable { onCopy(uri) },
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = uri,
                             style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f)
                         )
                         IconButton(onClick = { onCopy(uri) }) {
                             Icon(
                                 imageVector = Icons.Rounded.ContentCopy,
                                 contentDescription = "Copy Redirect URI ${index + 1}",
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -330,7 +327,7 @@ internal fun GateSsoSectionContent(
     onMessage: (String) -> Unit,
     onRefreshSso: suspend () -> Unit,
     onUsersUpdated: (List<GateUserDto>) -> Unit,
-    onRefreshUsers: suspend () -> Unit,
+    onRefreshUsers: suspend () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -364,14 +361,14 @@ internal fun GateSsoSectionContent(
                         "Added SSO provider \"${savedProvider.name}\"."
                     } else {
                         "Updated SSO provider \"${savedProvider.name}\"."
-                    },
+                    }
                 )
                 scope.launch { onRefreshSso() }
             },
             onDismiss = {
                 editorOpen = false
                 editingProvider = null
-            },
+            }
         )
     }
 
@@ -390,7 +387,7 @@ internal fun GateSsoSectionContent(
                 }
                 onMessage("Applied \"${applyTarget.name}\" to ${reply.updatedCount} staff account(s).")
             },
-            onDismiss = { applyAllTarget = null },
+            onDismiss = { applyAllTarget = null }
         )
     }
 
@@ -401,7 +398,7 @@ internal fun GateSsoSectionContent(
             title = { Text("Delete SSO provider \"${pendingDelete.name}\"?") },
             text = {
                 Text(
-                    "Removes this provider from the gate and clears its assignment from staff users. Existing password and passkey sign-in continues to work.",
+                    "Removes this provider from the gate and clears its assignment from staff users. Existing password and passkey sign-in continues to work."
                 )
             },
             confirmButton = {
@@ -409,7 +406,7 @@ internal fun GateSsoSectionContent(
                     enabled = !deleting,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
+                        contentColor = MaterialTheme.colorScheme.onError
                     ),
                     onClick = {
                         deleting = true
@@ -433,12 +430,12 @@ internal fun GateSsoSectionContent(
                                 }
                             deleting = false
                         }
-                    },
+                    }
                 ) { Text(if (deleting) "Deleting…" else "Delete") }
             },
             dismissButton = {
                 TextButton(enabled = !deleting, onClick = { deleteTarget = null }) { Text("Cancel") }
-            },
+            }
         )
     }
 
@@ -448,14 +445,15 @@ internal fun GateSsoSectionContent(
                 text = "No per-gate SSO providers configured yet. Add Google Workspace, Microsoft Entra ID, " +
                     "Okta, or a custom OIDC provider for staff and admin accounts.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else {
             ssoList.providers.forEach { provider ->
                 val issuerHost = remember(provider.issuer) { extractIssuerHost(provider.issuer) }
-                val redirectUris = remember(provider.redirectUris, provider.redirectUri, ssoList.callbackBaseUrl, provider.id) {
-                    effectiveSsoRedirectUris(provider, ssoList.callbackBaseUrl)
-                }
+                val redirectUris =
+                    remember(provider.redirectUris, provider.redirectUri, ssoList.callbackBaseUrl, provider.id) {
+                        effectiveSsoRedirectUris(provider, ssoList.callbackBaseUrl)
+                    }
                 val isTesting = testingProviderId == provider.id
                 val testReply = testResults[provider.id]
                 val lastTestedLabel = remember(provider.testedAt) {
@@ -466,34 +464,34 @@ internal fun GateSsoSectionContent(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top,
+                        verticalAlignment = Alignment.Top
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 text = provider.name.ifBlank { provider.id },
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.titleSmall
                             )
                             if (issuerHost.isNotBlank()) {
                                 Text(
                                     text = issuerHost,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 StatusPill(
                                     text = if (provider.enabled) "Enabled" else "Disabled",
-                                    tone = if (provider.enabled) PillTone.SUCCESS else PillTone.NEUTRAL,
+                                    tone = if (provider.enabled) PillTone.SUCCESS else PillTone.NEUTRAL
                                 )
                                 StatusPill(
                                     text = if (provider.showOnLogin) "Show on login" else "Email-first",
-                                    tone = if (provider.showOnLogin) PillTone.PRIMARY else PillTone.NEUTRAL,
+                                    tone = if (provider.showOnLogin) PillTone.PRIMARY else PillTone.NEUTRAL
                                 )
                                 if (provider.defaultForNew) {
                                     StatusPill("Default for new", tone = PillTone.NEUTRAL)
@@ -508,21 +506,21 @@ internal fun GateSsoSectionContent(
                                 onClick = {
                                     editingProvider = provider
                                     editorOpen = true
-                                },
+                                }
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.Edit,
                                     contentDescription = "Edit ${provider.name}",
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = MaterialTheme.colorScheme.primary
                                 )
                             }
                             IconButton(
-                                onClick = { deleteTarget = provider },
+                                onClick = { deleteTarget = provider }
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Delete,
                                     contentDescription = "Delete ${provider.name}",
-                                    tint = MaterialTheme.colorScheme.error,
+                                    tint = MaterialTheme.colorScheme.error
                                 )
                             }
                         }
@@ -532,14 +530,14 @@ internal fun GateSsoSectionContent(
                         Text(
                             text = "Allowed domains: ${provider.allowedDomains.joinToString(", ")}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
 
                     SsoRedirectUrisBlock(
                         uris = redirectUris,
                         onCopy = ::copyRedirectUri,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                     )
 
                     if (testReply != null) {
@@ -550,13 +548,13 @@ internal fun GateSsoSectionContent(
                             } else {
                                 MaterialTheme.colorScheme.errorContainer
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 if (testReply.ok) {
                                     StatusPill(
@@ -565,7 +563,7 @@ internal fun GateSsoSectionContent(
                                         } else {
                                             "Discovery OK · Issuer mismatch"
                                         },
-                                        tone = if (testReply.issuerMatch) PillTone.SUCCESS else PillTone.WARNING,
+                                        tone = if (testReply.issuerMatch) PillTone.SUCCESS else PillTone.WARNING
                                     )
                                     testReply.issuer?.takeIf { it.isNotBlank() }?.let {
                                         Text("Issuer: $it", style = MaterialTheme.typography.bodySmall)
@@ -574,26 +572,26 @@ internal fun GateSsoSectionContent(
                                         Text(
                                             text = "Auth: $it",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     testReply.tokenEndpoint?.takeIf { it.isNotBlank() }?.let {
                                         Text(
                                             text = "Token: $it",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     Text(
                                         text = "JWKS keys: ${testReply.jwksCount}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 } else {
                                     Text(
                                         text = testReply.error?.takeIf { it.isNotBlank() } ?: "Discovery test failed",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
                                     )
                                 }
                             }
@@ -602,13 +600,13 @@ internal fun GateSsoSectionContent(
                         Text(
                             text = "Last tested: $lastTestedLabel",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
 
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
                             enabled = !isTesting,
@@ -619,7 +617,8 @@ internal fun GateSsoSectionContent(
                                     val result = runCatchingNonFatal {
                                         val res = api.testGateSsoProvider(gatePhone, provider.id)
                                         if (res.isSuccessful) {
-                                            res.body() ?: GateSsoTestReply(ok = false, error = "Empty discovery response")
+                                            res.body()
+                                                ?: GateSsoTestReply(ok = false, error = "Empty discovery response")
                                         } else {
                                             val rawErr = res.errorBody()?.string()
                                             val parsedReply = rawErr?.let {
@@ -632,14 +631,18 @@ internal fun GateSsoSectionContent(
                                             } else {
                                                 GateSsoTestReply(
                                                     ok = false,
-                                                    error = ApiClientFactory.parseApiError(rawErr, res.code(), "Discovery test failed"),
+                                                    error = ApiClientFactory.parseApiError(
+                                                        rawErr,
+                                                        res.code(),
+                                                        "Discovery test failed"
+                                                    )
                                                 )
                                             }
                                         }
                                     }.getOrElse { err ->
                                         GateSsoTestReply(
                                             ok = false,
-                                            error = err.message ?: ApiClientFactory.parseErrorMessage(err),
+                                            error = err.message ?: ApiClientFactory.parseErrorMessage(err)
                                         )
                                     }
                                     testResults = testResults + (provider.id to result)
@@ -648,12 +651,12 @@ internal fun GateSsoSectionContent(
                                         onRefreshSso()
                                     }
                                 }
-                            },
+                            }
                         ) {
                             if (isTesting) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
+                                    strokeWidth = 2.dp
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text("Testing…")
@@ -663,7 +666,7 @@ internal fun GateSsoSectionContent(
                         }
 
                         FilledTonalButton(
-                            onClick = { applyAllTarget = provider },
+                            onClick = { applyAllTarget = provider }
                         ) {
                             Text("Apply to staff")
                         }
@@ -677,7 +680,7 @@ internal fun GateSsoSectionContent(
             onClick = {
                 editingProvider = null
                 editorOpen = true
-            },
+            }
         ) {
             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
@@ -692,7 +695,7 @@ private fun ApplyAllGateSsoDialog(
     api: DoorkingApi,
     provider: GateSsoProviderDto,
     onApplied: (com.doorking.gate.core.network.GateSsoApplyAllReply) -> Unit,
-    onDismiss: () -> Unit,
+    onDismiss: () -> Unit
 ) {
     var selectedMode by remember(provider.id) { mutableStateOf("optional") }
     var busy by remember { mutableStateOf(false) }
@@ -708,7 +711,7 @@ private fun ApplyAllGateSsoDialog(
                     text = "Assign this SSO provider to all staff and admin accounts on this gate. " +
                         "Resident Portal accounts are never modified.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     val modes = listOf("optional" to "Optional", "required" to "Required")
@@ -719,7 +722,7 @@ private fun ApplyAllGateSsoDialog(
                             onClick = { selectedMode = key },
                             shape = SegmentedButtonDefaults.itemShape(idx, modes.size),
                             border = NO_BORDER,
-                            label = { Text(label) },
+                            label = { Text(label) }
                         )
                     }
                 }
@@ -730,7 +733,7 @@ private fun ApplyAllGateSsoDialog(
                         "Optional: ${provider.name} appears alongside password and passkey sign-in when staff enter their email."
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 dialogError?.let { ErrorBanner(it) }
             }
@@ -746,7 +749,7 @@ private fun ApplyAllGateSsoDialog(
                             val res = api.applyAllGateSso(
                                 phone = gatePhone,
                                 id = provider.id,
-                                body = GateSsoApplyAllRequest(ssoMode = selectedMode),
+                                body = GateSsoApplyAllRequest(ssoMode = selectedMode)
                             )
                             if (!res.isSuccessful) {
                                 error(res.parseApiError("Apply failed"))
@@ -762,12 +765,12 @@ private fun ApplyAllGateSsoDialog(
                                 dialogError = err.message ?: ApiClientFactory.parseErrorMessage(err)
                             }
                     }
-                },
+                }
             ) { Text(if (busy) "Applying…" else "Apply to staff") }
         },
         dismissButton = {
             TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") }
-        },
+        }
     )
 }
 
@@ -780,7 +783,7 @@ private fun GateSsoProviderDialog(
     callbackBaseUrl: String,
     onCopyRedirectUri: (String) -> Unit,
     onSaved: (GateSsoProviderDto, Boolean) -> Unit,
-    onDismiss: () -> Unit,
+    onDismiss: () -> Unit
 ) {
     val isEditing = existing != null
     val initialPreset = remember(existing?.id, existing?.issuer) {
@@ -806,7 +809,7 @@ private fun GateSsoProviderDialog(
             existing?.roleMap?.map
                 ?.entries
                 ?.map { (group, role) -> SsoRoleMapRow(group = group, role = role) }
-                ?: emptyList(),
+                ?: emptyList()
         )
     }
     var strongAcrsRaw by remember(existing?.id) {
@@ -867,7 +870,7 @@ private fun GateSsoProviderDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 dialogError?.let { ErrorBanner(it) }
 
@@ -875,14 +878,14 @@ private fun GateSsoProviderDialog(
                     Text("Provider preset", style = MaterialTheme.typography.labelLarge)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         GateSsoPreset.entries.forEach { preset ->
                             FilterChip(
                                 selected = selectedPreset == preset,
                                 enabled = !saving,
                                 onClick = { applyPreset(preset) },
-                                label = { Text(preset.label) },
+                                label = { Text(preset.label) }
                             )
                         }
                     }
@@ -892,7 +895,7 @@ private fun GateSsoProviderDialog(
                     SsoRedirectUrisBlock(
                         uris = existingRedirectUris,
                         onCopy = onCopyRedirectUri,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
                     )
                 } else if (callbackBaseUrl.isNotBlank()) {
                     val base = callbackBaseUrl.trimEnd('/')
@@ -900,7 +903,7 @@ private fun GateSsoProviderDialog(
                     Text(
                         text = "Redirect URI will be created under $prefix/<id>/callback after saving.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
@@ -911,7 +914,7 @@ private fun GateSsoProviderDialog(
                     label = { Text("Display name") },
                     placeholder = { Text("e.g. Company Okta") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 TextField(
@@ -923,12 +926,12 @@ private fun GateSsoProviderDialog(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Uri,
-                        autoCorrectEnabled = false,
+                        autoCorrectEnabled = false
                     ),
                     supportingText = {
                         Text("HTTPS OIDC issuer URL (for Entra ID, use your specific tenant ID, not common).")
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 TextField(
@@ -939,9 +942,9 @@ private fun GateSsoProviderDialog(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Ascii,
-                        autoCorrectEnabled = false,
+                        autoCorrectEnabled = false
                     ),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 PasswordOutlinedField(
@@ -953,7 +956,7 @@ private fun GateSsoProviderDialog(
                         "Client secret (optional for PKCE)"
                     },
                     enabled = !saving,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 TextField(
@@ -965,12 +968,12 @@ private fun GateSsoProviderDialog(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Email,
-                        autoCorrectEnabled = false,
+                        autoCorrectEnabled = false
                     ),
                     supportingText = {
                         Text("Email domains matched for email-first discovery and optional auto-creation.")
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 HorizontalDivider()
@@ -986,16 +989,16 @@ private fun GateSsoProviderDialog(
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Ascii,
-                            autoCorrectEnabled = false,
+                            autoCorrectEnabled = false
                         ),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
                     )
                     roleRows.forEachIndexed { idx, row ->
                         BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 TextField(
                                     value = row.group,
@@ -1007,24 +1010,24 @@ private fun GateSsoProviderDialog(
                                     enabled = !saving,
                                     label = { Text("Group / role value") },
                                     singleLine = true,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1f)
                                 )
                                 IconButton(
                                     enabled = !saving,
                                     onClick = {
                                         roleRows = roleRows.filterIndexed { i, _ -> i != idx }
-                                    },
+                                    }
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Delete,
                                         contentDescription = "Remove role mapping",
-                                        tint = MaterialTheme.colorScheme.error,
+                                        tint = MaterialTheme.colorScheme.error
                                     )
                                 }
                             }
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 SSO_ROLE_OPTIONS.forEach { (roleKey, roleLabel) ->
                                     FilterChip(
@@ -1035,7 +1038,7 @@ private fun GateSsoProviderDialog(
                                                 set(idx, row.copy(role = roleKey))
                                             }
                                         },
-                                        label = { Text(roleLabel) },
+                                        label = { Text(roleLabel) }
                                     )
                                 }
                             }
@@ -1044,7 +1047,7 @@ private fun GateSsoProviderDialog(
                     OutlinedButton(
                         enabled = !saving,
                         onClick = { roleRows = roleRows + SsoRoleMapRow() },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(ButtonDefaults.IconSpacing))
@@ -1063,7 +1066,7 @@ private fun GateSsoProviderDialog(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     supportingText = { Text("0 = no limit on identity provider auth_time age.") },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 TextField(
@@ -1074,9 +1077,9 @@ private fun GateSsoProviderDialog(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Ascii,
-                        autoCorrectEnabled = false,
+                        autoCorrectEnabled = false
                     ),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 HorizontalDivider()
@@ -1086,28 +1089,28 @@ private fun GateSsoProviderDialog(
                     subtitle = "Allow staff accounts to authenticate with this provider.",
                     checked = enabled,
                     enabled = !saving,
-                    onCheckedChange = { enabled = it },
+                    onCheckedChange = { enabled = it }
                 )
                 SwitchRow(
                     title = "Allow passwords",
                     subtitle = "Allow accounts linked to this provider to continue signing in with passwords.",
                     checked = passwords,
                     enabled = !saving,
-                    onCheckedChange = { passwords = it },
+                    onCheckedChange = { passwords = it }
                 )
                 SwitchRow(
                     title = "Auto-create staff",
                     subtitle = "Automatically provision staff accounts from Allowed Domains on first SSO sign-in.",
                     checked = autoCreate,
                     enabled = !saving,
-                    onCheckedChange = { autoCreate = it },
+                    onCheckedChange = { autoCreate = it }
                 )
                 SwitchRow(
                     title = "Default for new staff",
                     subtitle = "Pre-select this provider for newly created or invited staff accounts.",
                     checked = defaultForNew,
                     enabled = !saving,
-                    onCheckedChange = { defaultForNew = it },
+                    onCheckedChange = { defaultForNew = it }
                 )
                 SwitchRow(
                     title = "Show on branded ?gate= link",
@@ -1115,7 +1118,7 @@ private fun GateSsoProviderDialog(
                         "always show this gate's SSO; the generic hub always uses email-first discovery.",
                     checked = showOnLogin,
                     enabled = !saving,
-                    onCheckedChange = { showOnLogin = it },
+                    onCheckedChange = { showOnLogin = it }
                 )
                 SwitchRow(
                     title = "Native Android Google Sign-In",
@@ -1123,7 +1126,7 @@ private fun GateSsoProviderDialog(
                         "Client ID matched with your Android app SHA-256 fingerprint.",
                     checked = nativeGoogle,
                     enabled = !saving,
-                    onCheckedChange = { nativeGoogle = it },
+                    onCheckedChange = { nativeGoogle = it }
                 )
             }
         },
@@ -1161,7 +1164,7 @@ private fun GateSsoProviderDialog(
                         nativeGoogle = nativeGoogle,
                         enabled = enabled,
                         isEditing = isEditing,
-                        hadRoleMap = existing?.roleMap != null,
+                        hadRoleMap = existing?.roleMap != null
                     )
                     saving = true
                     dialogError = null
@@ -1186,11 +1189,21 @@ private fun GateSsoProviderDialog(
                                 dialogError = err.message ?: ApiClientFactory.parseErrorMessage(err)
                             }
                     }
-                },
-            ) { Text(if (saving) "Saving…" else if (isEditing) "Save provider" else "Add provider") }
+                }
+            ) {
+                Text(
+                    if (saving) {
+                        "Saving…"
+                    } else if (isEditing) {
+                        "Save provider"
+                    } else {
+                        "Add provider"
+                    }
+                )
+            }
         },
         dismissButton = {
             TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancel") }
-        },
+        }
     )
 }

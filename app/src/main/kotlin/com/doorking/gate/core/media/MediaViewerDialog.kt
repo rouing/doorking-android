@@ -59,11 +59,7 @@ import com.doorking.gate.core.ui.components.ErrorBanner
 import java.util.concurrent.atomic.AtomicReference
 import okhttp3.OkHttpClient
 
-data class MediaItemEntry(
-    val label: String,
-    val url: String,
-    val isVideo: Boolean,
-)
+data class MediaItemEntry(val label: String, val url: String, val isVideo: Boolean)
 
 /**
  * Full-width modal viewer for authenticated camera snapshots (Coil 3) and 2-minute H.265/HEVC MP4 clips
@@ -76,7 +72,7 @@ fun MediaViewerDialog(
     items: List<MediaItemEntry>,
     okHttpClient: OkHttpClient,
     hardwareVideoDecoding: Boolean = true,
-    onDismiss: () -> Unit,
+    onDismiss: () -> Unit
 ) {
     if (items.isEmpty()) return
     var selectedIndex by remember(items) { mutableIntStateOf(0) }
@@ -89,25 +85,25 @@ fun MediaViewerDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
             shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(text = title, style = MaterialTheme.typography.titleMedium)
@@ -115,7 +111,7 @@ fun MediaViewerDialog(
                             Text(
                                 text = subtitle,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -129,7 +125,7 @@ fun MediaViewerDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items.forEachIndexed { idx, entry ->
                             FilterChip(
@@ -140,7 +136,7 @@ fun MediaViewerDialog(
                                         lastVideoUrl = entry.url
                                     }
                                 },
-                                label = { Text(entry.label) },
+                                label = { Text(entry.label) }
                             )
                         }
                     }
@@ -151,7 +147,7 @@ fun MediaViewerDialog(
                         .fillMaxWidth()
                         .aspectRatio(16f / 9f)
                         .background(Color.Black, MaterialTheme.shapes.medium),
-                    contentAlignment = Alignment.Center,
+                    contentAlignment = Alignment.Center
                 ) {
                     val videoUrl = lastVideoUrl
                     if (videoUrl != null) {
@@ -162,7 +158,7 @@ fun MediaViewerDialog(
                             okHttpClient = okHttpClient,
                             hardwareVideoDecoding = hardwareVideoDecoding,
                             onPlaybackError = { videoError = it },
-                            modifier = if (active.isVideo) Modifier.matchParentSize() else Modifier.size(0.dp),
+                            modifier = if (active.isVideo) Modifier.matchParentSize() else Modifier.size(0.dp)
                         )
                     }
                     if (!active.isVideo) {
@@ -193,7 +189,7 @@ fun MediaViewerDialog(
                                     trace.stop()
                                 }
                             },
-                            modifier = Modifier.matchParentSize(),
+                            modifier = Modifier.matchParentSize()
                         )
                     }
                 }
@@ -205,7 +201,7 @@ fun MediaViewerDialog(
                         onRetry = {
                             videoError = null
                             retryNonce++
-                        },
+                        }
                     )
                 }
             }
@@ -219,7 +215,7 @@ private class VideoPlayerHolder(
     var stoppedByHide: Boolean = false,
     var savedPositionMs: Long = 0L,
     var isVisible: Boolean = true,
-    var clipTrace: PerfTraceHandle? = null,
+    var clipTrace: PerfTraceHandle? = null
 )
 
 @OptIn(UnstableApi::class)
@@ -231,7 +227,7 @@ private fun AuthenticatedVideoPlayer(
     okHttpClient: OkHttpClient,
     hardwareVideoDecoding: Boolean,
     onPlaybackError: (String?) -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val appContext = context.applicationContext
@@ -239,7 +235,7 @@ private fun AuthenticatedVideoPlayer(
         val renderersFactory = DefaultRenderersFactory(context)
             .setEnableDecoderFallback(true)
             .setMediaCodecSelector(
-                if (hardwareVideoDecoding) MediaCodecSelector.DEFAULT else MediaCodecSelector.PREFER_SOFTWARE,
+                if (hardwareVideoDecoding) MediaCodecSelector.DEFAULT else MediaCodecSelector.PREFER_SOFTWARE
             )
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(5_000, 15_000, 1_500, 3_000)
@@ -366,6 +362,6 @@ private fun AuthenticatedVideoPlayer(
                 view.player = player
             }
         },
-        modifier = modifier,
+        modifier = modifier
     )
 }

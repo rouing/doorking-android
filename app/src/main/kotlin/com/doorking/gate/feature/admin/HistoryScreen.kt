@@ -53,13 +53,13 @@ import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ALERT_CATEGORY_META
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.DoorkingApi
-import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.network.HistoryEventDto
 import com.doorking.gate.core.network.HistoryReply
 import com.doorking.gate.core.network.LoginAuditEntryDto
 import com.doorking.gate.core.network.OutboxEmailInfo
 import com.doorking.gate.core.network.PullArchiveDiffReply
 import com.doorking.gate.core.network.PullArchiveEntryDto
+import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
@@ -83,7 +83,7 @@ private val ACTION_LABELS = mapOf(
     "apikey" to "API key",
     "webhook" to "Webhook",
     "note" to "Note",
-    "bridge" to "Bridge device",
+    "bridge" to "Bridge device"
 )
 
 private val EMAIL_CATEGORY_LABELS = ALERT_CATEGORY_META.associate { it.key to it.label }
@@ -104,7 +104,7 @@ fun HistoryScreen(
     readOnly: Boolean,
     isAdmin: Boolean = false,
     onMessage: (String) -> Unit = {},
-    onMutated: () -> Unit,
+    onMutated: () -> Unit
 ) {
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
@@ -174,7 +174,13 @@ fun HistoryScreen(
                 Triple(hDef.await(), pDef.await(), aDef.await())
             }
         }
-            .onSuccess { (h, p, a) -> history = h; pulls = p; loginAudit = a; loading = false; refreshing = false }
+            .onSuccess { (h, p, a) ->
+                history = h
+                pulls = p
+                loginAudit = a
+                loading = false
+                refreshing = false
+            }
             .onFailure {
                 error = ApiClientFactory.parseErrorMessage(it)
                 loading = false
@@ -188,7 +194,9 @@ fun HistoryScreen(
         AlertDialog(
             onDismissRequest = { revertTarget = null },
             title = { Text("Revert change?") },
-            text = { Text("Undoes \"${ev.summary}\" in the working copy only. Nothing touches the gate until Send to gate.") },
+            text = {
+                Text("Undoes \"${ev.summary}\" in the working copy only. Nothing touches the gate until Send to gate.")
+            },
             confirmButton = {
                 Button(onClick = {
                     revertTarget = null
@@ -199,12 +207,16 @@ fun HistoryScreen(
                                 error(res.parseApiError("Revert failed"))
                             }
                         }
-                            .onSuccess { onMessage("Reverted in working copy."); onMutated(); load() }
+                            .onSuccess {
+                                onMessage("Reverted in working copy.")
+                                onMutated()
+                                load()
+                            }
                             .onFailure { error = it.message ?: "Revert failed" }
                     }
                 }) { Text("Revert") }
             },
-            dismissButton = { TextButton(onClick = { revertTarget = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { revertTarget = null }) { Text("Cancel") } }
         )
     }
 
@@ -212,12 +224,18 @@ fun HistoryScreen(
         AlertDialog(
             onDismissRequest = { restoreTarget = null },
             title = { Text("Restore archived pull #${pull.id}?") },
-            text = { Text("Replaces the working copy with this archived pull (${formatLocalDateTime(pull.pulledAt)}). The gate is unchanged until Send to gate.") },
+            text = {
+                Text(
+                    "Replaces the working copy with this archived pull (${formatLocalDateTime(
+                        pull.pulledAt
+                    )}). The gate is unchanged until Send to gate."
+                )
+            },
             confirmButton = {
                 Button(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
+                        contentColor = MaterialTheme.colorScheme.onError
                     ),
                     onClick = {
                         restoreTarget = null
@@ -229,13 +247,17 @@ fun HistoryScreen(
                                     error(res.parseApiError("Restore failed"))
                                 }
                             }
-                                .onSuccess { onMessage("Restored pull #${pull.id} into working copy."); onMutated(); load() }
+                                .onSuccess {
+                                    onMessage("Restored pull #${pull.id} into working copy.")
+                                    onMutated()
+                                    load()
+                                }
                                 .onFailure { error = it.message ?: "Restore failed" }
                         }
-                    },
+                    }
                 ) { Text("Restore") }
             },
-            dismissButton = { TextButton(onClick = { restoreTarget = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { restoreTarget = null }) { Text("Cancel") } }
         )
     }
 
@@ -246,7 +268,7 @@ fun HistoryScreen(
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (diff.changes.isEmpty()) {
                         Text("Working copy already matches this pull.")
@@ -258,7 +280,7 @@ fun HistoryScreen(
                                     Text(
                                         "${f.field}: ${f.from.ifBlank { "—" }} → ${f.to.ifBlank { "—" }}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -271,7 +293,7 @@ fun HistoryScreen(
                     Button(onClick = { restoreTarget = diff.pull }) { Text("Restore") }
                 }
             },
-            dismissButton = { TextButton(onClick = { diffView = null }) { Text("Close") } },
+            dismissButton = { TextButton(onClick = { diffView = null }) { Text("Close") } }
         )
     }
 
@@ -294,12 +316,12 @@ fun HistoryScreen(
                 }
             }
         },
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize()
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             error?.let { err ->
                 item(key = "err", contentType = "error") {
@@ -312,30 +334,33 @@ fun HistoryScreen(
                     HistorySectionHeader(
                         title = "Past pulls (${pulls.size})",
                         expanded = pullsExpanded,
-                        onToggle = { pullsExpanded = !pullsExpanded },
+                        onToggle = { pullsExpanded = !pullsExpanded }
                     )
                 }
                 if (pullsExpanded) {
                     items(
                         items = pulls,
                         key = { "pull-${it.id}" },
-                        contentType = { "past_pull_row" },
+                        contentType = { "past_pull_row" }
                     ) { pull ->
                         val pulledAtText = remember(pull.pulledAt) { formatLocalDateTime(pull.pulledAt) }
                         BubbleCard(
                             containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.padding(start = 8.dp),
+                            modifier = Modifier.padding(start = 8.dp)
                         ) {
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 StatusPill(pulledAtText, tone = PillTone.NEUTRAL)
                                 StatusPill(pull.actor, tone = PillTone.NEUTRAL)
                                 StatusPill("${pull.residentsCount} entries", tone = PillTone.PRIMARY)
                                 StatusPill("${pull.cardsCount} cards", tone = PillTone.NEUTRAL)
                             }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 OutlinedButton(
                                     modifier = Modifier.weight(1f),
                                     onClick = {
@@ -344,12 +369,12 @@ fun HistoryScreen(
                                                 .onSuccess { diffView = it }
                                                 .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
                                         }
-                                    },
+                                    }
                                 ) { Text("Compare") }
                                 if (!readOnly) {
                                     Button(
                                         modifier = Modifier.weight(1f),
-                                        onClick = { restoreTarget = pull },
+                                        onClick = { restoreTarget = pull }
                                     ) { Text("Restore") }
                                 }
                             }
@@ -363,7 +388,7 @@ fun HistoryScreen(
                     HistorySectionHeader(
                         title = "Login audit (${loginAudit.size})",
                         expanded = loginAuditExpanded,
-                        onToggle = { loginAuditExpanded = !loginAuditExpanded },
+                        onToggle = { loginAuditExpanded = !loginAuditExpanded }
                     )
                 }
                 if (loginAuditExpanded) {
@@ -371,12 +396,12 @@ fun HistoryScreen(
                         item(key = "login-audit-empty", contentType = "empty") {
                             BubbleCard(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                modifier = Modifier.padding(start = 8.dp),
+                                modifier = Modifier.padding(start = 8.dp)
                             ) {
                                 Text(
                                     text = "No sign-in activity recorded yet.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -384,7 +409,7 @@ fun HistoryScreen(
                         items(
                             items = recentAudit,
                             key = { "audit-${it.id}" },
-                            contentType = { "login_audit_row" },
+                            contentType = { "login_audit_row" }
                         ) { e ->
                             val tone = when (e.outcome) {
                                 "success" -> PillTone.SUCCESS
@@ -394,23 +419,23 @@ fun HistoryScreen(
                             val createdAtText = remember(e.createdAt) { formatLocalDateTime(e.createdAt) }
                             BubbleCard(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                modifier = Modifier.padding(start = 8.dp),
+                                modifier = Modifier.padding(start = 8.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
                                         text = e.username ?: e.identifier,
                                         style = MaterialTheme.typography.titleSmall,
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.weight(1f)
                                     )
                                     StatusPill(e.outcome, tone = tone)
                                 }
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     StatusPill(e.method, tone = PillTone.PRIMARY)
                                     if (e.ip.isNotBlank()) StatusPill(e.ip, tone = PillTone.NEUTRAL)
@@ -442,19 +467,19 @@ fun HistoryScreen(
                                 IconButton(
                                     enabled = !emailsLoading,
                                     onClick = { scope.launch { loadEmails() } },
-                                    modifier = Modifier.size(32.dp),
+                                    modifier = Modifier.size(32.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Refresh,
                                         contentDescription = "Refresh email delivery log",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp),
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
                         } else {
                             null
-                        },
+                        }
                     )
                 }
                 if (emailsExpanded) {
@@ -463,33 +488,35 @@ fun HistoryScreen(
                             item(key = "email-log-loading", contentType = "loading") {
                                 BubbleCard(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                    modifier = Modifier.padding(start = 8.dp),
+                                    modifier = Modifier.padding(start = 8.dp)
                                 ) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(vertical = 8.dp),
-                                        contentAlignment = Alignment.Center,
+                                        contentAlignment = Alignment.Center
                                     ) {
                                         CircularProgressIndicator(modifier = Modifier.size(24.dp))
                                     }
                                 }
                             }
                         }
+
                         emailsError != null -> {
                             item(key = "email-log-error", contentType = "error") {
                                 ErrorBanner(
                                     message = emailsError.orEmpty(),
                                     onRetry = { scope.launch { loadEmails() } },
-                                    modifier = Modifier.padding(start = 8.dp),
+                                    modifier = Modifier.padding(start = 8.dp)
                                 )
                             }
                         }
+
                         gateEmails.isEmpty() -> {
                             item(key = "email-log-empty", contentType = "empty") {
                                 BubbleCard(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                    modifier = Modifier.padding(start = 8.dp),
+                                    modifier = Modifier.padding(start = 8.dp)
                                 ) {
                                     Text(
                                         text = if (!emailEnabled) {
@@ -498,18 +525,21 @@ fun HistoryScreen(
                                             "No gate emails logged yet."
                                         },
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
                         }
+
                         else -> {
                             items(
                                 items = gateEmails,
                                 key = { "email-${it.id}" },
-                                contentType = { "email_delivery_row" },
+                                contentType = { "email_delivery_row" }
                             ) { email ->
-                                val (statusLabel, statusTone) = remember(email.status) { emailStatusDisplay(email.status) }
+                                val (statusLabel, statusTone) = remember(email.status) {
+                                    emailStatusDisplay(email.status)
+                                }
                                 val timestampText = remember(email.sentAt, email.createdAt) {
                                     formatLocalDateTime(email.sentAt ?: email.createdAt)
                                 }
@@ -521,28 +551,28 @@ fun HistoryScreen(
                                 }
                                 BubbleCard(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                    modifier = Modifier.padding(start = 8.dp),
+                                    modifier = Modifier.padding(start = 8.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
                                             text = email.subject.ifBlank { categoryLabel },
                                             style = MaterialTheme.typography.titleSmall,
-                                            modifier = Modifier.weight(1f),
+                                            modifier = Modifier.weight(1f)
                                         )
                                         StatusPill(statusLabel, tone = statusTone)
                                     }
                                     Text(
                                         text = "To: ${email.to}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         StatusPill(categoryLabel, tone = PillTone.PRIMARY)
                                         if (timestampText.isNotBlank()) {
@@ -557,7 +587,7 @@ fun HistoryScreen(
                                         Text(
                                             text = emailErr,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.error,
+                                            color = MaterialTheme.colorScheme.error
                                         )
                                     }
                                 }
@@ -574,7 +604,7 @@ fun HistoryScreen(
                         Text(
                             "Pulls, sends, relay toggles, and working-copy changes appear here.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -589,80 +619,93 @@ fun HistoryScreen(
                 }
                 val eventTime = remember(entry.time) { formatLocalDateTime(entry.time) }
                 BubbleCard(
-                    containerColor = if (failed) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceContainerLow,
+                    containerColor = if (failed) {
+                        MaterialTheme.colorScheme.errorContainer.copy(
+                            alpha = 0.45f
+                        )
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
                     onClick = if (hasDetails) {
                         { expandedEventId = if (expanded) null else entry.id }
                     } else {
                         null
-                    },
+                    }
                 ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = entry.summary.ifBlank { ACTION_LABELS[entry.action] ?: entry.action },
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            StatusPill(ACTION_LABELS[entry.action] ?: entry.action, tone = PillTone.PRIMARY)
-                            if (entry.user.isNotBlank()) StatusPill(entry.user, tone = PillTone.NEUTRAL)
-                            StatusPill(eventTime, tone = PillTone.NEUTRAL)
-                            if (entry.result == "done") StatusPill("OK", tone = PillTone.SUCCESS)
-                            if (failed) StatusPill("Failed", tone = PillTone.ERROR)
-                            val revertedBy = entry.revertedBy
-                            if (revertedBy != null) {
-                                StatusPill("Reverted by ${revertedBy.user}", tone = PillTone.WARNING)
+                            Text(
+                                text = entry.summary.ifBlank { ACTION_LABELS[entry.action] ?: entry.action },
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                StatusPill(ACTION_LABELS[entry.action] ?: entry.action, tone = PillTone.PRIMARY)
+                                if (entry.user.isNotBlank()) StatusPill(entry.user, tone = PillTone.NEUTRAL)
+                                StatusPill(eventTime, tone = PillTone.NEUTRAL)
+                                if (entry.result == "done") StatusPill("OK", tone = PillTone.SUCCESS)
+                                if (failed) StatusPill("Failed", tone = PillTone.ERROR)
+                                val revertedBy = entry.revertedBy
+                                if (revertedBy != null) {
+                                    StatusPill("Reverted by ${revertedBy.user}", tone = PillTone.WARNING)
+                                }
+                                if (entry.details.isNotEmpty()) {
+                                    StatusPill(
+                                        if (expanded) "Hide details" else "${entry.details.size} detail(s)",
+                                        tone = PillTone.NEUTRAL
+                                    )
+                                }
                             }
-                            if (entry.details.isNotEmpty()) {
-                                StatusPill(if (expanded) "Hide details" else "${entry.details.size} detail(s)", tone = PillTone.NEUTRAL)
-                            }
-                        }
-                        val entryError = entry.error
-                        if (failed && !entryError.isNullOrBlank()) {
-                            Text(entryError, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                    if (entry.revertedBy == null && entry.revertible && !readOnly) {
-                        OutlinedButton(onClick = { revertTarget = entry }) {
-                            Text("Revert")
-                        }
-                    }
-                }
-                if (expanded) {
-                    HorizontalDivider()
-                    entry.details.forEach { d ->
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(d.label, style = MaterialTheme.typography.labelLarge)
-                            d.fields.forEach { f ->
+                            val entryError = entry.error
+                            if (failed && !entryError.isNullOrBlank()) {
                                 Text(
-                                    "${f.field}: ${f.from.ifBlank { "—" }} → ${f.to.ifBlank { "—" }}",
+                                    entryError,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = MaterialTheme.colorScheme.error
                                 )
                             }
                         }
+                        if (entry.revertedBy == null && entry.revertible && !readOnly) {
+                            OutlinedButton(onClick = { revertTarget = entry }) {
+                                Text("Revert")
+                            }
+                        }
+                    }
+                    if (expanded) {
+                        HorizontalDivider()
+                        entry.details.forEach { d ->
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(d.label, style = MaterialTheme.typography.labelLarge)
+                                d.fields.forEach { f ->
+                                    Text(
+                                        "${f.field}: ${f.from.ifBlank { "—" }} → ${f.to.ifBlank { "—" }}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }
 
-        if (events.size > shown) {
-            item(key = "more", contentType = "show_more") {
-                OutlinedButton(
-                    onClick = { shown += 20 },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Show more (${shown} of ${events.size})") }
+            if (events.size > shown) {
+                item(key = "more", contentType = "show_more") {
+                    OutlinedButton(
+                        onClick = { shown += 20 },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Show more ($shown of ${events.size})") }
+                }
             }
-        }
         }
     }
 }
@@ -672,12 +715,12 @@ private fun HistorySectionHeader(
     title: String,
     expanded: Boolean,
     onToggle: () -> Unit,
-    trailingAction: (@Composable () -> Unit)? = null,
+    trailingAction: (@Composable () -> Unit)? = null
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Row(
             modifier = Modifier
@@ -685,19 +728,19 @@ private fun HistorySectionHeader(
                 .clickable(
                     role = Role.Button,
                     onClickLabel = if (expanded) "Collapse $title" else "Expand $title",
-                    onClick = onToggle,
+                    onClick = onToggle
                 )
                 .semantics(mergeDescendants = true) {
                     stateDescription = if (expanded) "Expanded" else "Collapsed"
                 }
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f)
             )
             if (trailingAction != null) {
                 trailingAction()
@@ -705,7 +748,7 @@ private fun HistorySectionHeader(
             Icon(
                 imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }

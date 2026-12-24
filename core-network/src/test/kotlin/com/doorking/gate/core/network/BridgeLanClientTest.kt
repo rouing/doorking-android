@@ -43,7 +43,7 @@ class BridgeLanClientTest {
     // Models one authenticated slot, a grant consumed by Cmd1, and firmware's 300-second idle expiry.
     private fun statefulSec2Bridge(
         oneTimeGrant: Boolean = false,
-        elapsedSeconds: () -> Long = { 0L },
+        elapsedSeconds: () -> Long = { 0L }
     ): Pair<BridgeLanClient, FakeBridge> {
         val device = Sec2TestDevice("alice", "s3cret", ByteArray(16) { (it + 1).toByte() })
         var deviceProof = ByteArray(0)
@@ -66,6 +66,7 @@ class BridgeLanClientTest {
             val hasCookie = req.header("Cookie") == "session=$cookie"
             when (req.head.substringAfter(' ').substringBefore(' ')) {
                 "/api/prov/info" -> http(linkedInfo)
+
                 "/api/prov/sec2/session" -> when (val msg = BridgeSec2Client.decodeMessage(req.body)) {
                     is Sec2Message.Cmd0 -> {
                         if (deviceCipher != null && !hasCookie) {
@@ -77,19 +78,27 @@ class BridgeLanClientTest {
                             http(device.resp0(), extra = "Set-Cookie: session=$cookie; Path=/api/prov/sec2\r\n")
                         }
                     }
+
                     is Sec2Message.Cmd1 -> {
-                        if (!hasCookie || (oneTimeGrant && grantConsumed) || !msg.clientProof.contentEquals(device.m1)) {
+                        if (!hasCookie || (oneTimeGrant && grantConsumed) ||
+                            !msg.clientProof.contentEquals(device.m1)
+                        ) {
                             http("""{"ok":false,"error":"sec2_auth_failed"}""", "401 Unauthorized")
                         } else {
                             grantConsumed = true
                             lastActivity = now
-                            val nonce = ByteArray(12).also { it[0] = cookie.toByte(); it[11] = 1 }
+                            val nonce = ByteArray(12).also {
+                                it[0] = cookie.toByte()
+                                it[11] = 1
+                            }
                             deviceCipher = Sec2Cipher(device.key.copyOf(32), nonce)
                             http(device.resp1(deviceProof, nonce))
                         }
                     }
+
                     else -> error("Expected a Security 2 handshake request")
                 }
+
                 "/api/prov/sec2/cmd" -> {
                     val cipher = deviceCipher
                     if (!hasCookie || cipher == null) {
@@ -97,15 +106,21 @@ class BridgeLanClientTest {
                     } else {
                         lastActivity = now
                         val json = cipher.decrypt(req.body).toString(Charsets.UTF_8)
-                        val op = ApiClientFactory.json.parseToJsonElement(json).jsonObject.getValue("op").jsonPrimitive.content
+                        val op = ApiClientFactory.json.parseToJsonElement(
+                            json
+                        ).jsonObject.getValue("op").jsonPrimitive.content
                         val response = when (op) {
                             "info", "identify" -> """{"ok":true,"op":"$op"}"""
+
                             "configure" -> """{"ok":true,"configured":true,"restart":false}"""
+
                             "ota_begin" -> {
                                 otaBegun = true
                                 """{"ok":true,"uploadToken":"session-ota"}"""
                             }
+
                             "logout" -> """{"ok":true,"op":"logout"}"""
+
                             else -> error("Unexpected command $op")
                         }
                         val reply = http(cipher.encrypt(response.toByteArray()))
@@ -113,12 +128,14 @@ class BridgeLanClientTest {
                         reply
                     }
                 }
+
                 "/api/ota" -> {
                     assertTrue(otaBegun)
                     assertEquals("session-ota", req.header("X-DKS-OTA-Token"))
                     clearSession()
                     http("""{"ok":true,"restarting":true}""")
                 }
+
                 else -> error("Unexpected request")
             }
         }.also(fakes::add)
@@ -127,13 +144,21 @@ class BridgeLanClientTest {
 
     @Test
     fun targetGuardAcceptsOnlyPrivateLanHosts() {
-        for (ok in listOf("10.0.0.5", "172.16.0.1", "172.31.255.254", "192.168.1.20", "169.254.10.2", "Bridge.LOCAL", "dks-bridge-ab12.local")) {
+        for (ok in listOf(
+            "10.0.0.5",
+            "172.16.0.1",
+            "172.31.255.254",
+            "192.168.1.20",
+            "169.254.10.2",
+            "Bridge.LOCAL",
+            "dks-bridge-ab12.local"
+        )) {
             assertEquals(ok.lowercase(), validateLanTarget(ok))
         }
         val bad = listOf(
             "8.8.8.8", "172.15.0.1", "172.32.0.1", "11.0.0.1", "192.169.0.1", "169.253.0.1", "256.1.1.1", "10.0.0",
             "::1", "[fe80::1]", "fe80::1", "example.com", "bridge", "local", ".local", "evil.com.local.example.com",
-            "user:pw@192.168.1.2", "192.168.1.2:80", "192.168.1.2/x", "192.168.1.2\r\nX: y", "bad host.local", "", " ",
+            "user:pw@192.168.1.2", "192.168.1.2:80", "192.168.1.2/x", "192.168.1.2\r\nX: y", "bad host.local", "", " "
         )
         for (host in bad) {
             val e = assertThrows(host, BridgeLanException::class.java) { validateLanTarget(host) }
@@ -171,7 +196,7 @@ class BridgeLanClientTest {
     fun unlinkedCommandPostsJsonAndSurfacesBridgeErrors() = runBlocking {
         val (c, fake) = client(
             http("""{"ok":true,"configured":true,"restart":false}"""),
-            http("""{"ok":false,"error":"auth_required"}""", "401 Unauthorized"),
+            http("""{"ok":false,"error":"auth_required"}""", "401 Unauthorized")
         )
         val ok = c.sendCommand("""{"op":"configure","hostname":"gate"}""")
         assertTrue(ok.getValue("ok").jsonPrimitive.boolean)
@@ -195,7 +220,9 @@ class BridgeLanClientTest {
             assertEquals("field_not_allowed", e.code)
             assertEquals(field, e.field)
         }
-        assertThrows(BridgeLanException::class.java) { runBlocking { c.sendCommand("""{"op":"configure","baudRate":9600}""") } }
+        assertThrows(BridgeLanException::class.java) {
+            runBlocking { c.sendCommand("""{"op":"configure","baudRate":9600}""") }
+        }
         assertTrue(fake.requests.isEmpty())
     }
 
@@ -221,12 +248,16 @@ class BridgeLanClientTest {
                     http(device.resp1(m2, nonce))
                 },
                 { req ->
-                    val plain = checkNotNull(deviceCipher) { "deviceCipher not initialized" }.decrypt(req.body).toString(Charsets.UTF_8)
+                    val plain = checkNotNull(deviceCipher) {
+                        "deviceCipher not initialized"
+                    }.decrypt(req.body).toString(Charsets.UTF_8)
                     assertTrue(plain.contains("wifiSsid"))
-                    val sealed = checkNotNull(deviceCipher) { "deviceCipher not initialized" }.encrypt("""{"ok":true,"configured":true,"restart":true}""".toByteArray())
+                    val sealed = checkNotNull(deviceCipher) {
+                        "deviceCipher not initialized"
+                    }.encrypt("""{"ok":true,"configured":true,"restart":true}""".toByteArray())
                     http(sealed)
-                },
-            ),
+                }
+            )
         ).also(fakes::add)
         val c = BridgeLanClient("bridge.local", port = fake.server.localPort, connectAddress = "127.0.0.1")
 
@@ -268,7 +299,11 @@ class BridgeLanClientTest {
                 runBlocking { session.command("""{"op":"configure","wifiSsid":"not-allowed"}""") }
             }
             assertEquals("wifiSsid", forbidden.field)
-            assertTrue(session.command("""{"op":"configure","hostname":"bridge"}""").getValue("configured").jsonPrimitive.boolean)
+            assertTrue(
+                session.command(
+                    """{"op":"configure","hostname":"bridge"}"""
+                ).getValue("configured").jsonPrimitive.boolean
+            )
             assertTrue(session.isOpen)
             session.flashOta(byteArrayOf(1, 2, 3), "p4-eth")
             assertFalse(session.isOpen)
@@ -283,7 +318,6 @@ class BridgeLanClientTest {
             session.logout()
         }
     }
-
 
     @Test
     fun aLocallyClosedSessionRemainsBusyUntilFirmwareIdleExpiry() = runBlocking {
@@ -330,13 +364,28 @@ class BridgeLanClientTest {
     @Test
     fun rejectsRedirectsOversizedBodiesAndMalformedReplies() {
         val (redirect, _) = client(http("", "302 Found", "Location: http://example.com/\r\n"))
-        assertEquals("redirect_refused", assertThrows(BridgeLanException::class.java) { runBlocking { redirect.getInfo() } }.code)
+        assertEquals(
+            "redirect_refused",
+            assertThrows(BridgeLanException::class.java) {
+                runBlocking { redirect.getInfo() }
+            }.code
+        )
 
         val (huge, _) = client("HTTP/1.1 200 OK\r\nContent-Length: 70000\r\n\r\n".toByteArray())
-        assertEquals("response_too_large", assertThrows(BridgeLanException::class.java) { runBlocking { huge.getInfo() } }.code)
+        assertEquals(
+            "response_too_large",
+            assertThrows(BridgeLanException::class.java) {
+                runBlocking { huge.getInfo() }
+            }.code
+        )
 
         val (junk, _) = client(http("not json"))
-        assertEquals("invalid_json", assertThrows(BridgeLanException::class.java) { runBlocking { junk.getInfo() } }.code)
+        assertEquals(
+            "invalid_json",
+            assertThrows(BridgeLanException::class.java) {
+                runBlocking { junk.getInfo() }
+            }.code
+        )
     }
 
     @Test
@@ -383,10 +432,12 @@ class BridgeLanClientTest {
         bridge.sendCommand("""{"op":"configure","serverHost":"gate.example.test"}""")
         assertEquals(
             """{"op":"configure","serverHost":"gate.example.test"}""",
-            requests.requests.toList()[0].body.toString(Charsets.UTF_8),
+            requests.requests.toList()[0].body.toString(Charsets.UTF_8)
         )
         val rejected = assertThrows(BridgeLanException::class.java) {
-            runBlocking { bridge.sendCommand("""{"op":"configure","serverUrl":"wss://gate.example.test/api/bridge/v1"}""") }
+            runBlocking {
+                bridge.sendCommand("""{"op":"configure","serverUrl":"wss://gate.example.test/api/bridge/v1"}""")
+            }
         }
         assertEquals("field_not_allowed", rejected.code)
         assertEquals("serverUrl", rejected.field)
@@ -416,8 +467,8 @@ class BridgeLanClientTest {
                     assertEquals(expectedSha, obj.getValue("sha256").jsonPrimitive.content)
                     http("""{"ok":true,"uploadToken":"tok123456","maxChunk":496}""")
                 },
-                { _ -> http("""{"ok":true,"restarting":true}""") },
-            ),
+                { _ -> http("""{"ok":true,"restarting":true}""") }
+            )
         ).also(fakes::add)
         val c = BridgeLanClient("bridge.local", port = fake.server.localPort, connectAddress = "127.0.0.1")
         val progress = mutableListOf<BridgeLanOtaProgress>()
@@ -464,14 +515,20 @@ class BridgeLanClientTest {
                     http(device.resp1(m2, nonce))
                 },
                 { req ->
-                    val plain = checkNotNull(deviceCipher) { "deviceCipher not initialized" }.decrypt(req.body).toString(Charsets.UTF_8)
+                    val plain = checkNotNull(deviceCipher) {
+                        "deviceCipher not initialized"
+                    }.decrypt(req.body).toString(Charsets.UTF_8)
                     assertTrue(plain.contains("\"op\":\"ota_begin\""))
                     // Exceeds the normal 5 s TIMEOUT_MS to prove ota_begin uses >= 20 s timeout.
                     Thread.sleep(5_200)
-                    http(checkNotNull(deviceCipher) { "deviceCipher not initialized" }.encrypt("""{"ok":true,"uploadToken":"sec2tok","maxChunk":496}""".toByteArray()))
+                    http(
+                        checkNotNull(deviceCipher) {
+                            "deviceCipher not initialized"
+                        }.encrypt("""{"ok":true,"uploadToken":"sec2tok","maxChunk":496}""".toByteArray())
+                    )
                 },
-                { _ -> http("""{"ok":true,"restarting":true}""") },
-            ),
+                { _ -> http("""{"ok":true,"restarting":true}""") }
+            )
         ).also(fakes::add)
 
         val c = BridgeLanClient("bridge.local", port = fake.server.localPort, connectAddress = "127.0.0.1")
@@ -511,27 +568,51 @@ class BridgeLanClientTest {
                     http(device.resp1(m2, nonce))
                 },
                 { req ->
-                    val plain = checkNotNull(deviceCipher) { "deviceCipher not initialized" }.decrypt(req.body).toString(Charsets.UTF_8)
+                    val plain = checkNotNull(deviceCipher) {
+                        "deviceCipher not initialized"
+                    }.decrypt(req.body).toString(Charsets.UTF_8)
                     ops += plain
-                    http(checkNotNull(deviceCipher) { "deviceCipher not initialized" }.encrypt("""{"ok":true,"uploadToken":"tok-fail","maxChunk":496}""".toByteArray()))
+                    http(
+                        checkNotNull(deviceCipher) {
+                            "deviceCipher not initialized"
+                        }.encrypt("""{"ok":true,"uploadToken":"tok-fail","maxChunk":496}""".toByteArray())
+                    )
                 },
                 { _ -> http("""{"ok":false,"error":"unauthorized"}""", "401 Unauthorized") },
                 { req ->
-                    val plain = checkNotNull(deviceCipher) { "deviceCipher not initialized" }.decrypt(req.body).toString(Charsets.UTF_8)
+                    val plain = checkNotNull(deviceCipher) {
+                        "deviceCipher not initialized"
+                    }.decrypt(req.body).toString(Charsets.UTF_8)
                     ops += plain
-                    http(checkNotNull(deviceCipher) { "deviceCipher not initialized" }.encrypt("""{"ok":true}""".toByteArray()))
+                    http(
+                        checkNotNull(deviceCipher) {
+                            "deviceCipher not initialized"
+                        }.encrypt("""{"ok":true}""".toByteArray())
+                    )
                 },
                 { req ->
-                    val plain = checkNotNull(deviceCipher) { "deviceCipher not initialized" }.decrypt(req.body).toString(Charsets.UTF_8)
+                    val plain = checkNotNull(deviceCipher) {
+                        "deviceCipher not initialized"
+                    }.decrypt(req.body).toString(Charsets.UTF_8)
                     ops += plain
-                    http(checkNotNull(deviceCipher) { "deviceCipher not initialized" }.encrypt("""{"ok":true,"identifying":true}""".toByteArray()))
+                    http(
+                        checkNotNull(deviceCipher) {
+                            "deviceCipher not initialized"
+                        }.encrypt("""{"ok":true,"identifying":true}""".toByteArray())
+                    )
                 },
                 { req ->
-                    val plain = checkNotNull(deviceCipher) { "deviceCipher not initialized" }.decrypt(req.body).toString(Charsets.UTF_8)
+                    val plain = checkNotNull(deviceCipher) {
+                        "deviceCipher not initialized"
+                    }.decrypt(req.body).toString(Charsets.UTF_8)
                     ops += plain
-                    http(checkNotNull(deviceCipher) { "deviceCipher not initialized" }.encrypt("""{"ok":true,"op":"logout"}""".toByteArray()))
-                },
-            ),
+                    http(
+                        checkNotNull(deviceCipher) {
+                            "deviceCipher not initialized"
+                        }.encrypt("""{"ok":true,"op":"logout"}""".toByteArray())
+                    )
+                }
+            )
         ).also(fakes::add)
 
         val c = BridgeLanClient("bridge.local", port = fake.server.localPort, connectAddress = "127.0.0.1")
@@ -594,8 +675,15 @@ class BridgeLanClientTest {
                     http(device.resp1(m2, nonce))
                 },
                 { req ->
-                    ops += checkNotNull(deviceCipher) { "deviceCipher not initialized" }.decrypt(req.body).toString(Charsets.UTF_8)
-                    http(checkNotNull(deviceCipher) { "deviceCipher not initialized" }.encrypt("""{"ok":true,"uploadToken":"tok-cancel","maxChunk":496}""".toByteArray()))
+                    ops +=
+                        checkNotNull(deviceCipher) {
+                            "deviceCipher not initialized"
+                        }.decrypt(req.body).toString(Charsets.UTF_8)
+                    http(
+                        checkNotNull(deviceCipher) {
+                            "deviceCipher not initialized"
+                        }.encrypt("""{"ok":true,"uploadToken":"tok-cancel","maxChunk":496}""".toByteArray())
+                    )
                 },
                 { _ ->
                     otaArrived.complete(Unit)
@@ -603,14 +691,28 @@ class BridgeLanClientTest {
                     http("""{"ok":true,"restarting":true}""")
                 },
                 { req ->
-                    ops += checkNotNull(deviceCipher) { "deviceCipher not initialized" }.decrypt(req.body).toString(Charsets.UTF_8)
-                    http(checkNotNull(deviceCipher) { "deviceCipher not initialized" }.encrypt("""{"ok":true}""".toByteArray()))
+                    ops +=
+                        checkNotNull(deviceCipher) {
+                            "deviceCipher not initialized"
+                        }.decrypt(req.body).toString(Charsets.UTF_8)
+                    http(
+                        checkNotNull(deviceCipher) {
+                            "deviceCipher not initialized"
+                        }.encrypt("""{"ok":true}""".toByteArray())
+                    )
                 },
                 { req ->
-                    ops += checkNotNull(deviceCipher) { "deviceCipher not initialized" }.decrypt(req.body).toString(Charsets.UTF_8)
-                    http(checkNotNull(deviceCipher) { "deviceCipher not initialized" }.encrypt("""{"ok":true,"op":"logout"}""".toByteArray()))
-                },
-            ),
+                    ops +=
+                        checkNotNull(deviceCipher) {
+                            "deviceCipher not initialized"
+                        }.decrypt(req.body).toString(Charsets.UTF_8)
+                    http(
+                        checkNotNull(deviceCipher) {
+                            "deviceCipher not initialized"
+                        }.encrypt("""{"ok":true,"op":"logout"}""".toByteArray())
+                    )
+                }
+            )
         ).also(fakes::add)
 
         val c = BridgeLanClient("bridge.local", port = fake.server.localPort, connectAddress = "127.0.0.1")
@@ -624,7 +726,7 @@ class BridgeLanClientTest {
                     boardVariant = "p4-eth",
                     info = parsedInfo,
                     username = "alice",
-                    password = "s3cret",
+                    password = "s3cret"
                 )
             } catch (_: CancellationException) {
                 caughtCancel = true
@@ -670,14 +772,28 @@ class BridgeLanClientTest {
                     http(device.resp1(m2, nonce))
                 },
                 { req ->
-                    ops += checkNotNull(deviceCipher) { "deviceCipher not initialized" }.decrypt(req.body).toString(Charsets.UTF_8)
-                    http(checkNotNull(deviceCipher) { "deviceCipher not initialized" }.encrypt("""{"ok":false,"error":"variant_mismatch"}""".toByteArray()))
+                    ops +=
+                        checkNotNull(deviceCipher) {
+                            "deviceCipher not initialized"
+                        }.decrypt(req.body).toString(Charsets.UTF_8)
+                    http(
+                        checkNotNull(deviceCipher) {
+                            "deviceCipher not initialized"
+                        }.encrypt("""{"ok":false,"error":"variant_mismatch"}""".toByteArray())
+                    )
                 },
                 { req ->
-                    ops += checkNotNull(deviceCipher) { "deviceCipher not initialized" }.decrypt(req.body).toString(Charsets.UTF_8)
-                    http(checkNotNull(deviceCipher) { "deviceCipher not initialized" }.encrypt("""{"ok":true,"op":"logout"}""".toByteArray()))
-                },
-            ),
+                    ops +=
+                        checkNotNull(deviceCipher) {
+                            "deviceCipher not initialized"
+                        }.decrypt(req.body).toString(Charsets.UTF_8)
+                    http(
+                        checkNotNull(deviceCipher) {
+                            "deviceCipher not initialized"
+                        }.encrypt("""{"ok":true,"op":"logout"}""".toByteArray())
+                    )
+                }
+            )
         ).also(fakes::add)
 
         val c = BridgeLanClient("bridge.local", port = fake.server.localPort, connectAddress = "127.0.0.1")
@@ -688,7 +804,7 @@ class BridgeLanClientTest {
                     boardVariant = "p4-wifi6",
                     info = parsedInfo,
                     username = "alice",
-                    password = "s3cret",
+                    password = "s3cret"
                 )
             }
         }

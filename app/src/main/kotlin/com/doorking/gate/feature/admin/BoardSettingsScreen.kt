@@ -11,12 +11,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -32,7 +32,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextField
 import androidx.compose.material3.SecondaryScrollableTabRow
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -41,14 +40,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.computedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -56,11 +55,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -85,6 +85,7 @@ import com.doorking.gate.core.ui.components.MonthDayPickerField
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.TimePickerField
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -97,7 +98,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.time.LocalDate
 
 /** Strips non-printable ASCII and applies the server-reported max length for text settings. */
 internal fun sanitizeSettingTextInput(input: String, maxLength: Int?): String {
@@ -124,12 +124,17 @@ fun BoardSettingsScreen(
     onDraftChange: (SettingsDraftActions?) -> Unit,
     onMessage: (String) -> Unit = {},
     onSavedToWorkingCopy: () -> Unit,
-    onReloadGate: () -> Unit = onSavedToWorkingCopy,
+    onReloadGate: () -> Unit = onSavedToWorkingCopy
 ) {
     var boardInfo by remember(gatePhone) { mutableStateOf<BoardInfoDto?>(null) }
     var replySystemFamily by remember(gatePhone) { mutableStateOf<String?>(null) }
     var fields by remember { mutableStateOf<List<GateSettingRowDto>>(emptyList()) }
-    val effectiveFamily = GateSystemFamilies.normalize(capabilities.systemFamily.ifBlank { replySystemFamily ?: systemFamily })
+    val effectiveFamily = GateSystemFamilies.normalize(
+        capabilities.systemFamily.ifBlank {
+            replySystemFamily
+                ?: systemFamily
+        }
+    )
     val is1812 = GateSystemFamilies.isSeries1812(effectiveFamily)
     val effectiveMaxRelays = if (is1812) {
         capabilities.maxRelays.coerceAtMost(SERIES1812_RELAY_COUNT)
@@ -146,8 +151,11 @@ fun BoardSettingsScreen(
         GateRelayFilter.filter(capabilities, openableRelays.orEmpty())
     }
     val allNamedRelays = remember(availableRelays, is1812, effectiveMaxRelays, capabilities) {
-        val raw = if (is1812) (0 until effectiveMaxRelays).toList()
-        else (BOARD_RELAYS_BASE + availableRelays).distinct().sorted()
+        val raw = if (is1812) {
+            (0 until effectiveMaxRelays).toList()
+        } else {
+            (BOARD_RELAYS_BASE + availableRelays).distinct().sorted()
+        }
         capabilities.filterRelays(raw)
     }
     var showElevators by remember(gatePhone, elevatorsEnabled) { mutableStateOf(elevatorsEnabled) }
@@ -155,8 +163,13 @@ fun BoardSettingsScreen(
         BoardSection.entries.filter { sec ->
             when (sec) {
                 BoardSection.SECURITY -> capabilities.supportsSecurityLevels
+
                 BoardSection.APB -> capabilities.supportsApb
-                BoardSection.ELEVATOR_REF, BoardSection.RELAY_ELEVATOR -> showElevators && capabilities.supportsElevators
+
+                BoardSection.ELEVATOR_REF, BoardSection.RELAY_ELEVATOR ->
+                    showElevators &&
+                        capabilities.supportsElevators
+
                 else -> true
             }
         }
@@ -326,7 +339,13 @@ fun BoardSettingsScreen(
                         res.body()
                     }
                         .onSuccess { reply ->
-                            onMessage("Saved to working copy (blocks: ${reply?.changedBlocks?.joinToString(", ").orEmpty().ifBlank { "none" }}).")
+                            onMessage(
+                                "Saved to working copy (blocks: ${reply?.changedBlocks?.joinToString(
+                                    ", "
+                                ).orEmpty().ifBlank {
+                                    "none"
+                                }})."
+                            )
                             onSavedToWorkingCopy()
                             load()
                         }
@@ -355,8 +374,8 @@ fun BoardSettingsScreen(
                     unsavedCount = unsavedCount,
                     save = { latestSaveDraft() },
                     discard = { latestDiscardDraft() },
-                    saveEnabled = canSaveDraft,
-                ),
+                    saveEnabled = canSaveDraft
+                )
             )
         }
     }
@@ -381,7 +400,8 @@ fun BoardSettingsScreen(
             facilityToggleField?.let { (edits[it.key] ?: it.value) == "Yes" } ?: false
         }
     }
-    val holidaysForSecurityField = remember(visibleFields) { visibleFields.firstOrNull { it.key == "holidaysForSecurity" } }
+    val holidaysForSecurityField =
+        remember(visibleFields) { visibleFields.firstOrNull { it.key == "holidaysForSecurity" } }
     val holOn by remember(holidaysForSecurityField) {
         computedStateOf {
             holidaysForSecurityField?.let { (edits[it.key] ?: it.value) == "Yes" } ?: false
@@ -390,13 +410,15 @@ fun BoardSettingsScreen(
     val apbModeField = remember(byKey) { byKey["apbMode"] }
     val apbOn by remember(activeSection, apbModeField) {
         computedStateOf {
-            activeSection == BoardSection.APB && apbModeField != null && (edits[apbModeField.key] ?: apbModeField.value) != "Off"
+            activeSection == BoardSection.APB && apbModeField != null &&
+                (edits[apbModeField.key] ?: apbModeField.value) != "Off"
         }
     }
     val apbResyncAllField = remember(byKey) { byKey["apbResyncAll"] }
     val resyncAllOn by remember(activeSection, apbResyncAllField) {
         computedStateOf {
-            activeSection == BoardSection.APB && apbResyncAllField != null && (edits[apbResyncAllField.key] ?: apbResyncAllField.value) == "Yes"
+            activeSection == BoardSection.APB && apbResyncAllField != null &&
+                (edits[apbResyncAllField.key] ?: apbResyncAllField.value) == "Yes"
         }
     }
     val visibleApbFields = remember(activeSection, sectionFields, apbOn, resyncAllOn) {
@@ -406,8 +428,12 @@ fun BoardSettingsScreen(
             sectionFields.filter { setting ->
                 when (setting.key) {
                     "apbMode" -> true
-                    "apbScheduleDays", "apbScheduleTime" -> false // rendered inside combined apbScheduleEnabled card
+
+                    "apbScheduleDays", "apbScheduleTime" -> false
+
+                    // rendered inside combined apbScheduleEnabled card
                     "apbResyncList" -> apbOn && resyncAllOn
+
                     else -> apbOn
                 }
             }
@@ -416,18 +442,23 @@ fun BoardSettingsScreen(
 
     fun clearTarget(f: GateSettingRowDto): String? = when (activeSection) {
         BoardSection.FACILITY -> if (f.key == "facilityEnabled") "No" else ""
+
         BoardSection.HOLIDAYS -> if (f.key == "holidaysForSecurity") null else ""
+
         BoardSection.HOLD_OPEN -> when {
             f.key.endsWith("Begin") || f.key.endsWith("End") || f.key.endsWith("Days") -> ""
             f.key.startsWith("holdOpenRelay") -> "00000000"
             else -> null
         }
+
         BoardSection.ELEVATOR_REF -> when {
             f.key.endsWith("Elevators") -> "00000000"
             f.key.endsWith("Time") -> ""
             else -> null
         }
+
         BoardSection.RELAY_ELEVATOR -> if (f.key.endsWith("Elevators")) "00000000" else null
+
         else -> null
     }
 
@@ -455,13 +486,13 @@ fun BoardSettingsScreen(
             if (groups1812.isNotEmpty()) {
                 SecondaryScrollableTabRow(
                     selectedTabIndex = groups1812.indexOf(resolvedGroup1812).coerceAtLeast(0),
-                    edgePadding = 16.dp,
+                    edgePadding = 16.dp
                 ) {
                     groups1812.forEach { groupName ->
                         Tab(
                             selected = resolvedGroup1812 == groupName,
                             onClick = { activeGroup1812 = groupName },
-                            text = { Text(groupName, maxLines = 1) },
+                            text = { Text(groupName, maxLines = 1) }
                         )
                     }
                 }
@@ -469,32 +500,32 @@ fun BoardSettingsScreen(
             PullToRefreshBox(
                 isRefreshing = refreshing,
                 onRefresh = { scope.launch { load(initial = false) } },
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier.weight(1f).fillMaxWidth()
             ) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     item(key = "header1812", contentType = "header") {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = resolvedGroup1812.ifBlank { "Gate Settings" },
-                                style = MaterialTheme.typography.titleLarge,
+                                style = MaterialTheme.typography.titleLarge
                             )
                             val boardSummary = formatBoardSummary(boardInfo)
                             if (boardSummary != null) {
                                 Text(
                                     text = boardSummary,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             if (unsavedCount > 0) {
                                 Text(
                                     "$unsavedCount unsaved change(s) — tap Gate tab to Save or Discard.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -506,12 +537,12 @@ fun BoardSettingsScreen(
                                 color = MaterialTheme.colorScheme.secondaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                 shape = MaterialTheme.shapes.medium,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
                                     text = SERIES1812_WRITES_DISABLED_SETTINGS_NOTE,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                                 )
                             }
                         }
@@ -522,12 +553,12 @@ fun BoardSettingsScreen(
                             color = MaterialTheme.colorScheme.tertiaryContainer,
                             contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                             shape = MaterialTheme.shapes.medium,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
                                 text = notice,
                                 style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                             )
                         }
                     }
@@ -547,7 +578,7 @@ fun BoardSettingsScreen(
                             boardInfo = boardInfo,
                             maxRelays = effectiveMaxRelays,
                             relayLabels = relayLabels,
-                            onValueChange = { next -> edit(setting, next) },
+                            onValueChange = { next -> edit(setting, next) }
                         )
                     }
                 }
@@ -559,13 +590,13 @@ fun BoardSettingsScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         SecondaryScrollableTabRow(
             selectedTabIndex = visibleSections.indexOf(activeSection).coerceAtLeast(0),
-            edgePadding = 16.dp,
+            edgePadding = 16.dp
         ) {
             visibleSections.forEach { item ->
                 Tab(
                     selected = activeSection == item,
                     onClick = { section = item },
-                    text = { Text(item.tabTitle, maxLines = 1) },
+                    text = { Text(item.tabTitle, maxLines = 1) }
                 )
             }
         }
@@ -573,29 +604,29 @@ fun BoardSettingsScreen(
         PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = { scope.launch { load(initial = false) } },
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            modifier = Modifier.weight(1f).fillMaxWidth()
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // Header row: title + optional inline Facility Codes toggle + right-aligned Red Clear button
                 item(key = "header", contentType = "header") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 Text(
                                     text = activeSection.title,
                                     style = MaterialTheme.typography.titleLarge,
-                                    modifier = Modifier.weight(1f, fill = false),
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
                                 HelpIconButton(title = activeSection.title, text = activeSection.helpText)
                             }
@@ -603,7 +634,7 @@ fun BoardSettingsScreen(
                                 Text(
                                     "$unsavedCount unsaved change(s) — tap Gate tab to Save or Discard.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.primary,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -612,7 +643,7 @@ fun BoardSettingsScreen(
                                 checked = facilityEnabled,
                                 enabled = !readOnly,
                                 onCheckedChange = { edit(facilityToggleField, if (it) "Yes" else "No") },
-                                modifier = Modifier.semantics { contentDescription = "Enable Facility Codes" },
+                                modifier = Modifier.semantics { contentDescription = "Enable Facility Codes" }
                             )
                         }
                         if (supportsClear) {
@@ -620,13 +651,13 @@ fun BoardSettingsScreen(
                                 enabled = canClear,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.error,
-                                    contentColor = MaterialTheme.colorScheme.onError,
+                                    contentColor = MaterialTheme.colorScheme.onError
                                 ),
                                 onClick = {
                                     sectionFields.forEach { f ->
                                         clearTarget(f)?.let { edit(f, it) }
                                     }
-                                },
+                                }
                             ) { Text("Clear") }
                         }
                     }
@@ -643,7 +674,9 @@ fun BoardSettingsScreen(
                         val postalField = byKey["relayPostalSwitch"]
                         val rotaryField = byKey["relayRotaryDial9"]
 
-                        items(allNamedRelays, key = { "relay-card-$it" }, contentType = { "relay_setting_card" }) { relay ->
+                        items(allNamedRelays, key = {
+                            "relay-card-$it"
+                        }, contentType = { "relay_setting_card" }) { relay ->
                             val isLocked = tracker?.enabled == true &&
                                 ((relay == 2 && tracker.tracker2) || (relay == 1 && tracker.tracker1))
                             val savedLabel = relayLabels[relay.toString()].orEmpty()
@@ -665,26 +698,33 @@ fun BoardSettingsScreen(
                                 toneRelField,
                                 tone1HrField,
                                 rangeFromField,
-                                rangeToField,
+                                rangeToField
                             )
                             val dirty = relayBoardFields.any { edits.containsKey(it.key) } ||
-                                (relay <= 2 && ((postalField != null && edits.containsKey(postalField.key)) ||
-                                    (rotaryField != null && edits.containsKey(rotaryField.key))))
+                                (
+                                    relay <= 2 && (
+                                        (postalField != null && edits.containsKey(postalField.key)) ||
+                                            (rotaryField != null && edits.containsKey(rotaryField.key))
+                                        )
+                                    )
                             val pending = relayBoardFields.any { it.value != it.gate }
 
                             BubbleCard {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(relayDisplayName(relayLabels, relay), style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            relayDisplayName(relayLabels, relay),
+                                            style = MaterialTheme.typography.titleMedium
+                                        )
                                         if (savedLabel.isNotBlank() && savedLabel != "Relay $relay") {
                                             Text(
                                                 "Relay $relay",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     }
@@ -698,7 +738,7 @@ fun BoardSettingsScreen(
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     TextField(
                                         value = draftLabel,
@@ -707,7 +747,7 @@ fun BoardSettingsScreen(
                                         placeholder = { Text("Relay $relay") },
                                         singleLine = true,
                                         enabled = !controlsReadOnly && savingRelayLabel != relay,
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.weight(1f)
                                     )
                                     if (!readOnly) {
                                         Button(
@@ -722,7 +762,7 @@ fun BoardSettingsScreen(
                                                             "relayLabels",
                                                             buildJsonObject {
                                                                 put(relay.toString(), JsonPrimitive(nextName))
-                                                            },
+                                                            }
                                                         )
                                                     }
                                                     runCatchingNonFatal {
@@ -739,7 +779,7 @@ fun BoardSettingsScreen(
                                                         .onFailure { error = it.message ?: "Save failed" }
                                                     savingRelayLabel = null
                                                 }
-                                            },
+                                            }
                                         ) {
                                             Text(if (savingRelayLabel == relay) "Saving…" else "Save")
                                         }
@@ -754,7 +794,7 @@ fun BoardSettingsScreen(
                                             "Tracker 1 relay (commanded by Relay 1): timing is configured on the Tracker hardware."
                                         },
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 } else {
                                     val controlsEnabled = !readOnly && !isLocked
@@ -769,19 +809,21 @@ fun BoardSettingsScreen(
                                             singleLine = true,
                                             enabled = controlsEnabled,
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                            modifier = Modifier.fillMaxWidth(),
+                                            modifier = Modifier.fillMaxWidth()
                                         )
                                     }
 
-                                    if (toneMomField != null || toneHoldField != null || toneRelField != null || tone1HrField != null) {
+                                    if (toneMomField != null || toneHoldField != null || toneRelField != null ||
+                                        tone1HrField != null
+                                    ) {
                                         Text(
                                             text = "Tone-open digits",
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             if (toneMomField != null) {
                                                 val v by remember(toneMomField.key, toneMomField.value) {
@@ -792,7 +834,7 @@ fun BoardSettingsScreen(
                                                     value = v,
                                                     enabled = controlsEnabled,
                                                     onSelect = { edit(toneMomField, it) },
-                                                    modifier = Modifier.weight(1f),
+                                                    modifier = Modifier.weight(1f)
                                                 )
                                             }
                                             if (toneHoldField != null) {
@@ -804,13 +846,13 @@ fun BoardSettingsScreen(
                                                     value = v,
                                                     enabled = controlsEnabled,
                                                     onSelect = { edit(toneHoldField, it) },
-                                                    modifier = Modifier.weight(1f),
+                                                    modifier = Modifier.weight(1f)
                                                 )
                                             }
                                         }
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             if (toneRelField != null) {
                                                 val v by remember(toneRelField.key, toneRelField.value) {
@@ -821,7 +863,7 @@ fun BoardSettingsScreen(
                                                     value = v,
                                                     enabled = controlsEnabled,
                                                     onSelect = { edit(toneRelField, it) },
-                                                    modifier = Modifier.weight(1f),
+                                                    modifier = Modifier.weight(1f)
                                                 )
                                             }
                                             if (tone1HrField != null) {
@@ -833,7 +875,7 @@ fun BoardSettingsScreen(
                                                     value = v,
                                                     enabled = controlsEnabled,
                                                     onSelect = { edit(tone1HrField, it) },
-                                                    modifier = Modifier.weight(1f),
+                                                    modifier = Modifier.weight(1f)
                                                 )
                                             }
                                         }
@@ -843,22 +885,28 @@ fun BoardSettingsScreen(
                                         val rangeError = relayRangeErrors[relay]
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             if (rangeFromField != null) {
                                                 val v by remember(rangeFromField.key, rangeFromField.value) {
-                                                    computedStateOf { edits[rangeFromField.key] ?: rangeFromField.value }
+                                                    computedStateOf {
+                                                        edits[rangeFromField.key] ?: rangeFromField.value
+                                                    }
                                                 }
                                                 TextField(
                                                     value = v,
-                                                    onValueChange = { edit(rangeFromField, it.filter(Char::isDigit).take(4)) },
+                                                    onValueChange = {
+                                                        edit(rangeFromField, it.filter(Char::isDigit).take(4))
+                                                    },
                                                     label = { Text("Entry code from") },
                                                     singleLine = true,
                                                     enabled = controlsEnabled,
                                                     isError = rangeError != null,
                                                     supportingText = rangeError?.let { msg -> { Text(msg) } },
-                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                                    modifier = Modifier.weight(1f),
+                                                    keyboardOptions = KeyboardOptions(
+                                                        keyboardType = KeyboardType.Number
+                                                    ),
+                                                    modifier = Modifier.weight(1f)
                                                 )
                                             }
                                             if (rangeToField != null) {
@@ -867,14 +915,18 @@ fun BoardSettingsScreen(
                                                 }
                                                 TextField(
                                                     value = v,
-                                                    onValueChange = { edit(rangeToField, it.filter(Char::isDigit).take(4)) },
+                                                    onValueChange = {
+                                                        edit(rangeToField, it.filter(Char::isDigit).take(4))
+                                                    },
                                                     label = { Text("Entry code to") },
                                                     singleLine = true,
                                                     enabled = controlsEnabled,
                                                     isError = rangeError != null,
                                                     supportingText = rangeError?.let { msg -> { Text(msg) } },
-                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                                    modifier = Modifier.weight(1f),
+                                                    keyboardOptions = KeyboardOptions(
+                                                        keyboardType = KeyboardType.Number
+                                                    ),
+                                                    modifier = Modifier.weight(1f)
                                                 )
                                             }
                                         }
@@ -883,28 +935,48 @@ fun BoardSettingsScreen(
                                     if (postalField != null || rotaryField != null) {
                                         FlowRow(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             if (postalField != null) {
                                                 val postalOn by remember(postalField.key, postalField.value, relay) {
-                                                    computedStateOf { (edits[postalField.key] ?: postalField.value).getOrNull(relay) == '1' }
+                                                    computedStateOf {
+                                                        (edits[postalField.key] ?: postalField.value).getOrNull(
+                                                            relay
+                                                        ) ==
+                                                            '1'
+                                                    }
                                                 }
                                                 FilterChip(
                                                     selected = postalOn,
                                                     enabled = controlsEnabled,
-                                                    onClick = { edit(postalField, toggleBitString(current(postalField), relay, 8)) },
-                                                    label = { Text("Postal switch") },
+                                                    onClick = {
+                                                        edit(
+                                                            postalField,
+                                                            toggleBitString(current(postalField), relay, 8)
+                                                        )
+                                                    },
+                                                    label = { Text("Postal switch") }
                                                 )
                                             }
                                             if (rotaryField != null) {
                                                 val rotaryOn by remember(rotaryField.key, rotaryField.value, relay) {
-                                                    computedStateOf { (edits[rotaryField.key] ?: rotaryField.value).getOrNull(relay) == '1' }
+                                                    computedStateOf {
+                                                        (edits[rotaryField.key] ?: rotaryField.value).getOrNull(
+                                                            relay
+                                                        ) ==
+                                                            '1'
+                                                    }
                                                 }
                                                 FilterChip(
                                                     selected = rotaryOn,
                                                     enabled = controlsEnabled,
-                                                    onClick = { edit(rotaryField, toggleBitString(current(rotaryField), relay, 8)) },
-                                                    label = { Text("Rotary dial 9") },
+                                                    onClick = {
+                                                        edit(
+                                                            rotaryField,
+                                                            toggleBitString(current(rotaryField), relay, 8)
+                                                        )
+                                                    },
+                                                    label = { Text("Rotary dial 9") }
                                                 )
                                             }
                                         }
@@ -931,9 +1003,13 @@ fun BoardSettingsScreen(
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(setting.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                        Text(
+                                            setting.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            modifier = Modifier.weight(1f)
+                                        )
                                         TextField(
                                             value = cur,
                                             onValueChange = { edit(setting, it.filter(Char::isDigit).take(3)) },
@@ -941,7 +1017,7 @@ fun BoardSettingsScreen(
                                             enabled = !readOnly,
                                             placeholder = { Text("—") },
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                            modifier = Modifier.width(84.dp),
+                                            modifier = Modifier.width(84.dp)
                                         )
                                         StatusPill(pillText, tone = pillTone)
                                     }
@@ -955,7 +1031,7 @@ fun BoardSettingsScreen(
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 OutlinedButton(
                                     enabled = !readOnly && holFields.isNotEmpty(),
@@ -965,9 +1041,18 @@ fun BoardSettingsScreen(
                                         holFields.forEachIndexed { idx, setting ->
                                             edit(setting, list.getOrNull(idx)?.second ?: "")
                                         }
-                                    },
+                                    }
                                 ) { Text("Fill $holidayYear US Holidays") }
-                                OutlinedButton(onClick = { holidayYear = if (holidayYear >= LocalDate.now().year + 2) LocalDate.now().year else holidayYear + 1 }) {
+                                OutlinedButton(onClick = {
+                                    holidayYear =
+                                        if (holidayYear >=
+                                            LocalDate.now().year + 2
+                                        ) {
+                                            LocalDate.now().year
+                                        } else {
+                                            holidayYear + 1
+                                        }
+                                }) {
                                     Text("$holidayYear")
                                 }
                             }
@@ -981,7 +1066,7 @@ fun BoardSettingsScreen(
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Row(
                                             modifier = Modifier
@@ -991,15 +1076,15 @@ fun BoardSettingsScreen(
                                                     value = cur,
                                                     enabled = !readOnly,
                                                     role = Role.Switch,
-                                                    onValueChange = { edit(holSwitch, if (it) "Yes" else "No") },
+                                                    onValueChange = { edit(holSwitch, if (it) "Yes" else "No") }
                                                 ),
                                             horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
                                                 "Holidays for Security Levels (TZ4 → HOL)",
                                                 style = MaterialTheme.typography.titleSmall,
-                                                modifier = Modifier.weight(1f),
+                                                modifier = Modifier.weight(1f)
                                             )
                                             Switch(checked = cur, enabled = !readOnly, onCheckedChange = null)
                                         }
@@ -1010,7 +1095,9 @@ fun BoardSettingsScreen(
                                 }
                             }
                         }
-                        itemsIndexed(holFields, key = { _, setting -> setting.key }, contentType = { _, _ -> "holiday_row" }) { idx, setting ->
+                        itemsIndexed(holFields, key = { _, setting ->
+                            setting.key
+                        }, contentType = { _, _ -> "holiday_row" }) { idx, setting ->
                             val edited by remember(setting.key) { computedStateOf { edits[setting.key] } }
                             val dirty = edited != null
                             val cur = edited ?: setting.value
@@ -1025,7 +1112,7 @@ fun BoardSettingsScreen(
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     StatusPill("#${idx + 1}", tone = PillTone.NEUTRAL)
                                     MonthDayPickerField(
@@ -1033,7 +1120,7 @@ fun BoardSettingsScreen(
                                         value = cur,
                                         onValueChange = { edit(setting, it) },
                                         enabled = !readOnly,
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.weight(1f)
                                     )
                                     StatusPill(pillText, tone = pillTone)
                                 }
@@ -1060,21 +1147,23 @@ fun BoardSettingsScreen(
                             ExposedDropdownMenuBox(
                                 expanded = securityMenuOpen,
                                 onExpandedChange = { securityMenuOpen = it },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 TextField(
                                     value = selectedLevelDisplay,
                                     onValueChange = {},
                                     readOnly = true,
                                     label = { Text("Security level") },
-                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = securityMenuOpen) },
+                                    trailingIcon = {
+                                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = securityMenuOpen)
+                                    },
                                     modifier = Modifier
                                         .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                                        .fillMaxWidth(),
+                                        .fillMaxWidth()
                                 )
                                 ExposedDropdownMenu(
                                     expanded = securityMenuOpen,
-                                    onDismissRequest = { securityMenuOpen = false },
+                                    onDismissRequest = { securityMenuOpen = false }
                                 ) {
                                     (2..30).forEach { lvl ->
                                         val itemDisplay by remember(lvl, byKey) {
@@ -1085,13 +1174,15 @@ fun BoardSettingsScreen(
                                             onClick = {
                                                 securityLevel = lvl
                                                 securityMenuOpen = false
-                                            },
+                                            }
                                         )
                                     }
                                 }
                             }
                         }
-                        items(SECURITY_TIME_ZONES, key = { "tz-$securityLevel-$it" }, contentType = { "security_tz" }) { tz ->
+                        items(SECURITY_TIME_ZONES, key = {
+                            "tz-$securityLevel-$it"
+                        }, contentType = { "security_tz" }) { tz ->
                             val begin = byKey["sec${securityLevel}tz${tz}Begin"]
                             val end = byKey["sec${securityLevel}tz${tz}End"]
                             val days = byKey["sec${securityLevel}tz${tz}Days"]
@@ -1106,8 +1197,12 @@ fun BoardSettingsScreen(
                                 val endVal = endEdited ?: end.value
                                 val daysVal = daysEdited ?: days.value
                                 val relaysBits = relaysEdited ?: relays.value
-                                val dirty = beginEdited != null || endEdited != null || daysEdited != null || relaysEdited != null
-                                val pending = begin.value != begin.gate || end.value != end.gate || days.value != days.gate || relays.value != relays.gate
+                                val dirty =
+                                    beginEdited != null || endEdited != null || daysEdited != null ||
+                                        relaysEdited != null
+                                val pending =
+                                    begin.value != begin.gate || end.value != end.gate || days.value != days.gate ||
+                                        relays.value != relays.gate
                                 val active = beginVal.isNotBlank() || endVal.isNotBlank()
                                 val (pillText, pillTone) = when {
                                     dirty -> "Unsaved" to PillTone.PRIMARY
@@ -1119,7 +1214,7 @@ fun BoardSettingsScreen(
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         StatusPill(tzLabel, tone = if (active) PillTone.PRIMARY else PillTone.NEUTRAL)
                                         StatusPill(pillText, tone = pillTone)
@@ -1127,38 +1222,38 @@ fun BoardSettingsScreen(
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         TimePickerField(
                                             label = "Start",
                                             value = beginVal,
                                             onValueChange = { edit(begin, it) },
                                             enabled = !readOnly,
-                                            modifier = Modifier.weight(1f),
+                                            modifier = Modifier.weight(1f)
                                         )
                                         TimePickerField(
                                             label = "End",
                                             value = endVal,
                                             onValueChange = { edit(end, it) },
                                             enabled = !readOnly,
-                                            modifier = Modifier.weight(1f),
+                                            modifier = Modifier.weight(1f)
                                         )
                                     }
                                     WeekdayToggleRow(
                                         bits = daysVal,
                                         enabled = !readOnly,
                                         labelPrefix = tzLabel,
-                                        onToggle = { d -> edit(days, toggleBitString(current(days), d, 7)) },
+                                        onToggle = { d -> edit(days, toggleBitString(current(days), d, 7)) }
                                     )
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(
                                             text = "Relays",
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         FlowRow(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             availableRelays.forEach { r ->
                                                 val on = relaysBits.getOrNull(r) == '1'
@@ -1168,7 +1263,10 @@ fun BoardSettingsScreen(
                                                     enabled = !readOnly,
                                                     onClick = { edit(relays, toggleBitString(current(relays), r, 19)) },
                                                     label = { Text(rName) },
-                                                    modifier = Modifier.semantics { contentDescription = "$tzLabel $rName" },
+                                                    modifier = Modifier.semantics {
+                                                        contentDescription =
+                                                            "$tzLabel $rName"
+                                                    }
                                                 )
                                             }
                                         }
@@ -1179,73 +1277,110 @@ fun BoardSettingsScreen(
                     }
 
                     BoardSection.HOLD_OPEN -> {
-                        itemsIndexed(HOLD_OPEN_LABELS, key = { _, lbl -> "ho-$lbl" }, contentType = { _, _ -> "hold_open_row" }) { rowIndex, lbl ->
+                        itemsIndexed(HOLD_OPEN_LABELS, key = { _, lbl ->
+                            "ho-$lbl"
+                        }, contentType = { _, _ -> "hold_open_row" }) { rowIndex, lbl ->
                             val begin = byKey["holdOpen${lbl}Begin"]
                             val end = byKey["holdOpen${lbl}End"]
                             val days = byKey["holdOpen${lbl}Days"]
                             if (begin != null && end != null && days != null) {
-                                val beginVal by remember(begin.key, begin.value) { computedStateOf { edits[begin.key] ?: begin.value } }
-                                val endVal by remember(end.key, end.value) { computedStateOf { edits[end.key] ?: end.value } }
-                                val daysVal by remember(days.key, days.value) { computedStateOf { edits[days.key] ?: days.value } }
+                                val beginVal by remember(begin.key, begin.value) {
+                                    computedStateOf {
+                                        edits[begin.key]
+                                            ?: begin.value
+                                    }
+                                }
+                                val endVal by remember(end.key, end.value) {
+                                    computedStateOf {
+                                        edits[end.key]
+                                            ?: end.value
+                                    }
+                                }
+                                val daysVal by remember(days.key, days.value) {
+                                    computedStateOf {
+                                        edits[days.key]
+                                            ?: days.value
+                                    }
+                                }
                                 val active = beginVal.isNotBlank() || endVal.isNotBlank()
                                 BubbleCard {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        StatusPill(if (lbl == "Hol") "HOL" else "Row #$lbl", tone = if (active) PillTone.PRIMARY else PillTone.NEUTRAL)
-                                        StatusPill(if (active) "Active" else "Unused", tone = if (active) PillTone.SUCCESS else PillTone.NEUTRAL)
+                                        StatusPill(
+                                            if (lbl ==
+                                                "Hol"
+                                            ) {
+                                                "HOL"
+                                            } else {
+                                                "Row #$lbl"
+                                            },
+                                            tone = if (active) PillTone.PRIMARY else PillTone.NEUTRAL
+                                        )
+                                        StatusPill(
+                                            if (active) "Active" else "Unused",
+                                            tone = if (active) PillTone.SUCCESS else PillTone.NEUTRAL
+                                        )
                                     }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         TimePickerField(
                                             label = "Start",
                                             value = beginVal,
                                             onValueChange = { edit(begin, it) },
                                             enabled = !readOnly,
-                                            modifier = Modifier.weight(1f),
+                                            modifier = Modifier.weight(1f)
                                         )
                                         TimePickerField(
                                             label = "End",
                                             value = endVal,
                                             onValueChange = { edit(end, it) },
                                             enabled = !readOnly,
-                                            modifier = Modifier.weight(1f),
+                                            modifier = Modifier.weight(1f)
                                         )
                                     }
                                     WeekdayToggleRow(
                                         bits = daysVal,
                                         enabled = !readOnly,
                                         labelPrefix = "Row $lbl",
-                                        onToggle = { d -> edit(days, toggleBitString(current(days), d, 7)) },
+                                        onToggle = { d -> edit(days, toggleBitString(current(days), d, 7)) }
                                     )
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(
                                             text = "Relays",
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         FlowRow(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             availableRelays.forEach { r ->
                                                 val rField = byKey["holdOpenRelay$r"]
                                                 if (rField != null) {
                                                     val on by remember(rField.key, rField.value, rowIndex) {
-                                                        computedStateOf { (edits[rField.key] ?: rField.value).getOrNull(rowIndex) == '1' }
+                                                        computedStateOf {
+                                                            (edits[rField.key] ?: rField.value).getOrNull(rowIndex) ==
+                                                                '1'
+                                                        }
                                                     }
                                                     val rName = relayDisplayName(relayLabels, r)
                                                     FilterChip(
                                                         selected = on,
                                                         enabled = !readOnly,
-                                                        onClick = { edit(rField, toggleBitString(current(rField), rowIndex, 8)) },
+                                                        onClick = {
+                                                            edit(rField, toggleBitString(current(rField), rowIndex, 8))
+                                                        },
                                                         label = { Text(rName) },
-                                                        modifier = Modifier.semantics { contentDescription = "Row $lbl $rName" },
+                                                        modifier = Modifier.semantics {
+                                                            contentDescription =
+                                                                "Row $lbl $rName"
+                                                        }
                                                     )
                                                 }
                                             }
@@ -1270,7 +1405,7 @@ fun BoardSettingsScreen(
                                     "apbScheduleEnabled" -> "apb_schedule"
                                     else -> "apb_text"
                                 }
-                            },
+                            }
                         ) { setting ->
                             val edited by remember(setting.key) { computedStateOf { edits[setting.key] } }
                             val dirty = edited != null
@@ -1280,7 +1415,7 @@ fun BoardSettingsScreen(
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     if (setting.key == "apbResyncAll" || setting.key == "apbScheduleEnabled") {
                                         Row(
@@ -1291,16 +1426,20 @@ fun BoardSettingsScreen(
                                                     value = cur == "Yes",
                                                     enabled = !readOnly,
                                                     role = Role.Switch,
-                                                    onValueChange = { edit(setting, if (it) "Yes" else "No") },
+                                                    onValueChange = { edit(setting, if (it) "Yes" else "No") }
                                                 ),
                                             horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text(setting.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                            Text(
+                                                setting.name,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                modifier = Modifier.weight(1f)
+                                            )
                                             Switch(
                                                 checked = cur == "Yes",
                                                 enabled = !readOnly,
-                                                onCheckedChange = null,
+                                                onCheckedChange = null
                                             )
                                         }
                                         BOARD_FIELD_HELP[setting.key]?.let { help ->
@@ -1310,38 +1449,58 @@ fun BoardSettingsScreen(
                                         Row(
                                             modifier = Modifier.weight(1f),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                                         ) {
-                                            Text(setting.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f, fill = false))
+                                            Text(
+                                                setting.name,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
                                             BOARD_FIELD_HELP[setting.key]?.let { help ->
                                                 HelpIconButton(title = setting.name, text = help)
                                             }
                                         }
                                         if (dirty || pending) {
-                                            StatusPill(if (dirty) "Unsaved" else "Not sent", tone = if (dirty) PillTone.PRIMARY else PillTone.SUCCESS)
+                                            StatusPill(
+                                                if (dirty) "Unsaved" else "Not sent",
+                                                tone = if (dirty) PillTone.PRIMARY else PillTone.SUCCESS
+                                            )
                                         }
                                     }
                                 }
                                 val apbNote = setting.note
                                 if (!apbNote.isNullOrBlank()) {
-                                    Text(apbNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        apbNote,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                                 when (setting.key) {
                                     "apbMode" -> {
-                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
                                             APB_MODE_OPTIONS.forEach { mode ->
                                                 FilterChip(
                                                     selected = cur == mode,
                                                     enabled = !readOnly,
                                                     onClick = { edit(setting, mode) },
-                                                    label = { Text(mode) },
+                                                    label = { Text(mode) }
                                                 )
                                             }
                                         }
                                     }
+
                                     "apbRelaysIn", "apbRelaysOut" -> {
-                                        val selectedRelays = cur.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
-                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        val selectedRelays = cur.split(",").mapNotNull {
+                                            it.trim().toIntOrNull()
+                                        }.toSet()
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
                                             availableRelays.forEach { relay ->
                                                 val on = relay in selectedRelays
                                                 val rName = relayDisplayName(relayLabels, relay)
@@ -1349,27 +1508,40 @@ fun BoardSettingsScreen(
                                                     selected = on,
                                                     enabled = !readOnly && (on || selectedRelays.size < 10),
                                                     onClick = {
-                                                        val next = if (on) selectedRelays - relay else selectedRelays + relay
+                                                        val next = if (on) {
+                                                            selectedRelays - relay
+                                                        } else {
+                                                            selectedRelays +
+                                                                relay
+                                                        }
                                                         edit(setting, next.sorted().joinToString(","))
                                                     },
                                                     label = { Text(rName) },
-                                                    modifier = Modifier.semantics { contentDescription = "${setting.name} $rName" },
+                                                    modifier = Modifier.semantics {
+                                                        contentDescription =
+                                                            "${setting.name} $rName"
+                                                    }
                                                 )
                                             }
                                         }
                                     }
+
                                     "apbCounterEvery" -> {
-                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
                                             APB_COUNTER_OPTIONS.forEach { opt ->
                                                 FilterChip(
                                                     selected = cur == opt,
                                                     enabled = !readOnly,
                                                     onClick = { edit(setting, opt) },
-                                                    label = { Text(opt) },
+                                                    label = { Text(opt) }
                                                 )
                                             }
                                         }
                                     }
+
                                     "apbCounterReset" -> {
                                         TextField(
                                             value = cur,
@@ -1378,56 +1550,85 @@ fun BoardSettingsScreen(
                                             singleLine = true,
                                             enabled = !readOnly,
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                            modifier = Modifier.fillMaxWidth(),
+                                            modifier = Modifier.fillMaxWidth()
                                         )
                                     }
+
                                     "apbResyncAll" -> Unit
+
                                     "apbScheduleEnabled" -> {
                                         if (cur == "Yes") {
                                             if (schedTimeField != null) {
                                                 val schedTimeVal by remember(schedTimeField.key, schedTimeField.value) {
-                                                    computedStateOf { edits[schedTimeField.key] ?: schedTimeField.value }
+                                                    computedStateOf {
+                                                        edits[schedTimeField.key] ?: schedTimeField.value
+                                                    }
                                                 }
                                                 TimePickerField(
                                                     label = "Re-Sync time",
                                                     value = schedTimeVal,
                                                     onValueChange = { edit(schedTimeField, it) },
                                                     enabled = !readOnly,
-                                                    modifier = Modifier.fillMaxWidth(),
+                                                    modifier = Modifier.fillMaxWidth()
                                                 )
                                             }
                                             if (schedDaysField != null) {
                                                 val schedDaysVal by remember(schedDaysField.key, schedDaysField.value) {
-                                                    computedStateOf { edits[schedDaysField.key] ?: schedDaysField.value }
+                                                    computedStateOf {
+                                                        edits[schedDaysField.key] ?: schedDaysField.value
+                                                    }
                                                 }
                                                 WeekdayToggleRow(
                                                     bits = schedDaysVal,
                                                     enabled = !readOnly,
                                                     labelPrefix = "Re-Sync",
-                                                    onToggle = { d -> edit(schedDaysField, toggleBitString(current(schedDaysField), d, 7)) },
+                                                    onToggle = { d ->
+                                                        edit(
+                                                            schedDaysField,
+                                                            toggleBitString(current(schedDaysField), d, 7)
+                                                        )
+                                                    }
                                                 )
                                             }
                                         }
                                     }
+
                                     "apbResyncList" -> {
                                         TextField(
                                             value = cur,
-                                            onValueChange = { edit(setting, it.filter { ch -> ch.isDigit() || ch == ',' }) },
+                                            onValueChange = {
+                                                edit(setting, it.filter { ch -> ch.isDigit() || ch == ',' })
+                                            },
                                             placeholder = { Text("Up to 5 device IDs, comma-separated") },
                                             singleLine = true,
                                             enabled = !readOnly,
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-                                            modifier = Modifier.fillMaxWidth(),
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Ascii,
+                                                autoCorrectEnabled = false
+                                            ),
+                                            modifier = Modifier.fillMaxWidth()
                                         )
                                     }
+
                                     else -> if (setting.editable) {
                                         val apbMaxLen = setting.maxLength
                                         TextField(
                                             value = cur,
-                                            onValueChange = { edit(setting, if (apbMaxLen != null) it.take(apbMaxLen) else it) },
+                                            onValueChange = {
+                                                edit(
+                                                    setting,
+                                                    if (apbMaxLen !=
+                                                        null
+                                                    ) {
+                                                        it.take(apbMaxLen)
+                                                    } else {
+                                                        it
+                                                    }
+                                                )
+                                            },
                                             singleLine = true,
                                             enabled = !readOnly,
-                                            modifier = Modifier.fillMaxWidth(),
+                                            modifier = Modifier.fillMaxWidth()
                                         )
                                     }
                                 }
@@ -1440,7 +1641,9 @@ fun BoardSettingsScreen(
                             val elevsField = byKey["elevator${ref}Elevators"]
                             val timeField = byKey["elevator${ref}Time"]
                             if (elevsField != null && timeField != null) {
-                                val elevsEdited by remember(elevsField.key) { computedStateOf { edits[elevsField.key] } }
+                                val elevsEdited by remember(elevsField.key) {
+                                    computedStateOf { edits[elevsField.key] }
+                                }
                                 val timeEdited by remember(timeField.key) { computedStateOf { edits[timeField.key] } }
                                 val elevsBits = elevsEdited ?: elevsField.value
                                 val timeVal = timeEdited ?: timeField.value
@@ -1457,7 +1660,7 @@ fun BoardSettingsScreen(
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         StatusPill("ER$ref", tone = if (active) PillTone.PRIMARY else PillTone.NEUTRAL)
                                         StatusPill(pillText, tone = pillTone)
@@ -1466,11 +1669,11 @@ fun BoardSettingsScreen(
                                         Text(
                                             text = "Elevators (1–8)",
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         FlowRow(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             ELEVATOR_NUMBERS.forEach { elevNum ->
                                                 val bitIdx = elevNum - 1
@@ -1478,9 +1681,17 @@ fun BoardSettingsScreen(
                                                 FilterChip(
                                                     selected = on,
                                                     enabled = !readOnly,
-                                                    onClick = { edit(elevsField, toggleBitString(current(elevsField), bitIdx, 8)) },
+                                                    onClick = {
+                                                        edit(
+                                                            elevsField,
+                                                            toggleBitString(current(elevsField), bitIdx, 8)
+                                                        )
+                                                    },
                                                     label = { Text("$elevNum") },
-                                                    modifier = Modifier.semantics { contentDescription = "ER$ref elevator $elevNum" },
+                                                    modifier = Modifier.semantics {
+                                                        contentDescription =
+                                                            "ER$ref elevator $elevNum"
+                                                    }
                                                 )
                                             }
                                         }
@@ -1492,7 +1703,7 @@ fun BoardSettingsScreen(
                                         singleLine = true,
                                         enabled = !readOnly,
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier.fillMaxWidth()
                                     )
                                 }
                             }
@@ -1500,10 +1711,14 @@ fun BoardSettingsScreen(
                     }
 
                     BoardSection.RELAY_ELEVATOR -> {
-                        items(availableRelays, key = { "rel-elev-$it" }, contentType = { "relay_elevator_row" }) { relay ->
+                        items(availableRelays, key = {
+                            "rel-elev-$it"
+                        }, contentType = { "relay_elevator_row" }) { relay ->
                             val elevsField = byKey["relay${relay}Elevators"]
                             if (elevsField != null) {
-                                val elevsEdited by remember(elevsField.key) { computedStateOf { edits[elevsField.key] } }
+                                val elevsEdited by remember(elevsField.key) {
+                                    computedStateOf { edits[elevsField.key] }
+                                }
                                 val elevsBits = elevsEdited ?: elevsField.value
                                 val dirty = elevsEdited != null
                                 val pending = elevsField.value != elevsField.gate
@@ -1519,20 +1734,24 @@ fun BoardSettingsScreen(
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(rName, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                        Text(
+                                            rName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            modifier = Modifier.weight(1f)
+                                        )
                                         StatusPill(pillText, tone = pillTone)
                                     }
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(
                                             text = "Elevators (1–8)",
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         FlowRow(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             ELEVATOR_NUMBERS.forEach { elevNum ->
                                                 val bitIdx = elevNum - 1
@@ -1540,9 +1759,17 @@ fun BoardSettingsScreen(
                                                 FilterChip(
                                                     selected = on,
                                                     enabled = !readOnly,
-                                                    onClick = { edit(elevsField, toggleBitString(current(elevsField), bitIdx, 8)) },
+                                                    onClick = {
+                                                        edit(
+                                                            elevsField,
+                                                            toggleBitString(current(elevsField), bitIdx, 8)
+                                                        )
+                                                    },
                                                     label = { Text("$elevNum") },
-                                                    modifier = Modifier.semantics { contentDescription = "$rName elevator $elevNum" },
+                                                    modifier = Modifier.semantics {
+                                                        contentDescription =
+                                                            "$rName elevator $elevNum"
+                                                    }
                                                 )
                                             }
                                         }
@@ -1559,7 +1786,7 @@ fun BoardSettingsScreen(
                                     Text(
                                         text = "No device associations configured yet.",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -1567,14 +1794,14 @@ fun BoardSettingsScreen(
                             itemsIndexed(
                                 items = deviceStates,
                                 key = { idx, _ -> "device-assoc-$idx" },
-                                contentType = { _, _ -> "device_assoc_row" },
+                                contentType = { _, _ -> "device_assoc_row" }
                             ) { idx, row ->
                                 DeviceAssociationRow(
                                     index = idx,
                                     row = row,
                                     enabled = !readOnly && !savingDevices,
                                     onChange = { updated -> deviceStates[idx] = updated },
-                                    onRemove = { deviceStates.removeAt(idx) },
+                                    onRemove = { deviceStates.removeAt(idx) }
                                 )
                             }
                         }
@@ -1585,9 +1812,13 @@ fun BoardSettingsScreen(
                                         OutlinedButton(
                                             enabled = !savingDevices,
                                             onClick = { deviceStates.add(DeviceRangeFormState()) },
-                                            modifier = Modifier.fillMaxWidth(),
+                                            modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Icon(
+                                                Icons.Rounded.Add,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
                                             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                                             Text("Add device association")
                                         }
@@ -1604,10 +1835,13 @@ fun BoardSettingsScreen(
                                                         DeviceRangeFormState(
                                                             name = d.name.trim(),
                                                             from = d.from.trim(),
-                                                            to = d.to.trim(),
+                                                            to = d.to.trim()
                                                         )
                                                     }
-                                                    .filter { it.name.isNotEmpty() || it.from.isNotEmpty() || it.to.isNotEmpty() }
+                                                    .filter {
+                                                        it.name.isNotEmpty() || it.from.isNotEmpty() ||
+                                                            it.to.isNotEmpty()
+                                                    }
                                                     .take(MAX_DEVICE_ASSOCIATIONS)
                                                 val arr = JsonArray(
                                                     cleaned.map { d ->
@@ -1616,7 +1850,7 @@ fun BoardSettingsScreen(
                                                             put("from", JsonPrimitive(d.from))
                                                             put("to", JsonPrimitive(d.to))
                                                         }
-                                                    },
+                                                    }
                                                 )
                                                 val body = buildJsonObject { put("deviceAssociation", arr) }
                                                 runCatchingNonFatal {
@@ -1634,7 +1868,7 @@ fun BoardSettingsScreen(
                                                     .onFailure { error = it.message ?: "Save failed" }
                                                 savingDevices = false
                                             }
-                                        },
+                                        }
                                     ) { Text(if (savingDevices) "Saving…" else "Save device association") }
                                 }
                             }
@@ -1648,7 +1882,7 @@ fun BoardSettingsScreen(
                                     Text("LCD Message Layout", style = MaterialTheme.typography.titleSmall)
                                     SingleChoiceSegmentedButtonRow(
                                         modifier = Modifier.fillMaxWidth(),
-                                        space = 2.dp,
+                                        space = 2.dp
                                     ) {
                                         DisplayLayoutMode.entries.forEachIndexed { idx, mode ->
                                             SegmentedButton(
@@ -1656,16 +1890,16 @@ fun BoardSettingsScreen(
                                                 onClick = { displayMode = mode },
                                                 shape = SegmentedButtonDefaults.itemShape(
                                                     index = idx,
-                                                    count = DisplayLayoutMode.entries.size,
+                                                    count = DisplayLayoutMode.entries.size
                                                 ),
                                                 border = NO_BOARD_SEGMENT_BORDER,
                                                 colors = SegmentedButtonDefaults.colors(
                                                     inactiveContainerColor =
                                                         MaterialTheme.colorScheme.surfaceContainerHighest,
                                                     activeBorderColor = Color.Transparent,
-                                                    inactiveBorderColor = Color.Transparent,
+                                                    inactiveBorderColor = Color.Transparent
                                                 ),
-                                                label = { Text(mode.label, maxLines = 1) },
+                                                label = { Text(mode.label, maxLines = 1) }
                                             )
                                         }
                                     }
@@ -1673,7 +1907,7 @@ fun BoardSettingsScreen(
                                         text = "Switch between 2-line (Single Line) and 8-line display messages. " +
                                             "Defaults to the layout currently populated on the gate.",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -1681,7 +1915,7 @@ fun BoardSettingsScreen(
                         items(
                             sectionFields,
                             key = { it.key },
-                            contentType = { if (it.editable) "setting_editable" else "setting_readonly" },
+                            contentType = { if (it.editable) "setting_editable" else "setting_readonly" }
                         ) { setting ->
                             val edited by remember(setting.key) { computedStateOf { edits[setting.key] } }
                             val dirty = edited != null
@@ -1691,14 +1925,18 @@ fun BoardSettingsScreen(
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Row(
                                         modifier = Modifier.weight(1f),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
-                                        Text(setting.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f, fill = false))
+                                        Text(
+                                            setting.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
                                         BOARD_FIELD_HELP[setting.key]?.let { help ->
                                             HelpIconButton(title = setting.name, text = help)
                                         }
@@ -1706,12 +1944,19 @@ fun BoardSettingsScreen(
                                     if (!setting.editable) {
                                         StatusPill(cur.ifBlank { "—" }, tone = PillTone.NEUTRAL)
                                     } else if (dirty || pending) {
-                                        StatusPill(if (dirty) "Unsaved" else "Not sent", tone = if (dirty) PillTone.PRIMARY else PillTone.SUCCESS)
+                                        StatusPill(
+                                            if (dirty) "Unsaved" else "Not sent",
+                                            tone = if (dirty) PillTone.PRIMARY else PillTone.SUCCESS
+                                        )
                                     }
                                 }
                                 val sysNote = setting.note
                                 if (!sysNote.isNullOrBlank()) {
-                                    Text(sysNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        sysNote,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                                 if (setting.editable) {
                                     when (setting.key) {
@@ -1722,17 +1967,24 @@ fun BoardSettingsScreen(
                                             singleLine = true,
                                             enabled = !readOnly,
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                            modifier = Modifier.fillMaxWidth(),
+                                            modifier = Modifier.fillMaxWidth()
                                         )
+
                                         "talkTime" -> TextField(
                                             value = cur,
-                                            onValueChange = { edit(setting, it.filter { ch -> ch.isDigit() || ch == ':' }.take(5)) },
+                                            onValueChange = {
+                                                edit(setting, it.filter { ch -> ch.isDigit() || ch == ':' }.take(5))
+                                            },
                                             placeholder = { Text("m:ss (e.g. 1:30)") },
                                             singleLine = true,
                                             enabled = !readOnly,
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-                                            modifier = Modifier.fillMaxWidth(),
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Ascii,
+                                                autoCorrectEnabled = false
+                                            ),
+                                            modifier = Modifier.fillMaxWidth()
                                         )
+
                                         else -> TextField(
                                             value = cur,
                                             onValueChange = { next ->
@@ -1741,7 +1993,7 @@ fun BoardSettingsScreen(
                                             singleLine = true,
                                             enabled = !readOnly,
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                                            modifier = Modifier.fillMaxWidth(),
+                                            modifier = Modifier.fillMaxWidth()
                                         )
                                     }
                                 }

@@ -81,7 +81,7 @@ android {
         "/DebugProbesKt.bin",
         "/META-INF/androidx/**/LICENSE.txt",
         "/kotlin/**/*.kotlin_builtins",
-        "/*.proto",
+        "/*.proto"
       )
     }
   }

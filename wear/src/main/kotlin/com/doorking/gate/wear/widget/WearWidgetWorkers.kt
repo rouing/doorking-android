@@ -37,7 +37,7 @@ object WearWidgetUpdater {
         relay: Int,
         unitCode: String?,
         isPortal: Boolean,
-        relayName: String?,
+        relayName: String?
     ) {
         val request = OneTimeWorkRequestBuilder<WearWidgetBuzzWorker>()
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
@@ -47,22 +47,18 @@ object WearWidgetUpdater {
                     DATA_RELAY to relay,
                     DATA_UNIT_CODE to unitCode,
                     DATA_IS_PORTAL to isPortal,
-                    DATA_RELAY_NAME to relayName,
-                ),
+                    DATA_RELAY_NAME to relayName
+                )
             )
             .build()
         WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
             WORK_BUZZ,
             ExistingWorkPolicy.KEEP,
-            request,
+            request
         )
     }
 
-    fun enqueueCooldownReset(
-        context: Context,
-        gatePhone: String,
-        delaySeconds: Long,
-    ) {
+    fun enqueueCooldownReset(context: Context, gatePhone: String, delaySeconds: Long) {
         val request = OneTimeWorkRequestBuilder<WearWidgetCooldownResetWorker>()
             .setInitialDelay(delaySeconds.coerceAtLeast(1L), TimeUnit.SECONDS)
             .setInputData(workDataOf(DATA_GATE_PHONE to gatePhone))
@@ -70,7 +66,7 @@ object WearWidgetUpdater {
         WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
             WORK_COOLDOWN_RESET,
             ExistingWorkPolicy.REPLACE,
-            request,
+            request
         )
     }
 
@@ -79,10 +75,7 @@ object WearWidgetUpdater {
     }
 }
 
-class WearWidgetBuzzWorker(
-    appContext: Context,
-    params: WorkerParameters,
-) : CoroutineWorker(appContext, params) {
+class WearWidgetBuzzWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
         val app = applicationContext as? WearDoorkingApp ?: return Result.failure()
@@ -102,7 +95,7 @@ class WearWidgetBuzzWorker(
                     unitCode = unitCode,
                     isPortal = isPortal,
                     relayLabel = relayName,
-                    surface = "wear_widget",
+                    surface = "wear_widget"
                 )
             }
             runCatching {
@@ -114,7 +107,7 @@ class WearWidgetBuzzWorker(
                     WearWidgetUpdater.enqueueCooldownReset(
                         context = applicationContext,
                         gatePhone = gatePhone,
-                        delaySeconds = cooldown + 1L,
+                        delaySeconds = cooldown + 1L
                     )
                 } else {
                     WearWidgetUpdater.cancelCooldownReset(applicationContext)
@@ -130,10 +123,8 @@ class WearWidgetBuzzWorker(
     }
 }
 
-class WearWidgetCooldownResetWorker(
-    appContext: Context,
-    params: WorkerParameters,
-) : CoroutineWorker(appContext, params) {
+class WearWidgetCooldownResetWorker(appContext: Context, params: WorkerParameters) :
+    CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
         val app = applicationContext as? WearDoorkingApp ?: return Result.failure()
@@ -169,7 +160,7 @@ class WearWidgetCooldownResetWorker(
                 WearWidgetUpdater.enqueueCooldownReset(
                     context = applicationContext,
                     gatePhone = loaded.snapshot.gatePhone,
-                    delaySeconds = loaded.snapshot.cooldownSeconds + 1L,
+                    delaySeconds = loaded.snapshot.cooldownSeconds + 1L
                 )
             }
             Result.success()

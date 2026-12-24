@@ -11,7 +11,7 @@ import java.util.concurrent.ConcurrentHashMap
 private data class LocaleDateTimeFormatters(
     val sameYearDateTime: DateTimeFormatter,
     val otherYearDateTime: DateTimeFormatter,
-    val localDate: DateTimeFormatter,
+    val localDate: DateTimeFormatter
 )
 
 private val formattersByLocale = ConcurrentHashMap<Locale, LocaleDateTimeFormatters>()
@@ -21,13 +21,12 @@ private fun formattersFor(locale: Locale): LocaleDateTimeFormatters =
         LocaleDateTimeFormatters(
             sameYearDateTime = DateTimeFormatter.ofPattern("MMM d, h:mm a", loc),
             otherYearDateTime = DateTimeFormatter.ofPattern("MMM d, yyyy · h:mm a", loc),
-            localDate = DateTimeFormatter.ofPattern("MMM d, yyyy", loc),
+            localDate = DateTimeFormatter.ofPattern("MMM d, yyyy", loc)
         )
     }
 
-private fun parseIsoInstant(raw: String): Instant? =
-    runCatching { Instant.parse(raw) }.getOrNull()
-        ?: runCatching { OffsetDateTime.parse(raw).toInstant() }.getOrNull()
+private fun parseIsoInstant(raw: String): Instant? = runCatching { Instant.parse(raw) }.getOrNull()
+    ?: runCatching { OffsetDateTime.parse(raw).toInstant() }.getOrNull()
 
 /**
  * Formats a server ISO-8601 UTC/offset timestamp into the device's local timezone.
@@ -40,7 +39,7 @@ fun formatLocalDateTime(
     iso: String?,
     zone: ZoneId = ZoneId.systemDefault(),
     now: Instant = Instant.now(),
-    locale: Locale = Locale.getDefault(),
+    locale: Locale = Locale.getDefault()
 ): String {
     val trimmed = iso?.trim().orEmpty()
     if (trimmed.isEmpty()) return ""
@@ -57,11 +56,7 @@ fun formatLocalDateTime(
  * date (`MMM d, yyyy`). Plain dates are parsed directly via [LocalDate.parse] without timezone
  * shifting. Returns `""` for null/blank inputs and falls back to the trimmed input if unparseable.
  */
-fun formatLocalDate(
-    iso: String?,
-    zone: ZoneId = ZoneId.systemDefault(),
-    locale: Locale = Locale.getDefault(),
-): String {
+fun formatLocalDate(iso: String?, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String {
     val trimmed = iso?.trim().orEmpty()
     if (trimmed.isEmpty()) return ""
     val localDate = parseIsoInstant(trimmed)?.atZone(zone)?.toLocalDate()

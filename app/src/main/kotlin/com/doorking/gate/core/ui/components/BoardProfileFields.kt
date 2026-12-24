@@ -24,13 +24,13 @@ internal fun BoardProfileFields(
     onBoardRevisionChange: (String?) -> Unit,
     onMemPlusChange: (String?) -> Unit,
     modifier: Modifier = Modifier,
-    fieldSpacing: Dp = 12.dp,
+    fieldSpacing: Dp = 12.dp
 ) {
     if (availableBoardModels.isEmpty() && !supportsMemPlus) return
 
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(fieldSpacing),
+        verticalArrangement = Arrangement.spacedBy(fieldSpacing)
     ) {
         if (availableBoardModels.isNotEmpty()) {
             val modelChoices = listOf("Not set") + availableBoardModels
@@ -42,7 +42,7 @@ internal fun BoardProfileFields(
                     onBoardModelChange(selected.takeIf { it != "Not set" })
                 },
                 enabled = enabled,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
             if (boardModel != null && boardRevisions.isNotEmpty()) {
                 val revOptions = listOf(null to "Unknown") + boardRevisions.map { rev ->
@@ -56,7 +56,7 @@ internal fun BoardProfileFields(
                         onBoardRevisionChange(revOptions.firstOrNull { it.second == selectedLabel }?.first)
                     },
                     enabled = enabled,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
@@ -70,7 +70,7 @@ internal fun BoardProfileFields(
                     onMemPlusChange(BOARD_MEM_PLUS_OPTIONS.firstOrNull { it.second == selectedLabel }?.first)
                 },
                 enabled = enabled,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }

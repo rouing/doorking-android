@@ -43,7 +43,7 @@ internal fun isGenuineUserCancellation(message: String?): Boolean {
         "developer",
         "failed",
         "error",
-        "matching credential",
+        "matching credential"
     )
     if (nonUserFailureMarkers.any { lower.contains(it) }) return false
     val userCancelMarkers = listOf(
@@ -51,7 +51,7 @@ internal fun isGenuineUserCancellation(message: String?): Boolean {
         "canceled by the user",
         "user cancelled",
         "user canceled",
-        "activity is cancelled",
+        "activity is cancelled"
     )
     return userCancelMarkers.any { lower.contains(it) }
 }
@@ -80,7 +80,7 @@ interface PasskeyAuthenticator {
         activityContext: Context,
         serverClientId: String,
         nonce: String,
-        hostedDomain: String? = null,
+        hostedDomain: String? = null
     ): GoogleSignInResult = GoogleSignInResult.FallbackToBrowser("Not supported")
 }
 
@@ -131,7 +131,7 @@ class AndroidPasskeyManager : PasskeyAuthenticator {
         activityContext: Context,
         serverClientId: String,
         nonce: String,
-        hostedDomain: String?,
+        hostedDomain: String?
     ): GoogleSignInResult {
         val manager = CredentialManager.create(activityContext)
         val option = GetSignInWithGoogleOption.Builder(serverClientId)
@@ -164,24 +164,24 @@ class AndroidPasskeyManager : PasskeyAuthenticator {
                 GoogleSignInResult.Cancelled
             } else {
                 GoogleSignInResult.FallbackToBrowser(
-                    msg ?: "Google Sign-In could not complete natively.",
+                    msg ?: "Google Sign-In could not complete natively."
                 )
             }
         } catch (err: NoCredentialException) {
             GoogleSignInResult.FallbackToBrowser(
-                err.errorMessage?.toString() ?: err.message ?: "No Google credential available.",
+                err.errorMessage?.toString() ?: err.message ?: "No Google credential available."
             )
         } catch (err: GetCredentialProviderConfigurationException) {
             GoogleSignInResult.FallbackToBrowser(
-                err.errorMessage?.toString() ?: err.message ?: "Google Sign-In provider unavailable.",
+                err.errorMessage?.toString() ?: err.message ?: "Google Sign-In provider unavailable."
             )
         } catch (err: GetCredentialCustomException) {
             GoogleSignInResult.FallbackToBrowser(
-                err.errorMessage?.toString() ?: err.message ?: "Google Sign-In custom error.",
+                err.errorMessage?.toString() ?: err.message ?: "Google Sign-In custom error."
             )
         } catch (err: GetCredentialException) {
             GoogleSignInResult.FallbackToBrowser(
-                err.errorMessage?.toString() ?: err.message ?: "Google Sign-In unavailable.",
+                err.errorMessage?.toString() ?: err.message ?: "Google Sign-In unavailable."
             )
         } catch (err: GoogleIdTokenParsingException) {
             GoogleSignInResult.Error(err.message ?: "Could not parse Google ID token.")
@@ -193,10 +193,7 @@ class AndroidPasskeyManager : PasskeyAuthenticator {
     }
 }
 
-data class PendingStepUp(
-    val error: ApiErrorResponse,
-    val deferred: CompletableDeferred<Boolean>,
-)
+data class PendingStepUp(val error: ApiErrorResponse, val deferred: CompletableDeferred<Boolean>)
 
 /**
  * Bridges OkHttp's `403 { stepUp: true }` interceptor to the active Compose UI so the user can confirm with a passkey

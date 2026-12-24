@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -18,7 +19,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
-import java.util.concurrent.atomic.AtomicInteger
 
 const val DEFAULT_SERVER_URL = ""
 const val UNCONFIGURED_BASE_URL = "https://unconfigured.invalid/"
@@ -37,7 +37,7 @@ data class StoredAuthState(
     val crashlyticsEnabled: Boolean = false,
     val pushOptIn: Boolean = false,
     val fcmTokenId: String? = null,
-    val hardwareVideoDecoding: Boolean = true,
+    val hardwareVideoDecoding: Boolean = true
 )
 
 /**
@@ -96,13 +96,11 @@ fun serverOriginOf(rawUrl: String): String? {
     return "${parsed.scheme}://$hostPart:${parsed.port}"
 }
 
-fun resolveStoredServerUrl(
-    storedServerUrl: String?,
-    defaultServerUrl: String = DEFAULT_SERVER_URL,
-): String = normalizeServerUrl(
-    storedServerUrl?.takeUnless(String::isBlank) ?: defaultServerUrl,
-    fallback = defaultServerUrl,
-)
+fun resolveStoredServerUrl(storedServerUrl: String?, defaultServerUrl: String = DEFAULT_SERVER_URL): String =
+    normalizeServerUrl(
+        storedServerUrl?.takeUnless(String::isBlank) ?: defaultServerUrl,
+        fallback = defaultServerUrl
+    )
 
 private val Context.authDataStore: DataStore<Preferences> by preferencesDataStore(name = "doorking_auth")
 
@@ -111,13 +109,13 @@ class EncryptedSessionStore(
     private val cipher: TokenCipher = KeystoreTokenCipher(),
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val defaultServerUrl: String = DEFAULT_SERVER_URL,
-    private val onSessionCleared: suspend () -> Unit = {},
+    private val onSessionCleared: suspend () -> Unit = {}
 ) : SessionStorage {
 
     private val appContext = context.applicationContext
     private val dataStore = appContext.authDataStore
     private val _state = MutableStateFlow(
-        StoredAuthState(serverUrl = normalizeServerUrl(defaultServerUrl, fallback = defaultServerUrl)),
+        StoredAuthState(serverUrl = normalizeServerUrl(defaultServerUrl, fallback = defaultServerUrl))
     )
     override val state: StateFlow<StoredAuthState> = _state.asStateFlow()
 
@@ -160,7 +158,7 @@ class EncryptedSessionStore(
                         crashlyticsEnabled = prefs[KEY_CRASHLYTICS_ENABLED] == true,
                         pushOptIn = prefs[KEY_PUSH_OPT_IN] == true,
                         fcmTokenId = prefs[KEY_FCM_TOKEN_ID],
-                        hardwareVideoDecoding = prefs[KEY_HARDWARE_VIDEO_DECODING] ?: true,
+                        hardwareVideoDecoding = prefs[KEY_HARDWARE_VIDEO_DECODING] ?: true
                     )
                     if (tracingInitialLoad) {
                         tracingInitialLoad = false
@@ -192,7 +190,7 @@ class EncryptedSessionStore(
         _state.value = _state.value.copy(
             sessionToken = token,
             tokenServerOrigin = origin,
-            loaded = true,
+            loaded = true
         )
     }
 
@@ -217,7 +215,7 @@ class EncryptedSessionStore(
             crashlyticsEnabled = false,
             pushOptIn = false,
             fcmTokenId = null,
-            loaded = true,
+            loaded = true
         )
         withContext(Dispatchers.IO) {
             runCatching { onSessionCleared() }

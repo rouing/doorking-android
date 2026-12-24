@@ -5,7 +5,7 @@ object GateRelayFilter {
     fun filter(
         capabilities: GateCapabilities,
         openableRelays: List<Int>,
-        candidates: Iterable<Int> = openableRelays,
+        candidates: Iterable<Int> = openableRelays
     ): List<Int> {
         if (openableRelays.isEmpty()) return emptyList()
         if (candidates === openableRelays) return capabilities.filterRelays(openableRelays)

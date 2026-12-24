@@ -3,7 +3,6 @@ package com.doorking.gate.core.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,16 +14,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.delete
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -101,7 +102,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.size
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
@@ -117,18 +117,14 @@ enum class PillTone {
     PRIMARY,
     SUCCESS,
     WARNING,
-    ERROR,
+    ERROR
 }
 
 /**
  * Compact solid Material 3 status pill reserved for states, roles, and access outcomes.
  */
 @Composable
-fun StatusPill(
-    text: String,
-    modifier: Modifier = Modifier,
-    tone: PillTone = PillTone.NEUTRAL,
-) {
+fun StatusPill(text: String, modifier: Modifier = Modifier, tone: PillTone = PillTone.NEUTRAL) {
     val semantic = LocalDoorkingColors.current
     val scheme = MaterialTheme.colorScheme
     val (container, content) = when (tone) {
@@ -142,14 +138,14 @@ fun StatusPill(
         modifier = modifier,
         color = container,
         contentColor = content,
-        shape = CircleShape,
+        shape = CircleShape
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
         )
     }
 }
@@ -163,7 +159,7 @@ fun BubbleCard(
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     border: BorderStroke? = null,
     onClick: (() -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit
 ) {
     if (onClick != null) {
         Surface(
@@ -171,14 +167,14 @@ fun BubbleCard(
             modifier = modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.medium,
             color = containerColor,
-            border = border,
+            border = border
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                content = content,
+                content = content
             )
         }
     } else {
@@ -186,14 +182,14 @@ fun BubbleCard(
             modifier = modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.medium,
             color = containerColor,
-            border = border,
+            border = border
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                content = content,
+                content = content
             )
         }
     }
@@ -210,29 +206,29 @@ fun SectionCard(
     modifier: Modifier = Modifier,
     tonal: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = if (tonal) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = if (tonal) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f)
                 )
                 if (trailing != null) {
                     trailing()
@@ -247,11 +243,7 @@ fun SectionCard(
  * Compact "?" icon button that opens a Material 3 help popup dialog explaining a setting in plain English.
  */
 @Composable
-fun HelpIconButton(
-    title: String,
-    text: String,
-    modifier: Modifier = Modifier,
-) {
+fun HelpIconButton(title: String, text: String, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     if (open) {
         AlertDialog(
@@ -261,18 +253,18 @@ fun HelpIconButton(
             text = { Text(text, style = MaterialTheme.typography.bodyMedium) },
             confirmButton = {
                 TextButton(onClick = { open = false }) { Text("Got it") }
-            },
+            }
         )
     }
     IconButton(
         onClick = { open = true },
-        modifier = modifier,
+        modifier = modifier
     ) {
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
             contentDescription = "Help for $title",
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(18.dp)
         )
     }
 }
@@ -287,7 +279,7 @@ fun SwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
-    enabled: Boolean = true,
+    enabled: Boolean = true
 ) {
     Row(
         modifier = modifier
@@ -297,29 +289,29 @@ fun SwitchRow(
                 value = checked,
                 enabled = enabled,
                 role = Role.Switch,
-                onValueChange = onCheckedChange,
+                onValueChange = onCheckedChange
             )
             .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(title, style = MaterialTheme.typography.bodyMedium)
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
         Switch(
             checked = checked,
             enabled = enabled,
-            onCheckedChange = null,
+            onCheckedChange = null
         )
     }
 }
@@ -333,11 +325,11 @@ fun AccordionSectionHeader(
     expanded: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
-    helpText: String? = null,
+    helpText: String? = null
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
             modifier = Modifier
@@ -345,7 +337,7 @@ fun AccordionSectionHeader(
                 .clickable(
                     role = Role.Button,
                     onClickLabel = if (expanded) "Collapse $title" else "Expand $title",
-                    onClick = onToggle,
+                    onClick = onToggle
                 )
                 .semantics(mergeDescendants = true) {
                     stateDescription = if (expanded) "Expanded" else "Collapsed"
@@ -354,27 +346,27 @@ fun AccordionSectionHeader(
                     start = 16.dp,
                     top = 14.dp,
                     bottom = 14.dp,
-                    end = if (!helpText.isNullOrBlank()) 4.dp else 16.dp,
+                    end = if (!helpText.isNullOrBlank()) 4.dp else 16.dp
                 ),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f)
             )
             Icon(
                 imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         if (!helpText.isNullOrBlank()) {
             HelpIconButton(
                 title = title,
                 text = helpText,
-                modifier = Modifier.padding(end = 4.dp),
+                modifier = Modifier.padding(end = 4.dp)
             )
         }
     }
@@ -391,20 +383,20 @@ fun CollapsibleSectionCard(
     modifier: Modifier = Modifier,
     tonal: Boolean = false,
     helpText: String? = null,
-    content: @Composable ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = if (tonal) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = if (tonal) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             AccordionSectionHeader(
                 title = title,
                 expanded = expanded,
                 onToggle = onToggle,
-                helpText = helpText,
+                helpText = helpText
             )
             if (expanded) {
                 Column(
@@ -412,7 +404,7 @@ fun CollapsibleSectionCard(
                         .fillMaxWidth()
                         .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
-                    content = content,
+                    content = content
                 )
             }
         }
@@ -423,7 +415,7 @@ internal val NO_BORDER = BorderStroke(0.dp, Color.Transparent)
 private val THEME_MODE_OPTIONS = listOf(
     ThemeMode.SYSTEM to "System",
     ThemeMode.LIGHT to "Light",
-    ThemeMode.DARK to "Dark",
+    ThemeMode.DARK to "Dark"
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -437,11 +429,11 @@ fun ThemeModeSelector(
     mode: ThemeMode,
     onSelect: (ThemeMode) -> Unit,
     modifier: Modifier = Modifier,
-    inactiveContainerColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    inactiveContainerColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest
 ) {
     SingleChoiceSegmentedButtonRow(
         modifier = modifier.fillMaxWidth(),
-        space = 2.dp,
+        space = 2.dp
     ) {
         THEME_MODE_OPTIONS.forEachIndexed { index, (value, label) ->
             SegmentedButton(
@@ -452,41 +444,37 @@ fun ThemeModeSelector(
                 colors = SegmentedButtonDefaults.colors(
                     inactiveContainerColor = inactiveContainerColor,
                     activeBorderColor = Color.Transparent,
-                    inactiveBorderColor = Color.Transparent,
+                    inactiveBorderColor = Color.Transparent
                 ),
-                label = { Text(label, maxLines = 1) },
+                label = { Text(label, maxLines = 1) }
             )
         }
     }
 }
 
 @Composable
-fun ErrorBanner(
-    message: String,
-    modifier: Modifier = Modifier,
-    onRetry: (() -> Unit)? = null,
-) {
+fun ErrorBanner(message: String, modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null) {
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
-        shape = MaterialTheme.shapes.small,
+        shape = MaterialTheme.shapes.small
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Icon(
                 imageVector = Icons.Rounded.ErrorOutline,
-                contentDescription = "Error",
+                contentDescription = "Error"
             )
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f)
             )
             if (onRetry != null) {
                 TextButton(onClick = onRetry) {
@@ -498,43 +486,40 @@ fun ErrorBanner(
 }
 
 @Composable
-fun HiddenStaffGatesBanner(
-    onSignOut: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+fun HiddenStaffGatesBanner(onSignOut: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        shape = MaterialTheme.shapes.medium,
+        shape = MaterialTheme.shapes.medium
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Info,
-                    contentDescription = "Notice",
+                    contentDescription = "Notice"
                 )
                 Text(
                     text = "Resident-only session",
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleSmall
                 )
             }
             Text(
                 text = "You signed in with a social account, so your staff and admin gates are hidden in this " +
                     "session. Sign out and sign in with your password, passkey, or staff SSO to manage them.",
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall
             )
             TextButton(
                 onClick = onSignOut,
-                modifier = Modifier.align(Alignment.End),
+                modifier = Modifier.align(Alignment.End)
             ) {
                 Text("Sign out", color = MaterialTheme.colorScheme.onSecondaryContainer)
             }
@@ -546,12 +531,7 @@ fun HiddenStaffGatesBanner(
  * Material 3 contained borderless search pill bar (`surfaceContainerHigh` lighter gray fill, no outline).
  */
 @Composable
-fun SearchPillBar(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    placeholder: String,
-    modifier: Modifier = Modifier,
-) {
+fun SearchPillBar(query: String, onQueryChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
     val focusManager = LocalFocusManager.current
     TextField(
         value = query,
@@ -560,14 +540,14 @@ fun SearchPillBar(
             Text(
                 text = placeholder,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                overflow = TextOverflow.Ellipsis
             )
         },
         leadingIcon = {
             Icon(
                 imageVector = Icons.Rounded.Search,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         },
         trailingIcon = {
@@ -575,7 +555,7 @@ fun SearchPillBar(
                 IconButton(onClick = { onQueryChange("") }) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "Clear search",
+                        contentDescription = "Clear search"
                     )
                 }
             }
@@ -588,11 +568,11 @@ fun SearchPillBar(
             disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             focusedIndicatorColor = Color.Transparent,
             unfocusedIndicatorColor = Color.Transparent,
-            disabledIndicatorColor = Color.Transparent,
+            disabledIndicatorColor = Color.Transparent
         ),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth()
     )
 }
 
@@ -605,7 +585,7 @@ fun AccessCredentialsSection(
     modifier: Modifier = Modifier,
     onCopyNumber: ((String) -> Unit)? = null,
     title: String = "Access cards & remotes",
-    topLevel: Boolean = false,
+    topLevel: Boolean = false
 ) {
     if (credentials.isEmpty()) return
     val containerModifier = if (topLevel) {
@@ -622,7 +602,7 @@ fun AccessCredentialsSection(
         onCopyNumber = onCopyNumber,
         title = title,
         topLevel = topLevel,
-        modifier = containerModifier,
+        modifier = containerModifier
     )
 }
 
@@ -632,16 +612,16 @@ private fun AccessCredentialsContent(
     onCopyNumber: ((String) -> Unit)?,
     title: String,
     topLevel: Boolean,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(if (topLevel) 12.dp else 8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (topLevel) 12.dp else 8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = title,
@@ -650,7 +630,7 @@ private fun AccessCredentialsContent(
                     MaterialTheme.colorScheme.onSurface
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
-                },
+                }
             )
             StatusPill(text = "${credentials.size}", tone = PillTone.PRIMARY)
         }
@@ -662,14 +642,16 @@ private fun AccessCredentialsContent(
                     topStart = topCorner,
                     topEnd = topCorner,
                     bottomStart = bottomCorner,
-                    bottomEnd = bottomCorner,
+                    bottomEnd = bottomCorner
                 )
                 val icon = when {
                     deviceLabel.contains("click", ignoreCase = true) ||
                         deviceLabel.contains("remote", ignoreCase = true) ||
                         deviceLabel.contains("trans", ignoreCase = true) -> Icons.Rounded.Sensors
+
                     deviceLabel.contains("key", ignoreCase = true) ||
                         deviceLabel.contains("fob", ignoreCase = true) -> Icons.Rounded.Key
+
                     else -> Icons.Rounded.CreditCard
                 }
                 val rowContent: @Composable () -> Unit = {
@@ -678,13 +660,13 @@ private fun AccessCredentialsContent(
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
                             color = MaterialTheme.colorScheme.secondaryContainer,
                             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                             shape = CircleShape,
-                            modifier = Modifier.size(34.dp),
+                            modifier = Modifier.size(34.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -696,13 +678,13 @@ private fun AccessCredentialsContent(
                                 style = MaterialTheme.typography.titleSmall.copy(
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.SemiBold,
-                                    fontFeatureSettings = "tnum",
-                                ),
+                                    fontFeatureSettings = "tnum"
+                                )
                             )
                             Text(
                                 text = deviceLabel.ifBlank { "Access Card" },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         if (onCopyNumber != null) {
@@ -710,7 +692,7 @@ private fun AccessCredentialsContent(
                                 imageVector = Icons.Rounded.ContentCopy,
                                 contentDescription = "Copy card number $number",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
@@ -721,14 +703,14 @@ private fun AccessCredentialsContent(
                         shape = itemShape,
                         color = MaterialTheme.colorScheme.surfaceContainer,
                         onClick = { onCopyNumber(number) },
-                        content = rowContent,
+                        content = rowContent
                     )
                 } else {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = itemShape,
                         color = MaterialTheme.colorScheme.surfaceContainer,
-                        content = rowContent,
+                        content = rowContent
                     )
                 }
             }
@@ -768,7 +750,7 @@ fun TimePickerField(
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    allowClear: Boolean = true,
+    allowClear: Boolean = true
 ) {
     var open by remember { mutableStateOf(false) }
 
@@ -779,7 +761,7 @@ fun TimePickerField(
         val pickerState = rememberTimePickerState(
             initialHour = initHour,
             initialMinute = initMin,
-            is24Hour = false,
+            is24Hour = false
         )
         AlertDialog(
             onDismissRequest = { open = false },
@@ -792,17 +774,20 @@ fun TimePickerField(
                         val mm = pickerState.minute.toString().padStart(2, '0')
                         onValueChange("$hh:$mm")
                         open = false
-                    },
+                    }
                 ) { Text("OK") }
             },
             dismissButton = {
                 Row {
                     if (allowClear && value.isNotBlank()) {
-                        TextButton(onClick = { onValueChange(""); open = false }) { Text("Clear") }
+                        TextButton(onClick = {
+                            onValueChange("")
+                            open = false
+                        }) { Text("Clear") }
                     }
                     TextButton(onClick = { open = false }) { Text("Cancel") }
                 }
-            },
+            }
         )
     }
 
@@ -818,13 +803,13 @@ fun TimePickerField(
             trailingIcon = {
                 Icon(Icons.Rounded.Schedule, contentDescription = "Pick $label")
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
         if (enabled) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .clickable(role = Role.Button, onClickLabel = "Pick $label") { open = true },
+                    .clickable(role = Role.Button, onClickLabel = "Pick $label") { open = true }
             )
         }
     }
@@ -843,7 +828,7 @@ fun MonthDayPickerField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true,
+    enabled: Boolean = true
 ) {
     var open by remember { mutableStateOf(false) }
 
@@ -859,10 +844,13 @@ fun MonthDayPickerField(
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text("Month", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         SHORT_MONTHS.forEachIndexed { idx, name ->
                             val monthNum = idx + 1
                             FilterChip(
@@ -871,33 +859,42 @@ fun MonthDayPickerField(
                                     selectedMonth = monthNum
                                     selectedDay = selectedDay.coerceAtMost(DAYS_IN_MONTH[idx])
                                 },
-                                label = { Text(name) },
+                                label = { Text(name) }
                             )
                         }
                     }
                     Text("Day", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         (1..DAYS_IN_MONTH[selectedMonth - 1]).forEach { day ->
                             FilterChip(
                                 selected = selectedDay == day,
                                 onClick = { selectedDay = day },
-                                label = { Text("$day") },
+                                label = { Text("$day") }
                             )
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { onValueChange("$selectedMonth/$selectedDay"); open = false }) { Text("OK") }
+                TextButton(onClick = {
+                    onValueChange("$selectedMonth/$selectedDay")
+                    open = false
+                }) { Text("OK") }
             },
             dismissButton = {
                 Row {
                     if (value.isNotBlank()) {
-                        TextButton(onClick = { onValueChange(""); open = false }) { Text("Clear") }
+                        TextButton(onClick = {
+                            onValueChange("")
+                            open = false
+                        }) { Text("Clear") }
                     }
                     TextButton(onClick = { open = false }) { Text("Cancel") }
                 }
-            },
+            }
         )
     }
 
@@ -912,13 +909,13 @@ fun MonthDayPickerField(
             trailingIcon = {
                 Icon(Icons.Rounded.CalendarMonth, contentDescription = "Pick $label")
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
         if (enabled) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .clickable(role = Role.Button, onClickLabel = "Pick $label") { open = true },
+                    .clickable(role = Role.Button, onClickLabel = "Pick $label") { open = true }
             )
         }
     }
@@ -931,7 +928,7 @@ fun MonthDayPickerField(
 @Composable
 fun rememberExpandedModalSheetState(): SheetState = rememberBottomSheetState(
     initialValue = SheetValue.Hidden,
-    enabledValues = EXPANDED_MODAL_SHEET_VALUES,
+    enabledValues = EXPANDED_MODAL_SHEET_VALUES
 )
 
 /**
@@ -945,14 +942,14 @@ fun ConnTypeDropdown(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    options: List<ConnTypeOption> = GateConnTypes.options,
+    options: List<ConnTypeOption> = GateConnTypes.options
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selected = GateConnTypes.optionFor(value)
     ExposedDropdownMenuBox(
         expanded = expanded,
         onExpandedChange = { if (enabled) expanded = !expanded },
-        modifier = modifier,
+        modifier = modifier
     ) {
         TextField(
             value = selected.label,
@@ -965,11 +962,11 @@ fun ConnTypeDropdown(
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
                 .fillMaxWidth()
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = enabled),
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = enabled)
         )
         ExposedDropdownMenu(
             expanded = expanded,
-            onDismissRequest = { expanded = false },
+            onDismissRequest = { expanded = false }
         ) {
             options.forEach { option ->
                 DropdownMenuItem(
@@ -977,7 +974,7 @@ fun ConnTypeDropdown(
                     onClick = {
                         onSelect(option.id)
                         expanded = false
-                    },
+                    }
                 )
             }
         }
@@ -1002,7 +999,7 @@ fun PasswordOutlinedField(
     maxLength: Int? = null,
     imeAction: ImeAction = ImeAction.Default,
     onDone: (() -> Unit)? = null,
-    autofillContentType: ContentType? = null,
+    autofillContentType: ContentType? = null
 ) {
     val state = remember { TextFieldState(initialText = value) }
     var localVisible by remember { mutableStateOf(false) }
@@ -1053,7 +1050,7 @@ fun PasswordOutlinedField(
         keyboardOptions = KeyboardOptions(
             keyboardType = if (digitsOnly) KeyboardType.NumberPassword else KeyboardType.Password,
             autoCorrectEnabled = false,
-            imeAction = imeAction,
+            imeAction = imeAction
         ),
         onKeyboardAction = if (onDone != null) {
             { onDone() }
@@ -1065,11 +1062,11 @@ fun PasswordOutlinedField(
                 IconButton(
                     onClick = {
                         if (onToggleVisibility != null) onToggleVisibility() else localVisible = !localVisible
-                    },
+                    }
                 ) {
                     Icon(
                         imageVector = if (isVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                        contentDescription = if (isVisible) "Hide password" else "Show password",
+                        contentDescription = if (isVisible) "Hide password" else "Show password"
                     )
                 }
             }
@@ -1080,28 +1077,25 @@ fun PasswordOutlinedField(
             modifier.semantics { contentType = autofillContentType }
         } else {
             modifier
-        },
+        }
     )
 }
 
 @Composable
-fun FullScreenLoading(
-    modifier: Modifier = Modifier,
-    label: String = "Loading…",
-) {
+fun FullScreenLoading(modifier: Modifier = Modifier, label: String = "Loading…") {
     Box(
         modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.Center
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             CircularProgressIndicator()
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -1126,13 +1120,10 @@ fun resolveBrandingImageUrl(serverUrl: String, logoUrl: String?): String? {
 
 enum class BrandSurface {
     COMPACT,
-    HERO,
+    HERO
 }
 
-data class ResolvedBrandAsset(
-    val url: String?,
-    val isBanner: Boolean,
-)
+data class ResolvedBrandAsset(val url: String?, val isBanner: Boolean)
 
 data class GateBrandingState(
     val logoUrl: String? = null,
@@ -1140,7 +1131,7 @@ data class GateBrandingState(
     val bannerUrl: String? = null,
     val bannerDarkUrl: String? = null,
     val logoMode: String = "with_name",
-    val logoSlug: String? = null,
+    val logoSlug: String? = null
 )
 
 data class DirectSignInContext(
@@ -1149,7 +1140,7 @@ data class DirectSignInContext(
     val customDomainOpenAppUrl: String?,
     val hubBaseOrigin: String?,
     val hubSlugWebUrl: String?,
-    val hubSlugOpenAppUrl: String?,
+    val hubSlugOpenAppUrl: String?
 )
 
 /**
@@ -1169,7 +1160,7 @@ fun resolveBrandAsset(
     logoDarkUrl: String? = null,
     bannerUrl: String? = null,
     bannerDarkUrl: String? = null,
-    logoMode: String = "with_name",
+    logoMode: String = "with_name"
 ): ResolvedBrandAsset {
     val icon = logoUrl?.trim()?.takeIf { it.isNotEmpty() }
     val iconDark = logoDarkUrl?.trim()?.takeIf { it.isNotEmpty() }
@@ -1183,14 +1174,14 @@ fun resolveBrandAsset(
                 bannerDark to true,
                 banner to true,
                 iconDark to false,
-                icon to false,
+                icon to false
             )
         } else {
             listOf(
                 banner to true,
                 icon to false,
                 bannerDark to true,
-                iconDark to false,
+                iconDark to false
             )
         }
     } else {
@@ -1199,14 +1190,14 @@ fun resolveBrandAsset(
                 iconDark to false,
                 icon to false,
                 bannerDark to true,
-                banner to true,
+                banner to true
             )
         } else {
             listOf(
                 icon to false,
                 banner to true,
                 iconDark to false,
-                bannerDark to true,
+                bannerDark to true
             )
         }
     }
@@ -1223,11 +1214,8 @@ fun resolveBrandAsset(
  * Always hides the text name whenever a banner is shown ([isBanner] == true) or when
  * [logoMode] is `"replace_name"`, and always shows it when no logo is shown ([showLogo] == false).
  */
-fun shouldShowGateName(
-    showLogo: Boolean,
-    isBanner: Boolean,
-    logoMode: String,
-): Boolean = !showLogo || (!isBanner && logoMode != "replace_name")
+fun shouldShowGateName(showLogo: Boolean, isBanner: Boolean, logoMode: String): Boolean =
+    !showLogo || (!isBanner && logoMode != "replace_name")
 
 /**
  * Computes direct sign-in link visibility and URLs for a gate:
@@ -1240,7 +1228,7 @@ fun resolveDirectSignInContext(
     hubOrigin: String?,
     fallbackServerUrl: String,
     verifiedGateCount: Int,
-    slug: String?,
+    slug: String?
 ): DirectSignInContext {
     val cleanDomain = customDomain?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
     val hideHubSlug = cleanDomain != null && verifiedGateCount <= 1
@@ -1259,7 +1247,7 @@ fun resolveDirectSignInContext(
         customDomainOpenAppUrl = customDomainOpenAppUrl,
         hubBaseOrigin = hubBaseOrigin,
         hubSlugWebUrl = hubSlugWebUrl,
-        hubSlugOpenAppUrl = hubSlugOpenAppUrl,
+        hubSlugOpenAppUrl = hubSlugOpenAppUrl
     )
 }
 
@@ -1282,7 +1270,7 @@ fun GateBrandTitle(
     forceDark: Boolean? = null,
     maxHeight: Dp = 32.dp,
     maxWidth: Dp = 150.dp,
-    textStyle: TextStyle = MaterialTheme.typography.titleMedium,
+    textStyle: TextStyle = MaterialTheme.typography.titleMedium
 ) {
     val isDark = forceDark ?: (MaterialTheme.colorScheme.surface.luminance() < 0.5f)
     val resolved = remember(
@@ -1293,7 +1281,7 @@ fun GateBrandTitle(
         logoUrl,
         logoDarkUrl,
         bannerUrl,
-        bannerDarkUrl,
+        bannerDarkUrl
     ) {
         resolveBrandAsset(
             surface = surface,
@@ -1302,7 +1290,7 @@ fun GateBrandTitle(
             logoDarkUrl = resolveBrandingImageUrl(serverUrl, logoDarkUrl),
             bannerUrl = resolveBrandingImageUrl(serverUrl, bannerUrl),
             bannerDarkUrl = resolveBrandingImageUrl(serverUrl, bannerDarkUrl),
-            logoMode = logoMode,
+            logoMode = logoMode
         )
     }
     val resolvedUrl = resolved.url
@@ -1313,7 +1301,7 @@ fun GateBrandTitle(
     val showName = shouldShowGateName(
         showLogo = showLogo,
         isBanner = resolved.isBanner,
-        logoMode = logoMode,
+        logoMode = logoMode
     )
 
     if (!showLogo) {
@@ -1322,7 +1310,7 @@ fun GateBrandTitle(
             style = textStyle,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = modifier,
+            modifier = modifier
         )
         return
     }
@@ -1349,14 +1337,14 @@ fun GateBrandTitle(
     if (!showName) {
         Box(
             modifier = modifier,
-            contentAlignment = if (surface == BrandSurface.HERO) Alignment.Center else Alignment.CenterStart,
+            contentAlignment = if (surface == BrandSurface.HERO) Alignment.Center else Alignment.CenterStart
         ) {
             if (!loaded) {
                 Text(
                     text = siteName,
                     style = textStyle,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             AsyncImage(
@@ -1367,14 +1355,14 @@ fun GateBrandTitle(
                 onError = { loadFailed = true },
                 modifier = Modifier
                     .heightIn(max = effectiveMaxHeight)
-                    .widthIn(max = effectiveMaxWidth),
+                    .widthIn(max = effectiveMaxWidth)
             )
         }
     } else {
         Row(
             modifier = modifier,
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (loaded) 8.dp else 0.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (loaded) 8.dp else 0.dp)
         ) {
             AsyncImage(
                 model = request,
@@ -1384,13 +1372,13 @@ fun GateBrandTitle(
                 onError = { loadFailed = true },
                 modifier = Modifier
                     .heightIn(max = effectiveMaxHeight)
-                    .widthIn(max = effectiveMaxWidth),
+                    .widthIn(max = effectiveMaxWidth)
             )
             Text(
                 text = siteName,
                 style = textStyle,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

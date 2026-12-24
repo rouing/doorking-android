@@ -25,7 +25,10 @@ interface WearSessionNotifier {
     fun notifySessionUpdated()
 }
 
-class WearDoorkingApp : Application(), Configuration.Provider, WearSessionNotifier {
+class WearDoorkingApp :
+    Application(),
+    Configuration.Provider,
+    WearSessionNotifier {
 
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -52,13 +55,13 @@ class WearDoorkingApp : Application(), Configuration.Provider, WearSessionNotifi
                 snapshotCache.clear()
                 notifySessionUpdated()
             },
-            stepUpCoordinator = StepUpCoordinator { false },
+            stepUpCoordinator = StepUpCoordinator { false }
         )
         ApiClientFactory.createOkHttp(
             sessionStorage = sessionStorage,
             authEvents = authEvents,
             authInterceptor = interceptor,
-            extraInterceptors = listOf(WearPerfInterceptor(this)),
+            extraInterceptors = listOf(WearPerfInterceptor(this))
         )
     }
 
@@ -72,7 +75,7 @@ class WearDoorkingApp : Application(), Configuration.Provider, WearSessionNotifi
             api = api,
             cache = snapshotCache,
             traceStarter = { name -> WearFirebaseHelper.startTrace(this, name) },
-            buzzLogger = { surface, result -> WearFirebaseHelper.logGateBuzz(this, surface, result) },
+            buzzLogger = { surface, result -> WearFirebaseHelper.logGateBuzz(this, surface, result) }
         )
     }
 
@@ -84,7 +87,7 @@ class WearDoorkingApp : Application(), Configuration.Provider, WearSessionNotifi
             defaultServerUrl = "",
             onSessionCleared = {
                 snapshotCache.clear()
-            },
+            }
         )
         appScope.launch(Dispatchers.IO) {
             WearFirebaseHelper.primeOptInFromSdk(this@WearDoorkingApp)

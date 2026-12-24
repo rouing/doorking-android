@@ -100,7 +100,7 @@ android {
         "/DebugProbesKt.bin",
         "/META-INF/androidx/**/LICENSE.txt",
         "/kotlin/**/*.kotlin_builtins",
-        "/*.proto",
+        "/*.proto"
       )
     }
   }
@@ -141,7 +141,7 @@ val syncPlayUniversalApk = tasks.register<Exec>("syncPlayUniversalApk") {
   group = "publishing"
   description =
     "Downloads Google Play's Play-signed universal phone APK for the latest release on playTrack " +
-      "(>= versionCode) to playUniversalApkOutput (configured in keystore.properties)."
+    "(>= versionCode) to playUniversalApkOutput (configured in keystore.properties)."
   val pkgName = android.defaultConfig.applicationId ?: "com.doorking.gate"
   val verCode = (android.defaultConfig.versionCode ?: 1).toString()
   val creds = playSyncCreds?.takeIf { it.isNotBlank() }
@@ -157,7 +157,7 @@ val syncPlayUniversalApk = tasks.register<Exec>("syncPlayUniversalApk") {
       "--package", pkgName,
       "--track", playTrackName,
       "--min-version-code", verCode,
-      "--output", output,
+      "--output", output
     )
   }
 }

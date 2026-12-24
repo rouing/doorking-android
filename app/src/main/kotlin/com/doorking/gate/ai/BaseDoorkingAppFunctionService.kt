@@ -20,13 +20,12 @@ import kotlinx.coroutines.withContext
 @RequiresApi(36)
 @AppFunctionServiceEntryPoint(
     serviceName = "DoorkingAppFunctionService",
-    appFunctionXmlFileName = "doorking_app_function_service",
+    appFunctionXmlFileName = "doorking_app_function_service"
 )
 abstract class BaseDoorkingAppFunctionService : AppFunctionService() {
 
-    private fun container() =
-        (applicationContext as? DoorkingApp)?.takeIf { it.startupCrash == null }?.container
-            ?: throw AppFunctionSystemUnknownException("Doorking Gate is not ready. Open the app first.")
+    private fun container() = (applicationContext as? DoorkingApp)?.takeIf { it.startupCrash == null }?.container
+        ?: throw AppFunctionSystemUnknownException("Doorking Gate is not ready. Open the app first.")
 
     private fun launchAppPendingIntent(): PendingIntent {
         val intent = Intent(applicationContext, MainActivity::class.java).apply {
@@ -36,7 +35,7 @@ abstract class BaseDoorkingAppFunctionService : AppFunctionService() {
             applicationContext,
             1001,
             intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
     }
 
@@ -67,9 +66,7 @@ abstract class BaseDoorkingAppFunctionService : AppFunctionService() {
      * @return Availability status and remaining cooldown seconds for the matched gate.
      */
     @AppFunctionDeclaration(isDescribedByKDoc = true)
-    suspend fun getGateStatus(
-        gateName: String? = null,
-    ): GateStatusInfo = withContext(Dispatchers.IO) {
+    suspend fun getGateStatus(gateName: String? = null): GateStatusInfo = withContext(Dispatchers.IO) {
         mapAppFunctionErrors {
             val c = container()
             val tiles = GateAppFunctionLogic.loadReadyTiles(c.sessionStorage, c.api)
@@ -85,47 +82,45 @@ abstract class BaseDoorkingAppFunctionService : AppFunctionService() {
      * @return Result indicating whether the entrance opened, was already open, or requires confirmation in the app.
      */
     @AppFunctionDeclaration(isDescribedByKDoc = true)
-    suspend fun openGateRelay(
-        relayName: String,
-        gateName: String? = null,
-    ): OpenGateResult = withContext(Dispatchers.IO) {
-        val perfTrace = FirebaseHelper.startTrace(applicationContext, "gate_buzz_e2e")?.apply {
-            putAttribute("surface", "appfunction")
-        }
-        var traceOutcome = "error"
-        try {
-            mapAppFunctionErrors {
-                val c = container()
-                val result = try {
-                    GateAppFunctionLogic.openRelay(
-                        sessionStorage = c.sessionStorage,
-                        api = c.api,
-                        relayName = relayName,
-                        gateName = gateName,
-                        openAppIntentProvider = ::launchAppPendingIntent,
-                    )
-                } catch (e: GateAppFunctionException.InvalidArgument) {
-                    if (e.message?.contains("currently unavailable", ignoreCase = true) == true) {
-                        traceOutcome = "busy"
-                    }
-                    throw e
-                }
-                traceOutcome = when {
-                    result.opened && result.alreadyOpen -> "already_open"
-                    result.opened -> "opened"
-                    result.openAppIntent != null -> "step_up"
-                    else -> "error"
-                }
-                result
+    suspend fun openGateRelay(relayName: String, gateName: String? = null): OpenGateResult =
+        withContext(Dispatchers.IO) {
+            val perfTrace = FirebaseHelper.startTrace(applicationContext, "gate_buzz_e2e")?.apply {
+                putAttribute("surface", "appfunction")
             }
-        } finally {
-            perfTrace?.putAttribute("outcome", traceOutcome)
-            perfTrace?.stop()
-            FirebaseHelper.logProductEvent(
-                applicationContext,
-                "gate_buzz",
-                mapOf("surface" to "appfunction", "result" to traceOutcome),
-            )
+            var traceOutcome = "error"
+            try {
+                mapAppFunctionErrors {
+                    val c = container()
+                    val result = try {
+                        GateAppFunctionLogic.openRelay(
+                            sessionStorage = c.sessionStorage,
+                            api = c.api,
+                            relayName = relayName,
+                            gateName = gateName,
+                            openAppIntentProvider = ::launchAppPendingIntent
+                        )
+                    } catch (e: GateAppFunctionException.InvalidArgument) {
+                        if (e.message?.contains("currently unavailable", ignoreCase = true) == true) {
+                            traceOutcome = "busy"
+                        }
+                        throw e
+                    }
+                    traceOutcome = when {
+                        result.opened && result.alreadyOpen -> "already_open"
+                        result.opened -> "opened"
+                        result.openAppIntent != null -> "step_up"
+                        else -> "error"
+                    }
+                    result
+                }
+            } finally {
+                perfTrace?.putAttribute("outcome", traceOutcome)
+                perfTrace?.stop()
+                FirebaseHelper.logProductEvent(
+                    applicationContext,
+                    "gate_buzz",
+                    mapOf("surface" to "appfunction", "result" to traceOutcome)
+                )
+            }
         }
-    }
 }

@@ -12,7 +12,7 @@ data class WearSessionSyncPayload(
     val lastGatePhone: String = "",
     val gateName: String = "",
     val syncedAtMs: Long = 0L,
-    val diagnosticsOptIn: Boolean = false,
+    val diagnosticsOptIn: Boolean = false
 )
 
 object WearSyncProtocol {
@@ -39,7 +39,9 @@ object WearSyncProtocol {
             val raw = bytes.toString(Charsets.UTF_8)
             val parsed = json.decodeFromString<WearSessionSyncPayload>(raw)
             val trimmedUrl = parsed.serverUrl.trim()
-            if (!trimmedUrl.startsWith("https://", ignoreCase = true) || trimmedUrl.startsWith("https:///", ignoreCase = true)) {
+            if (!trimmedUrl.startsWith("https://", ignoreCase = true) ||
+                trimmedUrl.startsWith("https:///", ignoreCase = true)
+            ) {
                 return@runCatching null
             }
             val url = trimmedUrl.toHttpUrlOrNull() ?: return@runCatching null

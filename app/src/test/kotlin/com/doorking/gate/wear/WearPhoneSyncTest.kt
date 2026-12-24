@@ -65,7 +65,7 @@ class WearPhoneSyncTest {
         sendSession: suspend (String, ByteArray) -> Boolean = { _, _ -> true },
         sendSignOut: suspend (String) -> Boolean = { true },
         revokeToken: suspend (String, String) -> Boolean,
-        clockMs: () -> Long = { Instant.parse("2026-12-22T12:00:00Z").toEpochMilli() },
+        clockMs: () -> Long = { Instant.parse("2026-12-22T12:00:00Z").toEpochMilli() }
     ) = WatchSessionCoordinator(
         store = EncryptedWatchStateStore(backing, ReversingTokenCipher()),
         listConnectedNodes = { nodes() },
@@ -74,7 +74,7 @@ class WearPhoneSyncTest {
         syncDiagnosticsOptIn = { true },
         revokeToken = { origin, token -> revokeToken(origin, token) },
         clockMs = clockMs,
-        onWarn = { _, _ -> },
+        onWarn = { _, _ -> }
     )
 
     private fun newApiAndStorage(baseUrl: String, phoneToken: String = "dks_${"p".repeat(64)}") =
@@ -91,6 +91,7 @@ class WearPhoneSyncTest {
                     mintCalls.incrementAndGet()
                     json(200, """{"token":"dks_watch_1","sessionId":"s1","expiresAt":"2027-03-22T12:00:00Z"}""")
                 }
+
                 else -> json(404, """{"error":"not found"}""")
             }
         }
@@ -99,7 +100,7 @@ class WearPhoneSyncTest {
         val coordinator = makeCoordinator(
             backing = InMemoryWatchStateBacking(),
             nodes = { emptyList() },
-            revokeToken = { _, _ -> true },
+            revokeToken = { _, _ -> true }
         )
 
         val count = coordinator.pushToWatches(storage, api)
@@ -116,6 +117,7 @@ class WearPhoneSyncTest {
                     val n = mintCalls.incrementAndGet()
                     json(200, """{"token":"dks_watch_$n","sessionId":"s$n","expiresAt":"2027-03-22T12:00:00Z"}""")
                 }
+
                 else -> json(404, """{"error":"not found"}""")
             }
         }
@@ -125,7 +127,7 @@ class WearPhoneSyncTest {
         val coordinator = makeCoordinator(
             backing = backing,
             nodes = { listOf("watch-a") },
-            revokeToken = { _, _ -> true },
+            revokeToken = { _, _ -> true }
         )
 
         assertEquals(1, coordinator.pushToWatches(storage, api))
@@ -143,7 +145,7 @@ class WearPhoneSyncTest {
             revokeToken = { _, token ->
                 revoked += token
                 true
-            },
+            }
         )
         assertEquals(1, coordinator2.pushToWatches(otherStorage, otherApi))
         assertEquals(2, mintCalls.get())
@@ -159,6 +161,7 @@ class WearPhoneSyncTest {
                     val n = mintCalls.incrementAndGet()
                     json(200, """{"token":"dks_watch_$n","sessionId":"s$n","expiresAt":"2027-03-22T12:00:00Z"}""")
                 }
+
                 else -> json(404, """{"error":"not found"}""")
             }
         }
@@ -168,7 +171,7 @@ class WearPhoneSyncTest {
         val firstProcess = makeCoordinator(
             backing = sharedBacking,
             nodes = { listOf("watch-a") },
-            revokeToken = { _, _ -> true },
+            revokeToken = { _, _ -> true }
         )
         assertEquals(1, firstProcess.pushToWatches(storage, api))
 
@@ -184,7 +187,7 @@ class WearPhoneSyncTest {
             revokeToken = { origin, token ->
                 revoked += origin to token
                 true
-            },
+            }
         )
         restartedProcess.clearAll()
 
@@ -202,6 +205,7 @@ class WearPhoneSyncTest {
                     val n = mintCalls.incrementAndGet()
                     json(200, """{"token":"dks_watch_$n","sessionId":"s$n","expiresAt":"2027-03-22T12:00:00Z"}""")
                 }
+
                 else -> json(404, """{"error":"not found"}""")
             }
         }
@@ -215,7 +219,7 @@ class WearPhoneSyncTest {
             revokeToken = { _, token ->
                 revoked += token
                 true
-            },
+            }
         )
 
         assertEquals(2, coordinator.pushToWatches(storage, api))
@@ -223,7 +227,10 @@ class WearPhoneSyncTest {
         assertTrue(revoked.isEmpty())
 
         // Replacing watch-a only revokes watch-a's previous token, leaving watch-b intact.
-        assertEquals(1, coordinator.pushToWatches(storage, api, forceRefresh = true, explicitNodeIds = listOf("watch-a")))
+        assertEquals(
+            1,
+            coordinator.pushToWatches(storage, api, forceRefresh = true, explicitNodeIds = listOf("watch-a"))
+        )
         assertEquals(3, mintCalls.get())
         assertEquals(listOf("dks_watch_1"), revoked)
 
@@ -241,6 +248,7 @@ class WearPhoneSyncTest {
                     val n = mintCalls.incrementAndGet()
                     json(200, """{"token":"dks_watch_$n","sessionId":"s$n","expiresAt":"2027-03-22T12:00:00Z"}""")
                 }
+
                 else -> json(404, """{"error":"not found"}""")
             }
         }
@@ -257,7 +265,7 @@ class WearPhoneSyncTest {
             revokeToken = { _, token ->
                 revokedAttempts += token
                 allowRevoke.get()
-            },
+            }
         )
 
         // Initial delivery succeeds -> dks_watch_1 active.
@@ -301,7 +309,7 @@ class WearPhoneSyncTest {
         assertFalse(WearPhoneSyncHelper.revokeWatchTokenHttp(plainClient, origin, "tok-500"))
         assertEquals(
             listOf("Bearer tok-200", "Bearer tok-401", "Bearer tok-404", "Bearer tok-500"),
-            seenAuth,
+            seenAuth
         )
     }
 
@@ -319,6 +327,7 @@ class WearPhoneSyncTest {
                     val n = mintSeq.incrementAndGet()
                     json(200, """{"token":"dks_watch_$n","sessionId":"ws-$n","expiresAt":"2027-06-01T00:00:00Z"}""")
                 }
+
                 else -> json(404, """{"error":"not found"}""")
             }
         }
@@ -331,7 +340,7 @@ class WearPhoneSyncTest {
             sendSession = { _, payload ->
                 val token = ApiClientFactory.json.decodeFromString(
                     com.doorking.gate.core.wear.WearSessionSyncPayload.serializer(),
-                    payload.toString(Charsets.UTF_8),
+                    payload.toString(Charsets.UTF_8)
                 ).sessionToken
                 if (token == "dks_watch_1") {
                     firstDeliveryStarted.complete(Unit)
@@ -343,7 +352,7 @@ class WearPhoneSyncTest {
             revokeToken = { _, token ->
                 revoked += token
                 true
-            },
+            }
         )
 
         val job1 = async(Dispatchers.Default) { coordinator.pushToWatches(storage, api, forceRefresh = true) }
@@ -371,6 +380,7 @@ class WearPhoneSyncTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                 "/api/session/watch-token" ->
                     json(200, """{"token":"dks_watch_new","sessionId":"ws-new","expiresAt":"2027-06-01T00:00:00Z"}""")
+
                 else -> json(404, """{"error":"not found"}""")
             }
         }
@@ -388,11 +398,11 @@ class WearPhoneSyncTest {
                         expiresAt = "2027-06-01T00:00:00Z",
                         serverOrigin = WearPhoneSyncHelper.canonicalOrigin(storage.currentServerUrl()),
                         account = WearPhoneSyncHelper.sha256Hex(
-                            checkNotNull(storage.currentSessionToken()) { "Expected session token" },
-                        ),
-                    ),
-                ),
-            ),
+                            checkNotNull(storage.currentSessionToken()) { "Expected session token" }
+                        )
+                    )
+                )
+            )
         )
         val coordinator = makeCoordinator(
             backing = backing,
@@ -410,7 +420,7 @@ class WearPhoneSyncTest {
                 events += "revoke:$token"
                 revoked += token
                 true
-            },
+            }
         )
 
         val pushJob = async(Dispatchers.Default) { coordinator.pushToWatches(storage, api, forceRefresh = true) }
@@ -437,9 +447,9 @@ class WearPhoneSyncTest {
             PersistedWatchState(
                 pendingRevocations = listOf(
                     PendingWatchRevocation("https://expired.test", "tok-expired", "ws-exp", "2020-01-01T00:00:00Z"),
-                    PendingWatchRevocation("https://active.test", "tok-active", "ws-act", "2027-06-01T00:00:00Z"),
-                ),
-            ),
+                    PendingWatchRevocation("https://active.test", "tok-active", "ws-act", "2027-06-01T00:00:00Z")
+                )
+            )
         )
         val revoked = mutableListOf<String>()
         val coordinator = makeCoordinator(
@@ -448,7 +458,7 @@ class WearPhoneSyncTest {
             revokeToken = { _, token ->
                 revoked += token
                 true
-            },
+            }
         )
 
         assertEquals(1, coordinator.drainPendingRevocations())

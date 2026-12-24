@@ -1,6 +1,10 @@
 package com.doorking.gate.core.network
 
 import com.doorking.gate.core.auth.UNCONFIGURED_BASE_URL
+import java.io.BufferedReader
+import java.io.IOException
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -13,20 +17,10 @@ import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.BufferedReader
-import java.io.IOException
-import java.net.URLEncoder
-import java.util.concurrent.TimeUnit
 
-class SseHttpException(
-    val code: Int,
-    message: String,
-) : IOException(message)
+class SseHttpException(val code: Int, message: String) : IOException(message)
 
-data class SseEvent(
-    val event: String,
-    val data: String,
-)
+data class SseEvent(val event: String, val data: String)
 
 sealed interface GateStreamEvent {
     data class JobUpdate(val job: JobDto) : GateStreamEvent
@@ -48,7 +42,7 @@ interface GateEventStream {
 class GateSseClient(
     baseClient: OkHttpClient,
     private val json: Json = ApiClientFactory.json,
-    private val baseUrl: String = UNCONFIGURED_BASE_URL,
+    private val baseUrl: String = UNCONFIGURED_BASE_URL
 ) : GateEventStream {
 
     val streamingClient: OkHttpClient = baseClient.newBuilder()
@@ -81,6 +75,7 @@ class GateSseClient(
                             emit(GateStreamEvent.JobUpdate(job))
                         }
                     }
+
                     "status" -> {
                         val status = runCatching {
                             json.decodeFromString<PortalStatusReply>(ev.data)
@@ -158,10 +153,7 @@ class GateSseClient(
 
 const val MAX_SSE_EVENT_BYTES = 256 * 1024
 
-suspend fun parseSseStream(
-    reader: BufferedReader,
-    onEvent: suspend (SseEvent) -> Unit,
-) {
+suspend fun parseSseStream(reader: BufferedReader, onEvent: suspend (SseEvent) -> Unit) {
     var eventName = ""
     val dataLines = ArrayList<String>(4)
     var dataBytes = 0
@@ -171,7 +163,7 @@ suspend fun parseSseStream(
             if (dataLines.isNotEmpty()) {
                 val event = SseEvent(
                     event = eventName.ifEmpty { "message" },
-                    data = dataLines.joinToString("\n"),
+                    data = dataLines.joinToString("\n")
                 )
                 eventName = ""
                 dataLines.clear()
@@ -197,6 +189,7 @@ suspend fun parseSseStream(
         }
         when (field) {
             "event" -> eventName = value
+
             "data" -> {
                 val lineBytes = value.toByteArray(Charsets.UTF_8).size + if (dataLines.isNotEmpty()) 1 else 0
                 dataBytes += lineBytes

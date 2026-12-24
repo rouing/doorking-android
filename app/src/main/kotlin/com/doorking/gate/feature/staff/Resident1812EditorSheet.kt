@@ -30,10 +30,9 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextField
 import androidx.compose.material3.Surface
-import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,7 +40,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -51,7 +49,9 @@ import com.doorking.gate.core.network.ResidentRowDto
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
+import com.doorking.gate.core.ui.components.SwitchRow
 import com.doorking.gate.feature.admin.deviceNumberMax1812
+import kotlinx.coroutines.launch
 
 // Editor bottom sheet for DoorKing 1812 directory (01..50) and device-only (dev-51..dev-100) slots.
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -64,7 +64,7 @@ fun Resident1812EditorSheet(
     error: String? = null,
     onSuggestEntryCode: (suspend () -> Result<String>)? = null,
     onSave: (ResidentSaveInput) -> Unit,
-    onCancel: () -> Unit,
+    onCancel: () -> Unit
 ) {
     val entryCodeDigits = capabilities.entryCodeDigits.coerceAtLeast(1)
     val writesEnabled = capabilities.writesEnabled
@@ -103,12 +103,12 @@ fun Resident1812EditorSheet(
             .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = when {
@@ -116,7 +116,7 @@ fun Resident1812EditorSheet(
                     deviceOnly -> "Edit ${existing.directoryCode}"
                     else -> "Edit unit ${existing.directoryCode}"
                 },
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleLarge
             )
             if (deviceOnly) {
                 StatusPill(text = "Device-only", tone = PillTone.NEUTRAL)
@@ -128,12 +128,12 @@ fun Resident1812EditorSheet(
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     text = WRITES_DISABLED_1812_NOTICE,
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                 )
             }
         }
@@ -146,7 +146,7 @@ fun Resident1812EditorSheet(
             ExposedDropdownMenuBox(
                 expanded = slotMenuOpen,
                 onExpandedChange = { slotMenuOpen = it },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 TextField(
                     value = if (directoryCode.isBlank()) {
@@ -162,11 +162,11 @@ fun Resident1812EditorSheet(
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = slotMenuOpen) },
                     modifier = Modifier
                         .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                        .fillMaxWidth(),
+                        .fillMaxWidth()
                 )
                 ExposedDropdownMenu(
                     expanded = slotMenuOpen,
-                    onDismissRequest = { slotMenuOpen = false },
+                    onDismissRequest = { slotMenuOpen = false }
                 ) {
                     emptySlots.forEach { key ->
                         val label = if (isDeviceOnlySlot1812(key)) "$key (Device-only)" else "$key (Directory)"
@@ -177,7 +177,7 @@ fun Resident1812EditorSheet(
                                 slotMenuOpen = false
                                 validationError = null
                                 if (!phoneAllowedForSlot1812(key)) phone = ""
-                            },
+                            }
                         )
                     }
                 }
@@ -194,9 +194,9 @@ fun Resident1812EditorSheet(
             singleLine = true,
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.Words,
-                keyboardType = KeyboardType.Ascii,
+                keyboardType = KeyboardType.Ascii
             ),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
 
         if (!deviceOnly) {
@@ -214,19 +214,19 @@ fun Resident1812EditorSheet(
                             "Up to $PHONE_MAX_LENGTH_1812 chars: digits and * # , - ( )"
                         } else {
                             "Phone numbers require directory codes $PHONE_MIN_DIR_CODE_1812..$RESIDENT_DIR_SLOTS_1812."
-                        },
+                        }
                     )
                 },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
         }
 
         ExposedDropdownMenuBox(
             expanded = devTypeMenuOpen,
             onExpandedChange = { devTypeMenuOpen = it },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         ) {
             TextField(
                 value = DEV_TYPE_LABELS_1812[devType] ?: "None",
@@ -236,11 +236,11 @@ fun Resident1812EditorSheet(
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = devTypeMenuOpen) },
                 modifier = Modifier
                     .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
             )
             ExposedDropdownMenu(
                 expanded = devTypeMenuOpen,
-                onDismissRequest = { devTypeMenuOpen = false },
+                onDismissRequest = { devTypeMenuOpen = false }
             ) {
                 DropdownMenuItem(
                     text = { Text("None") },
@@ -249,7 +249,7 @@ fun Resident1812EditorSheet(
                         deviceNumber = ""
                         devTypeMenuOpen = false
                         validationError = null
-                    },
+                    }
                 )
                 DEV_TYPES_1812.forEach { option ->
                     DropdownMenuItem(
@@ -258,7 +258,7 @@ fun Resident1812EditorSheet(
                             devType = option
                             devTypeMenuOpen = false
                             validationError = null
-                        },
+                        }
                     )
                 }
             }
@@ -267,7 +267,7 @@ fun Resident1812EditorSheet(
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             TextField(
                 value = deviceNumber,
@@ -282,7 +282,7 @@ fun Resident1812EditorSheet(
                 },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f)
             )
             if (devType == "access_code" && onSuggestEntryCode != null) {
                 FilledTonalButton(
@@ -301,7 +301,7 @@ fun Resident1812EditorSheet(
                                 }
                             suggestingCode = false
                         }
-                    },
+                    }
                 ) {
                     Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
@@ -317,7 +317,7 @@ fun Resident1812EditorSheet(
                     FilterChip(
                         selected = relayMode == mode,
                         onClick = { relayMode = mode },
-                        label = { Text(if (mode == "hold") "Hold" else "Momentary") },
+                        label = { Text(if (mode == "hold") "Hold" else "Momentary") }
                     )
                 }
             }
@@ -327,7 +327,7 @@ fun Resident1812EditorSheet(
             Text("Time zones (T0..T6)", style = MaterialTheme.typography.titleSmall)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 TIME_ZONES_1812.forEach { tz ->
                     FilterChip(
@@ -336,7 +336,7 @@ fun Resident1812EditorSheet(
                             timeZones = toggleTimeZone1812(timeZones, tz)
                             validationError = null
                         },
-                        label = { Text("T$tz") },
+                        label = { Text("T$tz") }
                     )
                 }
             }
@@ -348,7 +348,7 @@ fun Resident1812EditorSheet(
                 title = "Enable Resident Portal",
                 subtitle = "Lets this resident view their access details and buzz in",
                 checked = portalEnabled,
-                onCheckedChange = { portalEnabled = it },
+                onCheckedChange = { portalEnabled = it }
             )
             TextField(
                 value = portalEmail,
@@ -362,7 +362,7 @@ fun Resident1812EditorSheet(
                     null
                 },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
         }
 
@@ -371,7 +371,7 @@ fun Resident1812EditorSheet(
             onValueChange = { note = it },
             label = { Text("Local note (never sent to gate)") },
             minLines = 2,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -416,19 +416,25 @@ fun Resident1812EditorSheet(
                             entryCode = if (devType == "access_code") formattedDevice else "",
                             note = note,
                             hidden = null,
-                            cards = if (devType == "card" && formattedDevice.isNotEmpty()) listOf(formattedDevice) else null,
+                            cards = if (devType == "card" &&
+                                formattedDevice.isNotEmpty()
+                            ) {
+                                listOf(formattedDevice)
+                            } else {
+                                null
+                            },
                             portalEnabled = if (deviceOnly) null else portalEnabled,
                             portalEmail = if (deviceOnly) null else portalEmail,
                             deviceOnly = deviceOnly,
                             devType = if (formattedDevice.isNotEmpty()) devType else "",
                             deviceNumber = formattedDevice,
                             timeZones = timeZones,
-                            relayMode = relayMode,
-                        ),
+                            relayMode = relayMode
+                        )
                     )
                 },
                 enabled = !busy && !portalEmailMissing,
-                modifier = Modifier.weight(1.4f),
+                modifier = Modifier.weight(1.4f)
             ) {
                 Text(if (busy) "Saving…" else "Save to working copy")
             }

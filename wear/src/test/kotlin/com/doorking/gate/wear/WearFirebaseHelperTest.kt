@@ -26,32 +26,32 @@ class WearFirebaseHelperTest {
         assertEquals(
             "https://gate.example.com/api/gates/:phone/residents/:code",
             WearFirebaseHelper.sanitizeUrl(
-                "https://gate.example.com/api/gates/5551234567/residents/101?foo=bar",
-            ),
+                "https://gate.example.com/api/gates/5551234567/residents/101?foo=bar"
+            )
         )
         assertEquals(
             "https://gate.example.com/api/portal/gates/:phone/snapshots/:minute/:file",
             WearFirebaseHelper.sanitizeUrl(
-                "https://gate.example.com/api/portal/gates/5551234567/snapshots/20261129-2210/ch1.mp4?code=101",
-            ),
+                "https://gate.example.com/api/portal/gates/5551234567/snapshots/20261129-2210/ch1.mp4?code=101"
+            )
         )
         assertEquals(
             "https://gate.example.com/api/me/biometric-keys/:id",
             WearFirebaseHelper.sanitizeUrl(
-                "https://gate.example.com/api/me/biometric-keys/key-abc-123#frag",
-            ),
+                "https://gate.example.com/api/me/biometric-keys/key-abc-123#frag"
+            )
         )
         assertEquals(
             "https://gate.example.com/api/portal/gates/:phone/buzz",
             WearFirebaseHelper.sanitizeUrl(
-                "https://gate.example.com/api/portal/gates/5551234567/buzz",
-            ),
+                "https://gate.example.com/api/portal/gates/5551234567/buzz"
+            )
         )
         assertEquals(
             "https://gate.example.com/api/gates/:phone/relays",
             WearFirebaseHelper.sanitizeUrl(
-                "https://gate.example.com/api/gates/5551234567/relays?refresh=1",
-            ),
+                "https://gate.example.com/api/gates/5551234567/relays?refresh=1"
+            )
         )
     }
 
@@ -65,34 +65,34 @@ class WearFirebaseHelperTest {
                 "phone" to "5551234567",
                 "user" to "alice",
                 "entryCode" to "4821",
-                "unitCode" to "101",
-            ),
+                "unitCode" to "101"
+            )
         )
         assertEquals(
             mapOf("surface" to "wear_widget", "result" to "already_open"),
-            allowed,
+            allowed
         )
 
         val droppedBlank = WearFirebaseHelper.sanitizeAnalyticsParams(
             "gate_buzz",
             mapOf(
                 "surface" to "wear_app",
-                "result" to "___",
-            ),
+                "result" to "___"
+            )
         )
         assertEquals(mapOf("surface" to "wear_app"), droppedBlank)
 
         assertNull(
             WearFirebaseHelper.sanitizeAnalyticsParams(
                 "unknown_event",
-                mapOf("surface" to "wear_app", "result" to "opened"),
-            ),
+                mapOf("surface" to "wear_app", "result" to "opened")
+            )
         )
         assertNull(
             WearFirebaseHelper.sanitizeAnalyticsParams(
                 "auth_sign_in",
-                mapOf("surface" to "wear_app"),
-            ),
+                mapOf("surface" to "wear_app")
+            )
         )
     }
 

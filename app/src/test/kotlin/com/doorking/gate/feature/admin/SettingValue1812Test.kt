@@ -27,7 +27,7 @@ class SettingValue1812Test {
         max: Int? = null,
         options: List<GateSettingOptionDto>? = null,
         minFwRev: Int? = null,
-        maxFwRev: Int? = null,
+        maxFwRev: Int? = null
     ) = GateSettingRowDto(
         key = key,
         group = "General",
@@ -44,7 +44,7 @@ class SettingValue1812Test {
         max = max,
         options = options,
         minFwRev = minFwRev,
-        maxFwRev = maxFwRev,
+        maxFwRev = maxFwRev
     )
 
     @Test
@@ -72,7 +72,7 @@ class SettingValue1812Test {
     fun `dayMask round-trip and toggle in SMTWTFS order`() {
         assertEquals(
             listOf(false, true, true, true, true, true, false),
-            parseDayMask1812("-MTWTF-"),
+            parseDayMask1812("-MTWTF-")
         )
         assertEquals("S-----S", formatDayMask1812(listOf(true, false, false, false, false, false, true)))
         assertEquals("SMTWTF-", toggleDayMask1812("-MTWTF-", 0))
@@ -186,13 +186,13 @@ class SettingValue1812Test {
 
         val filtered = stripMaskedSecretEdits(
             listOf(secretRow, passwordRow, dslPasswordRow, row(key = "accountName", secret = false)),
-            mapOf("masterCode" to "••••", "password" to "", "dslPassword" to "", "accountName" to "Main Gate"),
+            mapOf("masterCode" to "••••", "password" to "", "dslPassword" to "", "accountName" to "Main Gate")
         )
         assertEquals(mapOf("accountName" to "Main Gate"), filtered)
 
         val filteredWhitespace = stripMaskedSecretEdits(
             listOf(secretRow, passwordRow, dslPasswordRow, row(key = "accountName", secret = false)),
-            mapOf("masterCode" to "   ", "password" to "   ", "dslPassword" to "   ", "accountName" to "Main Gate"),
+            mapOf("masterCode" to "   ", "password" to "   ", "dslPassword" to "   ", "accountName" to "Main Gate")
         )
         assertEquals(mapOf("accountName" to "Main Gate"), filteredWhitespace)
     }
@@ -213,8 +213,8 @@ class SettingValue1812Test {
             kind = "enum",
             options = listOf(
                 GateSettingOptionDto("0", "Off"),
-                GateSettingOptionDto("1", "On"),
-            ),
+                GateSettingOptionDto("1", "On")
+            )
         )
         assertNull(validateSettingValue1812(en, "1"))
         assertNotNull(validateSettingValue1812(en, "2"))
@@ -225,13 +225,13 @@ class SettingValue1812Test {
         assertTrue(
             settingFirmwareNotice(12, null, BoardInfoDto(boardId = 1971, fwRev = 8, compatSuffix = ""))
                 .orEmpty()
-                .contains("12"),
+                .contains("12")
         )
         assertNull(settingFirmwareNotice(12, null, BoardInfoDto(boardId = 1971, fwRev = 12, compatSuffix = "")))
         assertTrue(
             settingFirmwareNotice(null, 5, BoardInfoDto(boardId = 1971, fwRev = 6, compatSuffix = ""))
                 .orEmpty()
-                .contains("5"),
+                .contains("5")
         )
     }
 
@@ -239,19 +239,19 @@ class SettingValue1812Test {
     fun `1812 relay rename patch caps at 15 chars, sends empty on clear, and skips unchanged`() {
         assertEquals(
             mapOf("relay0Name" to "123456789012345"),
-            changedRelayNameSettings(mapOf("0" to "Old"), mapOf("0" to "1234567890123456789")),
+            changedRelayNameSettings(mapOf("0" to "Old"), mapOf("0" to "1234567890123456789"))
         )
         assertEquals(
             mapOf("relay2Name" to ""),
-            changedRelayNameSettings(mapOf("2" to "East Gate"), mapOf("2" to "   ")),
+            changedRelayNameSettings(mapOf("2" to "East Gate"), mapOf("2" to "   "))
         )
         assertEquals(
             emptyMap<String, String>(),
-            changedRelayNameSettings(mapOf("3" to "North Gate"), mapOf("3" to "North Gate ")),
+            changedRelayNameSettings(mapOf("3" to "North Gate"), mapOf("3" to "North Gate "))
         )
         assertEquals(
             emptyMap<String, String>(),
-            changedRelayNameSettings(mapOf("8" to ""), mapOf("8" to "Out of range")),
+            changedRelayNameSettings(mapOf("8" to ""), mapOf("8" to "Out of range"))
         )
     }
 

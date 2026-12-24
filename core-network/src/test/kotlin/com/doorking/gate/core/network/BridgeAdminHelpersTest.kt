@@ -27,8 +27,14 @@ class BridgeAdminHelpersTest {
 
     @Test
     fun detectUsbRadioKindUsesNormalizedIdsAndReadyFlag() {
-        assertEquals(UsbRadioKind.SH_L1A, detectUsbRadioKind(BridgeAdminSerial(ready = true, usbVid = "10c4", usbPid = "ea60")))
-        assertEquals(UsbRadioKind.WAVESHARE, detectUsbRadioKind(BridgeAdminSerial(ready = true, usbVid = "1a86", usbPid = "55d3")))
+        assertEquals(
+            UsbRadioKind.SH_L1A,
+            detectUsbRadioKind(BridgeAdminSerial(ready = true, usbVid = "10c4", usbPid = "ea60"))
+        )
+        assertEquals(
+            UsbRadioKind.WAVESHARE,
+            detectUsbRadioKind(BridgeAdminSerial(ready = true, usbVid = "1a86", usbPid = "55d3"))
+        )
         assertNull(detectUsbRadioKind(BridgeAdminSerial(ready = false, usbVid = "10c4", usbPid = "ea60")))
         assertNull(detectUsbRadioKind(BridgeAdminSerial(ready = true, usbVid = "0403", usbPid = "6001")))
         assertNull(detectUsbRadioKind(BridgeAdminSerial(ready = true, usbVid = "10c4")))
@@ -86,7 +92,7 @@ class BridgeAdminHelpersTest {
             lbt = true,
             worTx = true,
             worCycleIdx = 4,
-            key = 999,
+            key = 999
         )
         assertFalse(matchesDoorKingE220Preset(initial))
         val preset = applyDoorKingE220Preset(initial)
@@ -133,7 +139,7 @@ class BridgeAdminHelpersTest {
             timezone = "America/Chicago",
             syslogEnabled = true,
             syslogHost = "192.0.2.50",
-            syslogPort = 514,
+            syslogPort = 514
         )
         assertTrue(validateBridgeConfigDraft(valid).isEmpty())
 
@@ -149,7 +155,7 @@ class BridgeAdminHelpersTest {
             timezone = "Bad Timezone",
             syslogEnabled = true,
             syslogHost = "",
-            syslogPort = 70_000,
+            syslogPort = 70_000
         )
         val errs = validateBridgeConfigDraft(invalid)
         assertTrue("hostname" in errs)
@@ -206,7 +212,7 @@ class BridgeAdminHelpersTest {
             watchdogTimeoutS = 300,
             syslogEnabled = false,
             syslogHost = "",
-            syslogPort = 514,
+            syslogPort = 514
         )
 
         // Switching dhcp -> static always includes ip & mask
@@ -233,7 +239,12 @@ class BridgeAdminHelpersTest {
         assertEquals("other.example.test", changedHostDiff.serverHost)
         assertTrue(configDiffNeedsRestart(changedHostDiff))
         val equivalentCurrent = current.copy(serverHost = "bridge.example.test")
-        assertTrue(buildBridgeConfigDiff(equivalentCurrent, equivalentCurrent.copy(serverHost = "  Bridge.Example.Test.:443  ")).isEmpty())
+        assertTrue(
+            buildBridgeConfigDiff(
+                equivalentCurrent,
+                equivalentCurrent.copy(serverHost = "  Bridge.Example.Test.:443  ")
+            ).isEmpty()
+        )
 
         // Clearing gw/dns while switching dhcp -> static emits empty strings so NVS values are cleared
         val staticCleared = current.copy(netMode = "static", gw = "", dns = "")
@@ -279,7 +290,8 @@ class BridgeAdminHelpersTest {
         assertEquals(2, changes.count)
         assertEquals(0, buildRadioSettingsDiff(current, current).count)
 
-        val full = BridgeRadioSettings(sf = 7, bw = 2, cr = 1, pwr = 10, netId = 0, txCh = 1, rxCh = 1, addr = 1, lbt = 1)
+        val full =
+            BridgeRadioSettings(sf = 7, bw = 2, cr = 1, pwr = 10, netId = 0, txCh = 1, rxCh = 1, addr = 1, lbt = 1)
         val fits = buildRadioSettingsDiff(BridgeRadioSettings(bw = 2), full)
         assertEquals(8, fits.count)
         assertFalse(fits.tooMany)
@@ -294,7 +306,10 @@ class BridgeAdminHelpersTest {
         val sixSlow = List(3) { listOf(" at+ver ", "at+help") }.flatten()
         val fits = validateRc9AtCommands(sixSlow + listOf("", "at+sf?", "AT+PWR=22"))
         assertTrue(fits.valid)
-        assertEquals(listOf("AT+VER", "AT+HELP", "AT+VER", "AT+HELP", "AT+VER", "AT+HELP", "AT+SF?", "AT+PWR=22"), fits.commands)
+        assertEquals(
+            listOf("AT+VER", "AT+HELP", "AT+VER", "AT+HELP", "AT+VER", "AT+HELP", "AT+SF?", "AT+PWR=22"),
+            fits.commands
+        )
         assertNotNull(validateRc9AtCommands(fits.commands + "AT+BW?").listError)
 
         val invalid = validateRc9AtCommands(sixSlow + listOf("", "AT+HELP", "AT+BAUD=9600"))

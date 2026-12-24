@@ -15,7 +15,7 @@ class GatePicker1812Test {
         GateConnTypes.IM_SERVER_MODEM,
         GateConnTypes.NETWORK_TCP,
         GateConnTypes.RS232,
-        GateConnTypes.LOCAL_SERIAL,
+        GateConnTypes.LOCAL_SERIAL
     )
 
     @Test
@@ -24,7 +24,7 @@ class GatePicker1812Test {
             phoneNumber = "5551234567",
             masterCode = "1234",
             dksUser = "operator",
-            dksPassword = "secret",
+            dksPassword = "secret"
         )
         assertEquals(GateSystemFamilies.SERIES30, form.systemFamily)
         assertEquals("1040", form.netPort)
@@ -38,7 +38,7 @@ class GatePicker1812Test {
             systemFamily = GateSystemFamilies.SERIES1812,
             connType = GateConnTypes.NETWORK_TCP,
             masterCode = "1234",
-            netHost = "192.0.2.10",
+            netHost = "192.0.2.10"
         )
         assertEquals("1500", form.netPort)
         assertNull(form.validationError())
@@ -51,7 +51,7 @@ class GatePicker1812Test {
     fun `validation rejects disallowed conn types for 1812`() {
         val caps1812 = GateCapabilities.EMPTY_RESTRICTED.copy(
             systemFamily = GateSystemFamilies.SERIES1812,
-            allowedConnTypes = allowed1812,
+            allowedConnTypes = allowed1812
         )
         val dataIp = AddGateForm(
             systemFamily = GateSystemFamilies.SERIES1812,
@@ -59,7 +59,7 @@ class GatePicker1812Test {
             phoneNumber = "5551234567",
             masterCode = "1234",
             dksUser = "operator",
-            dksPassword = "secret",
+            dksPassword = "secret"
         )
         assertNotNull(dataIp.validationError(caps1812))
 

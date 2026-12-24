@@ -18,9 +18,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextField
-import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -51,6 +50,7 @@ import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
+import com.doorking.gate.core.ui.components.SwitchRow
 import com.doorking.gate.core.ui.theme.LocalDoorkingColors
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -69,13 +69,13 @@ internal fun BridgeRadioTabContent(
     onAtTextChange: (String) -> Unit,
     onAtAckChange: (Boolean) -> Unit,
     onRunAt: () -> Unit,
-    onRecoverRadio: () -> Unit,
+    onRecoverRadio: () -> Unit
 ) {
     val detected = state.detectedRadio
     if (detected == null) {
         BridgeBanner(
             severity = BridgeFeedbackSeverity.WARNING,
-            text = "No detected USB DTU Transceiver",
+            text = "No detected USB DTU Transceiver"
         )
         return
     }
@@ -84,7 +84,7 @@ internal fun BridgeRadioTabContent(
         if (!state.e220Supported) {
             BridgeBanner(
                 severity = BridgeFeedbackSeverity.INFO,
-                text = "This bridge firmware does not support SH-L1A E220 configuration.",
+                text = "This bridge firmware does not support SH-L1A E220 configuration."
             )
             return
         }
@@ -94,7 +94,7 @@ internal fun BridgeRadioTabContent(
             onApplyPreset = onApplyE220Preset,
             onUpdateDraft = onUpdateE220Draft,
             onKeyChange = onE220KeyChange,
-            onSave = onSaveE220,
+            onSave = onSaveE220
         )
     } else if (detected == UsbRadioKind.WAVESHARE) {
         WaveshareRadioSection(
@@ -106,7 +106,7 @@ internal fun BridgeRadioTabContent(
             onAtTextChange = onAtTextChange,
             onAtAckChange = onAtAckChange,
             onRunAt = onRunAt,
-            onRecoverRadio = onRecoverRadio,
+            onRecoverRadio = onRecoverRadio
         )
     }
 }
@@ -119,7 +119,7 @@ private fun ShL1aE220Section(
     onApplyPreset: () -> Unit,
     onUpdateDraft: ((BridgeE220WriteRequest) -> BridgeE220WriteRequest) -> Unit,
     onKeyChange: (String) -> Unit,
-    onSave: () -> Unit,
+    onSave: () -> Unit
 ) {
     val semantic = LocalDoorkingColors.current
     val cfg = state.e220Config
@@ -142,36 +142,36 @@ private fun ShL1aE220Section(
         BridgeBanner(
             severity = BridgeFeedbackSeverity.INFO,
             text = "Flip the SH-L1A slide switch to Config, tap Read Radio, adjust settings, " +
-                "tap Save to Radio, then flip the switch back to Data.",
+                "tap Save to Radio, then flip the switch back to Data."
         )
 
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Button(
                 enabled = state.adminOk && !state.e220Loading && !state.e220Saving,
-                onClick = onReadE220,
+                onClick = onReadE220
             ) { Text(if (state.e220Loading) "Reading…" else "Read Radio") }
             OutlinedButton(
                 enabled = !state.writesDisabled && draft != null && !state.e220Loading && !state.e220Saving,
-                onClick = onApplyPreset,
+                onClick = onApplyPreset
             ) { Text("Apply DoorKing 19200 Preset") }
             if (matchesPreset) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,
                         contentDescription = "DoorKing 19200 preset active",
                         tint = semantic.success,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(20.dp)
                     )
                     Text(
                         text = "DoorKing 19200",
                         style = MaterialTheme.typography.labelMedium,
-                        color = semantic.success,
+                        color = semantic.success
                     )
                 }
             }
@@ -183,18 +183,18 @@ private fun ShL1aE220Section(
             val editable = !state.writesDisabled && !state.e220Loading && !state.e220Saving
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 StatusPill("Model: ${cfg.devType}", tone = PillTone.NEUTRAL)
                 StatusPill("FW: v${cfg.verMajor}.${cfg.verMinor} (${cfg.fwCode})", tone = PillTone.NEUTRAL)
                 StatusPill("Band: ${band.label}", tone = PillTone.NEUTRAL)
                 StatusPill(
                     "Freq: ${liveFreqKhz?.let { "${"%.3f".format(it / 1000.0)} MHz" } ?: "—"}",
-                    tone = PillTone.PRIMARY,
+                    tone = PillTone.PRIMARY
                 )
                 StatusPill(
                     "Key: ${if (cfg.keySet) "Set" else "Default (0)"}",
-                    tone = PillTone.NEUTRAL,
+                    tone = PillTone.NEUTRAL
                 )
             }
 
@@ -208,7 +208,7 @@ private fun ShL1aE220Section(
                 optionLabel = { it.second },
                 enabled = editable,
                 supportingText = if (draft.baudIdx != 4) "DoorKing requires 19200 bps." else "Matches DoorKing 19200",
-                onSelect = { opt -> onUpdateDraft { it.copy(baudIdx = opt.first) } },
+                onSelect = { opt -> onUpdateDraft { it.copy(baudIdx = opt.first) } }
             )
 
             val parityOptions = E220_PARITY_OPTIONS.mapIndexed { idx, label -> idx to label }
@@ -218,7 +218,7 @@ private fun ShL1aE220Section(
                 options = parityOptions,
                 optionLabel = { it.second },
                 enabled = editable,
-                onSelect = { opt -> onUpdateDraft { it.copy(parityIdx = opt.first) } },
+                onSelect = { opt -> onUpdateDraft { it.copy(parityIdx = opt.first) } }
             )
 
             val airOptions = E220_AIR_RATE_OPTIONS.mapIndexed { idx, label -> idx to label }
@@ -234,7 +234,7 @@ private fun ShL1aE220Section(
                 } else {
                     null
                 },
-                onSelect = { opt -> onUpdateDraft { it.copy(airRateIdx = opt.first) } },
+                onSelect = { opt -> onUpdateDraft { it.copy(airRateIdx = opt.first) } }
             )
 
             val packetOptions = E220_PACKET_SIZE_OPTIONS.mapIndexed { idx, bytes -> idx to "$bytes B" }
@@ -244,7 +244,7 @@ private fun ShL1aE220Section(
                 options = packetOptions,
                 optionLabel = { it.second },
                 enabled = editable,
-                onSelect = { opt -> onUpdateDraft { it.copy(packetSizeIdx = opt.first) } },
+                onSelect = { opt -> onUpdateDraft { it.copy(packetSizeIdx = opt.first) } }
             )
 
             val powerOptions = getE220PowerOptions(cfg.capDbm).mapIndexed { idx, dbm ->
@@ -256,7 +256,7 @@ private fun ShL1aE220Section(
                 options = powerOptions,
                 optionLabel = { it.second },
                 enabled = editable,
-                onSelect = { opt -> onUpdateDraft { it.copy(powerIdx = opt.first) } },
+                onSelect = { opt -> onUpdateDraft { it.copy(powerIdx = opt.first) } }
             )
 
             val worOptions = E220_WOR_CYCLE_OPTIONS.mapIndexed { idx, ms -> idx to "$ms ms" }
@@ -266,7 +266,7 @@ private fun ShL1aE220Section(
                 options = worOptions,
                 optionLabel = { it.second },
                 enabled = editable,
-                onSelect = { opt -> onUpdateDraft { it.copy(worCycleIdx = opt.first) } },
+                onSelect = { opt -> onUpdateDraft { it.copy(worCycleIdx = opt.first) } }
             )
 
             var addressText by remember(cfg.address, draft.address) { mutableStateOf(draft.address.toString()) }
@@ -282,7 +282,7 @@ private fun ShL1aE220Section(
                 supportingText = errors["address"]?.let { msg -> { Text(msg) } },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
 
             var channelText by remember(cfg.channel, draft.channel) { mutableStateOf(draft.channel.toString()) }
@@ -299,12 +299,12 @@ private fun ShL1aE220Section(
                     Text(
                         errors["channel"]
                             ?: liveFreqKhz?.let { "${"%.3f".format(it / 1000.0)} MHz" }
-                            ?: "",
+                            ?: ""
                     )
                 },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
 
             TextField(
@@ -319,20 +319,20 @@ private fun ShL1aE220Section(
                 },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
 
             SwitchRow(
                 title = "Fixed Transmit Mode (off = Transparent)",
                 checked = draft.fixedMode,
                 enabled = editable,
-                onCheckedChange = { v -> onUpdateDraft { it.copy(fixedMode = v) } },
+                onCheckedChange = { v -> onUpdateDraft { it.copy(fixedMode = v) } }
             )
             SwitchRow(
                 title = "Append RSSI Byte",
                 checked = draft.rssiByte,
                 enabled = editable,
-                onCheckedChange = { v -> onUpdateDraft { it.copy(rssiByte = v) } },
+                onCheckedChange = { v -> onUpdateDraft { it.copy(rssiByte = v) } }
             )
             if (draft.rssiByte) {
                 ErrorBanner("Must be OFF for DoorKing — breaks RS-232 checksums")
@@ -341,24 +341,24 @@ private fun ShL1aE220Section(
                 title = "Channel RSSI",
                 checked = draft.channelRssi,
                 enabled = editable,
-                onCheckedChange = { v -> onUpdateDraft { it.copy(channelRssi = v) } },
+                onCheckedChange = { v -> onUpdateDraft { it.copy(channelRssi = v) } }
             )
             SwitchRow(
                 title = "LBT",
                 checked = draft.lbt,
                 enabled = editable,
-                onCheckedChange = { v -> onUpdateDraft { it.copy(lbt = v) } },
+                onCheckedChange = { v -> onUpdateDraft { it.copy(lbt = v) } }
             )
             SwitchRow(
                 title = "WOR TX Mode",
                 checked = draft.worTx,
                 enabled = editable,
-                onCheckedChange = { v -> onUpdateDraft { it.copy(worTx = v) } },
+                onCheckedChange = { v -> onUpdateDraft { it.copy(worTx = v) } }
             )
 
             Button(
                 enabled = editable && errors.isEmpty(),
-                onClick = onSave,
+                onClick = onSave
             ) {
                 Text(if (state.e220Saving) "Saving…" else "Save to Radio")
             }
@@ -377,7 +377,7 @@ private fun WaveshareRadioSection(
     onAtTextChange: (String) -> Unit,
     onAtAckChange: (Boolean) -> Unit,
     onRunAt: () -> Unit,
-    onRecoverRadio: () -> Unit,
+    onRecoverRadio: () -> Unit
 ) {
     var confirmRecover by remember { mutableStateOf(false) }
 
@@ -390,20 +390,20 @@ private fun WaveshareRadioSection(
         if (!radioState.isNullOrBlank() && radioState != "ok") {
             BridgeBanner(
                 severity = BridgeFeedbackSeverity.WARNING,
-                text = "Radio state is $radioState. Use Recover Radio to return the stick to normal stream mode.",
+                text = "Radio state is $radioState. Use Recover Radio to return the stick to normal stream mode."
             )
         }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OutlinedButton(
                 enabled = state.adminOk && !state.radioLoading && !state.radioBusy,
-                onClick = onReload,
+                onClick = onReload
             ) { Text("Reload") }
             OutlinedButton(
                 enabled = !state.writesDisabled && state.radioAtSupported && !state.recoverBusy && !state.radioBusy,
-                onClick = { confirmRecover = true },
+                onClick = { confirmRecover = true }
             ) { Text(if (state.recoverBusy) "Recovering…" else "Recover radio") }
         }
 
@@ -411,7 +411,7 @@ private fun WaveshareRadioSection(
         if (info != null && !info.readSupported) {
             BridgeBanner(
                 severity = BridgeFeedbackSeverity.INFO,
-                text = "Live radio read is unavailable on this bridge firmware; showing cached settings.",
+                text = "Live radio read is unavailable on this bridge firmware; showing cached settings."
             )
         }
 
@@ -471,27 +471,27 @@ private fun WaveshareRadioSection(
                     },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Checkbox(
                     checked = state.radioAck,
                     enabled = editable,
-                    onCheckedChange = onRadioAckChange,
+                    onCheckedChange = onRadioAckChange
                 )
                 Text(
                     "I confirm the far-end gate radio matches these parameters.",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall
                 )
             }
             Button(
                 enabled = editable && state.radioAck && !anyModemInvalid,
-                onClick = onSaveRadio,
+                onClick = onSaveRadio
             ) { Text(if (state.radioBusy) "Saving…" else "Save radio settings") }
 
             HorizontalDivider()
@@ -522,31 +522,31 @@ private fun WaveshareRadioSection(
                 supportingText = atError?.let { msg -> { Text(msg) } },
                 minLines = 2,
                 maxLines = 5,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
             if (hasSetCmd) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Checkbox(
                         checked = state.atAck,
                         enabled = editable,
-                        onCheckedChange = onAtAckChange,
+                        onCheckedChange = onAtAckChange
                     )
                     Text(
                         "Confirm far-unit compatibility for AT write (=) commands.",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall
                     )
                 }
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
                     enabled = editable && atLines.isNotEmpty() && atError == null && (!hasSetCmd || state.atAck),
-                    onClick = onRunAt,
+                    onClick = onRunAt
                 ) { Text("Run AT") }
                 if (state.radioBusy) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -559,15 +559,15 @@ private fun WaveshareRadioSection(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             StatusPill(
                                 if (r.ok) "OK" else "ERR",
-                                tone = if (r.ok) PillTone.SUCCESS else PillTone.ERROR,
+                                tone = if (r.ok) PillTone.SUCCESS else PillTone.ERROR
                             )
                             Text(
                                 text = "${r.command}: ${r.reply}",
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
                             )
                         }
                     }
@@ -585,7 +585,7 @@ private fun WaveshareRadioSection(
             onConfirm = {
                 confirmRecover = false
                 onRecoverRadio()
-            },
+            }
         )
     }
 }

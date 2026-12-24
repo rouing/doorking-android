@@ -64,30 +64,35 @@ class BridgeAdminStateHolderTest {
         return ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
     }
 
-    private fun jsonResponse(code: Int, body: String): MockResponse =
-        MockResponse()
-            .setResponseCode(code)
-            .addHeader("Content-Type", "application/json")
-            .setBody(body)
+    private fun jsonResponse(code: Int, body: String): MockResponse = MockResponse()
+        .setResponseCode(code)
+        .addHeader("Content-Type", "application/json")
+        .setBody(body)
 
-    private fun sampleBridge(
-        id: String = "0011223344556677",
-        firmware: String = "1.20.0",
-        online: Boolean = true,
-    ) = BridgeDeviceInfo(
-        id = id,
-        name = "North Gate Bridge",
-        state = "assigned",
-        online = online,
-        serialReady = false,
-        boardVariant = "p4-wifi6",
-        chipRev = "1.0",
-        keySource = "nvs_sw",
-        firmware = firmware,
-        features = listOf("admin", "device_admin", "e220_config", "ota", "local_auth", "console_auth", "wifi", "ble"),
-        active = true,
-        displayId = "0011-2233-4455-6677",
-    )
+    private fun sampleBridge(id: String = "0011223344556677", firmware: String = "1.20.0", online: Boolean = true) =
+        BridgeDeviceInfo(
+            id = id,
+            name = "North Gate Bridge",
+            state = "assigned",
+            online = online,
+            serialReady = false,
+            boardVariant = "p4-wifi6",
+            chipRev = "1.0",
+            keySource = "nvs_sw",
+            firmware = firmware,
+            features = listOf(
+                "admin",
+                "device_admin",
+                "e220_config",
+                "ota",
+                "local_auth",
+                "console_auth",
+                "wifi",
+                "ble"
+            ),
+            active = true,
+            displayId = "0011-2233-4455-6677"
+        )
 
     @Test
     fun oneClickSaveAndClaimConfiguresPollsPendingAndRegistersBridge() = runBlocking {
@@ -104,16 +109,18 @@ class BridgeAdminStateHolderTest {
                         val ready = call >= 3
                         jsonResponse(
                             200,
-                            """{"deviceId":"0011223344556677","ready":$ready,"alreadyRegistered":false,"boardVariant":"p4-wifi6","firmware":"1.20.1"}""",
+                            """{"deviceId":"0011223344556677","ready":$ready,"alreadyRegistered":false,"boardVariant":"p4-wifi6","firmware":"1.20.1"}"""
                         )
                     }
+
                     path == "/api/gates/2145550100/bridges" && request.method == "POST" -> {
                         registerBody.set(request.body.readUtf8())
                         jsonResponse(
                             200,
-                            """{"bridge":{"id":"0011223344556677","name":"Main Bridge","state":"assigned","online":true,"boardVariant":"p4-wifi6","firmware":"1.20.1","active":true,"displayId":"0011-2233-4455-6677"}}""",
+                            """{"bridge":{"id":"0011223344556677","name":"Main Bridge","state":"assigned","online":true,"boardVariant":"p4-wifi6","firmware":"1.20.1","active":true,"displayId":"0011-2233-4455-6677"}}"""
                         )
                     }
+
                     else -> jsonResponse(404, """{"error":"not found"}""")
                 }
             }
@@ -124,7 +131,7 @@ class BridgeAdminStateHolderTest {
             api = api,
             pollIntervalMs = 10L,
             postConfigureMaxWaitMs = 500L,
-            alreadyConfiguredMaxWaitMs = 200L,
+            alreadyConfiguredMaxWaitMs = 200L
         )
         var configured = false
         val result = controller.saveAndClaim(
@@ -135,7 +142,7 @@ class BridgeAdminStateHolderTest {
             assign = true,
             needsConfigure = true,
             onConfigure = { configured = true },
-            onProgressText = { progressUpdates.add(it) },
+            onProgressText = { progressUpdates.add(it) }
         )
 
         assertTrue(configured)
@@ -147,7 +154,7 @@ class BridgeAdminStateHolderTest {
         assertTrue(progressUpdates.any { it.contains("Waiting for bridge to connect to server") })
 
         val reqJson = ApiClientFactory.json.parseToJsonElement(
-            checkNotNull(registerBody.get()) { "Expected captured register body" },
+            checkNotNull(registerBody.get()) { "Expected captured register body" }
         ).jsonObject
         assertEquals("0011223344556677", reqJson["deviceId"]?.jsonPrimitive?.content)
         assertEquals("Main Bridge", reqJson["name"]?.jsonPrimitive?.content)
@@ -164,10 +171,12 @@ class BridgeAdminStateHolderTest {
                 return when {
                     path == "/api/gates/2145550100/bridges/pending/0011223344556677" ->
                         jsonResponse(200, """{"deviceId":"0011223344556677","ready":false,"alreadyRegistered":true}""")
+
                     path == "/api/gates/2145550100/bridges" && request.method == "POST" -> {
                         registerCalled.set(true)
                         jsonResponse(200, """{"bridge":null}""")
                     }
+
                     else -> jsonResponse(404, """{"error":"not found"}""")
                 }
             }
@@ -181,7 +190,7 @@ class BridgeAdminStateHolderTest {
             claimCode = "AB12-CD34",
             assign = false,
             needsConfigure = false,
-            onConfigure = {},
+            onConfigure = {}
         )
 
         assertEquals(SaveAndClaimResult.AlreadyRegistered, result)
@@ -204,40 +213,45 @@ class BridgeAdminStateHolderTest {
                         importCalls.incrementAndGet()
                         jsonResponse(
                             200,
-                            """{"repo":"rouing/DKS-RS232-USB-BRIDGE","tag":"v1.20.1","version":"1.20.1","imported":[{"id":"rel-1201","version":"1.20.1","boardVariant":"p4-wifi6","sha256":"abc","sizeBytes":1024000}],"skipped":[]}""",
+                            """{"repo":"rouing/DKS-RS232-USB-BRIDGE","tag":"v1.20.1","version":"1.20.1","imported":[{"id":"rel-1201","version":"1.20.1","boardVariant":"p4-wifi6","sha256":"abc","sizeBytes":1024000}],"skipped":[]}"""
                         )
                     }
+
                     path == "/api/gates/2145550100/bridges/0011223344556677/ota/start" && request.method == "POST" -> {
                         startBody.set(request.body.readUtf8())
                         jsonResponse(
                             200,
-                            """{"releaseId":"rel-1201","version":"1.20.1","boardVariant":"p4-wifi6","status":"starting"}""",
+                            """{"releaseId":"rel-1201","version":"1.20.1","boardVariant":"p4-wifi6","status":"starting"}"""
                         )
                     }
+
                     path == "/api/gates/2145550100/bridges/0011223344556677/ota/status" -> {
                         val n = otaStatusCalls.incrementAndGet()
                         val state = if (n < 2) "downloading" else "succeeded"
                         val pct = if (n < 2) 50 else 100
                         jsonResponse(
                             200,
-                            """{"ota":{"deviceId":"0011223344556677","state":"$state","releaseId":"rel-1201","version":"1.20.1","boardVariant":"p4-wifi6","bytes":512000,"total":1024000,"percent":$pct,"restarting":true}}""",
+                            """{"ota":{"deviceId":"0011223344556677","state":"$state","releaseId":"rel-1201","version":"1.20.1","boardVariant":"p4-wifi6","bytes":512000,"total":1024000,"percent":$pct,"restarting":true}}"""
                         )
                     }
+
                     path == "/api/gates/2145550100/bridges" && request.method == "GET" -> {
                         val n = listBridgeCalls.incrementAndGet()
                         val online = n >= 2
                         val fw = if (n >= 2) "1.20.1" else "1.20.0"
                         jsonResponse(
                             200,
-                            """{"bridges":[{"id":"0011223344556677","name":"North Gate Bridge","state":"assigned","online":$online,"serialReady":true,"boardVariant":"p4-wifi6","firmware":"$fw","active":true,"displayId":"0011-2233-4455-6677"}]}""",
+                            """{"bridges":[{"id":"0011223344556677","name":"North Gate Bridge","state":"assigned","online":$online,"serialReady":true,"boardVariant":"p4-wifi6","firmware":"$fw","active":true,"displayId":"0011-2233-4455-6677"}]}"""
                         )
                     }
+
                     path == "/api/gates/2145550100/bridges/0011223344556677/status" -> {
                         jsonResponse(
                             200,
-                            """{"firmware":"1.20.1","idf":"v6.1.1","boardVariant":"p4-wifi6","chipRev":"1.0","keySource":"nvs_sw","features":["admin","ota"],"uptimeS":12,"resetReason":"SW_RESET","serial":{"ready":true,"baud":19200,"rxBytes":10,"txBytes":20,"dropped":0,"usbVid":"10c4","usbPid":"ea60"},"radio":{"state":"ok","profileVerified":true},"config":{"configured":true,"linked":true,"lastChange":"none"}}""",
+                            """{"firmware":"1.20.1","idf":"v6.1.1","boardVariant":"p4-wifi6","chipRev":"1.0","keySource":"nvs_sw","features":["admin","ota"],"uptimeS":12,"resetReason":"SW_RESET","serial":{"ready":true,"baud":19200,"rxBytes":10,"txBytes":20,"dropped":0,"usbVid":"10c4","usbPid":"ea60"},"radio":{"state":"ok","profileVerified":true},"config":{"configured":true,"linked":true,"lastChange":"none"}}"""
                         )
                     }
+
                     else -> jsonResponse(404, """{"error":"not found: $path"}""")
                 }
             }
@@ -257,9 +271,9 @@ class BridgeAdminStateHolderTest {
                     filename = "bridge-p4-wifi6.bin",
                     size = 1024000L,
                     sha256 = "abc",
-                    alreadyImported = false,
-                ),
-            ),
+                    alreadyImported = false
+                )
+            )
         )
 
         val started = startOneClickGithubOta(
@@ -268,7 +282,7 @@ class BridgeAdminStateHolderTest {
             variant = latest.variants.first(),
             latest = latest,
             api = api,
-            lockRegistry = locks,
+            lockRegistry = locks
         )
         assertEquals("rel-1201", started.releaseId)
         assertEquals("1.20.1", started.targetVersion)
@@ -286,7 +300,7 @@ class BridgeAdminStateHolderTest {
             initialOtaTargetVersion = started.targetVersion,
             onStatusSynced = { ready, fw -> statusSynced.set(ready to fw) },
             pollOtaDelayMs = 15L,
-            pollReconnectDelayMs = 15L,
+            pollReconnectDelayMs = 15L
         )
 
         try {
@@ -316,14 +330,20 @@ class BridgeAdminStateHolderTest {
                     path == "/api/gates/2145550100/bridges/0011223344556677/config" && request.method == "GET" ->
                         jsonResponse(
                             200,
-                            """{"hostname":"bridge-old","netMode":"dhcp","ip":"","mask":"","gw":"","dns":"","serverHost":"gate.example.test","configured":true}""",
+                            """{"hostname":"bridge-old","netMode":"dhcp","ip":"","mask":"","gw":"","dns":"","serverHost":"gate.example.test","configured":true}"""
                         )
+
                     path == "/api/gates/2145550100/bridges/0011223344556677/config" && request.method == "PUT" ->
                         jsonResponse(200, """{"ok":true,"trialId":"trial-1","trialSeconds":300,"restarting":true}""")
+
                     path == "/api/gates/2145550100/bridges/0011223344556677/config/trial" -> {
                         trialPollCount.incrementAndGet()
-                        jsonResponse(200, """{"status":"pending","trialId":"trial-1","trialSeconds":300,"remainingS":280}""")
+                        jsonResponse(
+                            200,
+                            """{"status":"pending","trialId":"trial-1","trialSeconds":300,"remainingS":280}"""
+                        )
                     }
+
                     else -> jsonResponse(404, """{"error":"not found"}""")
                 }
             }
@@ -336,7 +356,7 @@ class BridgeAdminStateHolderTest {
             api = createApi(),
             lockRegistry = BridgeAdminLockRegistry(),
             scope = scope,
-            pollTrialDelayMs = 20L,
+            pollTrialDelayMs = 20L
         )
 
         try {
@@ -371,12 +391,14 @@ class BridgeAdminStateHolderTest {
                     path == "/api/bridge/console-auth/ABCD-EFGH" && request.method == "GET" ->
                         jsonResponse(
                             200,
-                            """{"code":"ABCD-EFGH","deviceId":"0011223344556677","deviceName":null,"boardVariant":"p4-eth","linked":false,"gatePhone":null,"status":"pending","expiresAt":"2026-12-16T12:00:00Z"}""",
+                            """{"code":"ABCD-EFGH","deviceId":"0011223344556677","deviceName":null,"boardVariant":"p4-eth","linked":false,"gatePhone":null,"status":"pending","expiresAt":"2026-12-16T12:00:00Z"}"""
                         )
+
                     path == "/api/bridge/console-auth/ABCD-EFGH/approve" && request.method == "POST" -> {
                         approveBody.set(request.body.readUtf8())
                         jsonResponse(200, """{"status":"approved","claimed":true,"gatesSent":2}""")
                     }
+
                     else -> jsonResponse(404, """{"error":"not found"}""")
                 }
             }
@@ -393,14 +415,14 @@ class BridgeAdminStateHolderTest {
 
         val reply = api.approveBridgeConsoleAuth(
             normalized,
-            BridgeConsoleAuthApproveRequest(approve = true, gatePhone = "2145550100", name = "Main Gate Bridge"),
+            BridgeConsoleAuthApproveRequest(approve = true, gatePhone = "2145550100", name = "Main Gate Bridge")
         )
         assertEquals("approved", reply.status)
         assertEquals(true, reply.claimed)
         assertEquals(2, reply.gatesSent)
 
         val sent = ApiClientFactory.json.parseToJsonElement(
-            checkNotNull(approveBody.get()) { "Expected captured approve body" },
+            checkNotNull(approveBody.get()) { "Expected captured approve body" }
         ).jsonObject
         assertEquals(true, sent["approve"]?.jsonPrimitive?.boolean)
         assertEquals("2145550100", sent["gatePhone"]?.jsonPrimitive?.content)
@@ -418,13 +440,19 @@ class BridgeAdminStateHolderTest {
                         otaPolled.complete(Unit)
                         jsonResponse(
                             200,
-                            """{"ota":{"deviceId":"0011223344556677","state":"downloading","releaseId":"rel-1","version":"1.20.1","boardVariant":"p4-wifi6","bytes":100,"total":200,"percent":50,"restarting":false}}""",
+                            """{"ota":{"deviceId":"0011223344556677","state":"downloading","releaseId":"rel-1","version":"1.20.1","boardVariant":"p4-wifi6","bytes":100,"total":200,"percent":50,"restarting":false}}"""
                         )
                     }
+
                     path == "/api/admin/bridge-ota/releases?boardVariant=p4-wifi6" ->
                         jsonResponse(200, """{"releases":[]}""")
+
                     path == "/api/bridge/ota-releases/github-latest" ->
-                        jsonResponse(200, """{"repo":"rouing/DKS-RS232-USB-BRIDGE","tag":"v1.20.1","version":"1.20.1","variants":[]}""")
+                        jsonResponse(
+                            200,
+                            """{"repo":"rouing/DKS-RS232-USB-BRIDGE","tag":"v1.20.1","version":"1.20.1","variants":[]}"""
+                        )
+
                     else -> jsonResponse(404, """{"error":"not found"}""")
                 }
             }
@@ -439,7 +467,7 @@ class BridgeAdminStateHolderTest {
             api = createApi(),
             lockRegistry = locks,
             scope = scope,
-            pollOtaDelayMs = 15L,
+            pollOtaDelayMs = 15L
         )
 
         val holdGate = CompletableDeferred<Unit>()
@@ -488,18 +516,21 @@ class BridgeAdminStateHolderTest {
                         }
                         jsonResponse(
                             200,
-                            """{"readSupported":true,"radio":"rc9","cached":{"sf":7,"bw":125,"cr":1,"pwr":22,"netId":18,"txCh":0,"rxCh":0,"addr":1,"lbt":0,"key":0}$livePart}""",
+                            """{"readSupported":true,"radio":"rc9","cached":{"sf":7,"bw":125,"cr":1,"pwr":22,"netId":18,"txCh":0,"rxCh":0,"addr":1,"lbt":0,"key":0}$livePart}"""
                         )
                     }
+
                     path == "/api/gates/2145550100/bridges/0011223344556677/radio" && request.method == "PUT" -> {
                         putBodies.add(request.body.readUtf8())
                         jsonResponse(200, """{"ok":true,"results":[{"command":"AT+SF=9","ok":true,"reply":"OK"}]}""")
                     }
+
                     path == "/api/gates/2145550100/bridges/0011223344556677/status" ->
                         jsonResponse(
                             200,
-                            """{"firmware":"1.20.1","idf":"v6.1.1","boardVariant":"p4-wifi6","chipRev":"1.0","keySource":"nvs_sw","features":["admin","ota"],"uptimeS":12,"resetReason":"SW_RESET","serial":{"ready":true,"baud":19200,"rxBytes":10,"txBytes":20,"dropped":0,"usbVid":"10c4","usbPid":"ea60"},"radio":{"state":"ok","profileVerified":true},"config":{"configured":true,"linked":true,"lastChange":"none"}}""",
+                            """{"firmware":"1.20.1","idf":"v6.1.1","boardVariant":"p4-wifi6","chipRev":"1.0","keySource":"nvs_sw","features":["admin","ota"],"uptimeS":12,"resetReason":"SW_RESET","serial":{"ready":true,"baud":19200,"rxBytes":10,"txBytes":20,"dropped":0,"usbVid":"10c4","usbPid":"ea60"},"radio":{"state":"ok","profileVerified":true},"config":{"configured":true,"linked":true,"lastChange":"none"}}"""
                         )
+
                     else -> jsonResponse(404, """{"error":"not found"}""")
                 }
             }
@@ -511,7 +542,7 @@ class BridgeAdminStateHolderTest {
             initialBridge = sampleBridge(),
             api = createApi(),
             lockRegistry = BridgeAdminLockRegistry(),
-            scope = scope,
+            scope = scope
         )
         try {
             holder.loadRadio()
@@ -549,12 +580,14 @@ class BridgeAdminStateHolderTest {
                     path == "/api/gates/2145550100/bridges/0011223344556677/radio" && request.method == "GET" ->
                         jsonResponse(
                             200,
-                            """{"readSupported":true,"radio":"rc9","cached":{"sf":7,"bw":125,"cr":1,"pwr":22,"netId":18,"txCh":0,"rxCh":0,"addr":1,"lbt":0,"key":0}}""",
+                            """{"readSupported":true,"radio":"rc9","cached":{"sf":7,"bw":125,"cr":1,"pwr":22,"netId":18,"txCh":0,"rxCh":0,"addr":1,"lbt":0,"key":0}}"""
                         )
+
                     path == "/api/gates/2145550100/bridges/0011223344556677/radio" && request.method == "PUT" -> {
                         putCount.incrementAndGet()
                         jsonResponse(200, """{"ok":true,"results":[]}""")
                     }
+
                     else -> jsonResponse(404, """{"error":"not found"}""")
                 }
             }
@@ -566,7 +599,7 @@ class BridgeAdminStateHolderTest {
             initialBridge = sampleBridge(),
             api = createApi(),
             lockRegistry = BridgeAdminLockRegistry(),
-            scope = scope,
+            scope = scope
         )
         try {
             holder.loadRadio()
@@ -601,6 +634,7 @@ class BridgeAdminStateHolderTest {
                         postedBodies.add(request.body.readUtf8())
                         jsonResponse(200, """{"ok":true,"results":[{"command":"AT+VER","ok":true,"reply":"1.0"}]}""")
                     }
+
                     else -> jsonResponse(404, """{"error":"not found"}""")
                 }
             }
@@ -612,7 +646,7 @@ class BridgeAdminStateHolderTest {
             initialBridge = sampleBridge(),
             api = createApi(),
             lockRegistry = BridgeAdminLockRegistry(),
-            scope = scope,
+            scope = scope
         )
         try {
             holder.updateAtText((1..9).joinToString("\n") { "AT+SF?" })
@@ -651,22 +685,26 @@ class BridgeAdminStateHolderTest {
                         configGetCount.incrementAndGet()
                         jsonResponse(
                             200,
-                            """{"hostname":"bridge-old","netMode":"dhcp","ip":"","mask":"","gw":"","dns":"","serverHost":"gate.example.test","configured":true}""",
+                            """{"hostname":"bridge-old","netMode":"dhcp","ip":"","mask":"","gw":"","dns":"","serverHost":"gate.example.test","configured":true}"""
                         )
                     }
+
                     path == "/api/gates/2145550100/bridges/0011223344556677/config" && request.method == "PUT" ->
                         jsonResponse(200, """{"ok":true,"trialId":null,"trialSeconds":0,"restarting":true}""")
+
                     path == "/api/gates/2145550100/bridges/0011223344556677/config/trial" -> {
                         trialPollCount.incrementAndGet()
                         jsonResponse(200, """{"status":"none"}""")
                     }
+
                     path == "/api/gates/2145550100/bridges/0011223344556677/status" -> {
                         statusCount.incrementAndGet()
                         jsonResponse(
                             200,
-                            """{"firmware":"1.20.1","idf":"v6.1.1","boardVariant":"p4-wifi6","chipRev":"1.0","keySource":"nvs_sw","features":["admin","ota"],"uptimeS":12,"resetReason":"SW_RESET","serial":{"ready":true,"baud":19200,"rxBytes":10,"txBytes":20,"dropped":0,"usbVid":"10c4","usbPid":"ea60"},"radio":{"state":"ok","profileVerified":true},"config":{"configured":true,"linked":true,"lastChange":"none"}}""",
+                            """{"firmware":"1.20.1","idf":"v6.1.1","boardVariant":"p4-wifi6","chipRev":"1.0","keySource":"nvs_sw","features":["admin","ota"],"uptimeS":12,"resetReason":"SW_RESET","serial":{"ready":true,"baud":19200,"rxBytes":10,"txBytes":20,"dropped":0,"usbVid":"10c4","usbPid":"ea60"},"radio":{"state":"ok","profileVerified":true},"config":{"configured":true,"linked":true,"lastChange":"none"}}"""
                         )
                     }
+
                     else -> jsonResponse(404, """{"error":"not found"}""")
                 }
             }
@@ -679,7 +717,7 @@ class BridgeAdminStateHolderTest {
             api = createApi(),
             lockRegistry = BridgeAdminLockRegistry(),
             scope = scope,
-            pollTrialDelayMs = 20L,
+            pollTrialDelayMs = 20L
         )
         try {
             holder.loadConfig()
@@ -726,9 +764,10 @@ class BridgeAdminStateHolderTest {
                         pollCount.incrementAndGet()
                         jsonResponse(
                             200,
-                            """{"ota":{"deviceId":"0011223344556677","state":"downloading","bytes":100,"total":1000,"percent":10}}""",
+                            """{"ota":{"deviceId":"0011223344556677","state":"downloading","bytes":100,"total":1000,"percent":10}}"""
                         )
                     }
+
                     else -> jsonResponse(404, """{"error":"not found"}""")
                 }
             }
@@ -744,7 +783,7 @@ class BridgeAdminStateHolderTest {
             initialOtaTargetVersion = "1.21.0",
             pollOtaDelayMs = 1L,
             pollOtaMaxBackoffMs = 1L,
-            pollOtaMaxPolls = 5,
+            pollOtaMaxPolls = 5
         )
         try {
             holder.startOtaPolling()
@@ -775,17 +814,20 @@ class BridgeAdminStateHolderTest {
                         otaPollCount.incrementAndGet()
                         jsonResponse(
                             200,
-                            """{"ota":{"deviceId":"0011223344556677","state":"downloading","bytes":100,"total":1000,"percent":10}}""",
+                            """{"ota":{"deviceId":"0011223344556677","state":"downloading","bytes":100,"total":1000,"percent":10}}"""
                         )
                     }
+
                     path == "/api/gates/2145550100/bridges" -> {
                         reconnectPollCount.incrementAndGet()
                         jsonResponse(200, """{"bridges":[]}""")
                     }
+
                     path == "/api/gates/2145550100/bridges/0011223344556677/ota/abort" && request.method == "POST" -> {
                         abortCalled.set(true)
                         jsonResponse(200, """{"ok":true}""")
                     }
+
                     else -> jsonResponse(404, """{"error":"not found"}""")
                 }
             }
@@ -800,7 +842,7 @@ class BridgeAdminStateHolderTest {
             scope = scope,
             initialOtaTargetVersion = "1.21.0",
             pollOtaDelayMs = 20L,
-            pollReconnectDelayMs = 20L,
+            pollReconnectDelayMs = 20L
         )
         try {
             holder.startOtaPolling()
@@ -831,12 +873,22 @@ class BridgeAdminStateHolderTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path ?: ""
                 return when {
-                    path == "/api/gates/2145550100/bridges/0011223344556677/local-auth-grant" && request.method == "POST" ->
-                        jsonResponse(200, """{"grantId":"g1","username":"grant_u","password":"grant_p","ttlS":300,"expiresAt":"2026-12-18T00:00:00Z"}""")
+                    path == "/api/gates/2145550100/bridges/0011223344556677/local-auth-grant" &&
+                        request.method == "POST" ->
+                        jsonResponse(
+                            200,
+                            """{"grantId":"g1","username":"grant_u","password":"grant_p","ttlS":300,"expiresAt":"2026-12-18T00:00:00Z"}"""
+                        )
                             .setBodyDelay(400L, TimeUnit.MILLISECONDS)
-                    path == "/api/gates/2145550100/bridges/0011223344556677/local-user/reveal" && request.method == "POST" ->
-                        jsonResponse(200, """{"username":"admin","password":"bg_p","generation":1,"revealedAt":"2026-12-18T00:00:00Z"}""")
+
+                    path == "/api/gates/2145550100/bridges/0011223344556677/local-user/reveal" &&
+                        request.method == "POST" ->
+                        jsonResponse(
+                            200,
+                            """{"username":"admin","password":"bg_p","generation":1,"revealedAt":"2026-12-18T00:00:00Z"}"""
+                        )
                             .setBodyDelay(400L, TimeUnit.MILLISECONDS)
+
                     else -> jsonResponse(404, """{"error":"not found"}""")
                 }
             }
@@ -849,7 +901,7 @@ class BridgeAdminStateHolderTest {
             api = createApi(),
             lockRegistry = BridgeAdminLockRegistry(),
             scope = scope,
-            initialTab = BridgeAdminTab.DEVICE,
+            initialTab = BridgeAdminTab.DEVICE
         )
         try {
             val bgJob = launch { holder.revealBreakGlass() }
@@ -865,7 +917,7 @@ class BridgeAdminStateHolderTest {
                 api = createApi(),
                 lockRegistry = BridgeAdminLockRegistry(),
                 scope = scope,
-                initialTab = BridgeAdminTab.DEVICE,
+                initialTab = BridgeAdminTab.DEVICE
             )
             try {
                 val grantJob = launch { onlineHolder.issueLocalAuthGrant() }

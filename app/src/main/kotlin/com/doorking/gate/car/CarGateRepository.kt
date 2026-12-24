@@ -12,12 +12,12 @@ import com.doorking.gate.core.network.PortalBuzzClient
 import com.doorking.gate.core.network.PortalBuzzResult
 import com.doorking.gate.core.network.PortalStatusReply
 import com.doorking.gate.core.network.ServerNotConfiguredException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 
 data class CarRelayTile(
     val key: String,
@@ -36,7 +36,7 @@ data class CarRelayTile(
     val connType: String = GateConnTypes.DEFAULT,
     val boardInfo: BoardInfoDto? = null,
     val tapToActOnly: Boolean = false,
-    val capabilities: GateCapabilities? = null,
+    val capabilities: GateCapabilities? = null
 )
 
 sealed interface CarGateUiState {
@@ -48,21 +48,15 @@ sealed interface CarGateUiState {
         val title: String,
         val relays: List<CarRelayTile>,
         val multipleGates: Boolean,
-        val buzzingKey: String? = null,
+        val buzzingKey: String? = null
     ) : CarGateUiState
 }
 
 sealed interface CarBuzzResult {
-    data class Opened(
-        val message: String,
-        val cooldownSeconds: Int = 0,
-        val alreadyOpen: Boolean = false,
-    ) : CarBuzzResult
+    data class Opened(val message: String, val cooldownSeconds: Int = 0, val alreadyOpen: Boolean = false) :
+        CarBuzzResult
     data object RequiresPhonePasskey : CarBuzzResult
-    data class Failed(
-        val message: String,
-        val isBusy: Boolean = false,
-    ) : CarBuzzResult
+    data class Failed(val message: String, val isBusy: Boolean = false) : CarBuzzResult
 }
 
 /**
@@ -74,10 +68,7 @@ object CarGateRepository {
 
     const val MAX_CAR_GRID_TILES = 6
 
-    suspend fun fetchState(
-        sessionStorage: SessionStorage,
-        api: DoorkingApi,
-    ): CarGateUiState {
+    suspend fun fetchState(sessionStorage: SessionStorage, api: DoorkingApi): CarGateUiState {
         val stored = sessionStorage.awaitLoaded()
         if (stored.sessionToken.isNullOrBlank() || stored.serverUrl.isBlank()) {
             return CarGateUiState.SignedOut
@@ -118,7 +109,7 @@ object CarGateRepository {
 
         if (candidatePhones.isEmpty()) {
             return CarGateUiState.NoBuzzableGates(
-                "No gates are assigned to your account. Open Doorking Gate on your phone to check access.",
+                "No gates are assigned to your account. Open Doorking Gate on your phone to check access."
             )
         }
 
@@ -152,7 +143,9 @@ object CarGateRepository {
                     val tapToActOnly = portalMe.gate.capabilities.manualRelayRefreshOnly
                     val status = when {
                         tapToActOnly -> null
+
                         canPrefetchStatus -> prefetchedStatus
+
                         else -> runCatching { api.getPortalStatus(phone) }
                             .onFailure { if (it is CancellationException) throw it }
                             .getOrNull()
@@ -167,7 +160,7 @@ object CarGateRepository {
                     }
                     val allowedRelays = GateRelayFilter.filter(
                         portalMe.gate.capabilities,
-                        portalMe.portal.buzzRelayLabels.map { it.relay },
+                        portalMe.portal.buzzRelayLabels.map { it.relay }
                     ).toHashSet()
                     val validLabels = portalMe.portal.buzzRelayLabels.filter { it.relay in allowedRelays }
                     if (validLabels.isEmpty()) {
@@ -180,7 +173,7 @@ object CarGateRepository {
                             canBuzz = !portalMe.portal.requirePasskeyForBuzz,
                             isBusy = false,
                             cooldownSeconds = 0,
-                            liveRelaysUnavailable = false,
+                            liveRelaysUnavailable = false
                         )
                     } else {
                         resolveTileStatus(portalMe.portal.requirePasskeyForBuzz, status)
@@ -203,7 +196,7 @@ object CarGateRepository {
                             connType = connType,
                             boardInfo = portalMe.gate.boardInfo,
                             tapToActOnly = tapToActOnly,
-                            capabilities = portalMe.gate.capabilities,
+                            capabilities = portalMe.gate.capabilities
                         )
                     }
                     gateName to gateTiles
@@ -224,7 +217,7 @@ object CarGateRepository {
                     GateConnTypes.residentBuzzUnavailableMessage(blockedCapabilities.get())
                 } else {
                     "Buzz Me In is not enabled for your account on any gate."
-                },
+                }
             )
         }
 
@@ -232,7 +225,7 @@ object CarGateRepository {
         return CarGateUiState.Ready(
             title = title,
             relays = tiles.take(MAX_CAR_GRID_TILES),
-            multipleGates = gateNames.size > 1,
+            multipleGates = gateNames.size > 1
         )
     }
 
@@ -241,10 +234,7 @@ object CarGateRepository {
      * per distinct gate phone in [current], updating `statusText`, `canBuzz`, `isBusy`, and
      * `cooldownSeconds` in place.
      */
-    suspend fun refreshStatusesOnly(
-        api: DoorkingApi,
-        current: CarGateUiState.Ready,
-    ): CarGateUiState.Ready {
+    suspend fun refreshStatusesOnly(api: DoorkingApi, current: CarGateUiState.Ready): CarGateUiState.Ready {
         val phones = current.relays
             .filterNot { it.tapToActOnly }
             .map { it.gatePhone }
@@ -265,7 +255,7 @@ object CarGateRepository {
                 canBuzz = resolved.canBuzz,
                 isBusy = resolved.isBusy,
                 cooldownSeconds = resolved.cooldownSeconds,
-                liveRelaysUnavailable = resolved.liveRelaysUnavailable,
+                liveRelaysUnavailable = resolved.liveRelaysUnavailable
             )
         }
         return current.copy(relays = updatedRelays)
@@ -275,10 +265,7 @@ object CarGateRepository {
      * Decrements any active local cooldown countdown without hitting the network so Android Auto
      * displays smooth per-second updates between server polls.
      */
-    fun tickLocalCooldown(
-        current: CarGateUiState.Ready,
-        elapsedSeconds: Int = 1,
-    ): CarGateUiState.Ready {
+    fun tickLocalCooldown(current: CarGateUiState.Ready, elapsedSeconds: Int = 1): CarGateUiState.Ready {
         if (elapsedSeconds <= 0) return current
         val updated = current.relays.map { tile ->
             if (tile.isBusy || tile.requirePasskey || tile.cooldownSeconds <= 0) return@map tile
@@ -286,7 +273,7 @@ object CarGateRepository {
             tile.copy(
                 cooldownSeconds = remaining,
                 statusText = if (remaining > 0) "Wait ${remaining}s" else "Tap to open",
-                canBuzz = remaining == 0,
+                canBuzz = remaining == 0
             )
         }
         return current.copy(relays = updated)
@@ -300,7 +287,7 @@ object CarGateRepository {
     fun applyBuzzCooldown(
         current: CarGateUiState.Ready,
         gatePhone: String,
-        cooldownSeconds: Int,
+        cooldownSeconds: Int
     ): CarGateUiState.Ready {
         val safeCooldown = cooldownSeconds.coerceAtLeast(0)
         val updated = current.relays.map { tile ->
@@ -308,7 +295,7 @@ object CarGateRepository {
             val status = PortalStatusReply(
                 available = true,
                 cooldownSeconds = safeCooldown,
-                liveRelaysSupported = !tile.liveRelaysUnavailable,
+                liveRelaysSupported = !tile.liveRelaysUnavailable
             )
             val resolved = resolveTileStatus(tile.requirePasskey, status)
             tile.copy(
@@ -316,7 +303,7 @@ object CarGateRepository {
                 canBuzz = resolved.canBuzz,
                 isBusy = resolved.isBusy,
                 cooldownSeconds = resolved.cooldownSeconds,
-                liveRelaysUnavailable = resolved.liveRelaysUnavailable,
+                liveRelaysUnavailable = resolved.liveRelaysUnavailable
             )
         }
         return current.copy(relays = updated, buzzingKey = null)
@@ -327,23 +314,24 @@ object CarGateRepository {
         val canBuzz: Boolean,
         val isBusy: Boolean,
         val cooldownSeconds: Int,
-        val liveRelaysUnavailable: Boolean,
+        val liveRelaysUnavailable: Boolean
     )
 
-    private fun resolveTileStatus(
-        requirePasskey: Boolean,
-        status: PortalStatusReply?,
-    ): TileStatus {
+    private fun resolveTileStatus(requirePasskey: Boolean, status: PortalStatusReply?): TileStatus {
         val isBusy = status != null && !status.available
         val cooldownSec = status?.cooldownSeconds ?: 0
         val (statusText, canBuzz) = when {
             status?.liveRelaysSupported == false -> "Unavailable" to false
+
             requirePasskey -> "Passkey on phone" to false
+
             isBusy -> {
                 val pct = status.percent?.let { " $it%" } ?: ""
                 "Busy$pct" to false
             }
+
             cooldownSec > 0 -> "Wait ${cooldownSec}s" to false
+
             else -> "Tap to open" to true
         }
         return TileStatus(
@@ -351,14 +339,11 @@ object CarGateRepository {
             canBuzz = canBuzz,
             isBusy = isBusy,
             cooldownSeconds = cooldownSec,
-            liveRelaysUnavailable = status?.liveRelaysSupported == false,
+            liveRelaysUnavailable = status?.liveRelaysSupported == false
         )
     }
 
-    suspend fun buzz(
-        api: DoorkingApi,
-        tile: CarRelayTile,
-    ): CarBuzzResult {
+    suspend fun buzz(api: DoorkingApi, tile: CarRelayTile): CarBuzzResult {
         if (tile.requirePasskey) {
             return CarBuzzResult.RequiresPhonePasskey
         }
@@ -370,10 +355,13 @@ object CarGateRepository {
             is PortalBuzzResult.Opened -> CarBuzzResult.Opened(
                 message = if (result.alreadyOpen) "$label is already open" else "$label opened",
                 cooldownSeconds = result.cooldownSeconds.coerceAtLeast(0),
-                alreadyOpen = result.alreadyOpen,
+                alreadyOpen = result.alreadyOpen
             )
+
             PortalBuzzResult.RequiresStepUp -> CarBuzzResult.RequiresPhonePasskey
+
             is PortalBuzzResult.Busy -> CarBuzzResult.Failed(result.message, isBusy = true)
+
             is PortalBuzzResult.Failed -> CarBuzzResult.Failed(result.message, isBusy = false)
         }
     }

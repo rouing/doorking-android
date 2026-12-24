@@ -26,15 +26,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.doorking.gate.AppContainer
@@ -46,10 +46,10 @@ import com.doorking.gate.core.network.SessionResponse
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.feature.admin.AccountSettingsScreen
+import java.security.Signature
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.security.Signature
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,7 +60,7 @@ internal fun StandaloneUserSettingsScreen(
     onSelectTheme: (ThemeMode) -> Unit,
     onBack: () -> Unit,
     onSignOut: () -> Unit,
-    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
 ) {
     val snackbar = snackbarHostState
     val scope = rememberCoroutineScope()
@@ -77,18 +77,18 @@ internal fun StandaloneUserSettingsScreen(
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back",
+                            contentDescription = "Back"
                         )
                     }
-                },
+                }
             )
-        },
+        }
     ) { padding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .consumeWindowInsets(padding)
-                .padding(padding),
+                .padding(padding)
         ) {
             AccountSettingsScreen(
                 api = container.api,
@@ -101,7 +101,7 @@ internal fun StandaloneUserSettingsScreen(
                 socialLinkEvents = container.socialLinkEvents,
                 onSwitchToStaff = null,
                 onMessage = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
-                onSignOut = onSignOut,
+                onSignOut = onSignOut
             )
         }
     }
@@ -115,7 +115,7 @@ internal fun StepUpConfirmationDialog(
     onSubmitBiometricSignature: suspend (keyId: String, challenge: String, signatureBase64: String) -> Result<Boolean>,
     onConfirmPasskey: suspend (Context) -> Result<Boolean>,
     onConfirmPassword: suspend (String) -> Result<Boolean>,
-    onResolve: (Boolean) -> Unit,
+    onResolve: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -210,7 +210,7 @@ internal fun StepUpConfirmationDialog(
                         },
                         onCancelled = {
                             busy = false
-                        },
+                        }
                     )
                 }
         }
@@ -224,7 +224,7 @@ internal fun StepUpConfirmationDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = pending.error.error,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium
                 )
                 if (usePasswordMode && canUsePassword) {
                     PasswordOutlinedField(
@@ -233,7 +233,7 @@ internal fun StepUpConfirmationDialog(
                         label = "Current password",
                         enabled = !busy,
                         onDone = { submitPassword() },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
                 if (biometricAvailable && hasPasskey && !usePasswordMode) {
@@ -252,7 +252,7 @@ internal fun StepUpConfirmationDialog(
                                         busy = false
                                     }
                             }
-                        },
+                        }
                     ) {
                         Text("Use passkey instead")
                     }
@@ -263,14 +263,14 @@ internal fun StepUpConfirmationDialog(
                         onClick = {
                             error = null
                             usePasswordMode = !usePasswordMode
-                        },
+                        }
                     ) {
                         Text(
                             if (usePasswordMode) {
                                 if (biometricAvailable) "Use fingerprint instead" else "Use passkey instead"
                             } else {
                                 "Use password instead"
-                            },
+                            }
                         )
                     }
                 }
@@ -281,7 +281,7 @@ internal fun StepUpConfirmationDialog(
             if (usePasswordMode && canUsePassword) {
                 Button(
                     enabled = !busy && password.isNotBlank(),
-                    onClick = { submitPassword() },
+                    onClick = { submitPassword() }
                 ) {
                     if (busy) {
                         CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
@@ -292,7 +292,7 @@ internal fun StepUpConfirmationDialog(
             } else if (biometricAvailable) {
                 Button(
                     enabled = !busy,
-                    onClick = { triggerBiometric() },
+                    onClick = { triggerBiometric() }
                 ) {
                     if (busy) {
                         CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
@@ -316,7 +316,7 @@ internal fun StepUpConfirmationDialog(
                                     busy = false
                                 }
                         }
-                    },
+                    }
                 ) {
                     if (busy) {
                         CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
@@ -330,6 +330,6 @@ internal fun StepUpConfirmationDialog(
             TextButton(enabled = !busy, onClick = { onResolve(false) }) {
                 Text(if (hasPasskey || canUsePassword) "Cancel" else "Close")
             }
-        },
+        }
     )
 }

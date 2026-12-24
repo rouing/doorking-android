@@ -30,7 +30,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -38,12 +37,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -66,12 +66,12 @@ private val GATE_EMAIL_PORT_OPTIONS = listOf(
     587 to "587 — STARTTLS (recommended)",
     465 to "465 — SSL/TLS (SMTPS)",
     2525 to "2525 — Alternate STARTTLS",
-    25 to "25 — Standard SMTP",
+    25 to "25 — Standard SMTP"
 )
 private val GATE_EMAIL_SECURITY_OPTIONS = listOf(
     "starttls" to "STARTTLS",
     "smtps" to "SSL/TLS (SMTPS)",
-    "auto" to "Auto",
+    "auto" to "Auto"
 )
 private val SMTP_HOST_REGEX = Regex("^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
 private val IPV6_HEXTET_REGEX = Regex("^[0-9A-Fa-f]{1,4}$")
@@ -85,7 +85,7 @@ internal data class GateEmailFormState(
     val security: String = "starttls",
     val fromAddress: String = "",
     val username: String = "",
-    val password: String = "",
+    val password: String = ""
 )
 
 internal fun normalizeGateEmailSecurity(raw: String?): String = when (raw?.trim()?.lowercase()) {
@@ -172,14 +172,11 @@ internal fun gateEmailFormStateFrom(reply: GateEmailSettingsReply?): GateEmailFo
         security = normalizeGateEmailSecurity(smtp?.security),
         fromAddress = smtp?.fromAddress.orEmpty(),
         username = smtp?.username.orEmpty(),
-        password = "",
+        password = ""
     )
 }
 
-internal fun isGateEmailSmtpIdentityChanged(
-    saved: GateEmailSettingsReply?,
-    form: GateEmailFormState,
-): Boolean {
+internal fun isGateEmailSmtpIdentityChanged(saved: GateEmailSettingsReply?, form: GateEmailFormState): Boolean {
     val smtp = saved?.smtp ?: return false
     if (!smtp.hasPassword) return false
     val savedPort = smtp.port.takeIf { it in 1..65535 } ?: 587
@@ -189,22 +186,18 @@ internal fun isGateEmailSmtpIdentityChanged(
         form.username.trim() != smtp.username.trim()
 }
 
-internal fun gateEmailPasswordHelperText(
-    savedHasPassword: Boolean,
-    identityChanged: Boolean,
-): String = when {
+internal fun gateEmailPasswordHelperText(savedHasPassword: Boolean, identityChanged: Boolean): String = when {
     savedHasPassword && identityChanged ->
         "Host, port, security mode, or username changed — re-enter the SMTP password."
+
     savedHasPassword ->
         "Password saved. Leave blank to keep the existing password."
+
     else ->
         "Optional only for unauthenticated relays. Stored encrypted on the server."
 }
 
-internal fun isGateEmailDirty(
-    saved: GateEmailSettingsReply?,
-    form: GateEmailFormState,
-): Boolean {
+internal fun isGateEmailDirty(saved: GateEmailSettingsReply?, form: GateEmailFormState): Boolean {
     val base = gateEmailFormStateFrom(saved)
     if (form.mode != base.mode) return true
     if (form.fromName.trim() != base.fromName.trim()) return true
@@ -220,10 +213,7 @@ internal fun isGateEmailDirty(
     return false
 }
 
-internal fun isGateEmailFormValid(
-    saved: GateEmailSettingsReply?,
-    form: GateEmailFormState,
-): Boolean {
+internal fun isGateEmailFormValid(saved: GateEmailSettingsReply?, form: GateEmailFormState): Boolean {
     val trimmedReplyTo = form.replyTo.trim()
     if (trimmedReplyTo.isNotEmpty() && !ALERT_EMAIL_REGEX.matches(trimmedReplyTo)) return false
     if (form.mode != "smtp") return true
@@ -248,10 +238,7 @@ internal fun hasCustomGateEmailSettings(saved: GateEmailSettingsReply?): Boolean
         saved.smtp != null
 }
 
-internal fun canSendTestGateEmail(
-    saved: GateEmailSettingsReply?,
-    form: GateEmailFormState,
-): Boolean {
+internal fun canSendTestGateEmail(saved: GateEmailSettingsReply?, form: GateEmailFormState): Boolean {
     if (saved == null) return false
     if (isGateEmailDirty(saved, form)) return false
     val savedIsSmtp = saved.mode.equals("smtp", ignoreCase = true)
@@ -272,7 +259,7 @@ internal fun buildUpdateGateEmailRequest(form: GateEmailFormState): UpdateGateEm
             security = normalizeGateEmailSecurity(form.security),
             username = form.username.trim(),
             password = form.password.takeIf { it.isNotEmpty() },
-            fromAddress = form.fromAddress.trim(),
+            fromAddress = form.fromAddress.trim()
         )
     } else {
         null
@@ -281,7 +268,7 @@ internal fun buildUpdateGateEmailRequest(form: GateEmailFormState): UpdateGateEm
         mode = normalizedMode,
         fromName = form.fromName.trim(),
         replyTo = form.replyTo.trim(),
-        smtp = smtp,
+        smtp = smtp
     )
 }
 
@@ -298,7 +285,7 @@ internal fun GateOutboundEmailSectionContent(
     onSave: suspend (UpdateGateEmailRequest) -> Boolean,
     onDelete: suspend () -> Boolean,
     onTest: suspend () -> Unit,
-    onClearTestResult: () -> Unit,
+    onClearTestResult: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
 
@@ -306,20 +293,20 @@ internal fun GateOutboundEmailSectionContent(
         if (loading) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                 Text(
                     text = "Loading outbound email settings…",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         } else {
             Text(
                 text = "Outbound email configuration is not available on this server.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         return
@@ -349,7 +336,8 @@ internal fun GateOutboundEmailSectionContent(
     val hostInvalid = form.mode == "smtp" && form.host.isNotBlank() && !isValidSmtpHost(form.host)
     val fromTrimmed = form.fromAddress.trim()
     val fromInvalid = form.mode == "smtp" && fromTrimmed.isNotEmpty() && !ALERT_EMAIL_REGEX.matches(fromTrimmed)
-    val passwordRequiredNow = savedHasPassword && identityChanged && form.username.trim().isNotEmpty() && form.password.isEmpty()
+    val passwordRequiredNow =
+        savedHasPassword && identityChanged && form.username.trim().isNotEmpty() && form.password.isEmpty()
 
     if (confirmReset) {
         AlertDialog(
@@ -357,7 +345,7 @@ internal fun GateOutboundEmailSectionContent(
             title = { Text("Reset outbound email to default?") },
             text = {
                 Text(
-                    "Removes custom SMTP credentials, From Name, and Reply-To settings for this gate and reverts to the platform default sender.",
+                    "Removes custom SMTP credentials, From Name, and Reply-To settings for this gate and reverts to the platform default sender."
                 )
             },
             confirmButton = {
@@ -365,28 +353,28 @@ internal fun GateOutboundEmailSectionContent(
                     enabled = !saving,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
+                        contentColor = MaterialTheme.colorScheme.onError
                     ),
                     onClick = {
                         confirmReset = false
                         scope.launch { onDelete() }
-                    },
+                    }
                 ) { Text("Reset to Default") }
             },
             dismissButton = {
                 TextButton(enabled = !saving, onClick = { confirmReset = false }) { Text("Cancel") }
-            },
+            }
         )
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             StatusPill(
                 text = if (savedIsSmtp) "Custom SMTP" else "Platform Default",
-                tone = if (savedIsSmtp) PillTone.PRIMARY else PillTone.NEUTRAL,
+                tone = if (savedIsSmtp) PillTone.PRIMARY else PillTone.NEUTRAL
             )
             StatusPill(
                 text = if (isTested) "Tested" else "Not tested",
@@ -394,7 +382,7 @@ internal fun GateOutboundEmailSectionContent(
                     isTested -> PillTone.SUCCESS
                     savedIsSmtp -> PillTone.WARNING
                     else -> PillTone.NEUTRAL
-                },
+                }
             )
             if (!emailReply.platformEmailEnabled && !savedIsSmtp) {
                 StatusPill(text = "Platform email off", tone = PillTone.WARNING)
@@ -412,13 +400,13 @@ internal fun GateOutboundEmailSectionContent(
             Text(
                 text = metaParts.joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
         SingleChoiceSegmentedButtonRow(
             modifier = Modifier.fillMaxWidth(),
-            space = 2.dp,
+            space = 2.dp
         ) {
             GATE_EMAIL_MODE_OPTIONS.forEachIndexed { idx, (modeKey, modeLabel) ->
                 SegmentedButton(
@@ -435,9 +423,9 @@ internal fun GateOutboundEmailSectionContent(
                     colors = SegmentedButtonDefaults.colors(
                         inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         activeBorderColor = Color.Transparent,
-                        inactiveBorderColor = Color.Transparent,
+                        inactiveBorderColor = Color.Transparent
                     ),
-                    label = { Text(modeLabel, maxLines = 1) },
+                    label = { Text(modeLabel, maxLines = 1) }
                 )
             }
         }
@@ -447,14 +435,14 @@ internal fun GateOutboundEmailSectionContent(
                 Surface(
                     shape = MaterialTheme.shapes.small,
                     color = LocalDoorkingColors.current.warningContainer,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = "Platform outbound email is not enabled on this server. " +
                             "Switch to Custom SMTP to send invites and alerts from this gate.",
                         style = MaterialTheme.typography.bodySmall,
                         color = LocalDoorkingColors.current.onWarningContainer,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                     )
                 }
             } else {
@@ -463,7 +451,7 @@ internal fun GateOutboundEmailSectionContent(
                     Text(
                         text = "Platform sender: $platformFrom",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -477,7 +465,7 @@ internal fun GateOutboundEmailSectionContent(
             singleLine = true,
             enabled = !busy,
             supportingText = { Text("Optional display name shown in recipients' inboxes.") },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
 
         TextField(
@@ -495,10 +483,10 @@ internal fun GateOutboundEmailSectionContent(
                         "Enter a valid email address."
                     } else {
                         "Optional address where replies are directed."
-                    },
+                    }
                 )
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
 
         if (form.mode == "smtp") {
@@ -519,7 +507,7 @@ internal fun GateOutboundEmailSectionContent(
                 } else {
                     null
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
 
             val portDisplayLabel = GATE_EMAIL_PORT_OPTIONS
@@ -528,7 +516,7 @@ internal fun GateOutboundEmailSectionContent(
                 ?: form.port.toString()
             ExposedDropdownMenuBox(
                 expanded = portExpanded,
-                onExpandedChange = { if (!busy) portExpanded = !portExpanded },
+                onExpandedChange = { if (!busy) portExpanded = !portExpanded }
             ) {
                 TextField(
                     value = portDisplayLabel,
@@ -540,11 +528,11 @@ internal fun GateOutboundEmailSectionContent(
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = portExpanded) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = !busy),
+                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = !busy)
                 )
                 ExposedDropdownMenu(
                     expanded = portExpanded,
-                    onDismissRequest = { portExpanded = false },
+                    onDismissRequest = { portExpanded = false }
                 ) {
                     GATE_EMAIL_PORT_OPTIONS.forEach { (portVal, label) ->
                         DropdownMenuItem(
@@ -553,7 +541,7 @@ internal fun GateOutboundEmailSectionContent(
                                 val nextSecurity = defaultEmailSecurityForPort(portVal, form.security)
                                 form = form.copy(port = portVal, security = nextSecurity)
                                 portExpanded = false
-                            },
+                            }
                         )
                     }
                 }
@@ -565,7 +553,7 @@ internal fun GateOutboundEmailSectionContent(
                 ?: "STARTTLS"
             ExposedDropdownMenuBox(
                 expanded = securityExpanded,
-                onExpandedChange = { if (!busy) securityExpanded = !securityExpanded },
+                onExpandedChange = { if (!busy) securityExpanded = !securityExpanded }
             ) {
                 TextField(
                     value = securityDisplayLabel,
@@ -577,11 +565,11 @@ internal fun GateOutboundEmailSectionContent(
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = securityExpanded) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = !busy),
+                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = !busy)
                 )
                 ExposedDropdownMenu(
                     expanded = securityExpanded,
-                    onDismissRequest = { securityExpanded = false },
+                    onDismissRequest = { securityExpanded = false }
                 ) {
                     GATE_EMAIL_SECURITY_OPTIONS.forEach { (secKey, secLabel) ->
                         DropdownMenuItem(
@@ -589,7 +577,7 @@ internal fun GateOutboundEmailSectionContent(
                             onClick = {
                                 form = form.copy(security = secKey)
                                 securityExpanded = false
-                            },
+                            }
                         )
                     }
                 }
@@ -610,10 +598,10 @@ internal fun GateOutboundEmailSectionContent(
                             "Enter a valid email address."
                         } else {
                             "Required sender address authorized by your SMTP server."
-                        },
+                        }
                     )
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
 
             TextField(
@@ -624,7 +612,7 @@ internal fun GateOutboundEmailSectionContent(
                 singleLine = true,
                 enabled = !busy,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -633,12 +621,12 @@ internal fun GateOutboundEmailSectionContent(
                     onValueChange = { form = form.copy(password = it) },
                     label = "SMTP Password",
                     enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
                 Text(
                     text = gateEmailPasswordHelperText(
                         savedHasPassword = savedHasPassword,
-                        identityChanged = identityChanged,
+                        identityChanged = identityChanged
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (passwordRequiredNow) {
@@ -646,14 +634,14 @@ internal fun GateOutboundEmailSectionContent(
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    modifier = Modifier.padding(horizontal = 16.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
         }
 
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Button(
                 enabled = !busy && formValid && formDirty,
@@ -664,13 +652,13 @@ internal fun GateOutboundEmailSectionContent(
                             form = form.copy(password = "")
                         }
                     }
-                },
+                }
             ) {
                 if (saving) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(16.dp),
                         strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        color = MaterialTheme.colorScheme.onPrimary
                     )
                     Spacer(Modifier.width(8.dp))
                     Text("Saving…")
@@ -683,12 +671,12 @@ internal fun GateOutboundEmailSectionContent(
                 enabled = !busy && canTest,
                 onClick = {
                     scope.launch { onTest() }
-                },
+                }
             ) {
                 if (testing) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
+                        strokeWidth = 2.dp
                     )
                     Spacer(Modifier.width(8.dp))
                     Text("Testing…")
@@ -701,10 +689,10 @@ internal fun GateOutboundEmailSectionContent(
                 OutlinedButton(
                     enabled = !busy,
                     colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.error
                     ),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
-                    onClick = { confirmReset = true },
+                    onClick = { confirmReset = true }
                 ) {
                     Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
@@ -717,7 +705,7 @@ internal fun GateOutboundEmailSectionContent(
             Text(
                 text = "Save changes before sending a test email.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
@@ -729,7 +717,7 @@ internal fun GateOutboundEmailSectionContent(
                 } else {
                     MaterialTheme.colorScheme.errorContainer
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 val resultText = if (testResult.ok) {
                     val modeText = if (testResult.mode.equals("smtp", ignoreCase = true)) {
@@ -740,7 +728,15 @@ internal fun GateOutboundEmailSectionContent(
                     val dest = testResult.sentTo?.takeIf { it.isNotBlank() }
                     val testedTime = formatLocalDate(testResult.testedAt)
                     buildString {
-                        append(if (dest != null) "Test email sent to $dest via $modeText." else "Test email sent via $modeText.")
+                        append(
+                            if (dest !=
+                                null
+                            ) {
+                                "Test email sent to $dest via $modeText."
+                            } else {
+                                "Test email sent via $modeText."
+                            }
+                        )
                         if (testedTime.isNotBlank()) append(" ($testedTime)")
                     }
                 } else {
@@ -754,7 +750,7 @@ internal fun GateOutboundEmailSectionContent(
                     } else {
                         MaterialTheme.colorScheme.onErrorContainer
                     },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                 )
             }
         }

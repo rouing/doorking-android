@@ -42,25 +42,17 @@ data class ApiErrorResponse(
     val hasPasskey: Boolean = false,
     val canUsePassword: Boolean = false,
     val mustChangePassword: Boolean = false,
-    val unknownCredential: Boolean = false,
+    val unknownCredential: Boolean = false
 )
 
 @Serializable
-data class OkResponse(
-    val ok: Boolean = true,
-)
+data class OkResponse(val ok: Boolean = true)
 
 @Serializable
-data class LogoutRequest(
-    val biometricKeyId: String? = null,
-)
+data class LogoutRequest(val biometricKeyId: String? = null)
 
 @Serializable
-data class WatchTokenReply(
-    val token: String,
-    val sessionId: String,
-    val expiresAt: String,
-)
+data class WatchTokenReply(val token: String, val sessionId: String, val expiresAt: String)
 
 @Serializable
 data class VersionReply(
@@ -70,36 +62,29 @@ data class VersionReply(
     val passwordMinLength: Int,
     val noteMaxLength: Int,
     val maxCardsPerEntry: Int,
-    val apiKeyScopes: List<String>,
+    val apiKeyScopes: List<String>
 )
 
 @Serializable
-data class LoginRequest(
-    val user: String,
-    val password: String,
-)
+data class LoginRequest(val user: String, val password: String)
 
 @Serializable
 data class FirstSetupRequest(
     val setupCode: String,
     val username: String,
     val password: String,
-    val email: String? = null,
+    val email: String? = null
 )
 
 @Serializable
-data class LoginResponse(
-    val ok: Boolean = true,
-    val sessionToken: String? = null,
-    val gates: Int? = null,
-)
+data class LoginResponse(val ok: Boolean = true, val sessionToken: String? = null, val gates: Int? = null)
 
 @Serializable
 data class SsoProviderInfo(
     val id: String,
     val name: String,
     val googleClientId: String? = null,
-    val hostedDomain: String? = null,
+    val hostedDomain: String? = null
 )
 
 typealias SsoProviderDto = SsoProviderInfo
@@ -109,7 +94,7 @@ data class PublicSocialProviderInfo(
     val id: String,
     val kind: String,
     val name: String,
-    val googleClientId: String? = null,
+    val googleClientId: String? = null
 )
 
 @Serializable
@@ -120,7 +105,7 @@ data class SocialIdentityInfo(
     val subject: String,
     val email: String = "",
     val linkedAt: String = "",
-    val lastUsedAt: String? = null,
+    val lastUsedAt: String? = null
 )
 
 @Serializable
@@ -131,19 +116,17 @@ data class GateBrandingDto(
     val bannerUrl: String? = null,
     val bannerDarkUrl: String? = null,
     val logoMode: String = "with_name",
-    val slug: String? = null,
+    val slug: String? = null
 )
 
 @Serializable
-data class AuthLookupRequest(
-    val identifier: String,
-)
+data class AuthLookupRequest(val identifier: String)
 
 @Serializable
 data class AuthLookupResponse(
     val branding: GateBrandingDto? = null,
     val providers: List<SsoProviderInfo> = emptyList(),
-    val ssoRequired: Boolean = false,
+    val ssoRequired: Boolean = false
 )
 
 @Serializable
@@ -152,14 +135,11 @@ data class LogoUploadRequest(
     val contentType: String,
     val slot: String = "icon",
     val logoMode: String? = null,
-    val slug: String? = null,
+    val slug: String? = null
 )
 
 @Serializable
-data class LogoSettingsRequest(
-    val logoMode: String? = null,
-    val slug: String? = null,
-)
+data class LogoSettingsRequest(val logoMode: String? = null, val slug: String? = null)
 
 @Serializable
 data class LogoActionResponse(
@@ -169,7 +149,7 @@ data class LogoActionResponse(
     val bannerUrl: String? = null,
     val bannerDarkUrl: String? = null,
     val logoMode: String = "with_name",
-    val logoSlug: String? = null,
+    val logoSlug: String? = null
 )
 
 @Serializable
@@ -178,7 +158,7 @@ data class GateConfigDto(
     val memorySize: String = "",
     val areaCodes: String = "",
     val antiPassBack: String = "N",
-    val interface1816: String = "N",
+    val interface1816: String = "N"
 )
 
 object GateSystemFamilies {
@@ -218,6 +198,7 @@ object GateSystemFamilies {
 object RelayStateCodes {
     const val RELEASED = "0"
     const val HELD_OPEN = "1"
+
     // Expansion relay communication error reported on 1812 relays 2..7.
     const val UNKNOWN = "2"
     const val UNKNOWN_LABEL = "Unknown (comm error)"
@@ -227,31 +208,21 @@ object RelayStateCodes {
 fun isUnknownRelay(code: String?): Boolean = code == RelayStateCodes.UNKNOWN
 
 @Serializable
-data class BoardNoticeDto(
-    val severity: String,
-    val code: String,
-    val message: String,
-)
+data class BoardNoticeDto(val severity: String, val code: String, val message: String)
 
 @Serializable
 data class BoardInfoDto(
     val boardId: Int,
     val fwRev: Int,
     val compatSuffix: String = "",
-    val notices: List<BoardNoticeDto> = emptyList(),
+    val notices: List<BoardNoticeDto> = emptyList()
 )
 
 @Serializable
-data class BoardModelOptionDto(
-    val model: String,
-    val systemFamily: String,
-)
+data class BoardModelOptionDto(val model: String, val systemFamily: String)
 
 @Serializable
-data class ProfileCheckDto(
-    val state: String = "unknown",
-    val chip: Int? = null,
-)
+data class ProfileCheckDto(val state: String = "unknown", val chip: Int? = null)
 
 @Serializable
 data class GateInfoDto(
@@ -273,7 +244,7 @@ data class GateInfoDto(
     val boardRevision: String? = null,
     val memPlus: String? = null,
     val openableRelays: List<Int>,
-    val capabilities: GateCapabilities,
+    val capabilities: GateCapabilities
 ) {
     /** True when the server can initiate pulls, sends, and scheduled gate transfers. */
     val supportsServerInitiated: Boolean
@@ -317,7 +288,7 @@ data class GateCapabilities(
     val localRelays: Boolean,
     val liveRelaysReason: String? = null,
     val liveRelaysMessage: String? = null,
-    val manualRelayRefreshOnly: Boolean = false,
+    val manualRelayRefreshOnly: Boolean = false
 ) {
     companion object {
         val EMPTY_RESTRICTED = GateCapabilities(
@@ -355,7 +326,7 @@ data class GateCapabilities(
             serialBauds = emptyList(),
             localRelays = false,
             liveRelaysMessage = null,
-            manualRelayRefreshOnly = false,
+            manualRelayRefreshOnly = false
         )
     }
 
@@ -394,16 +365,9 @@ data class GateCapabilities(
 }
 
 @Serializable
-data class GateCapabilitiesReply(
-    val capabilities: GateCapabilities,
-    val connType: String? = null,
-)
+data class GateCapabilitiesReply(val capabilities: GateCapabilities, val connType: String? = null)
 
-data class ConnTypeOption(
-    val id: String,
-    val label: String,
-    val description: String,
-)
+data class ConnTypeOption(val id: String, val label: String, val description: String)
 
 @Serializable
 data class TransportsInfo(
@@ -412,7 +376,7 @@ data class TransportsInfo(
     val serialEnabled: Boolean = false,
     val bridgeEnabled: Boolean = false,
     val bridgeHost: String? = null,
-    val radioUpdateEnabled: Boolean = false,
+    val radioUpdateEnabled: Boolean = false
 )
 
 object GateConnTypes {
@@ -455,36 +419,34 @@ object GateConnTypes {
         ConnTypeOption(
             IM_SERVER_MODEM,
             "IM Server Modem",
-            "Dial-up IM Server modem. No live relay control.",
+            "Dial-up IM Server modem. No live relay control."
         ),
         ConnTypeOption(
             NETWORK_TCP,
             "Network (TCP)",
-            "Direct TCP link from this server to the board's network module.",
+            "Direct TCP link from this server to the board's network module."
         ),
         ConnTypeOption(
             RS232,
             "RS-232 Direct",
-            "Direct serial link from this server to the board's RS-232 port.",
+            "Direct serial link from this server to the board's RS-232 port."
         ),
         ConnTypeOption(
             SERIAL_BRIDGE,
             "Serial Bridge",
-            "Gate-owned ESP32-P4 Serial Bridge that links this server to the board's RS-232 port.",
+            "Gate-owned ESP32-P4 Serial Bridge that links this server to the board's RS-232 port."
         ),
         ConnTypeOption(
             LOCAL_SERIAL,
             "Local RS-232 (Web Serial)",
-            "Synced via desktop Chromium browser over a local USB-to-RS-232 cable.",
-        ),
+            "Synced via desktop Chromium browser over a local USB-to-RS-232 cable."
+        )
     )
 
-    fun isDirect(connType: String?): Boolean =
-        connType == NETWORK_TCP || connType == RS232 || connType == SERIAL_BRIDGE
+    fun isDirect(connType: String?): Boolean = connType == NETWORK_TCP || connType == RS232 || connType == SERIAL_BRIDGE
 
     /** True for a null/blank type (server default) or any type this app knows how to render and edit. */
-    fun isKnown(connType: String?): Boolean =
-        connType.isNullOrBlank() || options.any { it.id == connType }
+    fun isKnown(connType: String?): Boolean = connType.isNullOrBlank() || options.any { it.id == connType }
 
     fun isClient(connType: String?): Boolean = connType == LOCAL_SERIAL
 
@@ -494,7 +456,7 @@ object GateConnTypes {
     fun liveRelaysUnavailableMessage(
         connType: String?,
         capabilities: GateCapabilities? = null,
-        boardRevision: String? = null,
+        boardRevision: String? = null
     ): String {
         capabilities?.liveRelaysMessage?.takeIf { it.isNotBlank() }?.let { return it }
         when (capabilities?.liveRelaysReason) {
@@ -506,7 +468,10 @@ object GateConnTypes {
                     "Live relay control is not supported on this board revision. Check Gate Connection in System Settings if the board revision is wrong."
                 }
             }
-            "family" -> return "Live relay control is not supported on ${GateSystemFamilies.shortLabelFor(capabilities.systemFamily)} gates."
+
+            "family" -> return "Live relay control is not supported on ${GateSystemFamilies.shortLabelFor(
+                capabilities.systemFamily
+            )} gates."
         }
         return when (connType) {
             LOCAL_SERIAL -> LOCAL_SERIAL_LIVE_RELAYS_UNAVAILABLE_MESSAGE
@@ -519,7 +484,11 @@ object GateConnTypes {
     fun residentBuzzUnavailableMessage(capabilities: GateCapabilities? = null): String =
         when (capabilities?.liveRelaysReason) {
             "boardRevision" -> "Live relay control is not available on this gate."
-            "family" -> "Live relay control is not supported on ${GateSystemFamilies.shortLabelFor(capabilities.systemFamily)} gates."
+
+            "family" -> "Live relay control is not supported on ${GateSystemFamilies.shortLabelFor(
+                capabilities.systemFamily
+            )} gates."
+
             else -> "Remote Buzz Me In is not available for this gate's connection type."
         }
 
@@ -538,7 +507,7 @@ object GateConnTypes {
     fun selectableOptions(
         transports: TransportsInfo?,
         current: String? = null,
-        allowedConnTypes: List<String> = emptyList(),
+        allowedConnTypes: List<String> = emptyList()
     ): List<ConnTypeOption> {
         return options.filter { option ->
             if (option.id == current) return@filter true
@@ -583,12 +552,24 @@ const val SERIES1812_RELAY_NAME_MAX_LENGTH = 15
 const val SERIES30_RELAY_NAME_MAX_LENGTH = 24
 
 // Default direct TCP network port for a gate family (1500 for 1812, 1040 for Series-30).
-fun defaultNetPortFor(systemFamily: String?): Int =
-    if (GateSystemFamilies.isSeries1812(systemFamily)) GateConnTypes.DEFAULT_NET_PORT_1812 else GateConnTypes.DEFAULT_NET_PORT
+fun defaultNetPortFor(systemFamily: String?): Int = if (GateSystemFamilies.isSeries1812(
+        systemFamily
+    )
+) {
+    GateConnTypes.DEFAULT_NET_PORT_1812
+} else {
+    GateConnTypes.DEFAULT_NET_PORT
+}
 
 // Maximum editable relay name length for the given system family (15 for 1812, 24 for Series-30).
-fun relayNameMaxLength(systemFamily: String?): Int =
-    if (GateSystemFamilies.isSeries1812(systemFamily)) SERIES1812_RELAY_NAME_MAX_LENGTH else SERIES30_RELAY_NAME_MAX_LENGTH
+fun relayNameMaxLength(systemFamily: String?): Int = if (GateSystemFamilies.isSeries1812(
+        systemFamily
+    )
+) {
+    SERIES1812_RELAY_NAME_MAX_LENGTH
+} else {
+    SERIES30_RELAY_NAME_MAX_LENGTH
+}
 
 // Board setting key for an 1812 relay name (relay0Name..relay7Name).
 fun relayNameSettingKey(relay: Int): String = "relay${relay}Name"
@@ -606,14 +587,10 @@ fun settingFirmwareNotice(minFwRev: Int?, maxFwRev: Int?, boardInfo: BoardInfoDt
 }
 
 // Trim and clamp an 1812 relay name to the board's 15-character limit; returns "" when cleared.
-fun normalize1812RelayName(raw: String?): String =
-    (raw ?: "").trim().take(SERIES1812_RELAY_NAME_MAX_LENGTH).trimEnd()
+fun normalize1812RelayName(raw: String?): String = (raw ?: "").trim().take(SERIES1812_RELAY_NAME_MAX_LENGTH).trimEnd()
 
 // Build a PUT /settings patch containing only changed relay0Name..relay7Name keys ("" for cleared values or default "Relay N").
-fun changedRelayNameSettings(
-    oldNames: Map<String, String>,
-    newNames: Map<String, String>,
-): Map<String, String> {
+fun changedRelayNameSettings(oldNames: Map<String, String>, newNames: Map<String, String>): Map<String, String> {
     val patch = linkedMapOf<String, String>()
     for (relay in 0 until SERIES1812_RELAY_COUNT) {
         val key = relay.toString()
@@ -631,11 +608,7 @@ fun changedRelayNameSettings(
 }
 
 @Serializable
-data class HolidayItemDto(
-    val name: String,
-    val month: Int,
-    val day: Int,
-)
+data class HolidayItemDto(val name: String, val month: Int, val day: Int)
 
 @Serializable
 data class SessionResponse(
@@ -671,135 +644,93 @@ data class SessionResponse(
     val branding: GateBrandingDto? = null,
     val hubOrigin: String? = null,
     val verifiedGateCount: Int = 0,
-    val transports: TransportsInfo? = null,
+    val transports: TransportsInfo? = null
 )
 
 @Serializable
-data class GatesReply(
-    val gates: List<GateInfoDto> = emptyList(),
-)
+data class GatesReply(val gates: List<GateInfoDto> = emptyList())
 
 @Serializable
-data class OpenGateRequest(
-    val phoneNumber: String,
-)
+data class OpenGateRequest(val phoneNumber: String)
 
 @Serializable
 data class ChangePasswordRequest(
     @SerialName("current") val currentPassword: String? = null,
-    @SerialName("password") val newPassword: String,
+    @SerialName("password") val newPassword: String
 )
 
 @Serializable
-data class PasskeyRegistrationRequest(
-    val name: String,
-    val response: JsonElement,
-)
+data class PasskeyRegistrationRequest(val name: String, val response: JsonElement)
 
 @Serializable
-data class PasswordResetRequest(
-    val identifier: String,
-)
+data class PasswordResetRequest(val identifier: String)
 
 @Serializable
-data class InviteCheckRequest(
-    val token: String,
-)
+data class InviteCheckRequest(val token: String)
 
 @Serializable
 data class InviteCheckResponse(
     val username: String,
     val email: String = "",
     val isResident: Boolean = false,
-    val allowSocialLogin: Boolean = false,
+    val allowSocialLogin: Boolean = false
 )
 
 @Serializable
-data class AcceptInviteRequest(
-    val token: String,
-    val password: String,
-)
+data class AcceptInviteRequest(val token: String, val password: String)
 
 @Serializable
-data class MessageResponse(
-    val ok: Boolean = true,
-    val message: String = "",
-)
+data class MessageResponse(val ok: Boolean = true, val message: String = "")
 
 @Serializable
-data class PasskeyAssertionRequest(
-    val response: JsonElement,
-)
+data class PasskeyAssertionRequest(val response: JsonElement)
 
 @Serializable
-data class StepUpResponse(
-    val strongUntil: String = "",
-)
+data class StepUpResponse(val strongUntil: String = "")
 
 @Serializable
-data class SsoStartRequest(
-    val provider: String,
-    val native: Boolean = true,
-)
+data class SsoStartRequest(val provider: String, val native: Boolean = true)
 
 @Serializable
-data class SsoStartResponse(
-    val url: String,
-    val nativeVerifier: String? = null,
-)
+data class SsoStartResponse(val url: String, val nativeVerifier: String? = null)
 
 @Serializable
-data class NativeSsoExchangeRequest(
-    val code: String,
-    val verifier: String,
-)
+data class NativeSsoExchangeRequest(val code: String, val verifier: String)
 
 @Serializable
 data class SocialStartRequest(
     val provider: String,
     val invite: String? = null,
     val native: Boolean = true,
-    val gateSlug: String? = null,
+    val gateSlug: String? = null
 )
 
 @Serializable
-data class SocialStartResponse(
-    val url: String,
-    val nativeVerifier: String? = null,
-)
+data class SocialStartResponse(val url: String, val nativeVerifier: String? = null)
 
 @Serializable
-data class SocialNativeExchangeRequest(
-    val code: String,
-    val verifier: String,
-)
+data class SocialNativeExchangeRequest(val code: String, val verifier: String)
 
 @Serializable
 data class SocialNativeExchangeResponse(
     val ok: Boolean = false,
     val sessionToken: String? = null,
     val authClass: String? = null,
-    val error: String? = null,
+    val error: String? = null
 )
 
 @Serializable
-data class SocialGoogleNonceRequest(
-    val provider: String,
-)
+data class SocialGoogleNonceRequest(val provider: String)
 
 @Serializable
-data class SocialGoogleNonceResponse(
-    val nonce: String,
-    val provider: String = "",
-    val clientId: String = "",
-)
+data class SocialGoogleNonceResponse(val nonce: String, val provider: String = "", val clientId: String = "")
 
 @Serializable
 data class SocialGoogleIdTokenRequest(
     val provider: String,
     val idToken: String,
     val nonce: String,
-    val invite: String? = null,
+    val invite: String? = null
 )
 
 @Serializable
@@ -808,39 +739,23 @@ data class SocialAccountsResponse(
     val providers: List<PublicSocialProviderInfo> = emptyList(),
     val identities: List<SocialIdentityInfo> = emptyList(),
     val canLink: Boolean = false,
-    val lockReason: String? = null,
+    val lockReason: String? = null
 )
 
 @Serializable
-data class SocialLinkStartRequest(
-    val provider: String,
-    val password: String? = null,
-    val native: Boolean = true,
-)
+data class SocialLinkStartRequest(val provider: String, val password: String? = null, val native: Boolean = true)
 
 @Serializable
-data class SocialUnlinkResponse(
-    val identities: List<SocialIdentityInfo> = emptyList(),
-)
+data class SocialUnlinkResponse(val identities: List<SocialIdentityInfo> = emptyList())
 
 @Serializable
-data class GoogleNonceRequest(
-    val provider: String,
-)
+data class GoogleNonceRequest(val provider: String)
 
 @Serializable
-data class GoogleNonceResponse(
-    val nonce: String,
-    val clientId: String,
-    val hostedDomain: String? = null,
-)
+data class GoogleNonceResponse(val nonce: String, val clientId: String, val hostedDomain: String? = null)
 
 @Serializable
-data class GoogleIdTokenRequest(
-    val provider: String,
-    val idToken: String,
-    val nonce: String,
-)
+data class GoogleIdTokenRequest(val provider: String, val idToken: String, val nonce: String)
 
 @Serializable
 data class AddGateRequest(
@@ -861,13 +776,11 @@ data class AddGateRequest(
     val serialBaud: Int? = null,
     val bridgeDevice: String? = null,
     val bridgeClaimCode: String? = null,
-    val bridgeName: String? = null,
+    val bridgeName: String? = null
 )
 
 @Serializable
-data class GateAddStatusReply(
-    val job: JobDto? = null,
-)
+data class GateAddStatusReply(val job: JobDto? = null)
 
 @Serializable
 data class ResidentRowDto(
@@ -894,23 +807,17 @@ data class ResidentRowDto(
     val devType: String? = null,
     val deviceNumber: String? = null,
     val timeZones: List<Int>? = null,
-    val relayMode: String? = null,
+    val relayMode: String? = null
 )
 
 @Serializable
-data class ConflictViewDto(
-    val kind: String,
-    val key: String,
-    val label: String,
-    val gate: String,
-    val mine: String,
-)
+data class ConflictViewDto(val kind: String, val key: String, val label: String, val gate: String, val mine: String)
 
 @Serializable
 data class WorkingCopyCacheDto(
     val exists: Boolean = false,
     val edited: Boolean = false,
-    val conflicts: List<ConflictViewDto> = emptyList(),
+    val conflicts: List<ConflictViewDto> = emptyList()
 )
 
 @Serializable
@@ -922,7 +829,7 @@ data class ResidentsReply(
     val pulled: String = "",
     val saved: String = "",
     val grantAccessDigit: String? = null,
-    val systemFamily: String = GateSystemFamilies.SERIES30,
+    val systemFamily: String = GateSystemFamilies.SERIES30
 )
 
 @Serializable
@@ -944,25 +851,23 @@ data class TransactionRowDto(
     val source: String? = null,
     val txKey: String? = null,
     val reported: Boolean? = null,
-    val emailSent: Boolean? = null,
+    val emailSent: Boolean? = null
 )
 
 @Serializable
 data class TransactionsPageDto(
     val updated: String = "",
     val rows: List<TransactionRowDto> = emptyList(),
-    val next: Long? = null,
+    val next: Long? = null
 )
 
 @Serializable
-data class DataReply(
-    val transactions: TransactionsPageDto? = null,
-)
+data class DataReply(val transactions: TransactionsPageDto? = null)
 
 @Serializable(with = JobErrorCodeSerializer::class)
 enum class JobErrorCode {
     BOARD_CHANGED_OUT_OF_BAND,
-    UNKNOWN,
+    UNKNOWN
 }
 
 object JobErrorCodeSerializer : KSerializer<JobErrorCode> {
@@ -989,26 +894,17 @@ data class JobDto(
     val errorCode: JobErrorCode? = null,
     val adding: Boolean = false,
     val busyElsewhere: Boolean = false,
-    val linkOffline: Boolean = false,
+    val linkOffline: Boolean = false
 )
 
 @Serializable
-data class JobEventPayload(
-    val job: JobDto? = null,
-)
+data class JobEventPayload(val job: JobDto? = null)
 
 @Serializable
-data class RelayDto(
-    val relay: Int,
-    val code: String = "0",
-    val state: String = "",
-    val name: String = "",
-)
+data class RelayDto(val relay: Int, val code: String = "0", val state: String = "", val name: String = "")
 
 @Serializable
-data class PulseRelayRequest(
-    val pulseSeconds: Int? = null,
-)
+data class PulseRelayRequest(val pulseSeconds: Int? = null)
 
 @Serializable
 data class PulseRelayReply(
@@ -1016,7 +912,7 @@ data class PulseRelayReply(
     val relay: Int,
     val pulseSeconds: Int,
     val alreadyOpen: Boolean = false,
-    val releaseAt: String? = null,
+    val releaseAt: String? = null
 )
 
 @Serializable
@@ -1025,7 +921,7 @@ data class RelayTimerDto(
     val relay: Int,
     val releaseAt: String,
     val setBy: String = "",
-    val createdAt: String = "",
+    val createdAt: String = ""
 )
 
 @Serializable
@@ -1036,40 +932,31 @@ data class RelayHoldDto(
     val setBy: String = "",
     val createdAt: String = "",
     val attempts: Int = 0,
-    val lastError: String? = null,
+    val lastError: String? = null
 )
 
 @Serializable
-data class RelayHoldsReply(
-    val relayHolds: List<RelayHoldDto> = emptyList(),
-)
+data class RelayHoldsReply(val relayHolds: List<RelayHoldDto> = emptyList())
 
 @Serializable
-data class StartSendRequest(
-    val confirm: Boolean = true,
-    val forceOverwrite: Boolean? = null,
-)
+data class StartSendRequest(val confirm: Boolean = true, val forceOverwrite: Boolean? = null)
 
 @Serializable
 data class RelaysReply(
     val checkedAt: String = "",
     val relays: List<RelayDto> = emptyList(),
-    val timers: List<RelayTimerDto> = emptyList(),
+    val timers: List<RelayTimerDto> = emptyList()
 )
 
 @Serializable
-data class SendFieldChangeDto(
-    val field: String,
-    val from: String = "",
-    val to: String = "",
-)
+data class SendFieldChangeDto(val field: String, val from: String = "", val to: String = "")
 
 @Serializable
 data class SendChangeDto(
     val key: String,
     val label: String,
     val change: String,
-    val fields: List<SendFieldChangeDto> = emptyList(),
+    val fields: List<SendFieldChangeDto> = emptyList()
 )
 
 @Serializable
@@ -1078,7 +965,7 @@ data class SendPreviewDto(
     val residentCounts: List<Int> = emptyList(),
     val changes: List<SendChangeDto> = emptyList(),
     val profileBlockers: List<SendChangeDto> = emptyList(),
-    val bridgeUnsafeSection: String? = null,
+    val bridgeUnsafeSection: String? = null
 )
 
 @Serializable
@@ -1095,20 +982,14 @@ data class PortalGateDto(
     val connType: String,
     val systemFamily: String,
     val boardInfo: BoardInfoDto? = null,
-    val capabilities: GateCapabilities,
+    val capabilities: GateCapabilities
 )
 
 @Serializable
-data class PortalUnitSummaryDto(
-    val directoryCode: String,
-    val name: String = "",
-)
+data class PortalUnitSummaryDto(val directoryCode: String, val name: String = "")
 
 @Serializable
-data class PortalCardDto(
-    val number: String,
-    val device: String = "Card",
-)
+data class PortalCardDto(val number: String, val device: String = "Card")
 
 @Serializable
 data class PortalUnitDto(
@@ -1118,14 +999,11 @@ data class PortalUnitDto(
     val entryCode: String = "",
     val hidden: Boolean = false,
     val cards: List<PortalCardDto> = emptyList(),
-    val email: String = "",
+    val email: String = ""
 )
 
 @Serializable
-data class BuzzRelayLabelDto(
-    val relay: Int,
-    val name: String,
-)
+data class BuzzRelayLabelDto(val relay: Int, val name: String)
 
 @Serializable
 data class PortalCapabilitiesDto(
@@ -1141,7 +1019,7 @@ data class PortalCapabilitiesDto(
     val requirePasskeyForBuzz: Boolean = false,
     val buzzRelayLabels: List<BuzzRelayLabelDto> = emptyList(),
     val allBuzzRelayLabels: List<BuzzRelayLabelDto> = emptyList(),
-    val hiddenRelays: List<Int> = emptyList(),
+    val hiddenRelays: List<Int> = emptyList()
 )
 
 @Serializable
@@ -1150,7 +1028,7 @@ data class PortalRerollStatusDto(
     val maxPerDay: Int = 1,
     val remainingToday: Int = 0,
     val pendingSend: Boolean = false,
-    val nextScheduledSend: String? = null,
+    val nextScheduledSend: String? = null
 )
 
 @Serializable
@@ -1164,7 +1042,7 @@ data class PortalMeReply(
     val logoDarkUrl: String? = null,
     val bannerUrl: String? = null,
     val bannerDarkUrl: String? = null,
-    val logoMode: String = "with_name",
+    val logoMode: String = "with_name"
 ) {
     val effectiveLogoUrl: String?
         get() = gate.logoUrl ?: logoUrl
@@ -1184,11 +1062,14 @@ data class PortalMeReply(
                 gate.logoDarkUrl != null ||
                 gate.bannerUrl != null ||
                 gate.bannerDarkUrl != null -> gate.logoMode
+
             logoUrl != null ||
                 logoDarkUrl != null ||
                 bannerUrl != null ||
                 bannerDarkUrl != null -> logoMode
+
             gate.logoMode != "with_name" -> gate.logoMode
+
             else -> logoMode
         }
 }
@@ -1202,53 +1083,38 @@ data class PortalStatusReply(
     val percent: Int? = null,
     val phase: String? = null,
     val cooldownSeconds: Int = 0,
-    val liveRelaysSupported: Boolean = false,
+    val liveRelaysSupported: Boolean = false
 )
 
 @Serializable
-data class PortalActivityReply(
-    val rows: List<TransactionRowDto> = emptyList(),
-    val showSnapshots: Boolean = false,
-)
+data class PortalActivityReply(val rows: List<TransactionRowDto> = emptyList(), val showSnapshots: Boolean = false)
 
 @Serializable
-data class BuzzRequest(
-    val relay: Int,
-    val code: String? = null,
-)
+data class BuzzRequest(val relay: Int, val code: String? = null)
 
 @Serializable
-data class BuzzResponse(
-    val ok: Boolean = true,
-    val alreadyOpen: Boolean = false,
-    val cooldownSeconds: Int,
-)
+data class BuzzResponse(val ok: Boolean = true, val alreadyOpen: Boolean = false, val cooldownSeconds: Int)
 
 @Serializable
-data class PortalCodeRequest(
-    val code: String? = null,
-)
+data class PortalCodeRequest(val code: String? = null)
 
 @Serializable
 data class PortalRerollResponse(
     val entryCode: String,
     val syncedToGate: JsonElement? = null,
     val nextScheduledSend: String? = null,
-    val remainingToday: Int = 0,
+    val remainingToday: Int = 0
 )
 
 @Serializable
-data class PortalVisibilityRequest(
-    val hidden: Boolean,
-    val code: String? = null,
-)
+data class PortalVisibilityRequest(val hidden: Boolean, val code: String? = null)
 
 @Serializable
 data class PortalVisibilityReply(
     val ok: Boolean = true,
     val hidden: Boolean = false,
     val syncedToGate: JsonElement? = null,
-    val nextScheduledSend: String? = null,
+    val nextScheduledSend: String? = null
 )
 
 @Serializable
@@ -1256,7 +1122,7 @@ data class PortalReportRequest(
     val txSource: String = "gate",
     val txKey: String,
     val note: String = "",
-    val code: String? = null,
+    val code: String? = null
 )
 
 @Serializable
@@ -1272,40 +1138,28 @@ data class ResidentRequestDto(
     val createdAt: String = "",
     val reviewedBy: String? = null,
     val reviewedAt: String? = null,
-    val reviewNote: String? = null,
+    val reviewNote: String? = null
 )
 
 @Serializable
-data class PortalRequestsReply(
-    val requests: List<ResidentRequestDto> = emptyList(),
-)
+data class PortalRequestsReply(val requests: List<ResidentRequestDto> = emptyList())
 
 @Serializable
 data class CreateResidentRequestBody(
     val kind: String,
     val payload: Map<String, JsonPrimitive> = emptyMap(),
     val note: String = "",
-    val code: String? = null,
+    val code: String? = null
 )
 
 @Serializable
-data class ConflictDecisionRequest(
-    val kind: String,
-    val key: String,
-    val choice: String,
-)
+data class ConflictDecisionRequest(val kind: String, val key: String, val choice: String)
 
 @Serializable
-data class ConfirmRequest(
-    val confirm: Boolean = true,
-)
+data class ConfirmRequest(val confirm: Boolean = true)
 
 @Serializable
-data class DeviceRangeDto(
-    val name: String = "",
-    val from: String = "",
-    val to: String = "",
-)
+data class DeviceRangeDto(val name: String = "", val from: String = "", val to: String = "")
 
 @Serializable
 data class ResidentPortalPrefsDto(
@@ -1319,17 +1173,13 @@ data class ResidentPortalPrefsDto(
     val showSnapshots: Boolean = true,
     val allowRequests: Boolean = true,
     val requirePasskeyForBuzz: Boolean = false,
-    val allowSocialLogin: Boolean = true,
+    val allowSocialLogin: Boolean = true
 )
 
 typealias ResidentPortalPrefs = ResidentPortalPrefsDto
 
 @Serializable
-data class GateTrackerDto(
-    val enabled: Boolean = false,
-    val tracker1: Boolean = false,
-    val tracker2: Boolean = false,
-)
+data class GateTrackerDto(val enabled: Boolean = false, val tracker1: Boolean = false, val tracker2: Boolean = false)
 
 @Serializable
 data class GatePrefsDto(
@@ -1340,7 +1190,7 @@ data class GatePrefsDto(
     val adminPhone: String = "",
     val requireStrongAdmin: Boolean = false,
     val residentPortal: ResidentPortalPrefsDto? = null,
-    val alerts: GateAlertSettings? = null,
+    val alerts: GateAlertSettings? = null
 )
 
 typealias GatePrefs = GatePrefsDto
@@ -1359,7 +1209,7 @@ data class ResidentPortalPrefsPatchDto(
     val showSnapshots: Boolean? = null,
     val allowRequests: Boolean? = null,
     val requirePasskeyForBuzz: Boolean? = null,
-    val allowSocialLogin: Boolean? = null,
+    val allowSocialLogin: Boolean? = null
 )
 
 @Serializable
@@ -1368,20 +1218,20 @@ data class GateConfigPatchDto(
     val memorySize: String? = null,
     val areaCodes: String? = null,
     val antiPassBack: String? = null,
-    val interface1816: String? = null,
+    val interface1816: String? = null
 )
 
 @Serializable
 data class RepeatedDeniedRulePatchDto(
     val enabled: Boolean? = null,
     val threshold: Int? = null,
-    val windowMinutes: Int? = null,
+    val windowMinutes: Int? = null
 )
 
 @Serializable
 data class GateAlertSettingsPatchDto(
     val extraRecipients: List<AlertExtraRecipient>? = null,
-    val repeatedDenied: RepeatedDeniedRulePatchDto? = null,
+    val repeatedDenied: RepeatedDeniedRulePatchDto? = null
 )
 
 @Serializable
@@ -1391,15 +1241,11 @@ data class GatePrefsPatchDto(
     val adminPhone: String? = null,
     val requireStrongAdmin: Boolean? = null,
     val residentPortal: ResidentPortalPrefsPatchDto? = null,
-    val alerts: GateAlertSettingsPatchDto? = null,
+    val alerts: GateAlertSettingsPatchDto? = null
 )
 
 @Serializable
-data class CameraChannelDto(
-    val channel: Int,
-    val name: String = "",
-    val relays: List<Int> = emptyList(),
-)
+data class CameraChannelDto(val channel: Int, val name: String = "", val relays: List<Int> = emptyList())
 
 @Serializable
 data class CameraSettingsDto(
@@ -1414,39 +1260,32 @@ data class CameraSettingsDto(
     val events: String = "access",
     val backfillHours: Int = 24,
     val keepDays: Int = 0,
-    val channels: List<CameraChannelDto> = emptyList(),
+    val channels: List<CameraChannelDto> = emptyList()
 )
 
 @Serializable
-data class CameraSettingsReply(
-    val settings: CameraSettingsDto? = null,
-)
+data class CameraSettingsReply(val settings: CameraSettingsDto? = null)
 
 @Serializable
 data class CameraTestChannelDto(
     val channel: Int,
     val name: String = "",
     val file: String? = null,
-    val error: String? = null,
+    val error: String? = null
 )
 
 @Serializable
-data class CameraTestReply(
-    val channels: List<CameraTestChannelDto> = emptyList(),
-)
+data class CameraTestReply(val channels: List<CameraTestChannelDto> = emptyList())
 
 @Serializable
-data class DeleteSnapshotsReply(
-    val files: Int = 0,
-    val minutes: Int = 0,
-)
+data class DeleteSnapshotsReply(val files: Int = 0, val minutes: Int = 0)
 
 @Serializable
 data class SnapshotMinuteDto(
     val status: String = "",
     val files: List<String> = emptyList(),
     val error: String? = null,
-    val at: String = "",
+    val at: String = ""
 )
 
 @Serializable
@@ -1455,7 +1294,7 @@ data class SnapshotProgressDto(
     val minutesDone: Int = 0,
     val frames: Int = 0,
     val framesDone: Int = 0,
-    val current: String? = null,
+    val current: String? = null
 )
 
 @Serializable
@@ -1464,24 +1303,17 @@ data class SnapshotRunDto(
     val minute: String? = null,
     val error: String? = null,
     val stopping: Boolean = false,
-    val progress: SnapshotProgressDto? = null,
+    val progress: SnapshotProgressDto? = null
 )
 
 @Serializable
-data class SnapshotsReply(
-    val snapshots: Map<String, SnapshotMinuteDto> = emptyMap(),
-    val run: SnapshotRunDto? = null,
-)
+data class SnapshotsReply(val snapshots: Map<String, SnapshotMinuteDto> = emptyMap(), val run: SnapshotRunDto? = null)
 
 @Serializable
-data class SnapshotRunRequest(
-    val minute: String? = null,
-)
+data class SnapshotRunRequest(val minute: String? = null)
 
 @Serializable
-data class ResidentNoteRequest(
-    val note: String,
-)
+data class ResidentNoteRequest(val note: String)
 
 @Serializable
 data class PullArchiveEntryDto(
@@ -1489,19 +1321,14 @@ data class PullArchiveEntryDto(
     val pulledAt: String = "",
     val actor: String = "",
     val residentsCount: Int = 0,
-    val cardsCount: Int = 0,
+    val cardsCount: Int = 0
 )
 
 @Serializable
-data class PullArchiveReply(
-    val pulls: List<PullArchiveEntryDto> = emptyList(),
-)
+data class PullArchiveReply(val pulls: List<PullArchiveEntryDto> = emptyList())
 
 @Serializable
-data class PullArchiveDiffReply(
-    val pull: PullArchiveEntryDto,
-    val changes: List<SendChangeDto> = emptyList(),
-)
+data class PullArchiveDiffReply(val pull: PullArchiveEntryDto, val changes: List<SendChangeDto> = emptyList())
 
 @Serializable
 data class DormantEntryDto(
@@ -1511,7 +1338,7 @@ data class DormantEntryDto(
     val entryCode: String = "",
     val cards: List<String> = emptyList(),
     val lastSeen: String? = null,
-    val totalEvents: Int = 0,
+    val totalEvents: Int = 0
 )
 
 @Serializable
@@ -1521,7 +1348,7 @@ data class DormantCardEntryDto(
     val name: String = "",
     val type: String = "",
     val lastSeen: String? = null,
-    val totalEvents: Int = 0,
+    val totalEvents: Int = 0
 )
 
 @Serializable
@@ -1531,7 +1358,7 @@ data class DormantCodeEntryDto(
     val name: String = "",
     val type: String = "",
     val lastSeen: String? = null,
-    val totalEvents: Int = 0,
+    val totalEvents: Int = 0
 )
 
 @Serializable
@@ -1542,7 +1369,7 @@ data class UnknownCardDto(
     val denies: Int = 0,
     val lastSeen: String = "",
     val lastMinute: String? = null,
-    val hasSnapshot: Boolean = false,
+    val hasSnapshot: Boolean = false
 )
 
 @Serializable
@@ -1553,15 +1380,11 @@ data class EntryCodeUsageDto(
     val uses: Int = 0,
     val distinctDays: Int = 0,
     val offHoursUses: Int = 0,
-    val flagged: Boolean = false,
+    val flagged: Boolean = false
 )
 
 @Serializable
-data class AuditTrafficDayDto(
-    val date: String,
-    val admits: Int,
-    val denies: Int,
-)
+data class AuditTrafficDayDto(val date: String, val admits: Int, val denies: Int)
 
 @Serializable
 data class AuditTrafficDto(
@@ -1571,7 +1394,7 @@ data class AuditTrafficDto(
     val holds: Int = 0,
     val openCycles: Int = 0,
     val byHour: List<Int> = emptyList(),
-    val byDay: List<AuditTrafficDayDto> = emptyList(),
+    val byDay: List<AuditTrafficDayDto> = emptyList()
 )
 
 @Serializable
@@ -1582,7 +1405,7 @@ data class AccessAuditReply(
     val dormantCodes: List<DormantCodeEntryDto> = emptyList(),
     val unknownCards: List<UnknownCardDto> = emptyList(),
     val entryCodes: List<EntryCodeUsageDto> = emptyList(),
-    val traffic: AuditTrafficDto? = null,
+    val traffic: AuditTrafficDto? = null
 )
 
 @Serializable
@@ -1590,7 +1413,7 @@ data class ScheduleInputDto(
     val days: List<Int>,
     val time: String,
     val actions: List<String>,
-    val enabled: Boolean = true,
+    val enabled: Boolean = true
 )
 
 @Serializable
@@ -1605,13 +1428,11 @@ data class ScheduleDto(
     val lastResult: String? = null,
     val lastError: String? = null,
     val nextRun: String? = null,
-    val queued: Boolean = false,
+    val queued: Boolean = false
 )
 
 @Serializable
-data class SchedulesReply(
-    val schedules: List<ScheduleDto> = emptyList(),
-)
+data class SchedulesReply(val schedules: List<ScheduleDto> = emptyList())
 
 @Serializable
 data class GateLoginDto(
@@ -1631,7 +1452,7 @@ data class GateLoginDto(
     val netPort: Int? = null,
     val serialDevice: String? = null,
     val serialBaud: Int? = null,
-    val bridge: BridgeDeviceInfo? = null,
+    val bridge: BridgeDeviceInfo? = null
 )
 
 @Serializable
@@ -1648,47 +1469,31 @@ data class GateLoginUpdateRequest(
     val netPort: Int? = null,
     val serialDevice: String? = null,
     val serialBaud: Int? = null,
-    val bridgeDevice: String? = null,
+    val bridgeDevice: String? = null
 )
 
 @Serializable
-data class GateUsersReply(
-    val users: List<GateUserDto> = emptyList(),
-)
+data class GateUsersReply(val users: List<GateUserDto> = emptyList())
 
 @Serializable
-data class ShareGateRequest(
-    val username: String,
-    val role: String,
-)
+data class ShareGateRequest(val username: String, val role: String)
 
 @Serializable
 data class CreateGateUserRequest(
     val username: String,
     val role: String = "readonly",
     val email: String? = null,
-    val password: String? = null,
+    val password: String? = null
 )
 
 @Serializable
-data class CreateGateUserReply(
-    val users: List<GateUserDto> = emptyList(),
-    val invited: Boolean = false,
-)
+data class CreateGateUserReply(val users: List<GateUserDto> = emptyList(), val invited: Boolean = false)
 
 @Serializable
-data class BulkResidentsRequest(
-    val action: String,
-    val codes: List<String>,
-    val securityLevel: Int? = null,
-)
+data class BulkResidentsRequest(val action: String, val codes: List<String>, val securityLevel: Int? = null)
 
 @Serializable
-data class BulkResidentsReply(
-    val updated: Int = 0,
-    val deleted: Int = 0,
-    val count: Int = 0,
-)
+data class BulkResidentsReply(val updated: Int = 0, val deleted: Int = 0, val count: Int = 0)
 
 @Serializable
 data class UpdateGateUserRequest(
@@ -1696,40 +1501,35 @@ data class UpdateGateUserRequest(
     val email: String? = null,
     val phone: String? = null,
     val ssoMode: String? = null,
-    val ssoProviderId: String? = null,
+    val ssoProviderId: String? = null
 )
 
 @Serializable
-data class UpdateGateUserReply(
-    val users: List<GateUserDto> = emptyList(),
-    val warning: String? = null,
-)
+data class UpdateGateUserReply(val users: List<GateUserDto> = emptyList(), val warning: String? = null)
 
 @Serializable
-data class ForcePasswordResetRequest(
-    val password: String? = null,
-)
+data class ForcePasswordResetRequest(val password: String? = null)
 
 @Serializable
 data class ForcePasswordResetReply(
     val users: List<GateUserDto> = emptyList(),
     val resetEmailSent: Boolean = false,
     val sessionsRevoked: Int = 0,
-    val warning: String? = null,
+    val warning: String? = null
 )
 
 @Serializable
 data class ClearUserMfaReply(
     val users: List<GateUserDto> = emptyList(),
     val passkeysRemoved: Int = 0,
-    val biometricKeysRemoved: Int = 0,
+    val biometricKeysRemoved: Int = 0
 )
 
 @Serializable
 data class RemoveGateUserReply(
     val users: List<GateUserDto> = emptyList(),
     val portalDeactivated: Boolean = false,
-    val userDeleted: Boolean = false,
+    val userDeleted: Boolean = false
 )
 
 @Serializable
@@ -1741,27 +1541,22 @@ data class ApiKeyInfoDto(
     val createdBy: String = "",
     val createdAt: String = "",
     val expiresAt: String? = null,
-    val lastUsedAt: String? = null,
+    val lastUsedAt: String? = null
 )
 
 @Serializable
-data class ApiKeysReply(
-    val apiKeys: List<ApiKeyInfoDto> = emptyList(),
-)
+data class ApiKeysReply(val apiKeys: List<ApiKeyInfoDto> = emptyList())
 
 @Serializable
 data class CreateApiKeyRequest(
     val name: String,
     val role: String,
     val expiresDays: Int = 0,
-    val scopes: List<String>? = null,
+    val scopes: List<String>? = null
 )
 
 @Serializable
-data class CreateApiKeyResponse(
-    val key: String,
-    val apiKey: ApiKeyInfoDto,
-)
+data class CreateApiKeyResponse(val key: String, val apiKey: ApiKeyInfoDto)
 
 @Serializable
 data class WebhookInfoDto(
@@ -1771,13 +1566,13 @@ data class WebhookInfoDto(
     val events: List<String> = emptyList(),
     val enabled: Boolean = true,
     val createdBy: String = "",
-    val createdAt: String = "",
+    val createdAt: String = ""
 )
 
 @Serializable
 data class WebhooksReply(
     val webhooks: List<WebhookInfoDto> = emptyList(),
-    val availableEvents: List<String> = emptyList(),
+    val availableEvents: List<String> = emptyList()
 )
 
 @Serializable
@@ -1785,7 +1580,7 @@ data class CreateWebhookRequest(
     val name: String,
     val url: String,
     val events: List<String>,
-    val enabled: Boolean = true,
+    val enabled: Boolean = true
 )
 
 @Serializable
@@ -1798,13 +1593,11 @@ data class LoginAuditEntryDto(
     val outcome: String = "",
     val reason: String? = null,
     val ip: String = "",
-    val createdAt: String = "",
+    val createdAt: String = ""
 )
 
 @Serializable
-data class LoginAuditReply(
-    val entries: List<LoginAuditEntryDto> = emptyList(),
-)
+data class LoginAuditReply(val entries: List<LoginAuditEntryDto> = emptyList())
 
 @Serializable
 data class SuspiciousReportDto(
@@ -1816,45 +1609,26 @@ data class SuspiciousReportDto(
     val note: String = "",
     val status: String = "open",
     val createdAt: String = "",
-    val reviewNote: String? = null,
+    val reviewNote: String? = null
 )
 
 @Serializable
-data class SuspiciousReportsReply(
-    val reports: List<SuspiciousReportDto> = emptyList(),
-)
+data class SuspiciousReportsReply(val reports: List<SuspiciousReportDto> = emptyList())
 
 @Serializable
-data class ResolveReportRequest(
-    val reviewNote: String = "",
-)
+data class ResolveReportRequest(val reviewNote: String = "")
 
 @Serializable
-data class ReviewResidentRequestBody(
-    val decision: String,
-    val apply: Boolean = false,
-    val reviewNote: String = "",
-)
+data class ReviewResidentRequestBody(val decision: String, val apply: Boolean = false, val reviewNote: String = "")
 
 @Serializable
-data class LinkedUnitPhoneDto(
-    val gatePhone: String = "",
-    val directoryCode: String = "",
-    val phone: String = "",
-)
+data class LinkedUnitPhoneDto(val gatePhone: String = "", val directoryCode: String = "", val phone: String = "")
 
 @Serializable
-data class GatePhoneSyncDto(
-    val updatedUnits: List<String> = emptyList(),
-    val nextScheduledSend: String? = null,
-)
+data class GatePhoneSyncDto(val updatedUnits: List<String> = emptyList(), val nextScheduledSend: String? = null)
 
 @Serializable
-data class PortalRelayOptionDto(
-    val relay: Int,
-    val name: String = "",
-    val hidden: Boolean = false,
-)
+data class PortalRelayOptionDto(val relay: Int, val name: String = "", val hidden: Boolean = false)
 
 @Serializable
 data class PortalGateRelaysDto(
@@ -1862,7 +1636,7 @@ data class PortalGateRelaysDto(
     val siteName: String = "",
     val systemFamily: String = GateSystemFamilies.SERIES30,
     val connType: String = GateConnTypes.DEFAULT,
-    val relays: List<PortalRelayOptionDto> = emptyList(),
+    val relays: List<PortalRelayOptionDto> = emptyList()
 )
 
 @Serializable
@@ -1879,7 +1653,7 @@ data class MeProfileDto(
     val portalRelays: List<PortalGateRelaysDto> = emptyList(),
     val warning: String? = null,
     val linkedUnits: List<LinkedUnitPhoneDto> = emptyList(),
-    val gatePhoneSync: GatePhoneSyncDto? = null,
+    val gatePhoneSync: GatePhoneSyncDto? = null
 )
 
 typealias MeReply = MeProfileDto
@@ -1891,18 +1665,14 @@ data class PasskeyInfoDto(
     val site: String = "",
     val synced: Boolean = false,
     val createdAt: String = "",
-    val lastUsedAt: String? = null,
+    val lastUsedAt: String? = null
 )
 
 @Serializable
-data class PasskeysReply(
-    val passkeys: List<PasskeyInfoDto> = emptyList(),
-)
+data class PasskeysReply(val passkeys: List<PasskeyInfoDto> = emptyList())
 
 @Serializable
-data class SettingsSaveReply(
-    val changedBlocks: List<Int> = emptyList(),
-)
+data class SettingsSaveReply(val changedBlocks: List<Int> = emptyList())
 
 @Serializable
 data class InstructionsPdfRequest(
@@ -1910,28 +1680,22 @@ data class InstructionsPdfRequest(
     val directoryCode: String? = null,
     val entryCode: String? = null,
     val code: String? = null,
-    val adminPhone: String? = null,
+    val adminPhone: String? = null
 )
 
 @Serializable
-data class PullRequest(
-    val what: String,
-)
+data class PullRequest(val what: String)
 
 @Serializable
 data class HistoryDetailDto(
     val key: String = "",
     val label: String = "",
     val change: String = "",
-    val fields: List<SendFieldChangeDto> = emptyList(),
+    val fields: List<SendFieldChangeDto> = emptyList()
 )
 
 @Serializable
-data class HistoryRevertedByDto(
-    val id: String = "",
-    val user: String = "",
-    val time: String = "",
-)
+data class HistoryRevertedByDto(val id: String = "", val user: String = "", val time: String = "")
 
 @Serializable
 data class HistoryEventDto(
@@ -1944,7 +1708,7 @@ data class HistoryEventDto(
     val error: String? = null,
     val details: List<HistoryDetailDto> = emptyList(),
     val revertible: Boolean = false,
-    val revertedBy: HistoryRevertedByDto? = null,
+    val revertedBy: HistoryRevertedByDto? = null
 )
 
 @Serializable
@@ -1963,20 +1727,14 @@ data class GateUserDto(
     val ssoMode: String = "off",
     val passkeyCount: Int = 0,
     val biometricKeyCount: Int = 0,
-    val portalUnits: List<String> = emptyList(),
+    val portalUnits: List<String> = emptyList()
 )
 
 @Serializable
-data class HistoryReply(
-    val events: List<HistoryEventDto> = emptyList(),
-    val users: List<GateUserDto> = emptyList(),
-)
+data class HistoryReply(val events: List<HistoryEventDto> = emptyList(), val users: List<GateUserDto> = emptyList())
 
 @Serializable
-data class GateSettingOptionDto(
-    val value: String,
-    val label: String,
-)
+data class GateSettingOptionDto(val value: String, val label: String)
 
 @Serializable
 data class GateSettingRowDto(
@@ -1998,15 +1756,11 @@ data class GateSettingRowDto(
     val minFwRev: Int? = null,
     val maxFwRev: Int? = null,
     val help: String? = null,
-    val requires: String? = null,
+    val requires: String? = null
 )
 
 @Serializable
-data class SuggestCodeReply(
-    val code: String,
-    val codes: List<String> = emptyList(),
-    val digits: Int = 4,
-)
+data class SuggestCodeReply(val code: String, val codes: List<String> = emptyList(), val digits: Int = 4)
 
 @Serializable
 data class SettingsReply(
@@ -2014,38 +1768,27 @@ data class SettingsReply(
     val saved: String = "",
     val fields: List<GateSettingRowDto> = emptyList(),
     val boardInfo: BoardInfoDto? = null,
-    val systemFamily: String? = null,
+    val systemFamily: String? = null
 )
 
 @Serializable
-data class StepUpPasswordRequest(
-    val password: String,
-)
+data class StepUpPasswordRequest(val password: String)
 
 @Serializable
-data class StepUpBiometricSignedRequest(
-    val biometricKeyId: String,
-    val challenge: String,
-    val signature: String,
-)
+data class StepUpBiometricSignedRequest(val biometricKeyId: String, val challenge: String, val signature: String)
 
 @Serializable
-data class BiometricChallengeRequest(
-    val keyId: String,
-)
+data class BiometricChallengeRequest(val keyId: String)
 
 @Serializable
-data class BiometricChallengeResponse(
-    val challenge: String = "",
-    val keyId: String = "",
-)
+data class BiometricChallengeResponse(val challenge: String = "", val keyId: String = "")
 
 @Serializable
 data class RegisterBiometricKeyRequest(
     val keyId: String,
     val publicKeySpki: String,
     val label: String,
-    val password: String? = null,
+    val password: String? = null
 )
 
 @Serializable
@@ -2054,25 +1797,20 @@ data class BiometricKeyInfoDto(
     val keyId: String = "",
     val label: String = "",
     val createdAt: String = "",
-    val lastUsedAt: String? = null,
+    val lastUsedAt: String? = null
 )
 
 @Serializable
-data class BiometricKeysReply(
-    val keys: List<BiometricKeyInfoDto> = emptyList(),
-)
+data class BiometricKeysReply(val keys: List<BiometricKeyInfoDto> = emptyList())
 
 @Serializable
-data class AiClientRelayItemDto(
-    val relay: Int,
-    val name: String = "",
-)
+data class AiClientRelayItemDto(val relay: Int, val name: String = "")
 
 @Serializable
 data class AiClientGateRelaysDto(
     val phone: String = "",
     val siteName: String = "",
-    val relays: List<AiClientRelayItemDto> = emptyList(),
+    val relays: List<AiClientRelayItemDto> = emptyList()
 )
 
 @Serializable
@@ -2083,60 +1821,42 @@ data class AiClientSessionDto(
     val allowActivity: Boolean = false,
     val createdAt: String = "",
     val lastSeen: String = "",
-    val relaySummary: List<AiClientGateRelaysDto> = emptyList(),
+    val relaySummary: List<AiClientGateRelaysDto> = emptyList()
 )
 
 @Serializable
-data class AiClientsReply(
-    val clients: List<AiClientSessionDto> = emptyList(),
-)
+data class AiClientsReply(val clients: List<AiClientSessionDto> = emptyList())
 
 @Serializable
 data class FcmTokenInfoDto(
     val id: String,
     val label: String = "Android",
     val createdAt: String = "",
-    val lastUsedAt: String? = null,
+    val lastUsedAt: String? = null
 )
 
 @Serializable
-data class FcmTokensReply(
-    val enabled: Boolean = false,
-    val tokens: List<FcmTokenInfoDto> = emptyList(),
-)
+data class FcmTokensReply(val enabled: Boolean = false, val tokens: List<FcmTokenInfoDto> = emptyList())
 
 @Serializable
-data class RegisterFcmRequest(
-    val token: String,
-    val label: String? = null,
-)
+data class RegisterFcmRequest(val token: String, val label: String? = null)
 
 @Serializable
-data class UnregisterFcmRequest(
-    val token: String? = null,
-    val id: String? = null,
-)
+data class UnregisterFcmRequest(val token: String? = null, val id: String? = null)
 
 @Serializable
 data class WebPushSubDto(
     val id: String,
     val label: String = "Browser",
     val createdAt: String = "",
-    val lastUsedAt: String? = null,
+    val lastUsedAt: String? = null
 )
 
 @Serializable
-data class WebPushReply(
-    val publicKey: String = "",
-    val subscriptions: List<WebPushSubDto> = emptyList(),
-)
+data class WebPushReply(val publicKey: String = "", val subscriptions: List<WebPushSubDto> = emptyList())
 
 @Serializable
-data class TestPushReply(
-    val sent: Int = 0,
-    val failed: Int = 0,
-    val removed: Int = 0,
-)
+data class TestPushReply(val sent: Int = 0, val failed: Int = 0, val removed: Int = 0)
 
 @Serializable
 data class PendingPasskeyApprovalDto(
@@ -2146,20 +1866,18 @@ data class PendingPasskeyApprovalDto(
     val createdAt: String = "",
     val expiresAt: String = "",
     val choices: List<Int> = emptyList(),
-    val challenge: String = "",
+    val challenge: String = ""
 )
 
 @Serializable
-data class PendingPasskeyApprovalsReply(
-    val requests: List<PendingPasskeyApprovalDto> = emptyList(),
-)
+data class PendingPasskeyApprovalsReply(val requests: List<PendingPasskeyApprovalDto> = emptyList())
 
 @Serializable
 data class RespondPasskeyApprovalRequest(
     val decision: String,
     val pickedNumber: Int? = null,
     val biometricKeyId: String? = null,
-    val signature: String? = null,
+    val signature: String? = null
 )
 
 @Serializable
@@ -2169,99 +1887,76 @@ data class SsoIdentityDto(
     val subject: String,
     val email: String = "",
     val linkedAt: String = "",
-    val lastUsedAt: String? = null,
+    val lastUsedAt: String? = null
 )
 
 @Serializable
-data class SsoIdentitiesReply(
-    val identities: List<SsoIdentityDto> = emptyList(),
-)
+data class SsoIdentitiesReply(val identities: List<SsoIdentityDto> = emptyList())
 
 @Serializable
-data class PasskeyApprovalCodeReply(
-    val code: String,
-    val expiresIn: Int = 300,
-    val expiresAt: String? = null,
-)
+data class PasskeyApprovalCodeReply(val code: String, val expiresIn: Int = 300, val expiresAt: String? = null)
 
 // --- Customizable Email & Push Alerts ---
 
-data class AlertCategoryMeta(
-    val key: String,
-    val label: String,
-    val description: String,
-)
+data class AlertCategoryMeta(val key: String, val label: String, val description: String)
 
 val ALERT_CATEGORY_META: List<AlertCategoryMeta> = listOf(
     AlertCategoryMeta(
         key = "gateFailures",
         label = "Gate & schedule failures",
-        description = "Failed pulls, sends, or scheduled transfers",
+        description = "Failed pulls, sends, or scheduled transfers"
     ),
     AlertCategoryMeta(
         key = "suspiciousReports",
         label = "Suspicious activity reports",
-        description = "Resident-flagged gate activity",
+        description = "Resident-flagged gate activity"
     ),
     AlertCategoryMeta(
         key = "residentRequests",
         label = "Resident requests",
-        description = "New self-service requests awaiting review",
+        description = "New self-service requests awaiting review"
     ),
     AlertCategoryMeta(
         key = "residentChanges",
         label = "Resident self-service changes",
-        description = "Code rerolls, directory visibility, or phone updates",
+        description = "Code rerolls, directory visibility, or phone updates"
     ),
     AlertCategoryMeta(
         key = "repeatedDenied",
         label = "Repeated denied entry codes",
-        description = "Multiple denied keypad codes within the rule window",
+        description = "Multiple denied keypad codes within the rule window"
     ),
     AlertCategoryMeta(
         key = "adminAudit",
         label = "Admin audit changes",
-        description = "Gate settings, users, API keys, or webhook edits",
-    ),
+        description = "Gate settings, users, API keys, or webhook edits"
+    )
 )
 
 @Serializable
-data class AlertChannelPref(
-    val email: Boolean = true,
-    val push: Boolean = true,
-)
+data class AlertChannelPref(val email: Boolean = true, val push: Boolean = true)
 
 fun resolveAlertPrefs(
     alertPrefs: Map<String, AlertChannelPref>?,
-    notifyAlertsFallback: Boolean = true,
-): Map<String, AlertChannelPref> =
-    ALERT_CATEGORY_META.associate { meta ->
-        meta.key to (alertPrefs?.get(meta.key) ?: AlertChannelPref(email = notifyAlertsFallback, push = notifyAlertsFallback))
-    }
+    notifyAlertsFallback: Boolean = true
+): Map<String, AlertChannelPref> = ALERT_CATEGORY_META.associate { meta ->
+    meta.key to
+        (alertPrefs?.get(meta.key) ?: AlertChannelPref(email = notifyAlertsFallback, push = notifyAlertsFallback))
+}
 
 @Serializable
-data class UpdateMeRequest(
-    val alertPrefs: Map<String, AlertChannelPref>? = null,
-)
+data class UpdateMeRequest(val alertPrefs: Map<String, AlertChannelPref>? = null)
 
 @Serializable
-data class AlertExtraRecipient(
-    val email: String,
-    val label: String? = null,
-    val categories: List<String> = emptyList(),
-)
+data class AlertExtraRecipient(val email: String, val label: String? = null, val categories: List<String> = emptyList())
 
 @Serializable
-data class RepeatedDeniedRule(
-    val enabled: Boolean = true,
-    val threshold: Int = 3,
-    val windowMinutes: Int = 10,
-)
+data class RepeatedDeniedRule(val enabled: Boolean = true, val threshold: Int = 3, val windowMinutes: Int = 10)
 
 @Serializable
 data class GateAlertSettings(
     val extraRecipients: List<AlertExtraRecipient> = emptyList(),
-    val repeatedDenied: RepeatedDeniedRule = RepeatedDeniedRule(),
+    val repeatedDenied: RepeatedDeniedRule = RepeatedDeniedRule()
 )
 
 @Serializable
@@ -2275,34 +1970,22 @@ data class OutboxEmailInfo(
     val attempts: Int = 0,
     val error: String? = null,
     val createdAt: String,
-    val sentAt: String? = null,
+    val sentAt: String? = null
 )
 
 @Serializable
-data class GateEmailsReply(
-    val emailEnabled: Boolean = true,
-    val emails: List<OutboxEmailInfo> = emptyList(),
-)
+data class GateEmailsReply(val emailEnabled: Boolean = true, val emails: List<OutboxEmailInfo> = emptyList())
 
 @Serializable
-data class TestAlertRequest(
-    val category: String = "gateFailures",
-)
+data class TestAlertRequest(val category: String = "gateFailures")
 
 @Serializable
-data class TestAlertReply(
-    val ok: Boolean = true,
-    val emailed: Int = 0,
-    val pushed: Int = 0,
-)
+data class TestAlertReply(val ok: Boolean = true, val emailed: Int = 0, val pushed: Int = 0)
 
 // --- Per-Gate OAuth / OIDC SSO (Staff/Admin Only) ---
 
 @Serializable
-data class GateSsoRoleMapDto(
-    val claim: String? = null,
-    val map: Map<String, String> = emptyMap(),
-)
+data class GateSsoRoleMapDto(val claim: String? = null, val map: Map<String, String> = emptyMap())
 
 @Serializable
 data class GateSsoProviderDto(
@@ -2325,19 +2008,14 @@ data class GateSsoProviderDto(
     val enabled: Boolean = true,
     val testedAt: String? = null,
     val createdAt: String = "",
-    val updatedAt: String = "",
+    val updatedAt: String = ""
 )
 
 @Serializable
-data class GateSsoListReply(
-    val providers: List<GateSsoProviderDto> = emptyList(),
-    val callbackBaseUrl: String = "",
-)
+data class GateSsoListReply(val providers: List<GateSsoProviderDto> = emptyList(), val callbackBaseUrl: String = "")
 
 @Serializable
-data class GateSsoProviderReply(
-    val provider: GateSsoProviderDto,
-)
+data class GateSsoProviderReply(val provider: GateSsoProviderDto)
 
 @Serializable
 data class GateSsoWriteRequest(
@@ -2354,7 +2032,7 @@ data class GateSsoWriteRequest(
     val defaultForNew: Boolean = false,
     val showOnLogin: Boolean = false,
     val nativeGoogle: Boolean = false,
-    val enabled: Boolean = true,
+    val enabled: Boolean = true
 )
 
 typealias GateSsoCreateRequest = GateSsoWriteRequest
@@ -2369,19 +2047,17 @@ data class GateSsoTestReply(
     val tokenEndpoint: String? = null,
     val jwksCount: Int = 0,
     val testedAt: String? = null,
-    val error: String? = null,
+    val error: String? = null
 )
 
 @Serializable
-data class GateSsoApplyAllRequest(
-    val ssoMode: String,
-)
+data class GateSsoApplyAllRequest(val ssoMode: String)
 
 @Serializable
 data class GateSsoApplyAllReply(
     val ok: Boolean = true,
     val updatedCount: Int = 0,
-    val users: List<GateUserDto> = emptyList(),
+    val users: List<GateUserDto> = emptyList()
 )
 
 // --- Per-Gate Custom Domains (Admin Only) ---
@@ -2393,7 +2069,7 @@ data class GateDomainRecordDto(
     val recordType: String? = null,
     val verifiedAt: String? = null,
     val lastCheckedAt: String? = null,
-    val lastError: String? = null,
+    val lastError: String? = null
 )
 
 @Serializable
@@ -2402,7 +2078,7 @@ data class GateDomainExpectedDto(
     val aTargets: List<String> = emptyList(),
     val txtName: String? = null,
     val txtValue: String? = null,
-    val requireTxt: Boolean = true,
+    val requireTxt: Boolean = true
 )
 
 @Serializable
@@ -2411,13 +2087,11 @@ data class GateDomainReply(
     val domain: GateDomainRecordDto? = null,
     val expected: GateDomainExpectedDto = GateDomainExpectedDto(),
     val hubOrigin: String? = null,
-    val verifiedGateCount: Int = 0,
+    val verifiedGateCount: Int = 0
 )
 
 @Serializable
-data class GateDomainWriteRequest(
-    val domain: String,
-)
+data class GateDomainWriteRequest(val domain: String)
 
 @Serializable
 data class GateDomainVerifyReply(
@@ -2427,7 +2101,7 @@ data class GateDomainVerifyReply(
     val domain: GateDomainRecordDto? = null,
     val expected: GateDomainExpectedDto = GateDomainExpectedDto(),
     val hubOrigin: String? = null,
-    val verifiedGateCount: Int? = null,
+    val verifiedGateCount: Int? = null
 )
 
 // --- Per-Gate Outbound Email / Custom SMTP (Admin Only) ---
@@ -2439,7 +2113,7 @@ data class GateSmtpPublicInfo(
     val security: String = "starttls",
     val username: String = "",
     val hasPassword: Boolean = false,
-    val fromAddress: String = "",
+    val fromAddress: String = ""
 )
 
 @Serializable
@@ -2452,7 +2126,7 @@ data class GateEmailSettingsReply(
     val updatedBy: String? = null,
     val updatedAt: String? = null,
     val platformEmailEnabled: Boolean = false,
-    val platformFromAddress: String? = null,
+    val platformFromAddress: String? = null
 )
 
 @Serializable
@@ -2462,7 +2136,7 @@ data class GateSmtpWriteRequest(
     val security: String = "starttls",
     val username: String = "",
     val password: String? = null,
-    val fromAddress: String = "",
+    val fromAddress: String = ""
 )
 
 @Serializable
@@ -2470,14 +2144,11 @@ data class UpdateGateEmailRequest(
     val mode: String = "default",
     val fromName: String = "",
     val replyTo: String = "",
-    val smtp: GateSmtpWriteRequest? = null,
+    val smtp: GateSmtpWriteRequest? = null
 )
 
 @Serializable
-data class DeleteGateEmailReply(
-    val ok: Boolean = true,
-    val email: GateEmailSettingsReply? = null,
-)
+data class DeleteGateEmailReply(val ok: Boolean = true, val email: GateEmailSettingsReply? = null)
 
 @Serializable
 data class GateEmailTestReply(
@@ -2485,7 +2156,7 @@ data class GateEmailTestReply(
     val mode: String = "default",
     val sentTo: String? = null,
     val testedAt: String? = null,
-    val error: String? = null,
+    val error: String? = null
 )
 
 // --- Gate-Owned Serial Bridges (`api/web/routes/bridges.ts`, `web-ui/src/types.ts`) ---
@@ -2509,7 +2180,7 @@ data class StickUpdateState(
     val block: Int? = null,
     val finalLine: String? = null,
     val statusSeen: List<Int>? = null,
-    val inUpdateMode: Boolean? = null,
+    val inUpdateMode: Boolean? = null
 )
 
 @Serializable
@@ -2538,20 +2209,18 @@ data class BridgeDeviceInfo(
     /** True when this is the bridge the gate currently routes through. */
     val active: Boolean = false,
     /** Short human-readable device id (dash-grouped). */
-    val displayId: String = "",
+    val displayId: String = ""
 )
 
 @Serializable
-data class BridgeListReply(
-    val bridges: List<BridgeDeviceInfo> = emptyList(),
-)
+data class BridgeListReply(val bridges: List<BridgeDeviceInfo> = emptyList())
 
 /** Reply of `GET/PUT/POST .../bridge` and `.../bridges` register/rename calls. */
 @Serializable
 data class BridgeReply(
     val bridge: BridgeDeviceInfo? = null,
     val serialBaudWarning: String? = null,
-    val job: JobDto? = null,
+    val job: JobDto? = null
 )
 
 @Serializable
@@ -2559,42 +2228,26 @@ data class BridgeRegisterRequest(
     val deviceId: String? = null,
     val name: String? = null,
     val claimCode: String? = null,
-    val assign: Boolean = false,
+    val assign: Boolean = false
 )
 
 @Serializable
-data class BridgeRenameRequest(
-    val name: String,
-)
+data class BridgeRenameRequest(val name: String)
 
 @Serializable
-data class BridgeIdentifyRequest(
-    val seconds: Int? = null,
-)
+data class BridgeIdentifyRequest(val seconds: Int? = null)
 
 @Serializable
-data class BridgeIdentifyReply(
-    val ok: Boolean = false,
-    val ledSupported: Boolean = false,
-)
+data class BridgeIdentifyReply(val ok: Boolean = false, val ledSupported: Boolean = false)
 
 @Serializable
-data class BridgeRevokeRequest(
-    val confirm: Boolean = true,
-)
+data class BridgeRevokeRequest(val confirm: Boolean = true)
 
 @Serializable
-data class BridgeHeap(
-    val internalFree: Long = 0,
-    val internalMinFree: Long = 0,
-    val psramFree: Long = 0,
-)
+data class BridgeHeap(val internalFree: Long = 0, val internalMinFree: Long = 0, val psramFree: Long = 0)
 
 @Serializable
-data class BridgeCrashInfo(
-    val task: String = "",
-    val pc: String = "",
-)
+data class BridgeCrashInfo(val task: String = "", val pc: String = "")
 
 @Serializable
 data class BridgeAdminNetwork(
@@ -2605,14 +2258,11 @@ data class BridgeAdminNetwork(
     val gateway: String = "",
     val dns: String = "",
     val wifiSsid: String? = null,
-    val wifiRssi: Int? = null,
+    val wifiRssi: Int? = null
 )
 
 @Serializable
-data class BridgeAdminServer(
-    val state: String = "",
-    val host: String? = null,
-)
+data class BridgeAdminServer(val state: String = "", val host: String? = null)
 
 @Serializable
 data class BridgeAdminSerial(
@@ -2622,28 +2272,28 @@ data class BridgeAdminSerial(
     val txBytes: Long = 0,
     val dropped: Long = 0,
     val usbVid: String? = null,
-    val usbPid: String? = null,
+    val usbPid: String? = null
 )
 
 @Serializable
 data class BridgeAdminRadio(
     val state: String = "unknown",
     val profileVerified: Boolean = false,
-    val lastResult: String? = null,
+    val lastResult: String? = null
 )
 
 @Serializable
 data class BridgeAdminConfigState(
     val configured: Boolean = false,
     val linked: Boolean = false,
-    val lastChange: String = "none",
+    val lastChange: String = "none"
 )
 
 @Serializable
 data class BridgeClockStatus(
     val floorSet: Boolean = false,
     @Serializable(with = ClockTimestampSerializer::class)
-    val lastServerTimeAt: String? = null,
+    val lastServerTimeAt: String? = null
 )
 
 @Serializable
@@ -2667,22 +2317,18 @@ data class BridgeAdminStatus(
     val radio: BridgeAdminRadio = BridgeAdminRadio(),
     val config: BridgeAdminConfigState = BridgeAdminConfigState(),
     val bleActive: Boolean? = null,
-    val clock: BridgeClockStatus? = null,
+    val clock: BridgeClockStatus? = null
 )
 
 @Serializable
-data class BridgeAtCommandResult(
-    val command: String = "",
-    val reply: String = "",
-    val ok: Boolean = false,
-)
+data class BridgeAtCommandResult(val command: String = "", val reply: String = "", val ok: Boolean = false)
 
 @Serializable
 data class BridgeAtResult(
     val ok: Boolean = false,
     val radio: String? = null,
     val exitConfirmed: Boolean = false,
-    val results: List<BridgeAtCommandResult> = emptyList(),
+    val results: List<BridgeAtCommandResult> = emptyList()
 )
 
 @Serializable
@@ -2691,7 +2337,7 @@ data class PendingBridgeStatus(
     val ready: Boolean = false,
     val alreadyRegistered: Boolean? = null,
     val boardVariant: String? = null,
-    val firmware: String? = null,
+    val firmware: String? = null
 )
 
 @Serializable
@@ -2718,7 +2364,7 @@ data class BridgeAdminConfig(
     val timezone: String? = null,
     val syslogEnabled: Boolean? = null,
     val syslogHost: String? = null,
-    val syslogPort: Int? = null,
+    val syslogPort: Int? = null
 )
 
 @Serializable
@@ -2742,7 +2388,7 @@ data class BridgeAdminConfigUpdate(
     val timezone: String? = null,
     val syslogEnabled: Boolean? = null,
     val syslogHost: String? = null,
-    val syslogPort: Int? = null,
+    val syslogPort: Int? = null
 )
 
 @Serializable
@@ -2750,7 +2396,7 @@ data class BridgeConfigSetReply(
     val ok: Boolean = true,
     val trialId: String? = null,
     val trialSeconds: Int = 0,
-    val restarting: Boolean = false,
+    val restarting: Boolean = false
 )
 
 @Serializable
@@ -2761,15 +2407,11 @@ data class BridgeConfigTrialStatus(
     val remainingS: Int? = null,
     val startedAt: String? = null,
     val finishedAt: String? = null,
-    val error: String? = null,
+    val error: String? = null
 )
 
 @Serializable
-data class BridgeLogsPage(
-    val lines: List<String> = emptyList(),
-    val next: Long = 0,
-    val lost: Boolean = false,
-)
+data class BridgeLogsPage(val lines: List<String> = emptyList(), val next: Long = 0, val lost: Boolean = false)
 
 @Serializable
 data class BridgeRadioSettings(
@@ -2782,7 +2424,7 @@ data class BridgeRadioSettings(
     val rxCh: Int? = null,
     val addr: Int? = null,
     val lbt: Int? = null,
-    val key: Int? = null,
+    val key: Int? = null
 )
 
 @Serializable
@@ -2792,7 +2434,7 @@ data class BridgeRadioInfo(
     val cached: BridgeRadioSettings? = null,
     val cachedAt: String? = null,
     val cachedSource: String? = null,
-    val live: BridgeRadioSettings? = null,
+    val live: BridgeRadioSettings? = null
 )
 
 @Serializable
@@ -2807,14 +2449,11 @@ data class BridgeRadioUpdateRequest(
     val addr: Int? = null,
     val lbt: Int? = null,
     val key: Int? = null,
-    val farUnitAcknowledged: Boolean = true,
+    val farUnitAcknowledged: Boolean = true
 )
 
 @Serializable
-data class BridgeRadioAtRequest(
-    val commands: List<String>,
-    val farUnitAcknowledged: Boolean = true,
-)
+data class BridgeRadioAtRequest(val commands: List<String>, val farUnitAcknowledged: Boolean = true)
 
 @Serializable
 data class BridgeE220Config(
@@ -2838,13 +2477,11 @@ data class BridgeE220Config(
     val capDbm: Int = 0,
     val fwCode: String = "",
     val devType: String = "",
-    val freqKhz: Int = 0,
+    val freqKhz: Int = 0
 )
 
 @Serializable
-data class BridgeE220Reply(
-    val e220: BridgeE220Config,
-)
+data class BridgeE220Reply(val e220: BridgeE220Config)
 
 @Serializable
 data class BridgeE220WriteRequest(
@@ -2861,76 +2498,53 @@ data class BridgeE220WriteRequest(
     val lbt: Boolean,
     val worTx: Boolean,
     val worCycleIdx: Int,
-    val key: Int? = null,
+    val key: Int? = null
 )
 
 @Serializable
-data class BridgeBleSetRequest(
-    val enabled: Boolean,
-)
+data class BridgeBleSetRequest(val enabled: Boolean)
 
 @Serializable
-data class BridgeBleState(
-    val enabled: Boolean = false,
-)
+data class BridgeBleState(val enabled: Boolean = false)
 
 @Serializable
-data class BridgeBleSetReply(
-    val ble: BridgeBleState? = null,
-    val bleActive: Boolean? = null,
-)
+data class BridgeBleSetReply(val ble: BridgeBleState? = null, val bleActive: Boolean? = null)
 
 @Serializable
 data class BridgeRtcInfo(
     val epoch: Long = 0L,
     val iso: String = "",
     val sntpSynced: Boolean = false,
-    val timezone: String = "",
+    val timezone: String = ""
 )
 
 @Serializable
-data class BridgeRtcReply(
-    val rtc: BridgeRtcInfo,
-)
+data class BridgeRtcReply(val rtc: BridgeRtcInfo)
 
 @Serializable
-data class BridgeRtcSetRequest(
-    val epoch: Long,
-)
+data class BridgeRtcSetRequest(val epoch: Long)
 
 @Serializable
-data class BridgeLogLevelRequest(
-    val tag: String,
-    val level: String,
-)
+data class BridgeLogLevelRequest(val tag: String, val level: String)
 
 @Serializable
-data class BridgeLogLevelInfo(
-    val tag: String = "",
-    val level: String = "info",
-)
+data class BridgeLogLevelInfo(val tag: String = "", val level: String = "info")
 
 @Serializable
-data class BridgeLogLevelReply(
-    val loglevel: BridgeLogLevelInfo,
-)
+data class BridgeLogLevelReply(val loglevel: BridgeLogLevelInfo)
 
 @Serializable
 data class BridgeCoredumpSummary(
     val present: Boolean = false,
     val totalBytes: Long = 0L,
-    val summary: BridgeCrashInfo? = null,
+    val summary: BridgeCrashInfo? = null
 )
 
 @Serializable
-data class BridgeCoredumpReply(
-    val coredump: BridgeCoredumpSummary,
-)
+data class BridgeCoredumpReply(val coredump: BridgeCoredumpSummary)
 
 @Serializable
-data class BridgeCoredumpEraseReply(
-    val erased: Boolean = false,
-)
+data class BridgeCoredumpEraseReply(val erased: Boolean = false)
 
 @Serializable
 data class BridgeAuditEvent(
@@ -2940,21 +2554,18 @@ data class BridgeAuditEvent(
     val actor: String? = null,
     val action: String,
     val detail: JsonElement? = null,
-    val createdAt: String,
+    val createdAt: String
 )
 
 @Serializable
-data class BridgeAuditPage(
-    val entries: List<BridgeAuditEvent> = emptyList(),
-    val nextBefore: Long? = null,
-)
+data class BridgeAuditPage(val entries: List<BridgeAuditEvent> = emptyList(), val nextBefore: Long? = null)
 
 data class BridgeAppBinaryDownload(
     val bytes: ByteArray,
     val version: String,
     val boardVariant: String,
     val sha256: String,
-    val filename: String,
+    val filename: String
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -2985,22 +2596,18 @@ data class BridgeConsoleAuthInfo(
     val linked: Boolean = false,
     val gatePhone: String? = null,
     val status: String = "pending",
-    val expiresAt: String = "",
+    val expiresAt: String = ""
 )
 
 @Serializable
 data class BridgeConsoleAuthApproveRequest(
     val approve: Boolean,
     val gatePhone: String? = null,
-    val name: String? = null,
+    val name: String? = null
 )
 
 @Serializable
-data class BridgeConsoleAuthApproveReply(
-    val status: String = "",
-    val claimed: Boolean? = null,
-    val gatesSent: Int = 0,
-)
+data class BridgeConsoleAuthApproveReply(val status: String = "", val claimed: Boolean? = null, val gatesSent: Int = 0)
 
 @Serializable
 data class BridgeOtaRelease(
@@ -3011,13 +2618,11 @@ data class BridgeOtaRelease(
     val sizeBytes: Long = 0,
     val notes: String? = null,
     val uploadedBy: String? = null,
-    val createdAt: String = "",
+    val createdAt: String = ""
 )
 
 @Serializable
-data class BridgeOtaListReply(
-    val releases: List<BridgeOtaRelease> = emptyList(),
-)
+data class BridgeOtaListReply(val releases: List<BridgeOtaRelease> = emptyList())
 
 @Serializable
 data class BridgeOtaStatus(
@@ -3032,25 +2637,21 @@ data class BridgeOtaStatus(
     val percent: Int = 0,
     val error: String? = null,
     val restarting: Boolean = false,
-    val updatedAt: String = "",
+    val updatedAt: String = ""
 )
 
 @Serializable
-data class BridgeOtaStatusReply(
-    val ota: BridgeOtaStatus? = null,
-)
+data class BridgeOtaStatusReply(val ota: BridgeOtaStatus? = null)
 
 @Serializable
-data class BridgeOtaStartRequest(
-    val releaseId: String,
-)
+data class BridgeOtaStartRequest(val releaseId: String)
 
 @Serializable
 data class BridgeOtaStartReply(
     val releaseId: String = "",
     val version: String = "",
     val boardVariant: String = "",
-    val status: String = "",
+    val status: String = ""
 )
 
 @Serializable
@@ -3061,7 +2662,7 @@ data class GithubBridgeOtaVariant(
     val size: Long = 0,
     val sha256: String = "",
     val alreadyImported: Boolean = false,
-    val releaseId: String? = null,
+    val releaseId: String? = null
 )
 
 @Serializable
@@ -3072,14 +2673,11 @@ data class GithubBridgeOtaLatest(
     val publishedAt: String? = null,
     val releaseUrl: String? = null,
     val notes: String? = null,
-    val variants: List<GithubBridgeOtaVariant> = emptyList(),
+    val variants: List<GithubBridgeOtaVariant> = emptyList()
 )
 
 @Serializable
-data class GithubBridgeOtaImportRequest(
-    val tag: String? = null,
-    val boardVariant: String? = null,
-)
+data class GithubBridgeOtaImportRequest(val tag: String? = null, val boardVariant: String? = null)
 
 @Serializable
 data class GithubBridgeOtaImportResult(
@@ -3087,13 +2685,11 @@ data class GithubBridgeOtaImportResult(
     val tag: String = "",
     val version: String = "",
     val imported: List<BridgeOtaRelease> = emptyList(),
-    val skipped: List<BridgeOtaRelease> = emptyList(),
+    val skipped: List<BridgeOtaRelease> = emptyList()
 )
 
 @Serializable
-data class BridgeLocalAuthGrantRequest(
-    val ttlS: Int? = null,
-)
+data class BridgeLocalAuthGrantRequest(val ttlS: Int? = null)
 
 /** One-time Security 2 sign-in grant. [toString] hides the password so it never reaches logs. */
 @Serializable
@@ -3102,7 +2698,7 @@ data class BridgeLocalAuthGrant(
     val username: String = "",
     val password: String = "",
     val ttlS: Int = 0,
-    val expiresAt: String = "",
+    val expiresAt: String = ""
 ) {
     override fun toString(): String = "BridgeLocalAuthGrant(grantId=$grantId, username=$username, ttlS=$ttlS)"
 }
@@ -3113,7 +2709,7 @@ data class BridgeLocalUserReveal(
     val username: String = "",
     val password: String = "",
     val generation: Int = 0,
-    val revealedAt: String = "",
+    val revealedAt: String = ""
 ) {
     override fun toString(): String = "BridgeLocalUserReveal(username=$username, generation=$generation)"
 }

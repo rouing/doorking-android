@@ -14,7 +14,7 @@ enum class UsbRadioKind(val wireValue: String) {
     SH_L1A("sh-l1a"),
 
     /** WCH CH343 (`1a86:55d3`) — Waveshare USB-TO-LoRa-LF / HF. */
-    WAVESHARE("waveshare"),
+    WAVESHARE("waveshare")
 }
 
 private val PLAIN_DEC_RE = Regex("^\\d+$")
@@ -52,12 +52,11 @@ fun isValidStrictIpv4(value: String): Boolean {
 private fun isValidBridgeLabel(value: String): Boolean =
     BRIDGE_HOSTNAME_RE.matches(value) && !value.startsWith('-') && !value.endsWith('-')
 
-private fun isValidHostString(value: String): Boolean =
-    HOST_OR_IP_STR_RE.matches(value) &&
-        !value.startsWith('.') &&
-        !value.endsWith('.') &&
-        !value.startsWith('-') &&
-        !value.endsWith('-')
+private fun isValidHostString(value: String): Boolean = HOST_OR_IP_STR_RE.matches(value) &&
+    !value.startsWith('.') &&
+    !value.endsWith('.') &&
+    !value.startsWith('-') &&
+    !value.endsWith('-')
 
 /**
  * Validates Network & Server configuration draft fields against firmware `dks_admin_req.h` / `admin_req.c` bounds.
@@ -184,12 +183,17 @@ fun buildBridgeConfigDiff(current: BridgeAdminConfig, draft: BridgeAdminConfig):
         if (switchingToStatic || nextMask != current.mask) mask = nextMask
         if (nextGw != current.gw.trim() || (switchingToStatic && nextGw.isNotEmpty())) gw = nextGw
         if (nextDns != current.dns.trim() || (switchingToStatic && nextDns.isNotEmpty())) dns = nextDns
-
     }
 
     val currentServerHost = current.serverHost?.trim()?.let(::normalizeBridgeHost).orEmpty()
     val rawNextServerHost = draft.serverHost?.trim()
-    val nextServerHost = if (rawNextServerHost != null) normalizeBridgeHost(rawNextServerHost) ?: rawNextServerHost else currentServerHost
+    val nextServerHost = if (rawNextServerHost !=
+        null
+    ) {
+        normalizeBridgeHost(rawNextServerHost) ?: rawNextServerHost
+    } else {
+        currentServerHost
+    }
     val serverHost = nextServerHost.takeIf { it.isNotEmpty() && it != currentServerHost }
 
     val mdnsEnabled = draft.mdnsEnabled?.takeIf { it != current.mdnsEnabled }
@@ -226,43 +230,41 @@ fun buildBridgeConfigDiff(current: BridgeAdminConfig, draft: BridgeAdminConfig):
         timezone = timezone,
         syslogEnabled = syslogEnabled,
         syslogHost = syslogHost,
-        syslogPort = syslogPort,
+        syslogPort = syslogPort
     )
 }
 
 /** True when [BridgeAdminConfigUpdate] contains no changed fields. */
-fun BridgeAdminConfigUpdate.isEmpty(): Boolean =
-    hostname == null &&
-        netMode == null &&
-        ip == null &&
-        mask == null &&
-        gw == null &&
-        dns == null &&
-        serverHost == null &&
-        mdnsEnabled == null &&
-        mdnsHostname == null &&
-        dnsPrimary == null &&
-        dnsBackup == null &&
-        ethPhyMode == null &&
-        watchdogEnabled == null &&
-        watchdogTimeoutS == null &&
-        ntpEnabled == null &&
-        ntpServer == null &&
-        timezone == null &&
-        syslogEnabled == null &&
-        syslogHost == null &&
-        syslogPort == null
+fun BridgeAdminConfigUpdate.isEmpty(): Boolean = hostname == null &&
+    netMode == null &&
+    ip == null &&
+    mask == null &&
+    gw == null &&
+    dns == null &&
+    serverHost == null &&
+    mdnsEnabled == null &&
+    mdnsHostname == null &&
+    dnsPrimary == null &&
+    dnsBackup == null &&
+    ethPhyMode == null &&
+    watchdogEnabled == null &&
+    watchdogTimeoutS == null &&
+    ntpEnabled == null &&
+    ntpServer == null &&
+    timezone == null &&
+    syslogEnabled == null &&
+    syslogHost == null &&
+    syslogPort == null
 
 /** True when [diff] includes any field that triggers a bridge restart + 300 s auto-revert trial. */
-fun configDiffNeedsRestart(diff: BridgeAdminConfigUpdate): Boolean =
-    diff.hostname != null ||
-        diff.mdnsEnabled != null ||
-        diff.mdnsHostname != null ||
-        diff.netMode != null ||
-        diff.ip != null ||
-        diff.mask != null ||
-        diff.gw != null ||
-        diff.serverHost != null
+fun configDiffNeedsRestart(diff: BridgeAdminConfigUpdate): Boolean = diff.hostname != null ||
+    diff.mdnsEnabled != null ||
+    diff.mdnsHostname != null ||
+    diff.netMode != null ||
+    diff.ip != null ||
+    diff.mask != null ||
+    diff.gw != null ||
+    diff.serverHost != null
 
 // --- Standalone Device Admin Validators (`dks_admin_req.h`) ---
 
@@ -274,12 +276,11 @@ val BRIDGE_LOG_LEVELS: List<String> = listOf("none", "error", "warn", "info", "d
 val BRIDGE_LOG_TAG_PRESETS: List<String> = listOf("*", "ws_link", "ota_mgr", "wifi_mgr", "eh_host_feat_rpc")
 
 /** Validates an RTC epoch in seconds against firmware bounds (`1700000000L..4102444800L`). Returns null if valid. */
-fun validateRtcEpoch(epoch: Long): String? =
-    if (epoch in BRIDGE_RTC_EPOCH_MIN..BRIDGE_RTC_EPOCH_MAX) {
-        null
-    } else {
-        "RTC epoch must be between $BRIDGE_RTC_EPOCH_MIN and $BRIDGE_RTC_EPOCH_MAX."
-    }
+fun validateRtcEpoch(epoch: Long): String? = if (epoch in BRIDGE_RTC_EPOCH_MIN..BRIDGE_RTC_EPOCH_MAX) {
+    null
+} else {
+    "RTC epoch must be between $BRIDGE_RTC_EPOCH_MIN and $BRIDGE_RTC_EPOCH_MAX."
+}
 
 /** Validates an ESP-IDF runtime log level tag (`1..31` printable ASCII chars). Returns null if valid. */
 fun validateLogLevelTag(tag: String): String? {
@@ -305,7 +306,7 @@ val E220_AIR_RATE_OPTIONS: List<String> = listOf(
     "9.6 Kbps",
     "19.2 Kbps",
     "38.4 Kbps",
-    "62.5 Kbps",
+    "62.5 Kbps"
 )
 val E220_PACKET_SIZE_OPTIONS: List<Int> = listOf(200, 128, 64, 32)
 val E220_WOR_CYCLE_OPTIONS: List<Int> = listOf(500, 1000, 1500, 2000, 2500, 3000, 3500, 4000)
@@ -318,25 +319,22 @@ data class E220Preset(
     val powerIdx: Int = 0,
     val rssiByte: Boolean = false,
     val fixedMode: Boolean = false,
-    val channelRssi: Boolean = false,
+    val channelRssi: Boolean = false
 )
 
 val E220_DOORKING_PRESET = E220Preset()
 
-data class E220BandInfo(
-    val label: String,
-    val maxChannel: Int,
-    val stepKhz: Int,
-)
+data class E220BandInfo(val label: String, val maxChannel: Int, val stepKhz: Int)
 
-fun getE220PowerOptions(capDbm: Int): List<Int> =
-    if (capDbm >= 30) listOf(30, 27, 24, 21) else listOf(22, 17, 13, 10)
+fun getE220PowerOptions(capDbm: Int): List<Int> = if (capDbm >= 30) listOf(30, 27, 24, 21) else listOf(22, 17, 13, 10)
 
 fun getE220BandInfo(bandCode: Int, freqKhz: Int? = null): E220BandInfo = when {
     (freqKhz != null && freqKhz >= 800_000) || bandCode in setOf(11, 915, 868, 900, 3) ->
         E220BandInfo("915 MHz", maxChannel = 81, stepKhz = 1000)
+
     (freqKhz != null && freqKhz in 200_000 until 350_000) || bandCode in setOf(230, 2) ->
         E220BandInfo("230 MHz", maxChannel = 64, stepKhz = 250)
+
     else ->
         E220BandInfo("433/470 MHz", maxChannel = 83, stepKhz = 1000)
 }
@@ -362,7 +360,7 @@ fun BridgeE220Config.toWriteRequest(key: Int? = null): BridgeE220WriteRequest = 
     lbt = lbt,
     worTx = worTx,
     worCycleIdx = worCycleIdx,
-    key = key,
+    key = key
 )
 
 /** Applies the DoorKing 19200 preset while preserving `address`, `channel`, `lbt`, `worTx`, `worCycleIdx`, and `key`. */
@@ -374,26 +372,21 @@ fun applyDoorKingE220Preset(draft: BridgeE220WriteRequest): BridgeE220WriteReque
     powerIdx = E220_DOORKING_PRESET.powerIdx,
     rssiByte = E220_DOORKING_PRESET.rssiByte,
     fixedMode = E220_DOORKING_PRESET.fixedMode,
-    channelRssi = E220_DOORKING_PRESET.channelRssi,
+    channelRssi = E220_DOORKING_PRESET.channelRssi
 )
 
 /** True when [draft] matches the DoorKing 19200 preset. */
-fun matchesDoorKingE220Preset(draft: BridgeE220WriteRequest): Boolean =
-    draft.baudIdx == E220_DOORKING_PRESET.baudIdx &&
-        draft.parityIdx == E220_DOORKING_PRESET.parityIdx &&
-        draft.airRateIdx == E220_DOORKING_PRESET.airRateIdx &&
-        draft.packetSizeIdx == E220_DOORKING_PRESET.packetSizeIdx &&
-        draft.powerIdx == E220_DOORKING_PRESET.powerIdx &&
-        draft.rssiByte == E220_DOORKING_PRESET.rssiByte &&
-        draft.fixedMode == E220_DOORKING_PRESET.fixedMode &&
-        draft.channelRssi == E220_DOORKING_PRESET.channelRssi
+fun matchesDoorKingE220Preset(draft: BridgeE220WriteRequest): Boolean = draft.baudIdx == E220_DOORKING_PRESET.baudIdx &&
+    draft.parityIdx == E220_DOORKING_PRESET.parityIdx &&
+    draft.airRateIdx == E220_DOORKING_PRESET.airRateIdx &&
+    draft.packetSizeIdx == E220_DOORKING_PRESET.packetSizeIdx &&
+    draft.powerIdx == E220_DOORKING_PRESET.powerIdx &&
+    draft.rssiByte == E220_DOORKING_PRESET.rssiByte &&
+    draft.fixedMode == E220_DOORKING_PRESET.fixedMode &&
+    draft.channelRssi == E220_DOORKING_PRESET.channelRssi
 
 /** Validates E220 draft fields and optional key text (blank preserves existing key). */
-fun validateE220Draft(
-    draft: BridgeE220WriteRequest,
-    maxChannel: Int,
-    keyText: String,
-): Map<String, String> {
+fun validateE220Draft(draft: BridgeE220WriteRequest, maxChannel: Int, keyText: String): Map<String, String> {
     val errors = LinkedHashMap<String, String>()
     if (draft.address !in 0..65535) {
         errors["address"] = "Address must be from 0 to 65535."
@@ -437,13 +430,7 @@ fun isE220NoReplyError(codeOrMessage: String?): Boolean =
 
 // --- Waveshare RC-9 Radio & AT Helpers ---
 
-data class RadioFieldSpec(
-    val key: String,
-    val atName: String,
-    val label: String,
-    val min: Int,
-    val max: Int,
-)
+data class RadioFieldSpec(val key: String, val atName: String, val label: String, val min: Int, val max: Int)
 
 val RADIO_FIELD_SPECS: List<RadioFieldSpec> = listOf(
     RadioFieldSpec("sf", "SF", "Spreading factor (SF)", 7, 12),
@@ -455,7 +442,7 @@ val RADIO_FIELD_SPECS: List<RadioFieldSpec> = listOf(
     RadioFieldSpec("rxCh", "RXCH", "RX channel (RXCH)", 0, 80),
     RadioFieldSpec("addr", "ADDR", "Address (ADDR)", 0, 65535),
     RadioFieldSpec("lbt", "LBT", "Listen before talk (LBT)", 0, 1),
-    RadioFieldSpec("key", "KEY", "Key (KEY)", 0, 65535),
+    RadioFieldSpec("key", "KEY", "Key (KEY)", 0, 65535)
 )
 
 private const val MAX_RADIO_COMMANDS = 8
@@ -482,7 +469,7 @@ fun buildRadioSettingsDiff(current: BridgeRadioSettings?, draft: BridgeRadioSett
         rxCh = changed(current?.rxCh, draft.rxCh),
         addr = changed(current?.addr, draft.addr),
         lbt = changed(current?.lbt, draft.lbt),
-        key = changed(current?.key, draft.key),
+        key = changed(current?.key, draft.key)
     )
     return BridgeRadioSettingsDiff(diff, count)
 }
@@ -499,11 +486,11 @@ private val RC9_SET_RANGES: Map<String, IntRange> = mapOf(
     "RXCH" to 0..80,
     "RSSI" to 0..0,
     "ADDR" to 0..65535,
-    "KEY" to 0..65535,
+    "KEY" to 0..65535
 )
 
 private val RC9_QUERY_NAMES = setOf(
-    "SF", "BW", "CR", "PWR", "NETID", "LBT", "MODE", "TXCH", "RXCH", "RSSI", "ADDR", "KEY", "COMM", "BAUD",
+    "SF", "BW", "CR", "PWR", "NETID", "LBT", "MODE", "TXCH", "RXCH", "RSSI", "ADDR", "KEY", "COMM", "BAUD"
 )
 
 private val RC9_BARE_NAMES = setOf("VER", "HELP")
@@ -539,10 +526,16 @@ fun validateRc9AtCommand(raw: String): Rc9CommandValidation {
         return Rc9CommandValidation.Invalid(normalized, "ATE toggles echo and is managed by the bridge profile.")
     }
     if (normalized == "ALLP" || normalized == "AT+ALLP" || normalized.startsWith("AT+ALLP=")) {
-        return Rc9CommandValidation.Invalid(normalized, "AT+ALLP changes baud rate and mode at once, which can lose the stick.")
+        return Rc9CommandValidation.Invalid(
+            normalized,
+            "AT+ALLP changes baud rate and mode at once, which can lose the stick."
+        )
     }
     if (normalized == "RESTORE" || normalized == "AT+RESTORE") {
-        return Rc9CommandValidation.Invalid(normalized, "AT+RESTORE resets the stick to 115200 baud, which loses the bridge link.")
+        return Rc9CommandValidation.Invalid(
+            normalized,
+            "AT+RESTORE resets the stick to 115200 baud, which loses the bridge link."
+        )
     }
     if (normalized == "AT+BAUD" || normalized.startsWith("AT+BAUD=")) {
         return Rc9CommandValidation.Invalid(normalized, "AT+BAUD cannot be changed; the bridge requires 19200 baud.")
@@ -579,7 +572,10 @@ fun validateRc9AtCommand(raw: String): Rc9CommandValidation {
     val range = RC9_SET_RANGES[name]
         ?: return Rc9CommandValidation.Invalid(normalized, "AT+$name= is not in the RC-9 allow-list.")
     if (!PLAIN_DEC_RE.matches(value)) {
-        return Rc9CommandValidation.Invalid(normalized, "AT+$name= requires an integer from ${range.first} to ${range.last}.")
+        return Rc9CommandValidation.Invalid(
+            normalized,
+            "AT+$name= requires an integer from ${range.first} to ${range.last}."
+        )
     }
     val num = value.toIntOrNull()
     if (num == null || num !in range) {
@@ -604,6 +600,7 @@ fun validateRc9AtCommands(rawLines: List<String>): Rc9BatchValidation {
         commands += result.normalized
         when (result) {
             is Rc9CommandValidation.Invalid -> errors[index] = result.reason
+
             is Rc9CommandValidation.Valid -> {
                 if (result.normalized == "AT+VER" || result.normalized == "AT+HELP") {
                     if (++slowCount > 6) errors[index] = "Send at most 6 AT+VER or AT+HELP commands at a time."
@@ -656,7 +653,10 @@ const val MAX_BRIDGE_FIRMWARE_BYTES = 0x400000
 fun requireFirmwareSize(length: Long) {
     if (length <= 0) throw BridgeLanException("invalid_size", message = "Firmware image is empty.")
     if (length > MAX_BRIDGE_FIRMWARE_BYTES) {
-        throw BridgeLanException("invalid_size", message = "The firmware image is larger than the bridge's 4 MiB limit.")
+        throw BridgeLanException(
+            "invalid_size",
+            message = "The firmware image is larger than the bridge's 4 MiB limit."
+        )
     }
 }
 
@@ -672,7 +672,7 @@ internal fun sha256Hex(bytes: ByteArray): String = buildString(64) {
 // Reads a streaming firmware image within the partition limit and verifies its advertised checksum.
 fun Response<ResponseBody>.toBridgeAppBinaryDownload(
     fallbackVariant: String,
-    fallbackVersion: String? = null,
+    fallbackVersion: String? = null
 ): BridgeAppBinaryDownload {
     if (!isSuccessful) {
         error("Firmware download failed with HTTP ${code()}")
@@ -708,6 +708,6 @@ fun Response<ResponseBody>.toBridgeAppBinaryDownload(
         version = version,
         boardVariant = boardVariant,
         sha256 = sha256,
-        filename = filename,
+        filename = filename
     )
 }

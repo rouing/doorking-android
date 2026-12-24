@@ -19,14 +19,14 @@ import kotlinx.coroutines.flow.asStateFlow
 internal enum class InAppUpdateAction {
     NONE,
     START_FLEXIBLE_FLOW,
-    PROMPT_INSTALL_READY,
+    PROMPT_INSTALL_READY
 }
 
 internal fun decideInAppUpdateAction(
     updateAvailability: Int,
     installStatus: Int,
     flexibleAllowed: Boolean,
-    alreadyPromptedThisSession: Boolean,
+    alreadyPromptedThisSession: Boolean
 ): InAppUpdateAction {
     if (installStatus == InstallStatus.DOWNLOADED) {
         return InAppUpdateAction.PROMPT_INSTALL_READY
@@ -52,7 +52,7 @@ internal fun decideInAppUpdateAction(
 class PlayInAppUpdateController(
     context: Context,
     private val launcher: ActivityResultLauncher<IntentSenderRequest>,
-    private val appUpdateManager: AppUpdateManager = AppUpdateManagerFactory.create(context.applicationContext),
+    private val appUpdateManager: AppUpdateManager = AppUpdateManagerFactory.create(context.applicationContext)
 ) {
     private val _updateReadyToInstall = MutableStateFlow(false)
     val updateReadyToInstall: StateFlow<Boolean> = _updateReadyToInstall.asStateFlow()
@@ -63,9 +63,11 @@ class PlayInAppUpdateController(
     private val installStateListener = InstallStateUpdatedListener { state ->
         when (state.installStatus()) {
             InstallStatus.DOWNLOADED -> _updateReadyToInstall.value = true
+
             InstallStatus.INSTALLED,
             InstallStatus.CANCELED,
             InstallStatus.FAILED -> _updateReadyToInstall.value = false
+
             else -> Unit
         }
     }
@@ -123,24 +125,26 @@ class PlayInAppUpdateController(
                 updateAvailability = info.updateAvailability(),
                 installStatus = info.installStatus(),
                 flexibleAllowed = info.isUpdateTypeAllowed(AppUpdateType.FLEXIBLE),
-                alreadyPromptedThisSession = promptedThisSession || !allowStartFlow,
+                alreadyPromptedThisSession = promptedThisSession || !allowStartFlow
             )
         ) {
             InAppUpdateAction.PROMPT_INSTALL_READY -> {
                 _updateReadyToInstall.value = true
             }
+
             InAppUpdateAction.START_FLEXIBLE_FLOW -> {
                 promptedThisSession = true
                 runCatching {
                     appUpdateManager.startUpdateFlowForResult(
                         info,
                         launcher,
-                        AppUpdateOptions.newBuilder(AppUpdateType.FLEXIBLE).build(),
+                        AppUpdateOptions.newBuilder(AppUpdateType.FLEXIBLE).build()
                     )
                 }.onFailure { err ->
                     Log.d(TAG, "startUpdateFlowForResult failed: ${err.message}")
                 }
             }
+
             InAppUpdateAction.NONE -> Unit
         }
     }

@@ -44,13 +44,13 @@ internal data class WatchSessionRecord(
     val sessionId: String = "",
     val expiresAt: String = "",
     val serverOrigin: String,
-    val account: String,
+    val account: String
 ) {
     fun isReusable(
         expectedOrigin: String,
         expectedAccount: String,
         nowMs: Long,
-        expirySafetyMarginMs: Long = WearPhoneSyncHelper.EXPIRY_SAFETY_MARGIN_MS,
+        expirySafetyMarginMs: Long = WearPhoneSyncHelper.EXPIRY_SAFETY_MARGIN_MS
     ): Boolean {
         if (token.isBlank() || serverOrigin != expectedOrigin || account != expectedAccount) {
             return false
@@ -66,7 +66,7 @@ internal data class PendingWatchRevocation(
     val serverOrigin: String,
     val token: String,
     val sessionId: String = "",
-    val expiresAt: String = "",
+    val expiresAt: String = ""
 ) {
     fun isExpired(nowMs: Long): Boolean {
         if (expiresAt.isBlank()) return false
@@ -78,7 +78,7 @@ internal data class PendingWatchRevocation(
 @Serializable
 internal data class PersistedWatchState(
     val sessions: Map<String, WatchSessionRecord> = emptyMap(),
-    val pendingRevocations: List<PendingWatchRevocation> = emptyList(),
+    val pendingRevocations: List<PendingWatchRevocation> = emptyList()
 )
 
 internal interface WatchStateBacking {
@@ -108,10 +108,7 @@ internal class SharedPrefsWatchStateBacking(context: Context) : WatchStateBackin
     }
 }
 
-internal class EncryptedWatchStateStore(
-    private val backing: WatchStateBacking,
-    private val cipher: TokenCipher,
-) {
+internal class EncryptedWatchStateStore(private val backing: WatchStateBacking, private val cipher: TokenCipher) {
     fun load(): PersistedWatchState {
         val encrypted = backing.read()?.takeIf { it.isNotBlank() } ?: return PersistedWatchState()
         val plaintext = cipher.decrypt(encrypted) ?: return PersistedWatchState()
@@ -138,9 +135,10 @@ internal class WatchSessionCoordinator(
     private val syncDiagnosticsOptIn: suspend (optIn: Boolean) -> Boolean,
     private val revokeToken: suspend (serverOrigin: String, token: String) -> Boolean,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
-    private val onWarn: (String, Throwable) -> Unit = { msg, err -> Log.w(TAG, msg, err) },
+    private val onWarn: (String, Throwable) -> Unit = { msg, err -> Log.w(TAG, msg, err) }
 ) {
     private val mutex = Mutex()
+
     // Serializes mint -> deliver -> commit -> revoke across overlapping pushes without blocking clearAll().
     private val pushMutex = Mutex()
 
@@ -181,7 +179,7 @@ internal class WatchSessionCoordinator(
         api: DoorkingApi,
         gateName: String = "",
         forceRefresh: Boolean = false,
-        explicitNodeIds: List<String>? = null,
+        explicitNodeIds: List<String>? = null
     ): Int = pushMutex.withLock {
         drainPendingRevocations()
 
@@ -214,7 +212,7 @@ internal class WatchSessionCoordinator(
                     watchToken = existing.token,
                     lastGatePhone = current.lastGatePhone.orEmpty(),
                     gateName = gateName,
-                    diagnosticsOptIn = current.crashlyticsEnabled,
+                    diagnosticsOptIn = current.crashlyticsEnabled
                 )
                 if (sendSessionMessage(nodeId, payload)) {
                     syncedCount++
@@ -239,14 +237,14 @@ internal class WatchSessionCoordinator(
                 sessionId = minted.sessionId,
                 expiresAt = minted.expiresAt,
                 serverOrigin = serverOrigin,
-                account = accountKey,
+                account = accountKey
             )
             val payload = encodePayload(
                 serverUrl = serverUrl,
                 watchToken = watchToken,
                 lastGatePhone = current.lastGatePhone.orEmpty(),
                 gateName = gateName,
-                diagnosticsOptIn = current.crashlyticsEnabled,
+                diagnosticsOptIn = current.crashlyticsEnabled
             )
 
             // Deliver first so a failed transfer never revokes the watch's active session.
@@ -328,7 +326,7 @@ internal class WatchSessionCoordinator(
         serverOrigin: String,
         token: String,
         sessionId: String,
-        expiresAt: String = "",
+        expiresAt: String = ""
     ) {
         if (token.isBlank() || serverOrigin.isBlank()) return
         if (safeRevoke(serverOrigin, token)) return
@@ -338,8 +336,8 @@ internal class WatchSessionCoordinator(
                 store.save(
                     state.copy(
                         pendingRevocations = state.pendingRevocations +
-                            PendingWatchRevocation(serverOrigin, token, sessionId, expiresAt),
-                    ),
+                            PendingWatchRevocation(serverOrigin, token, sessionId, expiresAt)
+                    )
                 )
             }
         }
@@ -359,7 +357,7 @@ internal class WatchSessionCoordinator(
         watchToken: String,
         lastGatePhone: String,
         gateName: String,
-        diagnosticsOptIn: Boolean,
+        diagnosticsOptIn: Boolean
     ): ByteArray = WearSyncProtocol.encodeSyncPayload(
         WearSessionSyncPayload(
             serverUrl = serverUrl,
@@ -367,8 +365,8 @@ internal class WatchSessionCoordinator(
             lastGatePhone = lastGatePhone,
             gateName = gateName.trim(),
             syncedAtMs = clockMs(),
-            diagnosticsOptIn = diagnosticsOptIn,
-        ),
+            diagnosticsOptIn = diagnosticsOptIn
+        )
     )
 
     private companion object {
@@ -425,11 +423,7 @@ object WearPhoneSyncHelper {
         }
     }
 
-    internal fun revokeWatchTokenHttp(
-        client: OkHttpClient,
-        serverOrigin: String,
-        token: String,
-    ): Boolean {
+    internal fun revokeWatchTokenHttp(client: OkHttpClient, serverOrigin: String, token: String): Boolean {
         val url = "${serverOrigin.trim().trimEnd('/')}/api/session"
         val request = Request.Builder()
             .url(url)
@@ -448,7 +442,7 @@ object WearPhoneSyncHelper {
             val appContext = context.applicationContext
             val store = EncryptedWatchStateStore(
                 backing = SharedPrefsWatchStateBacking(appContext),
-                cipher = sharedCipher,
+                cipher = sharedCipher
             )
             WatchSessionCoordinator(
                 store = store,
@@ -467,7 +461,7 @@ object WearPhoneSyncHelper {
                         Wearable.getMessageClient(appContext).sendMessage(
                             nodeId,
                             WearSyncProtocol.PATH_SESSION_SYNC,
-                            payload,
+                            payload
                         ).await()
                         true
                     } catch (ce: CancellationException) {
@@ -482,7 +476,7 @@ object WearPhoneSyncHelper {
                         Wearable.getMessageClient(appContext).sendMessage(
                             nodeId,
                             WearSyncProtocol.PATH_SIGN_OUT,
-                            ByteArray(0),
+                            ByteArray(0)
                         ).await()
                         true
                     } catch (ce: CancellationException) {
@@ -493,15 +487,12 @@ object WearPhoneSyncHelper {
                     }
                 },
                 syncDiagnosticsOptIn = { optIn -> syncDiagnosticsOptInToWatch(appContext, optIn) },
-                revokeToken = { origin, token -> revokeWatchTokenHttp(plainRevokeClient, origin, token) },
+                revokeToken = { origin, token -> revokeWatchTokenHttp(plainRevokeClient, origin, token) }
             ).also { cachedCoordinator = it }
         }
     }
 
-    suspend fun syncDiagnosticsOptInToWatch(
-        context: Context,
-        optIn: Boolean,
-    ): Boolean = withContext(Dispatchers.IO) {
+    suspend fun syncDiagnosticsOptInToWatch(context: Context, optIn: Boolean): Boolean = withContext(Dispatchers.IO) {
         try {
             val putRequest = PutDataMapRequest.create(WearSyncProtocol.PATH_DIAGNOSTICS_OPT_IN).apply {
                 dataMap.putBoolean(WearSyncProtocol.KEY_DIAGNOSTICS_OPT_IN, optIn)
@@ -527,7 +518,7 @@ object WearPhoneSyncHelper {
         api: DoorkingApi,
         nodeId: String,
         gateName: String = "",
-        forceRefresh: Boolean = true,
+        forceRefresh: Boolean = true
     ): Boolean = withContext(Dispatchers.IO) {
         if (nodeId.isBlank()) return@withContext false
         coordinatorFor(context).pushToWatches(
@@ -535,7 +526,7 @@ object WearPhoneSyncHelper {
             api = api,
             gateName = gateName,
             forceRefresh = forceRefresh,
-            explicitNodeIds = listOf(nodeId),
+            explicitNodeIds = listOf(nodeId)
         ) > 0
     }
 
@@ -544,13 +535,13 @@ object WearPhoneSyncHelper {
         sessionStore: SessionStorage,
         api: DoorkingApi,
         gateName: String = "",
-        forceRefresh: Boolean = false,
+        forceRefresh: Boolean = false
     ): Int = withContext(Dispatchers.IO) {
         coordinatorFor(context).pushToWatches(
             sessionStore = sessionStore,
             api = api,
             gateName = gateName,
-            forceRefresh = forceRefresh,
+            forceRefresh = forceRefresh
         )
     }
 
@@ -581,7 +572,7 @@ class WearSessionSyncService : WearableListenerService() {
                     sessionStore = sessionStorage,
                     api = api,
                     nodeId = sourceNodeId,
-                    forceRefresh = true,
+                    forceRefresh = true
                 )
             }
         }

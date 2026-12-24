@@ -12,10 +12,38 @@ class BiometricLockTest {
 
     @Test
     fun requiresUnlockOnColdStartOnlyWhenSignedInAndEnabled() {
-        assertFalse(shouldRequireBiometricUnlock(loaded = false, hasSession = true, biometricLockEnabled = true, alreadyUnlocked = false))
-        assertFalse(shouldRequireBiometricUnlock(loaded = true, hasSession = false, biometricLockEnabled = true, alreadyUnlocked = false))
-        assertFalse(shouldRequireBiometricUnlock(loaded = true, hasSession = true, biometricLockEnabled = false, alreadyUnlocked = false))
-        assertTrue(shouldRequireBiometricUnlock(loaded = true, hasSession = true, biometricLockEnabled = true, alreadyUnlocked = false))
+        assertFalse(
+            shouldRequireBiometricUnlock(
+                loaded = false,
+                hasSession = true,
+                biometricLockEnabled = true,
+                alreadyUnlocked = false
+            )
+        )
+        assertFalse(
+            shouldRequireBiometricUnlock(
+                loaded = true,
+                hasSession = false,
+                biometricLockEnabled = true,
+                alreadyUnlocked = false
+            )
+        )
+        assertFalse(
+            shouldRequireBiometricUnlock(
+                loaded = true,
+                hasSession = true,
+                biometricLockEnabled = false,
+                alreadyUnlocked = false
+            )
+        )
+        assertTrue(
+            shouldRequireBiometricUnlock(
+                loaded = true,
+                hasSession = true,
+                biometricLockEnabled = true,
+                alreadyUnlocked = false
+            )
+        )
     }
 
     @Test
@@ -26,8 +54,8 @@ class BiometricLockTest {
                 hasSession = true,
                 biometricLockEnabled = true,
                 alreadyUnlocked = true,
-                backgroundDurationMs = 2_000L,
-            ),
+                backgroundDurationMs = 2_000L
+            )
         )
         assertTrue(
             shouldRequireBiometricUnlock(
@@ -35,8 +63,8 @@ class BiometricLockTest {
                 hasSession = true,
                 biometricLockEnabled = true,
                 alreadyUnlocked = true,
-                backgroundDurationMs = BIOMETRIC_RELOCK_GRACE_MS,
-            ),
+                backgroundDurationMs = BIOMETRIC_RELOCK_GRACE_MS
+            )
         )
     }
 
@@ -48,8 +76,8 @@ class BiometricLockTest {
                 hasSession = true,
                 biometricLockEnabled = true,
                 alreadyUnlocked = true,
-                backgroundDurationMs = 0L,
-            ),
+                backgroundDurationMs = 0L
+            )
         )
         assertFalse(
             shouldRequireBiometricUnlock(
@@ -57,8 +85,8 @@ class BiometricLockTest {
                 hasSession = true,
                 biometricLockEnabled = true,
                 alreadyUnlocked = true,
-                backgroundDurationMs = BIOMETRIC_RELOCK_GRACE_MS - 1L,
-            ),
+                backgroundDurationMs = BIOMETRIC_RELOCK_GRACE_MS - 1L
+            )
         )
     }
 

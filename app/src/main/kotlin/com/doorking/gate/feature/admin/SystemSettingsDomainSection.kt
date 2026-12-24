@@ -31,16 +31,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,10 +62,7 @@ import com.doorking.gate.core.ui.formatLocalDate
 import com.doorking.gate.core.ui.theme.LocalDoorkingColors
 import kotlinx.coroutines.launch
 
-internal data class GateDomainStatusBadge(
-    val label: String,
-    val tone: PillTone,
-)
+internal data class GateDomainStatusBadge(val label: String, val tone: PillTone)
 
 internal fun gateDomainStatusBadge(record: GateDomainRecordDto?): GateDomainStatusBadge {
     if (record == null || record.domain.isBlank()) {
@@ -92,7 +89,7 @@ private val RESERVED_CUSTOM_DOMAIN_TLDS = setOf(
     "arpa",
     "example",
     "invalid",
-    "test",
+    "test"
 )
 
 internal fun isValidCustomDomainInput(raw: String): Boolean {
@@ -132,20 +129,14 @@ internal fun serverHostMatchesDomain(serverUrl: String, domain: String?): Boolea
     return serverHost.isNotEmpty() && serverHost == normalizedDomain
 }
 
-internal fun shouldConfirmReplaceVerifiedDomain(
-    current: GateDomainRecordDto?,
-    nextDomain: String,
-): Boolean {
+internal fun shouldConfirmReplaceVerifiedDomain(current: GateDomainRecordDto?, nextDomain: String): Boolean {
     if (current == null || !current.status.equals("verified", ignoreCase = true)) return false
     val existing = normalizeCustomDomainInput(current.domain)
     val candidate = normalizeCustomDomainInput(nextDomain)
     return existing.isNotEmpty() && candidate.isNotEmpty() && existing != candidate
 }
 
-internal fun mergeGateDomainVerifyReply(
-    current: GateDomainReply,
-    verify: GateDomainVerifyReply,
-): GateDomainReply {
+internal fun mergeGateDomainVerifyReply(current: GateDomainReply, verify: GateDomainVerifyReply): GateDomainReply {
     val hasExpected = verify.expected.cnameTarget.isNotBlank() ||
         verify.expected.aTargets.isNotEmpty() ||
         !verify.expected.txtName.isNullOrBlank() ||
@@ -155,7 +146,7 @@ internal fun mergeGateDomainVerifyReply(
         domain = verify.domain ?: current.domain,
         expected = if (hasExpected) verify.expected else current.expected,
         hubOrigin = verify.hubOrigin ?: current.hubOrigin,
-        verifiedGateCount = verify.verifiedGateCount ?: current.verifiedGateCount,
+        verifiedGateCount = verify.verifiedGateCount ?: current.verifiedGateCount
     )
 }
 
@@ -171,7 +162,7 @@ internal fun GateCustomDomainSectionContent(
     onRefreshDomain: suspend () -> Unit,
     onRefreshSso: suspend () -> Unit,
     onError: (String?) -> Unit,
-    onMessage: (String) -> Unit,
+    onMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -180,7 +171,7 @@ internal fun GateCustomDomainSectionContent(
         Text(
             text = "Custom domain configuration is not available on this server.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         return
     }
@@ -189,7 +180,7 @@ internal fun GateCustomDomainSectionContent(
         Text(
             text = "Custom domains are not enabled on this server.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         return
     }
@@ -281,17 +272,17 @@ internal fun GateCustomDomainSectionContent(
                     enabled = !saving,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
+                        contentColor = MaterialTheme.colorScheme.onError
                     ),
                     onClick = {
                         confirmReplaceDomain = null
                         performSave(pendingReplace)
-                    },
+                    }
                 ) { Text("Replace") }
             },
             dismissButton = {
                 TextButton(enabled = !saving, onClick = { confirmReplaceDomain = null }) { Text("Cancel") }
-            },
+            }
         )
     }
 
@@ -314,7 +305,7 @@ internal fun GateCustomDomainSectionContent(
                     enabled = !removing,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
+                        contentColor = MaterialTheme.colorScheme.onError
                     ),
                     onClick = {
                         confirmRemove = false
@@ -332,8 +323,8 @@ internal fun GateCustomDomainSectionContent(
                                     onDomainUpdated(
                                         domainReply.copy(
                                             domain = null,
-                                            expected = expected.copy(txtName = null, txtValue = null),
-                                        ),
+                                            expected = expected.copy(txtName = null, txtValue = null)
+                                        )
                                     )
                                     draftDomain = ""
                                     onMessage("Custom domain removed.")
@@ -345,19 +336,19 @@ internal fun GateCustomDomainSectionContent(
                                 }
                             removing = false
                         }
-                    },
+                    }
                 ) { Text("Remove") }
             },
             dismissButton = {
                 TextButton(enabled = !removing, onClick = { confirmRemove = false }) { Text("Cancel") }
-            },
+            }
         )
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             StatusPill(text = badge.label, tone = badge.tone)
             if (savedRecord?.status.equals("verified", ignoreCase = true) && verifiedAtLabel.isNotBlank()) {
@@ -371,14 +362,14 @@ internal fun GateCustomDomainSectionContent(
             Surface(
                 shape = MaterialTheme.shapes.small,
                 color = LocalDoorkingColors.current.warningContainer,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     text = "TXT ownership verification is disabled on this server. " +
                         "DNS checks verify only CNAME or A/AAAA records.",
                     style = MaterialTheme.typography.bodySmall,
                     color = LocalDoorkingColors.current.onWarningContainer,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                 )
             }
         }
@@ -397,17 +388,19 @@ internal fun GateCustomDomainSectionContent(
                     when {
                         draftDomain.isNotBlank() && !draftValid ->
                             "Enter a valid public domain name (e.g. gate.yourcommunity.org) without https://, ports, or paths."
+
                         draftDirty && savedRecord != null -> "Save changes before verifying DNS."
+
                         else -> "Hostname only (no https:// or path)."
-                    },
+                    }
                 )
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
 
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Button(
                 enabled = !busy && draftValid && draftDirty,
@@ -417,13 +410,13 @@ internal fun GateCustomDomainSectionContent(
                     } else {
                         performSave(normalizedDraft)
                     }
-                },
+                }
             ) {
                 if (saving) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(16.dp),
                         strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        color = MaterialTheme.colorScheme.onPrimary
                     )
                     Spacer(Modifier.width(8.dp))
                     Text("Saving…")
@@ -454,7 +447,13 @@ internal fun GateCustomDomainSectionContent(
                                     if (parsed != null && (!parsed.error.isNullOrBlank() || parsed.domain != null)) {
                                         parsed
                                     } else {
-                                        error(ApiClientFactory.parseApiError(rawErr, res.code(), "DNS verification failed"))
+                                        error(
+                                            ApiClientFactory.parseApiError(
+                                                rawErr,
+                                                res.code(),
+                                                "DNS verification failed"
+                                            )
+                                        )
                                     }
                                 }
                             }
@@ -477,12 +476,12 @@ internal fun GateCustomDomainSectionContent(
                                 }
                             verifying = false
                         }
-                    },
+                    }
                 ) {
                     if (verifying) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
+                            strokeWidth = 2.dp
                         )
                         Spacer(Modifier.width(8.dp))
                         Text("Verifying…")
@@ -494,15 +493,15 @@ internal fun GateCustomDomainSectionContent(
                 OutlinedButton(
                     enabled = !busy,
                     colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.error
                     ),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f)),
-                    onClick = { confirmRemove = true },
+                    onClick = { confirmRemove = true }
                 ) {
                     if (removing) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
+                            strokeWidth = 2.dp
                         )
                         Spacer(Modifier.width(8.dp))
                         Text("Removing…")
@@ -519,13 +518,13 @@ internal fun GateCustomDomainSectionContent(
             Surface(
                 shape = MaterialTheme.shapes.small,
                 color = MaterialTheme.colorScheme.errorContainer,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     text = activeError,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                 )
             }
         }
@@ -538,17 +537,17 @@ internal fun GateCustomDomainSectionContent(
             Surface(
                 shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = "DNS setup",
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleSmall
                     )
                     Text(
                         text = if (cleanedATargets.isNotEmpty() && expected.cnameTarget.isNotBlank()) {
@@ -559,7 +558,7 @@ internal fun GateCustomDomainSectionContent(
                             "Add a CNAME record pointing your hostname to the target below."
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
                     val dnsRows = buildList {
@@ -572,8 +571,8 @@ internal fun GateCustomDomainSectionContent(
                                         "CNAME target"
                                     },
                                     expected.cnameTarget,
-                                    "CNAME target" to "CNAME target copied.",
-                                ),
+                                    "CNAME target" to "CNAME target copied."
+                                )
                             )
                         }
                         cleanedATargets.forEach { targetIp ->
@@ -586,8 +585,8 @@ internal fun GateCustomDomainSectionContent(
                                         recordKind
                                     },
                                     targetIp,
-                                    recordKind to "$recordKind copied.",
-                                ),
+                                    recordKind to "$recordKind copied."
+                                )
                             )
                         }
                         if (expected.requireTxt) {
@@ -596,8 +595,8 @@ internal fun GateCustomDomainSectionContent(
                                     Triple(
                                         "TXT record host (_doorking-verify)",
                                         txtName,
-                                        "TXT record host" to "TXT host copied.",
-                                    ),
+                                        "TXT record host" to "TXT host copied."
+                                    )
                                 )
                             }
                             expected.txtValue?.takeIf { it.isNotBlank() }?.let { txtValue ->
@@ -605,8 +604,8 @@ internal fun GateCustomDomainSectionContent(
                                     Triple(
                                         "TXT record value",
                                         txtValue,
-                                        "TXT record value" to "TXT value copied.",
-                                    ),
+                                        "TXT record value" to "TXT value copied."
+                                    )
                                 )
                             }
                         }
@@ -621,7 +620,7 @@ internal fun GateCustomDomainSectionContent(
                                 CopyableDnsRow(
                                     label = label,
                                     value = value,
-                                    onCopy = { copyDnsValue(copyMeta.first, value, copyMeta.second) },
+                                    onCopy = { copyDnsValue(copyMeta.first, value, copyMeta.second) }
                                 )
                             }
                         }
@@ -635,7 +634,7 @@ internal fun GateCustomDomainSectionContent(
                         Text(
                             text = "Save a hostname above to generate your _doorking-verify TXT ownership record.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
 
@@ -643,7 +642,7 @@ internal fun GateCustomDomainSectionContent(
                         text = "Cloudflare users: set proxy status to DNS only (gray cloud) so automatic " +
                             "HTTPS certificates can be issued.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -652,17 +651,13 @@ internal fun GateCustomDomainSectionContent(
         Text(
             text = "Passkeys are bound to each domain — register a passkey on your custom domain after switching.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
 
 @Composable
-private fun CopyableDnsRow(
-    label: String,
-    value: String,
-    onCopy: () -> Unit,
-) {
+private fun CopyableDnsRow(label: String, value: String, onCopy: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -670,20 +665,20 @@ private fun CopyableDnsRow(
             .clickable(onClick = onCopy)
             .padding(vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 text = value,
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
             )
         }
         IconButton(onClick = onCopy) {
@@ -691,7 +686,7 @@ private fun CopyableDnsRow(
                 imageVector = Icons.Rounded.ContentCopy,
                 contentDescription = "Copy $label",
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(18.dp)
             )
         }
     }

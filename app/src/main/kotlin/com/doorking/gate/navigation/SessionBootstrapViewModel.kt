@@ -10,7 +10,6 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.doorking.gate.AppContainer
 import com.doorking.gate.SocialLinkEvent
-import com.doorking.gate.core.ui.components.GateBrandingState
 import com.doorking.gate.core.auth.BiometricKeyManager
 import com.doorking.gate.core.auth.BiometricUnlockManager
 import com.doorking.gate.core.auth.GoogleSignInResult
@@ -44,7 +43,6 @@ import com.doorking.gate.core.network.LogoutRequest
 import com.doorking.gate.core.network.NativeSsoExchangeRequest
 import com.doorking.gate.core.network.PasskeyAssertionRequest
 import com.doorking.gate.core.network.PasskeyRegistrationRequest
-import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.network.PasswordResetRequest
 import com.doorking.gate.core.network.PublicSocialProviderInfo
 import com.doorking.gate.core.network.RegisterBiometricKeyRequest
@@ -57,7 +55,9 @@ import com.doorking.gate.core.network.SocialStartRequest
 import com.doorking.gate.core.network.SsoStartRequest
 import com.doorking.gate.core.network.StepUpBiometricSignedRequest
 import com.doorking.gate.core.network.StepUpPasswordRequest
+import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.push.FirebaseHelper
+import com.doorking.gate.core.ui.components.GateBrandingState
 import com.doorking.gate.feature.auth.ParsedConfigureLink
 import com.doorking.gate.feature.auth.ParsedInviteLink
 import com.doorking.gate.feature.auth.parseConfigureDeepLink
@@ -65,6 +65,7 @@ import com.doorking.gate.feature.auth.parseInviteDeepLink
 import com.doorking.gate.feature.auth.parseSocialCallbackDeepLink
 import com.doorking.gate.wear.WearPhoneSyncHelper
 import com.doorking.gate.widget.GateWidgetUpdater
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -79,7 +80,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.util.concurrent.atomic.AtomicInteger
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SessionBootstrapViewModel(
@@ -97,7 +97,7 @@ class SessionBootstrapViewModel(
     private val onWatchSignOut: suspend () -> Unit = {},
     private val onBeforeSignOut: suspend () -> Unit = {},
     private val stepUpApi: DoorkingApi = api,
-    private val clockMs: () -> Long = System::currentTimeMillis,
+    private val clockMs: () -> Long = System::currentTimeMillis
 ) : ViewModel() {
 
     private val _bootstrap = MutableStateFlow<BootstrapState>(BootstrapState.Loading)
@@ -145,6 +145,7 @@ class SessionBootstrapViewModel(
                         _bootstrap.value = BootstrapState.Ready(AppRoute.SignIn, null)
                         onWidgetSync()
                     }
+
                     AuthEvent.MustChangePassword -> {
                         val current = (_bootstrap.value as? BootstrapState.Ready)?.session
                         _bootstrap.value = BootstrapState.Ready(AppRoute.ForcedPasswordChange, current)
@@ -198,7 +199,7 @@ class SessionBootstrapViewModel(
         val currentSession = (readyState as? BootstrapState.Ready)?.session
         _bootstrap.value = BootstrapState.Ready(
             AppRoute.AcceptInvite(parsed.serverUrl, parsed.token),
-            currentSession,
+            currentSession
         )
     }
 
@@ -247,7 +248,7 @@ class SessionBootstrapViewModel(
         }
         _pendingServerSwitch.value = PendingServerSwitch(
             currentServerUrl = currentServer,
-            targetLink = link,
+            targetLink = link
         )
     }
 
@@ -346,15 +347,11 @@ class SessionBootstrapViewModel(
     private suspend fun handleSsoCallback(uri: Uri) {
         handleSsoCallbackParams(
             code = uri.getQueryParameter("code"),
-            errParam = uri.getQueryParameter("error"),
+            errParam = uri.getQueryParameter("error")
         )
     }
 
-    internal suspend fun handleSocialCallbackParams(
-        code: String?,
-        errParam: String?,
-        linked: String? = null,
-    ) {
+    internal suspend fun handleSocialCallbackParams(code: String?, errParam: String?, linked: String? = null) {
         val loaded = sessionStorage.awaitLoaded()
         if (!loaded.sessionToken.isNullOrBlank()) {
             val hadPendingSignIn = pendingSocialState != null
@@ -364,12 +361,12 @@ class SessionBootstrapViewModel(
                 socialLinkEvents?.tryEmit(
                     SocialLinkEvent.Linked(
                         providerId = cleanLinked,
-                        message = formatSocialLinkedMessage(cleanLinked),
-                    ),
+                        message = formatSocialLinkedMessage(cleanLinked)
+                    )
                 )
             } else if (!errParam.isNullOrBlank() && !hadPendingSignIn) {
                 socialLinkEvents?.tryEmit(
-                    SocialLinkEvent.Error(message = mapSocialErrorMessage(errParam)),
+                    SocialLinkEvent.Error(message = mapSocialErrorMessage(errParam))
                 )
             }
             return
@@ -407,7 +404,7 @@ class SessionBootstrapViewModel(
         _bootstrap.value = BootstrapState.Loading
         runCatching {
             val res = api.exchangeSocialNative(
-                SocialNativeExchangeRequest(code = cleanCode, verifier = pending.verifier),
+                SocialNativeExchangeRequest(code = cleanCode, verifier = pending.verifier)
             )
             if (!res.isSuccessful) {
                 error(res.parseApiError("Social sign-in failed"))
@@ -437,7 +434,7 @@ class SessionBootstrapViewModel(
         handleSocialCallbackParams(
             code = parsed.code,
             errParam = parsed.error,
-            linked = parsed.linked,
+            linked = parsed.linked
         )
     }
 
@@ -489,7 +486,8 @@ class SessionBootstrapViewModel(
                             _bootstrap.value = BootstrapState.Ready(AppRoute.SignIn, session)
                         } else {
                             _pendingGateSlug.value = null
-                            _bootstrap.value = BootstrapState.Ready(resolveStartRoute(session, stored.lastGatePhone), session)
+                            _bootstrap.value =
+                                BootstrapState.Ready(resolveStartRoute(session, stored.lastGatePhone), session)
                             if (syncWidgetsOnLogin) {
                                 onWidgetSync()
                                 syncWatches(session.gate?.siteName.orEmpty())
@@ -570,7 +568,7 @@ class SessionBootstrapViewModel(
         setupCode: String,
         username: String,
         password: String,
-        email: String?,
+        email: String?
     ): Result<SessionResponse> {
         sessionStorage.setServerUrl(serverUrl)
         pendingSsoState = null
@@ -581,8 +579,8 @@ class SessionBootstrapViewModel(
                     setupCode = setupCode.trim(),
                     username = username.trim(),
                     password = password,
-                    email = email?.trim()?.takeIf { it.isNotBlank() },
-                ),
+                    email = email?.trim()?.takeIf { it.isNotBlank() }
+                )
             )
             val token = response.sessionToken
                 ?: error("Server did not return a native session token. Update the server to the latest build.")
@@ -610,7 +608,9 @@ class SessionBootstrapViewModel(
             val optionsJson = optRes.body()?.toString() ?: error("Empty passkey options from server")
             when (val auth = passkeyAuthenticator.authenticate(activityContext, optionsJson)) {
                 PasskeyResult.Cancelled -> null
+
                 is PasskeyResult.Error -> error(auth.message)
+
                 is PasskeyResult.Success -> {
                     val assertionElement = ApiClientFactory.json.parseToJsonElement(auth.assertionJson)
                     val loginRes = api.signInWithPasskey(PasskeyAssertionRequest(response = assertionElement))
@@ -620,7 +620,8 @@ class SessionBootstrapViewModel(
                     _pendingGateSlug.value = null
                     sessionStorage.saveSessionToken(token)
                     val session = api.getSession()
-                    _bootstrap.value = BootstrapState.Ready(resolveStartRoute(session, session.gate?.phoneNumber), session)
+                    _bootstrap.value =
+                        BootstrapState.Ready(resolveStartRoute(session, session.gate?.phoneNumber), session)
                     onWidgetSync()
                     syncWatches(session.gate?.siteName.orEmpty())
                     session
@@ -659,17 +660,13 @@ class SessionBootstrapViewModel(
             pendingSsoState = PendingSsoState(
                 verifier = verifier,
                 serverOrigin = origin,
-                createdAtMs = clockMs(),
+                createdAtMs = clockMs()
             )
             body.url
         }
     }
 
-    suspend fun startSocial(
-        serverUrl: String,
-        providerId: String,
-        invite: String? = null,
-    ): Result<String> {
+    suspend fun startSocial(serverUrl: String, providerId: String, invite: String? = null): Result<String> {
         if (!invite.isNullOrBlank() && !sessionStorage.currentSessionToken().isNullOrBlank()) {
             val bioKeyId = sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
             runCatching { onBeforeSignOut() }
@@ -688,8 +685,8 @@ class SessionBootstrapViewModel(
                     provider = providerId,
                     invite = invite,
                     native = true,
-                    gateSlug = _pendingGateSlug.value,
-                ),
+                    gateSlug = _pendingGateSlug.value
+                )
             )
             if (!res.isSuccessful) {
                 error(res.parseApiError("Could not start social sign-in"))
@@ -700,7 +697,7 @@ class SessionBootstrapViewModel(
             pendingSocialState = PendingSsoState(
                 verifier = verifier,
                 serverOrigin = origin,
-                createdAtMs = clockMs(),
+                createdAtMs = clockMs()
             )
             body.url
         }
@@ -710,7 +707,7 @@ class SessionBootstrapViewModel(
         serverUrl: String,
         providerId: String,
         activityContext: Context,
-        invite: String? = null,
+        invite: String? = null
     ): Result<GoogleSsoOutcome> {
         if (!invite.isNullOrBlank() && !sessionStorage.currentSessionToken().isNullOrBlank()) {
             val bioKeyId = sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
@@ -739,21 +736,23 @@ class SessionBootstrapViewModel(
                     activityContext = activityContext,
                     serverClientId = nonceRes.clientId,
                     nonce = nonceRes.nonce,
-                    hostedDomain = null,
+                    hostedDomain = null
                 )
             ) {
                 GoogleSignInResult.Cancelled -> GoogleSsoOutcome.Cancelled
+
                 is GoogleSignInResult.FallbackToBrowser,
-                is GoogleSignInResult.Error,
+                is GoogleSignInResult.Error
                 -> GoogleSsoOutcome.FallbackToBrowser
+
                 is GoogleSignInResult.Success -> {
                     val loginRes = api.verifySocialGoogleIdToken(
                         SocialGoogleIdTokenRequest(
                             provider = providerId,
                             idToken = signIn.idToken,
                             nonce = nonceRes.nonce,
-                            invite = invite,
-                        ),
+                            invite = invite
+                        )
                     )
                     if (!loginRes.isSuccessful) {
                         error(loginRes.parseApiError("Google sign-in failed"))
@@ -767,7 +766,8 @@ class SessionBootstrapViewModel(
                     _pendingGateSlug.value = null
                     sessionStorage.saveSessionToken(token)
                     val session = api.getSession()
-                    _bootstrap.value = BootstrapState.Ready(resolveStartRoute(session, session.gate?.phoneNumber), session)
+                    _bootstrap.value =
+                        BootstrapState.Ready(resolveStartRoute(session, session.gate?.phoneNumber), session)
                     onWidgetSync()
                     syncWatches(session.gate?.siteName.orEmpty())
                     GoogleSsoOutcome.SignedIn(session)
@@ -784,7 +784,7 @@ class SessionBootstrapViewModel(
     suspend fun signInWithGoogleNative(
         serverUrl: String,
         providerId: String,
-        activityContext: Context,
+        activityContext: Context
     ): Result<GoogleSsoOutcome> {
         sessionStorage.setServerUrl(serverUrl)
         _ssoError.value = null
@@ -806,19 +806,22 @@ class SessionBootstrapViewModel(
                     activityContext = activityContext,
                     serverClientId = nonceRes.clientId,
                     nonce = nonceRes.nonce,
-                    hostedDomain = nonceRes.hostedDomain,
+                    hostedDomain = nonceRes.hostedDomain
                 )
             ) {
                 GoogleSignInResult.Cancelled -> GoogleSsoOutcome.Cancelled
+
                 is GoogleSignInResult.FallbackToBrowser -> GoogleSsoOutcome.FallbackToBrowser
+
                 is GoogleSignInResult.Error -> error(signIn.message)
+
                 is GoogleSignInResult.Success -> {
                     val loginRes = api.signInWithGoogleIdToken(
                         GoogleIdTokenRequest(
                             provider = providerId,
                             idToken = signIn.idToken,
-                            nonce = nonceRes.nonce,
-                        ),
+                            nonce = nonceRes.nonce
+                        )
                     )
                     if (!loginRes.isSuccessful) {
                         error(loginRes.parseApiError("Google sign-in failed"))
@@ -828,7 +831,8 @@ class SessionBootstrapViewModel(
                     _pendingGateSlug.value = null
                     sessionStorage.saveSessionToken(token)
                     val session = api.getSession()
-                    _bootstrap.value = BootstrapState.Ready(resolveStartRoute(session, session.gate?.phoneNumber), session)
+                    _bootstrap.value =
+                        BootstrapState.Ready(resolveStartRoute(session, session.gate?.phoneNumber), session)
                     onWidgetSync()
                     syncWatches(session.gate?.siteName.orEmpty())
                     GoogleSsoOutcome.SignedIn(session)
@@ -838,7 +842,9 @@ class SessionBootstrapViewModel(
     }
 
     suspend fun changePassword(currentPassword: String, newPassword: String): Result<Unit> = runCatching {
-        val res = api.changePassword(ChangePasswordRequest(currentPassword = currentPassword, newPassword = newPassword))
+        val res = api.changePassword(
+            ChangePasswordRequest(currentPassword = currentPassword, newPassword = newPassword)
+        )
         if (!res.isSuccessful) error(res.parseApiError("Password change failed"))
         val session = api.getSession()
         _bootstrap.value = BootstrapState.Ready(resolveStartRoute(session, session.gate?.phoneNumber), session)
@@ -860,24 +866,25 @@ class SessionBootstrapViewModel(
      * Leaves the active route on [AppRoute.AcceptInvite] so post-invite security onboarding (passkey and
      * fingerprint lock) can complete before [completeInviteOnboarding] enters the app.
      */
-    suspend fun acceptInvite(serverUrl: String, token: String, password: String): Result<SessionResponse> = runCatching {
-        pendingSsoState = null
-        pendingSocialState = null
-        if (!sessionStorage.currentSessionToken().isNullOrBlank()) {
-            val bioKeyId = sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
-            runCatching { onBeforeSignOut() }
-            runCatching { api.signOut(LogoutRequest(bioKeyId)) }
-            sessionStorage.clearSessionToken()
+    suspend fun acceptInvite(serverUrl: String, token: String, password: String): Result<SessionResponse> =
+        runCatching {
+            pendingSsoState = null
+            pendingSocialState = null
+            if (!sessionStorage.currentSessionToken().isNullOrBlank()) {
+                val bioKeyId = sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
+                runCatching { onBeforeSignOut() }
+                runCatching { api.signOut(LogoutRequest(bioKeyId)) }
+                sessionStorage.clearSessionToken()
+            }
+            sessionStorage.setServerUrl(serverUrl)
+            val res = api.acceptInvite(AcceptInviteRequest(token = token, password = password))
+            if (!res.isSuccessful) error(res.parseApiError("Could not accept invitation"))
+            val sessionToken = res.body()?.sessionToken
+                ?: error("Server did not return a native session token.")
+            _pendingGateSlug.value = null
+            sessionStorage.saveSessionToken(sessionToken)
+            api.getSession()
         }
-        sessionStorage.setServerUrl(serverUrl)
-        val res = api.acceptInvite(AcceptInviteRequest(token = token, password = password))
-        if (!res.isSuccessful) error(res.parseApiError("Could not accept invitation"))
-        val sessionToken = res.body()?.sessionToken
-            ?: error("Server did not return a native session token.")
-        _pendingGateSlug.value = null
-        sessionStorage.saveSessionToken(sessionToken)
-        api.getSession()
-    }
 
     /**
      * Registers a passkey right after invite acceptance while the fresh session does not require step-up.
@@ -886,7 +893,7 @@ class SessionBootstrapViewModel(
      */
     suspend fun registerPasskeyAfterInvite(
         activityContext: Context,
-        label: String = defaultPasskeyLabel(),
+        label: String = defaultPasskeyLabel()
     ): Result<Boolean> = runCatching {
         val optRes = api.getPasskeyRegistrationOptions()
         if (!optRes.isSuccessful) {
@@ -895,14 +902,16 @@ class SessionBootstrapViewModel(
         val optionsJson = optRes.body()?.toString() ?: error("Empty passkey options")
         when (val created = passkeyAuthenticator.register(activityContext, optionsJson)) {
             PasskeyResult.Cancelled -> false
+
             is PasskeyResult.Error -> error(created.message)
+
             is PasskeyResult.Success -> {
                 val payload = ApiClientFactory.json.parseToJsonElement(created.assertionJson)
                 val saveRes = api.addPasskey(
                     PasskeyRegistrationRequest(
                         name = label.trim().take(40).ifBlank { "Android device" },
-                        response = payload,
-                    ),
+                        response = payload
+                    )
                 )
                 if (!saveRes.isSuccessful) {
                     error(saveRes.parseApiError("Could not save passkey"))
@@ -930,7 +939,9 @@ class SessionBootstrapViewModel(
         val optionsJson = optRes.body()?.toString() ?: error("Empty step-up options")
         when (val auth = passkeyAuthenticator.authenticate(activityContext, optionsJson)) {
             PasskeyResult.Cancelled -> false
+
             is PasskeyResult.Error -> error(auth.message)
+
             is PasskeyResult.Success -> {
                 val assertionElement = ApiClientFactory.json.parseToJsonElement(auth.assertionJson)
                 val confirmRes = stepUpApi.confirmStepUp(PasskeyAssertionRequest(response = assertionElement))
@@ -961,7 +972,9 @@ class SessionBootstrapViewModel(
             if (!strongAvailable) return
             val loaded = sessionStorage.awaitLoaded()
             val existingId = loaded.biometricKeyId?.takeIf { it.isNotBlank() }
-            if (existingId != null && withContext(Dispatchers.IO) { BiometricKeyManager.initSigningCrypto(existingId) != null }) {
+            if (existingId != null &&
+                withContext(Dispatchers.IO) { BiometricKeyManager.initSigningCrypto(existingId) != null }
+            ) {
                 return
             }
             val mat = runCatching {
@@ -972,8 +985,8 @@ class SessionBootstrapViewModel(
                     RegisterBiometricKeyRequest(
                         keyId = mat.keyId,
                         publicKeySpki = mat.publicKeySpkiBase64,
-                        label = mat.label,
-                    ),
+                        label = mat.label
+                    )
                 )
                 res.isSuccessful
             }.getOrDefault(false)
@@ -1006,17 +1019,23 @@ class SessionBootstrapViewModel(
         keyId to body.challenge
     }
 
-    suspend fun submitSignedBiometricStepUp(keyId: String, challenge: String, signatureBase64: String): Result<Boolean> = runCatching {
+    suspend fun submitSignedBiometricStepUp(
+        keyId: String,
+        challenge: String,
+        signatureBase64: String
+    ): Result<Boolean> = runCatching {
         val confirmRes = stepUpApi.confirmStepUpWithBiometric(
             StepUpBiometricSignedRequest(
                 biometricKeyId = keyId,
                 challenge = challenge,
-                signature = signatureBase64,
-            ),
+                signature = signatureBase64
+            )
         )
         if (!confirmRes.isSuccessful) {
             val msg = confirmRes.parseApiError("Fingerprint confirmation refused")
-            if (confirmRes.code() == 403 && (msg.contains("signature", ignoreCase = true) || msg.contains("not registered", ignoreCase = true))) {
+            if (confirmRes.code() == 403 &&
+                (msg.contains("signature", ignoreCase = true) || msg.contains("not registered", ignoreCase = true))
+            ) {
                 // Local keypair no longer matches server public key -> clear stale key so one passkey
                 // confirmation re-registers a fresh matching hardware keypair automatically.
                 sessionStorage.setBiometricKeyId(null)
@@ -1072,7 +1091,8 @@ class SessionBootstrapViewModel(
             runCatching { api.closeGate() }
             sessionStorage.setLastGatePhone(null)
             val current = (_bootstrap.value as? BootstrapState.Ready)?.session
-            _bootstrap.value = BootstrapState.Ready(AppRoute.GatePicker, current?.copy(gate = null, hasPortalUnit = false))
+            _bootstrap.value =
+                BootstrapState.Ready(AppRoute.GatePicker, current?.copy(gate = null, hasPortalUnit = false))
         }
     }
 
@@ -1093,10 +1113,7 @@ class SessionBootstrapViewModel(
         }
     }
 
-    fun updateActiveGateBranding(
-        gatePhone: String,
-        branding: GateBrandingState,
-    ) {
+    fun updateActiveGateBranding(gatePhone: String, branding: GateBrandingState) {
         val current = _bootstrap.value as? BootstrapState.Ready ?: return
         val session = current.session ?: return
         val gate = session.gate ?: return
@@ -1109,9 +1126,9 @@ class SessionBootstrapViewModel(
                     bannerUrl = branding.bannerUrl,
                     bannerDarkUrl = branding.bannerDarkUrl,
                     logoMode = branding.logoMode,
-                    logoSlug = branding.logoSlug,
-                ),
-            ),
+                    logoSlug = branding.logoSlug
+                )
+            )
         )
     }
 
@@ -1119,7 +1136,7 @@ class SessionBootstrapViewModel(
         gatePhone: String,
         connType: String,
         capabilities: GateCapabilities,
-        boardRevision: String?,
+        boardRevision: String?
     ) {
         val current = _bootstrap.value as? BootstrapState.Ready ?: return
         val session = current.session ?: return
@@ -1130,9 +1147,9 @@ class SessionBootstrapViewModel(
                 gate = gate.copy(
                     connType = connType,
                     capabilities = capabilities,
-                    boardRevision = boardRevision,
-                ),
-            ),
+                    boardRevision = boardRevision
+                )
+            )
         )
         cancelActiveGateRefresh()
         val requestSeq = activeGateRefreshSeq.get()
@@ -1155,9 +1172,9 @@ class SessionBootstrapViewModel(
                         boardModel = refreshedGate.boardModel,
                         boardRevision = refreshedGate.boardRevision,
                         memPlus = refreshedGate.memPlus,
-                        boardInfo = refreshedGate.boardInfo,
-                    ),
-                ),
+                        boardInfo = refreshedGate.boardInfo
+                    )
+                )
             )
         }
     }
@@ -1202,11 +1219,17 @@ class SessionBootstrapViewModel(
                 "This invitation link is invalid, used, or expired. Ask your property manager to send a new one.",
             Regex("already linked to another (?:user|account)", RegexOption.IGNORE_CASE) to
                 "This social account is already linked to another DoorKing user.",
-            Regex("also manages gates as staff|belongs to a staff|staff/admin|staff account|cannot auto-?link", RegexOption.IGNORE_CASE) to
+            Regex(
+                "also manages gates as staff|belongs to a staff|staff/admin|staff account|cannot auto-?link",
+                RegexOption.IGNORE_CASE
+            ) to
                 "This email belongs to an account that manages gates as staff. Sign in with your password, passkey, or staff SSO and link this social login in Account Settings.",
             Regex("not enabled for this gate", RegexOption.IGNORE_CASE) to
                 "Social sign-in is not enabled for this gate.",
-            Regex("limited to resident portal|only available for resident portal|resident portal only|resident portal access", RegexOption.IGNORE_CASE) to
+            Regex(
+                "limited to resident portal|only available for resident portal|resident portal only|resident portal access",
+                RegexOption.IGNORE_CASE
+            ) to
                 "Social sign-in is limited to Resident Portal access. Sign in with your password, passkey, or staff SSO.",
             Regex("no resident portal account linked", RegexOption.IGNORE_CASE) to
                 "No Resident Portal account is linked to this social login. Accept your community invitation link or sign in with your password and link it in Account Settings.",
@@ -1218,8 +1241,11 @@ class SessionBootstrapViewModel(
                 "This sign-in was started in another browser or tab. Please try again in the same window.",
             Regex("expired|already used", RegexOption.IGNORE_CASE) to
                 "This sign-in link has expired or was already used. Please try signing in again.",
-            Regex("didn't sign you in|authorization code|didn't say who you are|could not be verified|could not start|sign-in failed", RegexOption.IGNORE_CASE) to
-                "Social sign-in failed. Please try again.",
+            Regex(
+                "didn't sign you in|authorization code|didn't say who you are|could not be verified|could not start|sign-in failed",
+                RegexOption.IGNORE_CASE
+            ) to
+                "Social sign-in failed. Please try again."
         )
 
         internal fun formatSocialProviderName(providerId: String): String = when (providerId.trim().lowercase()) {
@@ -1234,20 +1260,24 @@ class SessionBootstrapViewModel(
         internal fun formatSocialLinkedMessage(providerId: String): String =
             "Linked ${formatSocialProviderName(providerId)} sign-in."
 
-        internal fun defaultPasskeyLabel(): String =
-            listOfNotNull(Build.MANUFACTURER?.trim(), Build.MODEL?.trim())
-                .filter { it.isNotBlank() }
-                .joinToString(" ")
-                .ifBlank { "Android device" }
+        internal fun defaultPasskeyLabel(): String = listOfNotNull(Build.MANUFACTURER?.trim(), Build.MODEL?.trim())
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+            .ifBlank { "Android device" }
 
         internal fun mapSsoErrorMessage(rawError: String?): String = when (rawError?.trim()?.lowercase()) {
             "access_denied", "cancelled", "canceled" -> "Single sign-in was cancelled."
+
             "invalid_request", "invalid_state", "state_mismatch" -> "Single sign-in session expired. Try again."
+
             "unauthorized", "forbidden", "no_account", "user_not_found" ->
                 "Your account is not authorized on this DoorKing server."
+
             "server_error", "temporarily_unavailable" ->
                 "The identity provider is temporarily unavailable. Try again."
+
             "provider_disabled", "sso_disabled" -> "Single sign-on is disabled on this server."
+
             else -> "Single sign-in failed. Please try again."
         }
 
@@ -1260,16 +1290,23 @@ class SessionBootstrapViewModel(
             if (sanitized.isEmpty()) return "Social sign-in failed. Please try again."
             when (sanitized.lowercase()) {
                 "access_denied", "cancelled", "canceled" -> return "Social sign-in was cancelled."
+
                 "invalid_request", "invalid_state", "state_mismatch" ->
                     return "Social sign-in session expired. Try again."
+
                 "unauthorized", "forbidden", "no_account", "user_not_found" ->
                     return "No Resident Portal account matches this social sign-in."
+
                 "invite_invalid", "invite_expired" -> return "This invitation link is invalid or expired."
+
                 "server_error", "temporarily_unavailable" ->
                     return "The sign-in provider is temporarily unavailable. Try again."
+
                 "provider_disabled", "social_disabled" -> return "Resident social sign-in is disabled on this server."
             }
-            if (sanitized.contains('<') || sanitized.contains('>') || sanitized.contains("javascript:", ignoreCase = true)) {
+            if (sanitized.contains('<') || sanitized.contains('>') ||
+                sanitized.contains("javascript:", ignoreCase = true)
+            ) {
                 return "Social sign-in failed. Please try again."
             }
             for ((pattern, safeMessage) in SOCIAL_ERROR_ALLOWLIST) {
@@ -1293,38 +1330,37 @@ class SessionBootstrapViewModel(
 
         fun factory(container: AppContainer): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                SessionBootstrapViewModel(
-                    sessionStorage = container.sessionStorage,
-                    api = container.api,
-                    authEvents = container.authEvents,
-                    passkeyAuthenticator = container.passkeyAuthenticator,
-                    ssoCallbacks = container.ssoCallbacks,
-                    socialCallbacks = container.socialCallbacks,
-                    socialLinkEvents = container.socialLinkEvents,
-                    inviteLinks = container.inviteLinks,
-                    configureLinks = container.configureLinks,
-                    onWidgetSync = { GateWidgetUpdater.enqueueSync(container.appContext) },
-                    onWatchSync = { gateName ->
-                        WearPhoneSyncHelper.pushSessionToWatches(
-                            context = container.appContext,
-                            sessionStore = container.sessionStorage,
-                            api = container.api,
-                            gateName = gateName,
-                        )
-                    },
-                    onWatchSignOut = {
-                        WearPhoneSyncHelper.clearWatchSessions(container.appContext)
-                    },
-                    onBeforeSignOut = {
-                        FirebaseHelper.unregisterCurrentDevice(
-                            container.appContext,
-                            container.api,
-                            container.sessionStorage,
-                        )
-                    },
-                    stepUpApi = container.stepUpApi,
-                ) as T
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = SessionBootstrapViewModel(
+                sessionStorage = container.sessionStorage,
+                api = container.api,
+                authEvents = container.authEvents,
+                passkeyAuthenticator = container.passkeyAuthenticator,
+                ssoCallbacks = container.ssoCallbacks,
+                socialCallbacks = container.socialCallbacks,
+                socialLinkEvents = container.socialLinkEvents,
+                inviteLinks = container.inviteLinks,
+                configureLinks = container.configureLinks,
+                onWidgetSync = { GateWidgetUpdater.enqueueSync(container.appContext) },
+                onWatchSync = { gateName ->
+                    WearPhoneSyncHelper.pushSessionToWatches(
+                        context = container.appContext,
+                        sessionStore = container.sessionStorage,
+                        api = container.api,
+                        gateName = gateName
+                    )
+                },
+                onWatchSignOut = {
+                    WearPhoneSyncHelper.clearWatchSessions(container.appContext)
+                },
+                onBeforeSignOut = {
+                    FirebaseHelper.unregisterCurrentDevice(
+                        container.appContext,
+                        container.api,
+                        container.sessionStorage
+                    )
+                },
+                stepUpApi = container.stepUpApi
+            ) as T
         }
     }
 }

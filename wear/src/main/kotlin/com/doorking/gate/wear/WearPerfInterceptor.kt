@@ -14,9 +14,7 @@ import okhttp3.Response
  *   [WearFirebaseHelper.sanitizeUrl] before starting an
  *   [com.google.firebase.perf.metrics.HttpMetric].
  */
-class WearPerfInterceptor(
-    private val appContext: Context,
-) : Interceptor {
+class WearPerfInterceptor(private val appContext: Context) : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()

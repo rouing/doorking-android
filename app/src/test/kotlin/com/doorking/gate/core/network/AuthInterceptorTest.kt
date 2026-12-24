@@ -6,6 +6,11 @@ import com.doorking.gate.core.auth.normalizeServerUrl
 import com.doorking.gate.core.auth.serverOriginOf
 import com.doorking.gate.core.auth.stripDefaultPort
 import com.doorking.gate.fakes.FakeSessionStorage
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
@@ -25,11 +30,6 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.IOException
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
-import kotlin.concurrent.thread
 
 class AuthInterceptorTest {
 
@@ -60,7 +60,7 @@ class AuthInterceptorTest {
             MockResponse()
                 .setResponseCode(200)
                 .addHeader("Content-Type", "application/json")
-                .setBody("""{"ok":true,"sessionToken":"$token"}"""),
+                .setBody("""{"ok":true,"sessionToken":"$token"}""")
         )
 
         val response = api.signIn(LoginRequest(user = "alice", password = "secret-password"))
@@ -86,7 +86,7 @@ class AuthInterceptorTest {
             MockResponse()
                 .setResponseCode(401)
                 .addHeader("Content-Type", "application/json")
-                .setBody("""{"error":"Session expired. Sign in again."}"""),
+                .setBody("""{"error":"Session expired. Sign in again."}""")
         )
 
         events.events.test {
@@ -115,7 +115,7 @@ class AuthInterceptorTest {
                 MockResponse()
                     .setResponseCode(401)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"error":"Session expired"}"""),
+                    .setBody("""{"error":"Session expired"}""")
             )
         }
 
@@ -123,7 +123,7 @@ class AuthInterceptorTest {
             listOf(
                 async { runCatching { api.listGates() } },
                 async { runCatching { api.listGates() } },
-                async { runCatching { api.listGates() } },
+                async { runCatching { api.listGates() } }
             ).awaitAll()
             assertEquals(AuthEvent.SessionExpired, awaitItem())
             expectNoEvents()
@@ -145,7 +145,9 @@ class AuthInterceptorTest {
                 MockResponse()
                     .setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"ok":true,"url":"https://idp.example.com/auth","nativeVerifier":"v1","message":"sent","username":"alice"}"""),
+                    .setBody(
+                        """{"ok":true,"url":"https://idp.example.com/auth","nativeVerifier":"v1","message":"sent","username":"alice"}"""
+                    )
             )
         }
 
@@ -178,7 +180,7 @@ class AuthInterceptorTest {
                 MockResponse()
                     .setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"username":"bob","isResident":true,"email":"bob@example.com"}"""),
+                    .setBody("""{"username":"bob","isResident":true,"email":"bob@example.com"}""")
             )
 
             val res = api.checkInviteAtUrl("$otherUrl/api/invite/check", InviteCheckRequest(token = "x".repeat(32)))
@@ -198,7 +200,7 @@ class AuthInterceptorTest {
                 MockResponse()
                     .setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"gates":[]}"""),
+                    .setBody("""{"gates":[]}""")
             )
             api.listGates()
             val crossOriginReq = otherServer.takeRequest()
@@ -215,7 +217,7 @@ class AuthInterceptorTest {
         val storage = FakeSessionStorage(
             initialServerUrl = baseUrl,
             initialToken = token,
-            initialTokenServerOrigin = null,
+            initialTokenServerOrigin = null
         )
         val events = AuthEventBus()
         val client = ApiClientFactory.createOkHttp(storage, events)
@@ -225,7 +227,7 @@ class AuthInterceptorTest {
             MockResponse()
                 .setResponseCode(200)
                 .addHeader("Content-Type", "application/json")
-                .setBody("""{"gates":[]}"""),
+                .setBody("""{"gates":[]}""")
         )
         api.listGates()
         val req = server.takeRequest()
@@ -250,13 +252,13 @@ class AuthInterceptorTest {
             MockResponse()
                 .setResponseCode(403)
                 .addHeader("Content-Type", "application/json")
-                .setBody("""{"stepUp":true,"hasPasskey":true,"error":"Confirm with passkey"}"""),
+                .setBody("""{"stepUp":true,"hasPasskey":true,"error":"Confirm with passkey"}""")
         )
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
                 .addHeader("Content-Type", "application/json")
-                .setBody("""{"ok":true}"""),
+                .setBody("""{"ok":true}""")
         )
 
         val reply = api.startSend("2145550100")
@@ -283,7 +285,7 @@ class AuthInterceptorTest {
             MockResponse()
                 .setResponseCode(403)
                 .addHeader("Content-Type", "application/json")
-                .setBody("""{"stepUp":true,"hasPasskey":true,"error":"Confirm with passkey"}"""),
+                .setBody("""{"stepUp":true,"hasPasskey":true,"error":"Confirm with passkey"}""")
         )
 
         val res = api.portalBuzz("2145550100", BuzzRequest(relay = 0), noInteractiveStepUp = "1")
@@ -308,7 +310,7 @@ class AuthInterceptorTest {
             MockResponse()
                 .setResponseCode(403)
                 .addHeader("Content-Type", "application/json")
-                .setBody("""{"error":"Choose a new password first","mustChangePassword":true}"""),
+                .setBody("""{"error":"Choose a new password first","mustChangePassword":true}""")
         )
 
         events.events.test {
@@ -331,7 +333,7 @@ class AuthInterceptorTest {
             MockResponse()
                 .setResponseCode(200)
                 .addHeader("Content-Type", "application/json")
-                .setBody("""{"challenge":"abc","rpId":"gate.example.com"}"""),
+                .setBody("""{"challenge":"abc","rpId":"gate.example.com"}""")
         )
         val optRes = api.getPasskeySignInOptions()
         assertTrue(optRes.isSuccessful)
@@ -343,7 +345,7 @@ class AuthInterceptorTest {
             MockResponse()
                 .setResponseCode(200)
                 .addHeader("Content-Type", "application/json")
-                .setBody("""{"ok":true,"sessionToken":"$token"}"""),
+                .setBody("""{"ok":true,"sessionToken":"$token"}""")
         )
         val ssoRes = api.exchangeNativeSso(NativeSsoExchangeRequest(code = "c1", verifier = "v1"))
         assertTrue(ssoRes.isSuccessful)
@@ -365,7 +367,9 @@ class AuthInterceptorTest {
             MockResponse()
                 .setResponseCode(200)
                 .addHeader("Content-Type", "application/json")
-                .setBody("""{"nonce":"n-1","clientId":"cid.apps.googleusercontent.com","hostedDomain":"example.com"}"""),
+                .setBody(
+                    """{"nonce":"n-1","clientId":"cid.apps.googleusercontent.com","hostedDomain":"example.com"}"""
+                )
         )
         val nonceRes = api.getGoogleSsoNonce(GoogleNonceRequest(provider = "google"))
         assertTrue(nonceRes.isSuccessful)
@@ -383,10 +387,10 @@ class AuthInterceptorTest {
             MockResponse()
                 .setResponseCode(200)
                 .addHeader("Content-Type", "application/json")
-                .setBody("""{"ok":true,"sessionToken":"$issuedToken"}"""),
+                .setBody("""{"ok":true,"sessionToken":"$issuedToken"}""")
         )
         val tokenRes = api.signInWithGoogleIdToken(
-            GoogleIdTokenRequest(provider = "google", idToken = "jwt-token", nonce = "n-1"),
+            GoogleIdTokenRequest(provider = "google", idToken = "jwt-token", nonce = "n-1")
         )
         assertTrue(tokenRes.isSuccessful)
         assertEquals(issuedToken, tokenRes.body()?.sessionToken)
@@ -421,7 +425,7 @@ class AuthInterceptorTest {
             MockResponse()
                 .setResponseCode(403)
                 .addHeader("Content-Type", "application/json")
-                .setBody("""{"stepUp":true,"hasPasskey":true,"error":"Confirm with passkey"}"""),
+                .setBody("""{"stepUp":true,"hasPasskey":true,"error":"Confirm with passkey"}""")
         )
         val res = mediaApi.portalBuzz("2145550100", BuzzRequest(relay = 0))
         assertEquals(403, res.code())
@@ -439,7 +443,7 @@ class AuthInterceptorTest {
             sessionStorage = storage,
             authEvents = events,
             json = ApiClientFactory.json,
-            onSessionCleared = { clearedCallbacks++ },
+            onSessionCleared = { clearedCallbacks++ }
         )
         val client = ApiClientFactory.createOkHttp(storage, events, authInterceptor = interceptor)
         val api = ApiClientFactory.createApi(client, baseUrl = "$baseUrl/")
@@ -448,7 +452,7 @@ class AuthInterceptorTest {
             MockResponse()
                 .setResponseCode(401)
                 .addHeader("Content-Type", "application/json")
-                .setBody("""{"error":"Session expired"}"""),
+                .setBody("""{"error":"Session expired"}""")
         )
 
         events.events.test {
@@ -478,7 +482,7 @@ class AuthInterceptorTest {
             MockResponse()
                 .setResponseCode(403)
                 .addHeader("Content-Type", "application/json")
-                .setBody("""{"stepUp":true,"hasPasskey":true,"error":"Confirm with passkey"}"""),
+                .setBody("""{"stepUp":true,"hasPasskey":true,"error":"Confirm with passkey"}""")
         )
 
         val res = api.portalBuzz("2145550100", BuzzRequest(relay = 0))
@@ -493,19 +497,19 @@ class AuthInterceptorTest {
     fun trafficTagsClassifySseAndLiveCameraPathsDistinctly() {
         assertEquals(
             DoorkingAuthInterceptor.TAG_SSE,
-            DoorkingAuthInterceptor.tagForPath("/api/gates/2145550100/events"),
+            DoorkingAuthInterceptor.tagForPath("/api/gates/2145550100/events")
         )
         assertEquals(
             DoorkingAuthInterceptor.TAG_SSE,
-            DoorkingAuthInterceptor.tagForPath("/api/portal/gates/2145550100/events"),
+            DoorkingAuthInterceptor.tagForPath("/api/portal/gates/2145550100/events")
         )
         assertEquals(
             DoorkingAuthInterceptor.TAG_LIVE_CAMERA,
-            DoorkingAuthInterceptor.tagForPath("/api/gates/2145550100/cameras/live/1"),
+            DoorkingAuthInterceptor.tagForPath("/api/gates/2145550100/cameras/live/1")
         )
         assertEquals(
             DoorkingAuthInterceptor.TAG_MEDIA,
-            DoorkingAuthInterceptor.tagForPath("/api/gates/2145550100/cameras"),
+            DoorkingAuthInterceptor.tagForPath("/api/gates/2145550100/cameras")
         )
     }
 
@@ -519,13 +523,15 @@ class AuthInterceptorTest {
             MockResponse()
                 .setResponseCode(200)
                 .addHeader("Content-Type", "application/json")
-                .setBody("""{"keys":[{"id":"bk-1","keyId":"kid-1","label":"Pixel 9","createdAt":"2026-11-01T00:00:00Z","lastUsedAt":"2026-11-29T12:00:00Z"}]}"""),
+                .setBody(
+                    """{"keys":[{"id":"bk-1","keyId":"kid-1","label":"Pixel 9","createdAt":"2026-11-01T00:00:00Z","lastUsedAt":"2026-11-29T12:00:00Z"}]}"""
+                )
         )
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
                 .addHeader("Content-Type", "application/json")
-                .setBody("""{"ok":true}"""),
+                .setBody("""{"ok":true}""")
         )
 
         val reply = api.listBiometricKeys()
@@ -564,14 +570,14 @@ class AuthInterceptorTest {
             MockResponse()
                 .setResponseCode(403)
                 .addHeader("Content-Type", "application/json")
-                .setBody("""{"stepUp":true,"hasPasskey":true,"error":"Confirm with passkey"}"""),
+                .setBody("""{"stepUp":true,"hasPasskey":true,"error":"Confirm with passkey"}""")
         )
 
         val call = client.newCall(
             Request.Builder()
                 .url("$baseUrl/api/gates/2145550100/send")
                 .get()
-                .build(),
+                .build()
         )
         val finished = CountDownLatch(1)
         val failureRef = AtomicReference<Throwable?>(null)
@@ -632,7 +638,6 @@ class AuthInterceptorTest {
         assertEquals("https://gate.example.com", normalizeServerUrl("gate.example.com/", fallback = ""))
         assertNull(serverOriginOf(""))
         assertNull(serverOriginOf("   "))
-
     }
 
     @Test
@@ -653,13 +658,16 @@ class AuthInterceptorTest {
         assertTrue("Expected ServerNotConfiguredException, got $invalidErr", invalidErr is ServerNotConfiguredException)
 
         val sseErr = runCatching { sseClient.streamPortalEvents("2145550100").toList() }.exceptionOrNull()
-        assertTrue("Expected ServerNotConfiguredException from SSE, got $sseErr", sseErr is ServerNotConfiguredException)
+        assertTrue(
+            "Expected ServerNotConfiguredException from SSE, got $sseErr",
+            sseErr is ServerNotConfiguredException
+        )
 
         storage.setServerUrl("not a valid url")
         val unparseableErr = runCatching { blankApi.getSession() }.exceptionOrNull()
         assertTrue(
             "Expected ServerNotConfiguredException for unparseable stored URL, got $unparseableErr",
-            unparseableErr is ServerNotConfiguredException,
+            unparseableErr is ServerNotConfiguredException
         )
         assertEquals(0, server.requestCount)
     }
@@ -678,14 +686,14 @@ class AuthInterceptorTest {
                 .setResponseCode(200)
                 .addHeader("Content-Type", "application/json")
                 .setBody(
-                    """{"branding":{"siteName":"Oak Ridge","logoUrl":"/api/branding/0123456789abcdef0123456789abcdef","logoMode":"with_name","slug":"oak-ridge"},"providers":[]}""",
-                ),
+                    """{"branding":{"siteName":"Oak Ridge","logoUrl":"/api/branding/0123456789abcdef0123456789abcdef","logoMode":"with_name","slug":"oak-ridge"},"providers":[]}"""
+                )
         )
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
                 .addHeader("Content-Type", "image/png")
-                .setBody("png-bytes"),
+                .setBody("png-bytes")
         )
 
         val lookupRes = api.lookupAuth(AuthLookupRequest(identifier = "alice@example.com"))
@@ -696,7 +704,7 @@ class AuthInterceptorTest {
             Request.Builder()
                 .url("$baseUrl/api/branding/0123456789abcdef0123456789abcdef")
                 .get()
-                .build(),
+                .build()
         ).execute()
         brandingRes.close()
         assertEquals(200, brandingRes.code)
@@ -724,20 +732,20 @@ class AuthInterceptorTest {
             MockResponse()
                 .setResponseCode(200)
                 .addHeader("Content-Type", "application/json")
-                .setBody("""{"providers":[{"id":"gate-okta","name":"Corp Okta"}],"ssoRequired":true}"""),
+                .setBody("""{"providers":[{"id":"gate-okta","name":"Corp Okta"}],"ssoRequired":true}""")
         )
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
                 .addHeader("Content-Type", "application/json")
-                .setBody("""{"providers":[{"id":"gate-okta","name":"Corp Okta"}],"ssoRequired":true}"""),
+                .setBody("""{"providers":[{"id":"gate-okta","name":"Corp Okta"}],"ssoRequired":true}""")
         )
 
         val discoverWithoutExplicit = client.newCall(
             Request.Builder()
                 .url("$baseUrl/api/sso/discover")
                 .post("""{"identifier":"staff@corp.example"}""".toRequestBody("application/json".toMediaType()))
-                .build(),
+                .build()
         ).execute()
         discoverWithoutExplicit.close()
         assertEquals(200, discoverWithoutExplicit.code)
@@ -747,7 +755,7 @@ class AuthInterceptorTest {
                 .url("$baseUrl/api/sso/discover")
                 .header("Authorization", "Bearer $token")
                 .post("""{"identifier":"staff@corp.example"}""".toRequestBody("application/json".toMediaType()))
-                .build(),
+                .build()
         ).execute()
         discoverWithExplicit.close()
         assertEquals(200, discoverWithExplicit.code)

@@ -34,13 +34,13 @@ private val DoorkingWearColorScheme = ColorScheme(
     errorDim = Color(0xFFDB8D84),
     errorContainer = Color(0xFF93000A),
     onError = Color(0xFF690005),
-    onErrorContainer = Color(0xFFFFDAD6),
+    onErrorContainer = Color(0xFFFFDAD6)
 )
 
 @Composable
 fun WearDoorkingTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = DoorkingWearColorScheme,
-        content = content,
+        content = content
     )
 }

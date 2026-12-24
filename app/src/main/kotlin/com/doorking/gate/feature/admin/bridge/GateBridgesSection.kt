@@ -17,10 +17,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextField
-import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +56,7 @@ import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
+import com.doorking.gate.core.ui.components.SwitchRow
 import com.doorking.gate.core.ui.theme.LocalDoorkingColors
 import kotlinx.coroutines.launch
 
@@ -67,10 +67,7 @@ internal fun defaultBridgeServerHost(bridgeHost: String?): String =
     bridgeHost?.trim()?.takeIf(::isValidBridgeHost).orEmpty()
 
 /** Returns matching GitHub variant info when a newer firmware version is available for [bridge]. */
-internal fun bridgeUpdateVariant(
-    bridge: BridgeDeviceInfo,
-    latest: GithubBridgeOtaLatest?,
-): GithubBridgeOtaVariant? {
+internal fun bridgeUpdateVariant(bridge: BridgeDeviceInfo, latest: GithubBridgeOtaLatest?): GithubBridgeOtaVariant? {
     val variant = latest?.variants?.firstOrNull { it.boardVariant == bridge.boardVariant } ?: return null
     return variant.takeIf { isNewerSemver(it.version, bridge.firmware) }
 }
@@ -86,20 +83,20 @@ internal fun formatClaimCodeInput(raw: String): String {
 }
 
 private suspend inline fun <T> bridgeCall(onError: (String) -> Unit, block: () -> T): T? =
-    runCatchingNonFatal { block() }.fold(onSuccess = { it }, onFailure = { onError(formatBridgeAdminError(it)); null })
+    runCatchingNonFatal { block() }.fold(onSuccess = { it }, onFailure = {
+        onError(formatBridgeAdminError(it))
+        null
+    })
 
 private data class ClaimPrefill(val deviceId: String, val claimCode: String)
 
 private data class AdminSheetTarget(
     val bridge: BridgeDeviceInfo,
     val initialTab: BridgeAdminTab = BridgeAdminTab.STATUS,
-    val otaTargetVersion: String? = null,
+    val otaTargetVersion: String? = null
 )
 
-private data class OneClickUpdatePrompt(
-    val bridge: BridgeDeviceInfo,
-    val variant: GithubBridgeOtaVariant,
-)
+private data class OneClickUpdatePrompt(val bridge: BridgeDeviceInfo, val variant: GithubBridgeOtaVariant)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -110,7 +107,7 @@ fun GateBridgesSectionContent(
     bridgeHost: String? = null,
     gateConnType: String? = null,
     onMessage: (String) -> Unit,
-    onGateChanged: suspend () -> Unit = {},
+    onGateChanged: suspend () -> Unit = {}
 ) {
     // One app-wide registry so every bridge WebSocket call shares the same per-bridge lock.
     val context = LocalContext.current
@@ -151,7 +148,7 @@ fun GateBridgesSectionContent(
         val res = bridgeCall({ error = it }) {
             api.updateGateLogin(
                 gatePhone,
-                GateLoginUpdateRequest(connType = GateConnTypes.SERIAL_BRIDGE, bridgeDevice = target.id),
+                GateLoginUpdateRequest(connType = GateConnTypes.SERIAL_BRIDGE, bridgeDevice = target.id)
             )
         } ?: return
         if (!res.isSuccessful) {
@@ -176,7 +173,7 @@ fun GateBridgesSectionContent(
                 text = "No bridges yet. Claim a bridge with its device ID and claim code, " +
                     "or provision one over LAN or Bluetooth.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         bridges.forEach { bridge ->
@@ -199,21 +196,32 @@ fun GateBridgesSectionContent(
                             }
                         }
                         if (res != null) {
-                            onMessage(if (res.ledSupported) "Bridge LED is blinking." else "This bridge has no identify LED.")
+                            onMessage(
+                                if (res.ledSupported) "Bridge LED is blinking." else "This bridge has no identify LED."
+                            )
                         }
                     }
                 },
                 onUse = {
-                    if (gateConnType == GateConnTypes.SERIAL_BRIDGE) scope.launch { useForGate(bridge) } else useTarget = bridge
+                    if (gateConnType ==
+                        GateConnTypes.SERIAL_BRIDGE
+                    ) {
+                        scope.launch { useForGate(bridge) }
+                    } else {
+                        useTarget = bridge
+                    }
                 },
-                onRename = { renameTarget = bridge },
+                onRename = { renameTarget = bridge }
             )
         }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Button(onClick = { claimPrefill = null; showClaim = true }) { Text("Claim bridge") }
+            Button(onClick = {
+                claimPrefill = null
+                showClaim = true
+            }) { Text("Claim bridge") }
             OutlinedButton(onClick = { showProvision = true }) { Text("Provision Bridge") }
             OutlinedButton(onClick = { showConsoleApprove = true }) { Text("Approve console sign-in") }
         }
@@ -229,7 +237,7 @@ fun GateBridgesSectionContent(
                     val res = bridgeCall({ error = it }) {
                         api.registerBridge(
                             gatePhone,
-                            BridgeRegisterRequest(deviceId = deviceId, name = name, claimCode = code, assign = assign),
+                            BridgeRegisterRequest(deviceId = deviceId, name = name, claimCode = code, assign = assign)
                         )
                     }
                     if (res != null) {
@@ -239,7 +247,7 @@ fun GateBridgesSectionContent(
                         if (assign) onGateChanged()
                     }
                 }
-            },
+            }
         )
     }
 
@@ -262,7 +270,7 @@ fun GateBridgesSectionContent(
                 showProvision = false
                 showClaim = true
             },
-            onMessage = onMessage,
+            onMessage = onMessage
         )
     }
 
@@ -274,7 +282,7 @@ fun GateBridgesSectionContent(
             onMessage = { msg ->
                 onMessage(msg)
                 scope.launch { reload() }
-            },
+            }
         )
     }
 
@@ -282,7 +290,9 @@ fun GateBridgesSectionContent(
         val ghVer = normalizeFirmwareVersion(prompt.variant.version)
         BridgeConfirmDialog(
             title = "Update \"${prompt.bridge.name.ifBlank { prompt.bridge.id }}\" to v$ghVer?",
-            body = "Pulls firmware v$ghVer (${formatBoardVariant(prompt.bridge.boardVariant)}) from GitHub if needed, flashes the bridge, and reboots automatically.",
+            body = "Pulls firmware v$ghVer (${formatBoardVariant(
+                prompt.bridge.boardVariant
+            )}) from GitHub if needed, flashes the bridge, and reboots automatically.",
             action = "Update now",
             onDismiss = { oneClickPrompt = null },
             onConfirm = {
@@ -300,7 +310,7 @@ fun GateBridgesSectionContent(
                             variant = targetVariant,
                             latest = currentLatest,
                             api = api,
-                            lockRegistry = resolvedLocks,
+                            lockRegistry = resolvedLocks
                         )
                     }
                     updatingBridgeId = null
@@ -309,12 +319,12 @@ fun GateBridgesSectionContent(
                         adminTarget = AdminSheetTarget(
                             bridge = targetBridge,
                             initialTab = BridgeAdminTab.OTA,
-                            otaTargetVersion = started.targetVersion,
+                            otaTargetVersion = started.targetVersion
                         )
                         latest = bridgeCall({}) { api.getGithubBridgeOtaLatest(refresh = 1) } ?: latest
                     }
                 }
-            },
+            }
         )
     }
 
@@ -327,7 +337,7 @@ fun GateBridgesSectionContent(
             onConfirm = {
                 useTarget = null
                 scope.launch { useForGate(target) }
-            },
+            }
         )
     }
 
@@ -341,7 +351,7 @@ fun GateBridgesSectionContent(
                     value = name,
                     onValueChange = { name = it.take(BRIDGE_NAME_MAX) },
                     label = { Text("Name") },
-                    singleLine = true,
+                    singleLine = true
                 )
             },
             confirmButton = {
@@ -355,10 +365,10 @@ fun GateBridgesSectionContent(
                             }
                             if (res != null) reload()
                         }
-                    },
+                    }
                 ) { Text("Save") }
             },
-            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel") } }
         )
     }
 
@@ -378,7 +388,7 @@ fun GateBridgesSectionContent(
                         reload()
                     }
                 }
-            },
+            }
         )
     }
 
@@ -400,7 +410,7 @@ fun GateBridgesSectionContent(
                         onMessage("Bridge forgotten.")
                     }
                 }
-            },
+            }
         )
     }
 
@@ -429,7 +439,7 @@ fun GateBridgesSectionContent(
             },
             onGateBridgesRefresh = { reload() },
             onRevoke = { revokeTarget = target.bridge },
-            onForget = { forgetTarget = target.bridge },
+            onForget = { forgetTarget = target.bridge }
         )
     }
 }
@@ -444,7 +454,7 @@ private fun BridgeRow(
     onUpdateClick: (() -> Unit)?,
     onIdentify: () -> Unit,
     onUse: () -> Unit,
-    onRename: () -> Unit,
+    onRename: () -> Unit
 ) {
     val semantic = LocalDoorkingColors.current
     val revoked = bridge.state == "revoked"
@@ -462,35 +472,35 @@ private fun BridgeRow(
     BubbleCard(onClick = onClickRow) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
                 Modifier
                     .size(10.dp)
                     .background(statusDotColor, CircleShape)
-                    .semantics { contentDescription = statusDotDescription },
+                    .semantics { contentDescription = statusDotDescription }
             )
             Text(
                 bridge.name.ifBlank { bridge.id },
                 style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f)
             )
             if (bridge.active) StatusPill("Active", tone = PillTone.PRIMARY)
         }
         Text(
             "${formatBoardVariant(bridge.boardVariant)} · ${formatKeySource(bridge.keySource)}",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             bridge.firmware?.takeIf { it.isNotBlank() }?.let { StatusPill("Firmware $it", tone = PillTone.NEUTRAL) }
             bridge.serialReady?.let { ready ->
                 StatusPill(
                     if (ready) "Serial ready" else "Serial not ready",
-                    tone = if (ready) PillTone.SUCCESS else PillTone.WARNING,
+                    tone = if (ready) PillTone.SUCCESS else PillTone.WARNING
                 )
             }
             if (updateVersion != null) {
@@ -500,11 +510,11 @@ private fun BridgeRow(
                         Modifier.clickable(onClick = onUpdateClick)
                     } else {
                         Modifier
-                    },
+                    }
                 ) {
                     StatusPill(
                         text = if (updating) "Starting update…" else verLabel,
-                        tone = PillTone.PRIMARY,
+                        tone = PillTone.PRIMARY
                     )
                 }
             }
@@ -513,7 +523,7 @@ private fun BridgeRow(
         Text(
             bridge.displayId.ifBlank { bridge.id },
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (!bridge.active && !revoked) TextButton(onClick = onUse) { Text("Use for gate") }
@@ -535,7 +545,7 @@ private fun ClaimBridgeDialog(
     prefill: ClaimPrefill?,
     defaultAssign: Boolean,
     onDismiss: () -> Unit,
-    onClaim: (deviceId: String, name: String, claimCode: String, assign: Boolean) -> Unit,
+    onClaim: (deviceId: String, name: String, claimCode: String, assign: Boolean) -> Unit
 ) {
     var deviceId by remember(prefill) { mutableStateOf(prefill?.deviceId.orEmpty()) }
     var name by remember(prefill) { mutableStateOf("") }
@@ -555,13 +565,13 @@ private fun ClaimBridgeDialog(
                     label = { Text("Device ID (16 characters)") },
                     singleLine = true,
                     isError = deviceId.isNotEmpty() && cleanId == null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false)
                 )
                 TextField(
                     value = name,
                     onValueChange = { name = it.take(BRIDGE_NAME_MAX) },
                     label = { Text("Name") },
-                    singleLine = true,
+                    singleLine = true
                 )
                 TextField(
                     value = code,
@@ -569,12 +579,12 @@ private fun ClaimBridgeDialog(
                     label = { Text("Claim code (XXXX-XXXX)") },
                     singleLine = true,
                     isError = code.isNotEmpty() && formatted == null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false)
                 )
                 SwitchRow(
                     title = "Assign to this gate",
                     checked = assign,
-                    onCheckedChange = { assign = it },
+                    onCheckedChange = { assign = it }
                 )
             }
         },
@@ -585,9 +595,9 @@ private fun ClaimBridgeDialog(
                     if (cleanId != null && formatted != null) {
                         onClaim(cleanId, name.trim(), formatted, assign)
                     }
-                },
+                }
             ) { Text("Claim") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }

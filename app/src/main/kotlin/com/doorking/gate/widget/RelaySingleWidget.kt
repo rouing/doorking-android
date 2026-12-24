@@ -5,7 +5,6 @@ import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
-import androidx.core.content.edit
 import android.content.Intent
 import android.os.Bundle
 import android.os.PowerManager
@@ -13,6 +12,7 @@ import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.edit
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -62,6 +62,7 @@ import com.doorking.gate.R
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateSystemFamilies
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -72,7 +73,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
-import java.util.UUID
 
 /**
  * Dedicated 1×1 single-relay Buzz Me In home-screen widget.
@@ -110,7 +110,7 @@ class RelaySingleWidget : GlanceAppWidget() {
                     opened = opened,
                     isError = isError,
                     cooldownUntilMs = cooldownUntilMs,
-                    nowMs = nowMs,
+                    nowMs = nowMs
                 )
             }
         }
@@ -131,25 +131,20 @@ class RelaySingleWidget : GlanceAppWidget() {
                     isError = false,
                     cooldownUntilMs = 0L,
                     nowMs = 0L,
-                    isPreview = true,
+                    isPreview = true
                 )
             }
         }
     }
 
-    override fun onCompositionError(
-        context: Context,
-        glanceId: GlanceId,
-        appWidgetId: Int,
-        throwable: Throwable,
-    ) {
+    override fun onCompositionError(context: Context, glanceId: GlanceId, appWidgetId: Int, throwable: Throwable) {
         val openIntent = PendingIntent.getActivity(
             context,
             appWidgetId,
             Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val fallback = RemoteViews(context.packageName, android.R.layout.simple_list_item_1).apply {
             setTextViewText(android.R.id.text1, "Tap to open Doorking Gate")
@@ -189,7 +184,7 @@ class RelaySingleWidget : GlanceAppWidget() {
             unitCode: String?,
             systemFamily: String = GateSystemFamilies.SERIES30,
             connType: String = GateConnTypes.DEFAULT,
-            tapToActOnly: Boolean = false,
+            tapToActOnly: Boolean = false
         ) {
             val manager = GlanceAppWidgetManager(context)
             val glanceId = manager.getGlanceIdBy(appWidgetId)
@@ -219,10 +214,14 @@ class RelaySingleWidget : GlanceAppWidget() {
             cooldownUntilMs: Long,
             forceTick: Boolean = false,
             tickNowMs: Long = System.currentTimeMillis(),
-            excludeAppWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID,
+            excludeAppWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
         ) {
             if (gatePhone.isBlank()) return
-            if (cooldownUntilMs > tickNowMs) GateWidgetUpdater.recordCooldownDeadline(context, gatePhone, cooldownUntilMs)
+            if (cooldownUntilMs >
+                tickNowMs
+            ) {
+                GateWidgetUpdater.recordCooldownDeadline(context, gatePhone, cooldownUntilMs)
+            }
             val widget = RelaySingleWidget()
             val manager = GlanceAppWidgetManager(context)
             val ids = runCatching {
@@ -244,7 +243,7 @@ class RelaySingleWidget : GlanceAppWidget() {
                         val busy = isEffectivelyBusy(
                             busy = prefs[KEY_BUSY] ?: false,
                             busySinceMs = prefs[KEY_BUSY_SINCE_MS] ?: 0L,
-                            nowMs = tickNowMs,
+                            nowMs = tickNowMs
                         )
                         val opened = prefs[KEY_OPENED] ?: false
                         if (busy || opened) return@updateAppWidgetState
@@ -336,14 +335,10 @@ internal enum class SingleTileStyle {
     OPENED,
     COOLDOWN,
     ERROR,
-    READY,
+    READY
 }
 
-internal data class SingleTileUiState(
-    val style: SingleTileStyle,
-    val displayText: String,
-    val clickable: Boolean,
-)
+internal data class SingleTileUiState(val style: SingleTileStyle, val displayText: String, val clickable: Boolean)
 
 internal fun resolveSingleTileState(
     isConfigured: Boolean,
@@ -354,42 +349,47 @@ internal fun resolveSingleTileState(
     isError: Boolean,
     cooldownUntilMs: Long,
     nowMs: Long = System.currentTimeMillis(),
-    busySinceMs: Long = 0L,
+    busySinceMs: Long = 0L
 ): SingleTileUiState {
     val effectiveBusy = RelaySingleWidget.isEffectivelyBusy(busy, busySinceMs, nowMs)
     return when {
         !isConfigured -> SingleTileUiState(
             style = SingleTileStyle.UNCONFIGURED,
             displayText = "Set up",
-            clickable = true,
+            clickable = true
         )
+
         effectiveBusy -> SingleTileUiState(
             style = SingleTileStyle.BUSY,
             displayText = status.ifBlank { "Opening…" },
-            clickable = false,
+            clickable = false
         )
+
         opened -> SingleTileUiState(
             style = SingleTileStyle.OPENED,
             displayText = status.ifBlank { "Opened!" },
-            clickable = false,
+            clickable = false
         )
+
         isError -> SingleTileUiState(
             style = SingleTileStyle.ERROR,
             displayText = status.ifBlank { "Failed" },
-            clickable = true,
+            clickable = true
         )
+
         cooldownUntilMs > nowMs -> {
             val remainingSec = ((cooldownUntilMs - nowMs + 999L) / 1_000L).coerceAtLeast(1L)
             SingleTileUiState(
                 style = SingleTileStyle.COOLDOWN,
                 displayText = "Wait ${remainingSec}s",
-                clickable = false,
+                clickable = false
             )
         }
+
         else -> SingleTileUiState(
             style = SingleTileStyle.READY,
             displayText = if (busy && !effectiveBusy) relayName else status.ifBlank { relayName },
-            clickable = true,
+            clickable = true
         )
     }
 }
@@ -407,7 +407,7 @@ private fun SingleRelayTileContent(
     isError: Boolean,
     cooldownUntilMs: Long,
     nowMs: Long,
-    isPreview: Boolean = false,
+    isPreview: Boolean = false
 ) {
     val isConfigured = isPreview || gatePhone.isNotBlank()
     val tileState = resolveSingleTileState(
@@ -419,7 +419,7 @@ private fun SingleRelayTileContent(
         isError = isError,
         cooldownUntilMs = cooldownUntilMs,
         nowMs = nowMs,
-        busySinceMs = busySinceMs,
+        busySinceMs = busySinceMs
     )
     val bg = when (tileState.style) {
         SingleTileStyle.BUSY -> GlanceTheme.colors.tertiaryContainer
@@ -447,14 +447,16 @@ private fun SingleRelayTileContent(
     }
     val clickAction = when {
         !tileState.clickable -> null
+
         !isPreview && gatePhone.isNotBlank() -> actionRunCallback<BuzzSingleRelayAction>(
             actionParametersOf(
                 BuzzSingleRelayAction.KEY_PHONE to gatePhone,
                 BuzzSingleRelayAction.KEY_RELAY to relay,
                 BuzzSingleRelayAction.KEY_RELAY_NAME to relayName,
-                BuzzSingleRelayAction.KEY_UNIT_CODE to unitCode,
-            ),
+                BuzzSingleRelayAction.KEY_UNIT_CODE to unitCode
+            )
         )
+
         else -> actionStartActivity<MainActivity>()
     }
 
@@ -468,19 +470,19 @@ private fun SingleRelayTileContent(
     Column(
         modifier = tileModifier,
         verticalAlignment = Alignment.Vertical.CenterVertically,
-        horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
+        horizontalAlignment = Alignment.Horizontal.CenterHorizontally
     ) {
         if (tileState.style == SingleTileStyle.BUSY) {
             CircularProgressIndicator(
                 modifier = GlanceModifier.size(22.dp),
-                color = fg,
+                color = fg
             )
         } else {
             Image(
                 provider = ImageProvider(R.drawable.ic_widget_lock),
                 contentDescription = contentDescription,
                 colorFilter = ColorFilter.tint(fg),
-                modifier = GlanceModifier.size(22.dp),
+                modifier = GlanceModifier.size(22.dp)
             )
         }
         Spacer(GlanceModifier.height(4.dp))
@@ -491,8 +493,8 @@ private fun SingleRelayTileContent(
                 color = fg,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-            ),
+                textAlign = TextAlign.Center
+            )
         )
     }
 }
@@ -502,11 +504,7 @@ class RelaySingleWidgetReceiver : GlanceAppWidgetReceiver() {
 }
 
 class BuzzSingleRelayAction : ActionCallback {
-    override suspend fun onAction(
-        context: Context,
-        glanceId: GlanceId,
-        parameters: ActionParameters,
-    ) {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val appWidgetId = runCatching {
             GlanceAppWidgetManager(context).getAppWidgetId(glanceId)
         }.onFailure { if (it is CancellationException) throw it }
@@ -524,7 +522,7 @@ class BuzzSingleRelayAction : ActionCallback {
                 val alreadyBusy = RelaySingleWidget.isEffectivelyBusy(
                     busy = prefs[RelaySingleWidget.KEY_BUSY] ?: false,
                     busySinceMs = prefs[RelaySingleWidget.KEY_BUSY_SINCE_MS] ?: 0L,
-                    nowMs = now,
+                    nowMs = now
                 )
                 val alreadyOpened = prefs[RelaySingleWidget.KEY_OPENED] ?: false
                 val cooldownUntilMs = prefs[RelaySingleWidget.KEY_COOLDOWN_UNTIL_MS] ?: 0L
@@ -549,7 +547,7 @@ class BuzzSingleRelayAction : ActionCallback {
             phone = phone,
             relay = relay,
             relayName = relayName,
-            unitCode = unitCode,
+            unitCode = unitCode
         )
         runCatching {
             RelaySingleWidget().update(context, glanceId)
@@ -564,10 +562,7 @@ class BuzzSingleRelayAction : ActionCallback {
     }
 }
 
-class BuzzSingleRelayWorker(
-    appContext: Context,
-    params: WorkerParameters,
-) : CoroutineWorker(appContext, params) {
+class BuzzSingleRelayWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext as? DoorkingApp ?: return Result.failure()
         if (app.startupCrash != null) return Result.failure()
@@ -604,7 +599,7 @@ class BuzzSingleRelayWorker(
                 gatePhone = phone,
                 relay = relay,
                 relayName = relayName,
-                unitCode = unitCode,
+                unitCode = unitCode
             )
             when (outcome) {
                 is WidgetBuzzOutcome.Opened -> {
@@ -633,25 +628,29 @@ class BuzzSingleRelayWorker(
                         context = applicationContext,
                         gatePhone = phone,
                         cooldownUntilMs = cooldownUntilMs,
-                        excludeAppWidgetId = appWidgetId,
+                        excludeAppWidgetId = appWidgetId
                     )
                     GateWidgetUpdater.syncQuickWidgetCooldown(
                         context = applicationContext,
                         gatePhone = phone,
-                        cooldownUntilMs = cooldownUntilMs,
+                        cooldownUntilMs = cooldownUntilMs
                     )
 
                     if (cooldownSeconds > 0) {
                         val resetDelaySeconds = (cooldownSeconds + 1).coerceAtLeast(2).toLong()
                         if (tapToActOnly) {
                             // Local-only reset: a direct-TCP gate must not be polled for status.
-                            GateWidgetUpdater.enqueueLocalCooldownReset(applicationContext, phone = phone, delaySeconds = resetDelaySeconds)
+                            GateWidgetUpdater.enqueueLocalCooldownReset(
+                                applicationContext,
+                                phone = phone,
+                                delaySeconds = resetDelaySeconds
+                            )
                         } else {
                             GateWidgetUpdater.enqueueSync(
                                 applicationContext,
                                 policy = ExistingWorkPolicy.REPLACE,
                                 delaySeconds = resetDelaySeconds,
-                                uniqueName = GateWidgetUpdater.WORK_COOLDOWN_SYNC,
+                                uniqueName = GateWidgetUpdater.WORK_COOLDOWN_SYNC
                             )
                         }
                     }
@@ -679,12 +678,12 @@ class BuzzSingleRelayWorker(
                                         appWidgetId = appWidgetId,
                                         phone = phone,
                                         cooldownUntilMs = cooldownUntilMs,
-                                        tickNowMs = tickNowMs,
+                                        tickNowMs = tickNowMs
                                     )
                                 }
                                 val sleepMs = minOf(
                                     GateWidgetUpdater.computeCooldownStepDelayMs(remainingMs, isInteractive = false),
-                                    (loopDeadlineMs - tickNowMs).coerceAtLeast(0L),
+                                    (loopDeadlineMs - tickNowMs).coerceAtLeast(0L)
                                 )
                                 if (sleepMs > 0L) delay(sleepMs)
                                 break
@@ -696,11 +695,11 @@ class BuzzSingleRelayWorker(
                                 appWidgetId = appWidgetId,
                                 phone = phone,
                                 cooldownUntilMs = cooldownUntilMs,
-                                tickNowMs = tickNowMs,
+                                tickNowMs = tickNowMs
                             )
                             val stepMs = GateWidgetUpdater.computeCooldownStepDelayMs(
                                 remainingMs = remainingMs,
-                                isInteractive = true,
+                                isInteractive = true
                             )
                             if (stepMs <= 0L) break
                             delay(stepMs)
@@ -714,6 +713,7 @@ class BuzzSingleRelayWorker(
                         activeCooldownUntilMs = 0L
                     }
                 }
+
                 is WidgetBuzzOutcome.Failed -> {
                     runCatching {
                         val postBuzzId = manager.getGlanceIdBy(appWidgetId)
@@ -747,7 +747,10 @@ class BuzzSingleRelayWorker(
                             prefs[RelaySingleWidget.KEY_COOLDOWN_TICK_MS] = 0L
                             when {
                                 clearCooldownInFinally -> prefs[RelaySingleWidget.KEY_COOLDOWN_UNTIL_MS] = 0L
-                                activeCooldownUntilMs > now -> prefs[RelaySingleWidget.KEY_COOLDOWN_UNTIL_MS] = activeCooldownUntilMs
+
+                                activeCooldownUntilMs > now -> prefs[RelaySingleWidget.KEY_COOLDOWN_UNTIL_MS] =
+                                    activeCooldownUntilMs
+
                                 (prefs[RelaySingleWidget.KEY_COOLDOWN_UNTIL_MS] ?: 0L) <= now -> {
                                     prefs[RelaySingleWidget.KEY_COOLDOWN_UNTIL_MS] = 0L
                                 }
@@ -762,13 +765,13 @@ class BuzzSingleRelayWorker(
                             gatePhone = phone,
                             cooldownUntilMs = 0L,
                             tickNowMs = now,
-                            excludeAppWidgetId = appWidgetId,
+                            excludeAppWidgetId = appWidgetId
                         )
                         GateWidgetUpdater.syncQuickWidgetCooldown(
                             context = applicationContext,
                             gatePhone = phone,
                             cooldownUntilMs = 0L,
-                            nowMs = now,
+                            nowMs = now
                         )
                     }
                 }
@@ -783,7 +786,7 @@ class BuzzSingleRelayWorker(
         appWidgetId: Int,
         phone: String,
         cooldownUntilMs: Long,
-        tickNowMs: Long,
+        tickNowMs: Long
     ) {
         runCatching {
             val tickId = manager.getGlanceIdBy(appWidgetId)
@@ -805,13 +808,13 @@ class BuzzSingleRelayWorker(
             cooldownUntilMs = cooldownUntilMs,
             forceTick = true,
             tickNowMs = tickNowMs,
-            excludeAppWidgetId = appWidgetId,
+            excludeAppWidgetId = appWidgetId
         )
         GateWidgetUpdater.syncQuickWidgetCooldown(
             context = applicationContext,
             gatePhone = phone,
             cooldownUntilMs = cooldownUntilMs,
-            nowMs = tickNowMs,
+            nowMs = tickNowMs
         )
     }
 
@@ -837,7 +840,7 @@ internal data class PendingPinConfig(
     val systemFamily: String = GateSystemFamilies.SERIES30,
     val connType: String = GateConnTypes.DEFAULT,
     val tapToActOnly: Boolean = false,
-    val createdAtMs: Long = System.currentTimeMillis(),
+    val createdAtMs: Long = System.currentTimeMillis()
 )
 
 object RelayWidgetPinHelper {
@@ -857,7 +860,7 @@ object RelayWidgetPinHelper {
         unitCode: String?,
         systemFamily: String = GateSystemFamilies.SERIES30,
         connType: String = GateConnTypes.DEFAULT,
-        tapToActOnly: Boolean = false,
+        tapToActOnly: Boolean = false
     ): Boolean {
         val token = UUID.randomUUID().toString()
         val config = PendingPinConfig(
@@ -868,7 +871,7 @@ object RelayWidgetPinHelper {
             unitCode = unitCode?.ifBlank { null },
             systemFamily = systemFamily,
             connType = connType,
-            tapToActOnly = tapToActOnly,
+            tapToActOnly = tapToActOnly
         )
         val manager = withContext(Dispatchers.IO) {
             val mgr = runCatching { AppWidgetManager.getInstance(context) }
@@ -891,14 +894,14 @@ object RelayWidgetPinHelper {
             context,
             token.hashCode(),
             callbackIntent,
-            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE,
+            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE
         )
         val extras = Bundle().apply {
             putParcelable(
                 AppWidgetManager.EXTRA_APPWIDGET_PREVIEW,
                 RemoteViews(context.packageName, R.layout.widget_preview_relay_single).apply {
                     setTextViewText(R.id.preview_relay_title, relayName)
-                },
+                }
             )
         }
         val requested = withContext(Dispatchers.Main.immediate) {
@@ -1004,7 +1007,7 @@ class RelayWidgetPinCallbackReceiver : BroadcastReceiver() {
                             unitCode = config.unitCode?.ifBlank { null },
                             systemFamily = config.systemFamily,
                             connType = config.connType,
-                            tapToActOnly = config.tapToActOnly,
+                            tapToActOnly = config.tapToActOnly
                         )
                     }
                 }.onFailure { if (it is CancellationException) throw it }

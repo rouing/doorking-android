@@ -31,10 +31,7 @@ import androidx.wear.compose.material3.lazy.transformedHeight
 import com.doorking.gate.wear.WearActivityItem
 
 @Composable
-fun WearActivityScreen(
-    activity: List<WearActivityItem>,
-    onBack: () -> Unit,
-) {
+fun WearActivityScreen(activity: List<WearActivityItem>, onBack: () -> Unit) {
     val listState = rememberTransformingLazyColumnState()
     val transformationSpec = rememberTransformationSpec()
     val keyedActivity = remember(activity) {
@@ -54,7 +51,7 @@ fun WearActivityScreen(
             if (!LocalScrollCaptureInProgress.current) {
                 ScrollIndicator(
                     state = listState,
-                    modifier = Modifier.align(Alignment.CenterEnd),
+                    modifier = Modifier.align(Alignment.CenterEnd)
                 )
             }
         },
@@ -65,18 +62,18 @@ fun WearActivityScreen(
                     listState,
                     orientation = Orientation.Vertical,
                     reverseDirection = true,
-                    overscrollEffect = rememberOverscrollEffect(),
-                ),
+                    overscrollEffect = rememberOverscrollEffect()
+                )
             ) {
                 Text("Back")
             }
-        },
+        }
     ) { contentPadding ->
         TransformingLazyColumn(
             state = listState,
             contentPadding = contentPadding,
             modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             item(key = "activity_header", contentType = "header") {
                 ListHeader(
@@ -85,14 +82,14 @@ fun WearActivityScreen(
                         .transformedHeight(this, transformationSpec)
                         .minimumVerticalContentPadding(
                             ListHeaderDefaults.minimumTopListContentPadding,
-                            ListHeaderDefaults.minimumBottomListContentPadding,
+                            ListHeaderDefaults.minimumBottomListContentPadding
                         ),
-                    transformation = SurfaceTransformation(transformationSpec),
+                    transformation = SurfaceTransformation(transformationSpec)
                 ) {
                     Text(
                         text = "Recent Activity",
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -104,14 +101,14 @@ fun WearActivityScreen(
                             .fillMaxWidth()
                             .transformedHeight(this, transformationSpec)
                             .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding),
-                        transformation = SurfaceTransformation(transformationSpec),
+                        transformation = SurfaceTransformation(transformationSpec)
                     ) {
                         Text(
                             text = "No recent gate events.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
@@ -119,32 +116,32 @@ fun WearActivityScreen(
                 items(
                     items = keyedActivity,
                     key = { (itemKey, _) -> itemKey },
-                    contentType = { "activity_card" },
+                    contentType = { "activity_card" }
                 ) { (_, item) ->
                     val detailLine = listOfNotNull(
                         item.access.takeIf { it.isNotBlank() },
                         item.date.takeIf { it.isNotBlank() },
-                        item.relay.takeIf { it.isNotBlank() }?.let { "R$it" },
+                        item.relay.takeIf { it.isNotBlank() }?.let { "R$it" }
                     ).joinToString(" · ")
                     TitleCard(
                         title = {
                             Text(
                                 text = item.eventType,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                overflow = TextOverflow.Ellipsis
                             )
                         },
                         time = {
                             Text(
                                 text = item.time,
-                                maxLines = 1,
+                                maxLines = 1
                             )
                         },
                         modifier = Modifier
                             .fillMaxWidth()
                             .transformedHeight(this, transformationSpec)
                             .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding),
-                        transformation = SurfaceTransformation(transformationSpec),
+                        transformation = SurfaceTransformation(transformationSpec)
                     ) {
                         if (detailLine.isNotBlank()) {
                             Text(
@@ -152,7 +149,7 @@ fun WearActivityScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

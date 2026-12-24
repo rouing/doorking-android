@@ -32,6 +32,7 @@ import com.doorking.gate.tile.GateRelayTileManager
 import com.doorking.gate.wear.WearPhoneSyncHelper
 import com.doorking.gate.widget.GateWidgetSnapshot
 import com.doorking.gate.widget.GateWidgetUpdater
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,7 +42,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
-import java.util.concurrent.atomic.AtomicBoolean
 
 /** Events emitted when an authenticated `doorking://social/callback` deep link finishes or fails. */
 sealed interface SocialLinkEvent {
@@ -56,7 +56,7 @@ class AppContainer(
     context: Context,
     onSessionCleared: () -> Unit = {},
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    private val imageLoaderInitialized: AtomicBoolean = AtomicBoolean(false),
+    private val imageLoaderInitialized: AtomicBoolean = AtomicBoolean(false)
 ) {
     val appContext: Context = context.applicationContext
     val sessionStorage: SessionStorage = EncryptedSessionStore(
@@ -76,7 +76,7 @@ class AppContainer(
                 }
             }
             runCatching { onSessionCleared() }
-        },
+        }
     )
     val authEvents = AuthEventBus()
     val ssoCallbacks = MutableSharedFlow<Uri>(replay = 1, extraBufferCapacity = 2)
@@ -96,7 +96,7 @@ class AppContainer(
         json = ApiClientFactory.json,
         onSessionCleared = onSessionCleared,
         stepUpCoordinator = stepUpCoordinator,
-        scope = appScope,
+        scope = appScope
     )
     private val debugLoggingInterceptor by lazy {
         if (BuildConfig.DEBUG) createDebugHttpLoggingInterceptor() else null
@@ -113,7 +113,7 @@ class AppContainer(
             debugLoggingInterceptor = debugLoggingInterceptor,
             authInterceptor = authInterceptor,
             extraInterceptors = listOf(perfInterceptor),
-            scope = appScope,
+            scope = appScope
         )
     }
     val api: DoorkingApi by lazy {
@@ -127,7 +127,7 @@ class AppContainer(
             debugLoggingInterceptor = debugLoggingInterceptor,
             onSessionCleared = onSessionCleared,
             extraInterceptors = listOf(perfInterceptor),
-            scope = appScope,
+            scope = appScope
         )
     }
     val stepUpApi: DoorkingApi by lazy {
@@ -140,7 +140,7 @@ class AppContainer(
             sessionStorage = sessionStorage,
             authEvents = authEvents,
             onSessionCleared = onSessionCleared,
-            scope = appScope,
+            scope = appScope
         ).newBuilder()
             .dispatcher(Dispatcher().apply { maxRequestsPerHost = 12 })
             .build()
@@ -153,12 +153,15 @@ class AppContainer(
     val cameraTestApi: DoorkingApi by lazy {
         ApiClientFactory.createApi(
             ApiClientFactory.createCameraTestOkHttp(okHttpClient),
-            baseUrl = BuildConfig.DEFAULT_SERVER_URL,
+            baseUrl = BuildConfig.DEFAULT_SERVER_URL
         )
     }
 }
 
-class DoorkingApp : Application(), SingletonImageLoader.Factory, Configuration.Provider {
+class DoorkingApp :
+    Application(),
+    SingletonImageLoader.Factory,
+    Configuration.Provider {
 
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val imageLoaderInitialized = AtomicBoolean(false)
@@ -185,13 +188,13 @@ class DoorkingApp : Application(), SingletonImageLoader.Factory, Configuration.P
                 StrictMode.ThreadPolicy.Builder()
                     .detectAll()
                     .penaltyLog()
-                    .build(),
+                    .build()
             )
             StrictMode.setVmPolicy(
                 StrictMode.VmPolicy.Builder()
                     .detectAll()
                     .penaltyLog()
-                    .build(),
+                    .build()
             )
         }
         CrashStore.installHandler(this)
@@ -207,7 +210,7 @@ class DoorkingApp : Application(), SingletonImageLoader.Factory, Configuration.P
                         }
                     },
                     appScope = appScope,
-                    imageLoaderInitialized = imageLoaderInitialized,
+                    imageLoaderInitialized = imageLoaderInitialized
                 )
             }
             appScope.launch(Dispatchers.IO) {
@@ -217,7 +220,7 @@ class DoorkingApp : Application(), SingletonImageLoader.Factory, Configuration.P
                 FirebaseHelper.setCrashlyticsOptIn(
                     this@DoorkingApp,
                     stored.crashlyticsEnabled,
-                    syncToWatch = false,
+                    syncToWatch = false
                 )
                 appScope.launch(Dispatchers.IO) {
                     runCatching {
@@ -231,7 +234,7 @@ class DoorkingApp : Application(), SingletonImageLoader.Factory, Configuration.P
                     runCatching {
                         GateWidgetUpdater.resetStuckBusyAndRefreshAll(
                             context = this@DoorkingApp,
-                            forceClearBusy = false,
+                            forceClearBusy = false
                         )
                     }.onFailure { if (it is CancellationException) throw it }
                 }

@@ -51,20 +51,20 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -74,6 +74,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.doorking.gate.BuildConfig
 import com.doorking.gate.SocialLinkEvent
 import com.doorking.gate.core.auth.BiometricKeyManager
@@ -125,8 +127,6 @@ import com.doorking.gate.tile.GateRelayTileManager
 import com.doorking.gate.wear.WearPhoneSyncHelper
 import com.doorking.gate.widget.GateWidgetUpdater
 import com.doorking.gate.widget.RelayWidgetPinHelper
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -154,7 +154,7 @@ fun AccountSettingsScreen(
     onSwitchToStaff: (() -> Unit)? = null,
     onProfileUpdated: (() -> Unit)? = null,
     onMessage: (String) -> Unit = {},
-    onSignOut: () -> Unit,
+    onSignOut: () -> Unit
 ) {
     val accountSecurityLocked = session?.accountSecurityLocked == true
     val hasHiddenStaffGates = session?.hasHiddenStaffGates == true
@@ -188,7 +188,9 @@ fun AccountSettingsScreen(
     var notificationPermGranted by remember { mutableStateOf(false) }
     var deletePasskeyTarget by remember { mutableStateOf<PasskeyInfoDto?>(null) }
     var showAddPasskeyDialog by remember { mutableStateOf(false) }
-    var addPasskeyName by remember { mutableStateOf("${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Android device" }) }
+    var addPasskeyName by remember {
+        mutableStateOf("${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Android device" })
+    }
     var addPasskeyPassword by remember { mutableStateOf("") }
     var addingPasskey by remember { mutableStateOf(false) }
 
@@ -208,7 +210,7 @@ fun AccountSettingsScreen(
         value = withContext(Dispatchers.IO) {
             DeviceCapabilities(
                 canPinWidget = RelayWidgetPinHelper.canPin(context),
-                biometricAvailable = BiometricUnlockManager.isAvailable(context),
+                biometricAvailable = BiometricUnlockManager.isAvailable(context)
             )
         }
     }
@@ -217,10 +219,7 @@ fun AccountSettingsScreen(
         resolvePrivacyPolicyUrl(sessionState?.serverUrl.orEmpty()).takeIf { isValidExternalBrowserUrl(it) }
     }
 
-    suspend fun syncTilesFromProfile(
-        me: MeProfileDto,
-        knownGates: Map<String, GateInfoDto> = gatesByPhone,
-    ) {
+    suspend fun syncTilesFromProfile(me: MeProfileDto, knownGates: Map<String, GateInfoDto> = gatesByPhone) {
         val existingTapToAct = GateRelayTileManager.loadSlots(context)
             .associate { (it.gatePhone to it.relay) to it.tapToActOnly }
         val visibleTiles = buildList {
@@ -237,8 +236,8 @@ fun AccountSettingsScreen(
                             unitCode = unitCode,
                             systemFamily = group.systemFamily,
                             connType = group.connType,
-                            tapToActOnly = serverManualOnly ?: existingTapToAct[group.phone to opt.relay] ?: false,
-                        ),
+                            tapToActOnly = serverManualOnly ?: existingTapToAct[group.phone to opt.relay] ?: false
+                        )
                     )
                 }
             }
@@ -264,13 +263,17 @@ fun AccountSettingsScreen(
                     SocialLinkStartRequest(
                         provider = provider.id,
                         password = password?.takeIf { it.isNotBlank() },
-                        native = true,
-                    ),
+                        native = true
+                    )
                 )
                 if (!res.isSuccessful) {
                     val rawErr = res.errorBody()?.string()
                     val parsedErr = ApiClientFactory.parseApiErrorResponse(rawErr)
-                    val msg = ApiClientFactory.formatApiError(parsedErr, res.code(), "Could not start linking ${provider.name}")
+                    val msg = ApiClientFactory.formatApiError(
+                        parsedErr,
+                        res.code(),
+                        "Could not start linking ${provider.name}"
+                    )
                     if (password == null && res.code() == 403 && parsedErr?.stepUp != true &&
                         msg.contains("password", ignoreCase = true)
                     ) {
@@ -324,19 +327,40 @@ fun AccountSettingsScreen(
             coroutineScope {
                 val meDef = async { api.getMe() }
                 val pksDef = async {
-                    if (accountSecurityLocked) emptyList() else safeAccountCall { api.listPasskeys().passkeys } ?: emptyList()
+                    if (accountSecurityLocked) {
+                        emptyList()
+                    } else {
+                        safeAccountCall { api.listPasskeys().passkeys }
+                            ?: emptyList()
+                    }
                 }
                 val bioKeysDef = async {
-                    if (accountSecurityLocked) emptyList() else safeAccountCall { api.listBiometricKeys().keys } ?: emptyList()
+                    if (accountSecurityLocked) {
+                        emptyList()
+                    } else {
+                        safeAccountCall { api.listBiometricKeys().keys }
+                            ?: emptyList()
+                    }
                 }
                 val fcmDef = async {
                     if (hasHiddenStaffGates) null else safeAccountCall { api.getFcmTokens() }
                 }
                 val webPushDef = async {
-                    if (hasHiddenStaffGates) emptyList() else safeAccountCall { api.getWebPushSubscriptions().subscriptions } ?: emptyList()
+                    if (hasHiddenStaffGates) {
+                        emptyList()
+                    } else {
+                        safeAccountCall {
+                            api.getWebPushSubscriptions().subscriptions
+                        } ?: emptyList()
+                    }
                 }
                 val aiDef = async {
-                    if (hasHiddenStaffGates) emptyList() else safeAccountCall { api.listAiClients().clients } ?: emptyList()
+                    if (hasHiddenStaffGates) {
+                        emptyList()
+                    } else {
+                        safeAccountCall { api.listAiClients().clients }
+                            ?: emptyList()
+                    }
                 }
                 val ssoDef = async {
                     if (residentMode || accountSecurityLocked) {
@@ -360,7 +384,7 @@ fun AccountSettingsScreen(
                     aiClients = aiDef.await(),
                     ssoIdentities = ssoDef.await(),
                     socialAccounts = socialDef.await(),
-                    gatesByPhone = gatesDef.await(),
+                    gatesByPhone = gatesDef.await()
                 )
             }
         }
@@ -405,7 +429,7 @@ fun AccountSettingsScreen(
                 val token = FirebaseHelper.fetchFcmToken(context)
                     ?: error("Firebase push token is unavailable on this build/device.")
                 val res = api.registerFcmToken(
-                    RegisterFcmRequest(token = token, label = deviceLabel),
+                    RegisterFcmRequest(token = token, label = deviceLabel)
                 )
                 if (!res.isSuccessful) error(res.parseApiError("Could not enable push"))
                 res.body() ?: safeAccountCall { api.getFcmTokens() }
@@ -418,7 +442,9 @@ fun AccountSettingsScreen(
                             it.id !in previousIds && it.label.equals(deviceLabel, ignoreCase = true)
                         }?.id
                             ?: reply.tokens.firstOrNull { it.id !in previousIds }?.id
-                            ?: sessionStorage?.state?.value?.fcmTokenId?.takeIf { id -> reply.tokens.any { it.id == id } }
+                            ?: sessionStorage?.state?.value?.fcmTokenId?.takeIf { id ->
+                                reply.tokens.any { it.id == id }
+                            }
                             ?: reply.tokens
                                 .filter { it.label.equals(deviceLabel, ignoreCase = true) }
                                 .maxByOrNull { it.createdAt }
@@ -445,7 +471,7 @@ fun AccountSettingsScreen(
     }
 
     val notificationPermLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
+        ActivityResultContracts.RequestPermission()
     ) { granted ->
         notificationPermGranted = granted || FirebaseHelper.hasNotificationPermission(context)
         if (notificationPermGranted) {
@@ -470,10 +496,7 @@ fun AccountSettingsScreen(
         }
     }
 
-    fun persistAlertPrefs(
-        next: Map<String, AlertChannelPref>,
-        prev: Map<String, AlertChannelPref>,
-    ) {
+    fun persistAlertPrefs(next: Map<String, AlertChannelPref>, prev: Map<String, AlertChannelPref>) {
         scope.launch {
             runCatchingNonFatal {
                 val res = api.updateMe(UpdateMeRequest(alertPrefs = next))
@@ -514,6 +537,7 @@ fun AccountSettingsScreen(
                     }
                     onMessage(msg)
                 }
+
                 is SocialLinkEvent.Error -> {
                     error = event.message
                     refreshSocialAccounts()
@@ -546,7 +570,7 @@ fun AccountSettingsScreen(
                         text = "Enter your current password to confirm linking ${provider.name} sign-in " +
                             "to your account.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     PasswordOutlinedField(
                         value = linkSocialPassword,
@@ -561,7 +585,7 @@ fun AccountSettingsScreen(
                                 launchSocialLink(provider, linkSocialPassword)
                             }
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
                     )
                     linkSocialPasswordError?.let { ErrorBanner(it) }
                 }
@@ -569,7 +593,7 @@ fun AccountSettingsScreen(
             confirmButton = {
                 Button(
                     enabled = !socialBusy && linkSocialPassword.isNotBlank(),
-                    onClick = { launchSocialLink(provider, linkSocialPassword) },
+                    onClick = { launchSocialLink(provider, linkSocialPassword) }
                 ) {
                     Text(if (socialBusy) "Continuing…" else "Continue")
                 }
@@ -581,9 +605,9 @@ fun AccountSettingsScreen(
                         linkSocialPasswordTarget = null
                         linkSocialPassword = ""
                         linkSocialPasswordError = null
-                    },
+                    }
                 ) { Text("Cancel") }
-            },
+            }
         )
     }
 
@@ -596,20 +620,20 @@ fun AccountSettingsScreen(
                     Text(
                         "Save a biometric passkey in Android Credential Manager to sign in and confirm sensitive actions.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     TextField(
                         value = addPasskeyName,
                         onValueChange = { addPasskeyName = it.take(40) },
                         label = { Text("Passkey label") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
                     )
                     PasswordOutlinedField(
                         value = addPasskeyPassword,
                         onValueChange = { addPasskeyPassword = it },
                         label = "Current password (if required)",
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             },
@@ -622,7 +646,12 @@ fun AccountSettingsScreen(
                         scope.launch {
                             runCatchingNonFatal {
                                 val optBody = buildJsonObject {
-                                    if (addPasskeyPassword.isNotBlank()) put("password", JsonPrimitive(addPasskeyPassword))
+                                    if (addPasskeyPassword.isNotBlank()) {
+                                        put(
+                                            "password",
+                                            JsonPrimitive(addPasskeyPassword)
+                                        )
+                                    }
                                 }
                                 val optRes = api.getPasskeyRegistrationOptions(optBody)
                                 if (!optRes.isSuccessful) {
@@ -631,11 +660,16 @@ fun AccountSettingsScreen(
                                 val optionsJson = optRes.body()?.toString() ?: error("Empty passkey options")
                                 when (val created = passkeyAuthenticator.register(context, optionsJson)) {
                                     is PasskeyResult.Cancelled -> return@runCatchingNonFatal false
+
                                     is PasskeyResult.Error -> error(created.message)
+
                                     is PasskeyResult.Success -> {
                                         val payload = ApiClientFactory.json.parseToJsonElement(created.assertionJson)
                                         val saveRes = api.addPasskey(
-                                            PasskeyRegistrationRequest(name = addPasskeyName.trim(), response = payload),
+                                            PasskeyRegistrationRequest(
+                                                name = addPasskeyName.trim(),
+                                                response = payload
+                                            )
                                         )
                                         if (!saveRes.isSuccessful) {
                                             error(saveRes.parseApiError("Could not save passkey"))
@@ -658,12 +692,12 @@ fun AccountSettingsScreen(
                                     error = err.message ?: "Could not add passkey"
                                 }
                         }
-                    },
+                    }
                 ) { Text(if (addingPasskey) "Creating…" else "Continue") }
             },
             dismissButton = {
                 TextButton(enabled = !addingPasskey, onClick = { showAddPasskeyDialog = false }) { Text("Cancel") }
-            },
+            }
         )
     }
 
@@ -677,14 +711,14 @@ fun AccountSettingsScreen(
                         "This is your only passkey. Removing it will prevent passkey step-up confirmations until you register another."
                     } else {
                         "You will no longer be able to sign in or confirm actions with this passkey."
-                    },
+                    }
                 )
             },
             confirmButton = {
                 Button(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
+                        contentColor = MaterialTheme.colorScheme.onError
                     ),
                     onClick = {
                         deletePasskeyTarget = null
@@ -693,13 +727,16 @@ fun AccountSettingsScreen(
                                 val res = api.deletePasskey(target.id)
                                 if (!res.isSuccessful) error(res.parseApiError("Could not remove passkey"))
                             }
-                                .onSuccess { onMessage("Passkey removed."); load() }
+                                .onSuccess {
+                                    onMessage("Passkey removed.")
+                                    load()
+                                }
                                 .onFailure { error = it.message ?: "Could not remove passkey" }
                         }
-                    },
+                    }
                 ) { Text("Remove") }
             },
-            dismissButton = { TextButton(onClick = { deletePasskeyTarget = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { deletePasskeyTarget = null }) { Text("Cancel") } }
         )
     }
 
@@ -714,7 +751,7 @@ fun AccountSettingsScreen(
                         "${target.email} will no longer sign you in to this account."
                     } else {
                         "This sign-in provider will no longer sign you in to this account."
-                    },
+                    }
                 )
             },
             confirmButton = {
@@ -722,7 +759,7 @@ fun AccountSettingsScreen(
                     enabled = !ssoBusy,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
+                        contentColor = MaterialTheme.colorScheme.onError
                     ),
                     onClick = {
                         unlinkSsoTarget = null
@@ -741,12 +778,12 @@ fun AccountSettingsScreen(
                                 ssoBusy = false
                             }
                         }
-                    },
+                    }
                 ) { Text("Unlink") }
             },
             dismissButton = {
                 TextButton(enabled = !ssoBusy, onClick = { unlinkSsoTarget = null }) { Text("Cancel") }
-            },
+            }
         )
     }
 
@@ -761,7 +798,7 @@ fun AccountSettingsScreen(
                         "${target.email} will no longer sign you in to the Resident Portal."
                     } else {
                         "This social provider will no longer sign you in to the Resident Portal."
-                    },
+                    }
                 )
             },
             confirmButton = {
@@ -769,7 +806,7 @@ fun AccountSettingsScreen(
                     enabled = !socialBusy,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
+                        contentColor = MaterialTheme.colorScheme.onError
                     ),
                     onClick = {
                         unlinkSocialTarget = null
@@ -796,12 +833,12 @@ fun AccountSettingsScreen(
                                 socialBusy = false
                             }
                         }
-                    },
+                    }
                 ) { Text("Unlink") }
             },
             dismissButton = {
                 TextButton(enabled = !socialBusy, onClick = { unlinkSocialTarget = null }) { Text("Cancel") }
-            },
+            }
         )
     }
 
@@ -815,14 +852,14 @@ fun AccountSettingsScreen(
     PullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = { scope.launch { load(initial = false) } },
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize()
     ) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .imePadding(),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (hasHiddenStaffGates) {
                 item(key = "hidden_staff_gates", contentType = "banner") {
@@ -839,11 +876,11 @@ fun AccountSettingsScreen(
                                 "You signed in with a Resident Portal social account. Changing your email, password, passkeys, or fingerprint step-up keys requires signing in with your password or passkey."
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         OutlinedButton(
                             onClick = onSignOut,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Text("Sign out to use full sign-in")
                         }
@@ -861,7 +898,7 @@ fun AccountSettingsScreen(
                     Text(
                         text = "Signed in as ${profile?.username.orEmpty()}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     ThemeModeSelector(mode = themeMode, onSelect = onSelectTheme)
                 }
@@ -880,31 +917,31 @@ fun AccountSettingsScreen(
                                         scope.launch {
                                             sessionStorage.setHardwareVideoDecoding(enabled)
                                         }
-                                    },
+                                    }
                                 )
                                 .padding(vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 Text(
                                     text = "Hardware video decoding",
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = MaterialTheme.typography.bodyMedium
                                 )
                                 Text(
                                     text = "Use hardware H.265/H.264 decoding for camera clips (with automatic " +
                                         "software fallback). Turn off if video playback looks corrupted on " +
                                         "this device.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Switch(
                                 checked = sessionState.hardwareVideoDecoding,
-                                onCheckedChange = null,
+                                onCheckedChange = null
                             )
                         }
                     }
@@ -915,9 +952,11 @@ fun AccountSettingsScreen(
                 item(key = "wear_sync", contentType = "wear_sync") {
                     SectionCard(title = "Wear OS Watch", tonal = true) {
                         Text(
-                            text = watchSyncStatus ?: "Send your signed-in session to a paired Wear OS watch for 1-tap gate access.",
+                            text =
+                                watchSyncStatus
+                                    ?: "Send your signed-in session to a paired Wear OS watch for 1-tap gate access.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         FilledTonalButton(
                             enabled = !watchSyncBusy,
@@ -933,15 +972,15 @@ fun AccountSettingsScreen(
                                         sessionStore = sessionStorage,
                                         api = api,
                                         gateName = activeGateName,
-                                        forceRefresh = true,
+                                        forceRefresh = true
                                     )
                                     FirebaseHelper.logProductEvent(
                                         context = context,
                                         eventName = "watch_sync",
                                         params = mapOf(
                                             "trigger" to "manual",
-                                            "result" to if (count > 0) "ok" else "no_watch",
-                                        ),
+                                            "result" to if (count > 0) "ok" else "no_watch"
+                                        )
                                     )
                                     val msg = if (count > 0) {
                                         "Synced session to $count watch${if (count == 1) "" else "es"}"
@@ -953,7 +992,7 @@ fun AccountSettingsScreen(
                                     onMessage(msg)
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Rounded.Watch, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
@@ -983,14 +1022,14 @@ fun AccountSettingsScreen(
                             text = "Choose which gate open buttons appear in the app and Android Auto. " +
                                 "Pin any relay as a 1×1 home-screen shortcut or add it to Quick Settings.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         portalRelayGroups.forEach { group ->
                             if (portalRelayGroups.size > 1) {
                                 Text(
                                     text = group.siteName.ifBlank { group.phone },
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             group.relays.forEach { opt ->
@@ -1002,12 +1041,12 @@ fun AccountSettingsScreen(
                                         .fillMaxWidth()
                                         .padding(vertical = 2.dp),
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
                                         text = relayLabel,
                                         style = MaterialTheme.typography.bodyMedium,
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.weight(1f)
                                     )
                                     if (tileSlot != null) {
                                         IconButton(
@@ -1016,26 +1055,29 @@ fun AccountSettingsScreen(
                                                     profile?.let { syncTilesFromProfile(it) }
                                                     val started = GateRelayTileManager.requestAddTile(
                                                         context = context,
-                                                        slotIndex = tileSlot,
+                                                        slotIndex = tileSlot
                                                     ) { resultCode ->
                                                         when (resultCode) {
                                                             StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ->
                                                                 onMessage("Added $relayLabel to Quick Settings.")
+
                                                             StatusBarManager
                                                                 .TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
                                                                 onMessage("$relayLabel is already in Quick Settings.")
                                                         }
                                                     }
                                                     if (!started) {
-                                                        onMessage("Add the $relayLabel tile from Android Quick Settings edit mode.")
+                                                        onMessage(
+                                                            "Add the $relayLabel tile from Android Quick Settings edit mode."
+                                                        )
                                                     }
                                                 }
-                                            },
+                                            }
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.DashboardCustomize,
                                                 contentDescription = "Add $relayLabel to Quick Settings",
-                                                tint = MaterialTheme.colorScheme.primary,
+                                                tint = MaterialTheme.colorScheme.primary
                                             )
                                         }
                                     }
@@ -1057,16 +1099,20 @@ fun AccountSettingsScreen(
                                                         connType = group.connType,
                                                         tapToActOnly = gatesByPhone[group.phone]
                                                             ?.capabilities
-                                                            ?.manualRelayRefreshOnly == true,
+                                                            ?.manualRelayRefreshOnly == true
                                                     )
-                                                    if (!ok) onMessage("Add the 1×1 Relay widget from your home screen widget picker.")
+                                                    if (!ok) {
+                                                        onMessage(
+                                                            "Add the 1×1 Relay widget from your home screen widget picker."
+                                                        )
+                                                    }
                                                 }
-                                            },
+                                            }
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.PushPin,
                                                 contentDescription = "Pin $relayLabel 1×1 widget",
-                                                tint = MaterialTheme.colorScheme.primary,
+                                                tint = MaterialTheme.colorScheme.primary
                                             )
                                         }
                                     }
@@ -1079,13 +1125,32 @@ fun AccountSettingsScreen(
                                             val currentHidden = profile?.hiddenRelays.orEmpty().toMutableMap()
                                             val gateHidden = currentHidden[group.phone].orEmpty().toMutableSet()
                                             if (wantVisible) gateHidden.remove(opt.relay) else gateHidden.add(opt.relay)
-                                            if (gateHidden.isEmpty()) currentHidden.remove(group.phone)
-                                            else currentHidden[group.phone] = gateHidden.sorted()
-                                            val nextGroups = portalRelayGroups.map { g ->
-                                                if (g.phone != group.phone) g
-                                                else g.copy(relays = g.relays.map { r -> if (r.relay == opt.relay) r.copy(hidden = !wantVisible) else r })
+                                            if (gateHidden.isEmpty()) {
+                                                currentHidden.remove(group.phone)
+                                            } else {
+                                                currentHidden[group.phone] = gateHidden.sorted()
                                             }
-                                            val updatedProfile = profile?.copy(hiddenRelays = currentHidden, portalRelays = nextGroups)
+                                            val nextGroups = portalRelayGroups.map { g ->
+                                                if (g.phone != group.phone) {
+                                                    g
+                                                } else {
+                                                    g.copy(
+                                                        relays = g.relays.map { r ->
+                                                            if (r.relay ==
+                                                                opt.relay
+                                                            ) {
+                                                                r.copy(hidden = !wantVisible)
+                                                            } else {
+                                                                r
+                                                            }
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                            val updatedProfile = profile?.copy(
+                                                hiddenRelays = currentHidden,
+                                                portalRelays = nextGroups
+                                            )
                                             profile = updatedProfile
                                             scope.launch {
                                                 updatedProfile?.let { syncTilesFromProfile(it) }
@@ -1096,15 +1161,23 @@ fun AccountSettingsScreen(
                                                             currentHidden.forEach { (phoneKey, list) ->
                                                                 put(
                                                                     phoneKey,
-                                                                    kotlinx.serialization.json.JsonArray(list.map { JsonPrimitive(it) }),
+                                                                    kotlinx.serialization.json.JsonArray(
+                                                                        list.map {
+                                                                            JsonPrimitive(it)
+                                                                        }
+                                                                    )
                                                                 )
                                                             }
-                                                        },
+                                                        }
                                                     )
                                                 }
                                                 runCatchingNonFatal {
                                                     val res = api.updateMe(body)
-                                                    if (!res.isSuccessful) error(res.parseApiError("Could not save relay visibility"))
+                                                    if (!res.isSuccessful) {
+                                                        error(
+                                                            res.parseApiError("Could not save relay visibility")
+                                                        )
+                                                    }
                                                 }
                                                     .onSuccess {
                                                         onProfileUpdated?.invoke()
@@ -1115,7 +1188,7 @@ fun AccountSettingsScreen(
                                                         load(initial = false)
                                                     }
                                             }
-                                        },
+                                        }
                                     )
                                 }
                             }
@@ -1136,7 +1209,7 @@ fun AccountSettingsScreen(
                         onSaved = {
                             load()
                             onProfileUpdated?.invoke()
-                        },
+                        }
                     )
                 }
             }
@@ -1152,20 +1225,20 @@ fun AccountSettingsScreen(
                     onSaved = {
                         load()
                         onProfileUpdated?.invoke()
-                    },
+                    }
                 )
             }
 
             item(key = "notifications", contentType = "notifications") {
                 SectionCard(
                     title = if (residentMode) "Email notifications" else "Notifications",
-                    tonal = true,
+                    tonal = true
                 ) {
                     Text(
                         text = "Emails go to your confirmed address; push goes to your registered devices. " +
                             "Security emails (password or passkey changes) are always sent.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Row(
                         modifier = Modifier
@@ -1177,16 +1250,16 @@ fun AccountSettingsScreen(
                                     val prev = notifyAccess
                                     notifyAccess = next
                                     persistToggle("notifyAccess", next) { notifyAccess = prev }
-                                },
+                                }
                             )
                             .padding(vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = "Gate access & role changes",
                             style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f)
                         )
                         Switch(checked = notifyAccess, onCheckedChange = null)
                     }
@@ -1198,7 +1271,7 @@ fun AccountSettingsScreen(
                                 val next = prev.toMutableMap().apply { put(categoryKey, nextPref) }
                                 alertPrefs = next
                                 persistAlertPrefs(next, prev)
-                            },
+                            }
                         )
                     }
                 }
@@ -1206,191 +1279,246 @@ fun AccountSettingsScreen(
 
             if (!hasHiddenStaffGates) {
                 item(key = "push_fcm", contentType = "push_fcm") {
-                val totalDevices = fcmTokens.size + webPushSubs.size
-                SectionCard(
-                    title = "Push notifications",
-                    tonal = true,
-                    trailing = {
-                        when {
-                            totalDevices > 0 ->
-                                StatusPill("$totalDevices device${if (totalDevices == 1) "" else "s"}", tone = PillTone.SUCCESS)
-                            !firebaseReady && !fcmServerEnabled -> StatusPill("Off", tone = PillTone.NEUTRAL)
-                            !fcmServerEnabled -> StatusPill("Server off", tone = PillTone.WARNING)
-                            else -> StatusPill("Off", tone = PillTone.NEUTRAL)
+                    val totalDevices = fcmTokens.size + webPushSubs.size
+                    SectionCard(
+                        title = "Push notifications",
+                        tonal = true,
+                        trailing = {
+                            when {
+                                totalDevices > 0 ->
+                                    StatusPill(
+                                        "$totalDevices device${if (totalDevices == 1) "" else "s"}",
+                                        tone = PillTone.SUCCESS
+                                    )
+
+                                !firebaseReady && !fcmServerEnabled -> StatusPill("Off", tone = PillTone.NEUTRAL)
+
+                                !fcmServerEnabled -> StatusPill("Server off", tone = PillTone.WARNING)
+
+                                else -> StatusPill("Off", tone = PillTone.NEUTRAL)
+                            }
                         }
-                    },
-                ) {
-                    Text(
-                        text = when {
+                    ) {
+                        Text(
+                            text = when {
                                 !firebaseReady && totalDevices == 0 ->
                                     "This build does not include Firebase Messaging configuration."
+
                                 !fcmServerEnabled && totalDevices == 0 ->
                                     "Your server does not have Android push configured yet."
-                            else -> "Receive instant alerts across your Android app, browsers, and desktop PWAs."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (firebaseReady && fcmServerEnabled) {
-                            FilledTonalButton(
-                                enabled = !fcmBusy,
-                                onClick = {
-                                    if (FirebaseHelper.hasNotificationPermission(context)) {
-                                        registerThisDeviceFcm()
-                                    } else {
-                                        notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Icon(Icons.Rounded.NotificationsActive, null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (notificationPermGranted && fcmTokens.isNotEmpty()) "Re-sync device" else "Enable on device")
-                            }
-                        }
-                        if (totalDevices > 0) {
-                            Button(
-                                enabled = !fcmBusy,
-                                onClick = {
-                                    fcmBusy = true
-                                    error = null
-                                    scope.launch {
-                                        runCatchingNonFatal {
-                                            val res = api.sendTestAllPush()
-                                            if (!res.isSuccessful) error(res.parseApiError("Test push failed"))
-                                            res.body()
+
+                                else -> "Receive instant alerts across your Android app, browsers, and desktop PWAs."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (firebaseReady && fcmServerEnabled) {
+                                FilledTonalButton(
+                                    enabled = !fcmBusy,
+                                    onClick = {
+                                        if (FirebaseHelper.hasNotificationPermission(context)) {
+                                            registerThisDeviceFcm()
+                                        } else {
+                                            notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                         }
-                                            .onSuccess { reply ->
-                                                fcmBusy = false
-                                                val sent = reply?.sent ?: 0
-                                                val failed = reply?.failed ?: 0
-                                                onMessage(
-                                                    if (sent > 0) "Test notification sent to $sent device${if (sent == 1) "" else "s"}."
-                                                    else "Test push did not deliver ($failed failed).",
-                                                )
-                                            }
-                                            .onFailure { err ->
-                                                fcmBusy = false
-                                                error = err.message ?: "Test push failed"
-                                            }
-                                    }
-                                },
-                            ) { Text("Test") }
-                        }
-                    }
-                    fcmTokens.forEach { dev ->
-                        BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(dev.label, style = MaterialTheme.typography.titleSmall)
-                                        StatusPill("Android", tone = PillTone.PRIMARY)
-                                    }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Rounded.NotificationsActive, null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
                                     Text(
-                                        formatLocalDateTime(dev.lastUsedAt).takeIf { it.isNotBlank() }?.let { "Last delivered $it" } ?: "Registered",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        if (notificationPermGranted &&
+                                            fcmTokens.isNotEmpty()
+                                        ) {
+                                            "Re-sync device"
+                                        } else {
+                                            "Enable on device"
+                                        }
                                     )
                                 }
-                                IconButton(
+                            }
+                            if (totalDevices > 0) {
+                                Button(
                                     enabled = !fcmBusy,
                                     onClick = {
                                         fcmBusy = true
+                                        error = null
                                         scope.launch {
                                             runCatchingNonFatal {
-                                                val res = api.deleteFcmToken(dev.id)
-                                                if (!res.isSuccessful) error(res.parseApiError("Could not remove device"))
+                                                val res = api.sendTestAllPush()
+                                                if (!res.isSuccessful) error(res.parseApiError("Test push failed"))
                                                 res.body()
                                             }
                                                 .onSuccess { reply ->
-                                                    val remaining = reply?.tokens ?: fcmTokens.filterNot { it.id == dev.id }
-                                                    fcmTokens = remaining
-                                                    val storedTokenId = sessionStorage?.state?.value?.fcmTokenId
-                                                    val thisDeviceLabel = FirebaseHelper.defaultDeviceLabel()
-                                                    val removedThisDevice = when {
-                                                        remaining.isEmpty() -> true
-                                                        storedTokenId != null -> dev.id == storedTokenId
-                                                        else -> dev.label.equals(thisDeviceLabel, ignoreCase = true) &&
-                                                            remaining.none { it.label.equals(thisDeviceLabel, ignoreCase = true) }
-                                                    }
-                                                    try {
-                                                        if (sessionStorage != null && removedThisDevice) {
-                                                            FirebaseHelper.disablePushOptIn(context, sessionStorage)
-                                                            sessionStorage.setFcmTokenId(null)
+                                                    fcmBusy = false
+                                                    val sent = reply?.sent ?: 0
+                                                    val failed = reply?.failed ?: 0
+                                                    onMessage(
+                                                        if (sent >
+                                                            0
+                                                        ) {
+                                                            "Test notification sent to $sent device${if (sent == 1) "" else "s"}."
+                                                        } else {
+                                                            "Test push did not deliver ($failed failed)."
                                                         }
-                                                    } finally {
-                                                        fcmBusy = false
-                                                    }
-                                                    onMessage("Removed ${dev.label} from push notifications.")
+                                                    )
                                                 }
                                                 .onFailure { err ->
                                                     fcmBusy = false
-                                                    error = err.message ?: "Could not remove device"
+                                                    error = err.message ?: "Test push failed"
                                                 }
                                         }
-                                    },
+                                    }
+                                ) { Text("Test") }
+                            }
+                        }
+                        fcmTokens.forEach { dev ->
+                            BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        Icons.Rounded.Delete,
-                                        contentDescription = "Remove ${dev.label}",
-                                        tint = MaterialTheme.colorScheme.error,
-                                    )
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(dev.label, style = MaterialTheme.typography.titleSmall)
+                                            StatusPill("Android", tone = PillTone.PRIMARY)
+                                        }
+                                        Text(
+                                            formatLocalDateTime(dev.lastUsedAt).takeIf {
+                                                it.isNotBlank()
+                                            }?.let { "Last delivered $it" }
+                                                ?: "Registered",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    IconButton(
+                                        enabled = !fcmBusy,
+                                        onClick = {
+                                            fcmBusy = true
+                                            scope.launch {
+                                                runCatchingNonFatal {
+                                                    val res = api.deleteFcmToken(dev.id)
+                                                    if (!res.isSuccessful) {
+                                                        error(
+                                                            res.parseApiError("Could not remove device")
+                                                        )
+                                                    }
+                                                    res.body()
+                                                }
+                                                    .onSuccess { reply ->
+                                                        val remaining =
+                                                            reply?.tokens ?: fcmTokens.filterNot { it.id == dev.id }
+                                                        fcmTokens = remaining
+                                                        val storedTokenId = sessionStorage?.state?.value?.fcmTokenId
+                                                        val thisDeviceLabel = FirebaseHelper.defaultDeviceLabel()
+                                                        val removedThisDevice = when {
+                                                            remaining.isEmpty() -> true
+
+                                                            storedTokenId != null -> dev.id == storedTokenId
+
+                                                            else -> dev.label.equals(
+                                                                thisDeviceLabel,
+                                                                ignoreCase = true
+                                                            ) &&
+                                                                remaining.none {
+                                                                    it.label.equals(thisDeviceLabel, ignoreCase = true)
+                                                                }
+                                                        }
+                                                        try {
+                                                            if (sessionStorage != null && removedThisDevice) {
+                                                                FirebaseHelper.disablePushOptIn(context, sessionStorage)
+                                                                sessionStorage.setFcmTokenId(null)
+                                                            }
+                                                        } finally {
+                                                            fcmBusy = false
+                                                        }
+                                                        onMessage("Removed ${dev.label} from push notifications.")
+                                                    }
+                                                    .onFailure { err ->
+                                                        fcmBusy = false
+                                                        error = err.message ?: "Could not remove device"
+                                                    }
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Delete,
+                                            contentDescription = "Remove ${dev.label}",
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
-                    webPushSubs.forEach { sub ->
-                        BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(sub.label, style = MaterialTheme.typography.titleSmall)
-                                        StatusPill("Browser", tone = PillTone.NEUTRAL)
-                                    }
-                                    Text(
-                                        formatLocalDateTime(sub.lastUsedAt).takeIf { it.isNotBlank() }?.let { "Last delivered $it" } ?: "Registered",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                IconButton(
-                                    enabled = !fcmBusy,
-                                    onClick = {
-                                        fcmBusy = true
-                                        scope.launch {
-                                            runCatchingNonFatal {
-                                                val res = api.deleteWebPushSubscription(sub.id)
-                                                if (!res.isSuccessful) error(res.parseApiError("Could not remove browser"))
-                                                res.body()
-                                            }
-                                                .onSuccess { reply ->
-                                                    fcmBusy = false
-                                                    if (reply != null) webPushSubs = reply.subscriptions
-                                                    onMessage("Removed ${sub.label} from push notifications.")
-                                                }
-                                                .onFailure { err ->
-                                                    fcmBusy = false
-                                                    error = err.message ?: "Could not remove browser"
-                                                }
-                                        }
-                                    },
+                        webPushSubs.forEach { sub ->
+                            BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(sub.label, style = MaterialTheme.typography.titleSmall)
+                                            StatusPill("Browser", tone = PillTone.NEUTRAL)
+                                        }
+                                        Text(
+                                            formatLocalDateTime(sub.lastUsedAt).takeIf {
+                                                it.isNotBlank()
+                                            }?.let { "Last delivered $it" }
+                                                ?: "Registered",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    IconButton(
+                                        enabled = !fcmBusy,
+                                        onClick = {
+                                            fcmBusy = true
+                                            scope.launch {
+                                                runCatchingNonFatal {
+                                                    val res = api.deleteWebPushSubscription(sub.id)
+                                                    if (!res.isSuccessful) {
+                                                        error(
+                                                            res.parseApiError("Could not remove browser")
+                                                        )
+                                                    }
+                                                    res.body()
+                                                }
+                                                    .onSuccess { reply ->
+                                                        fcmBusy = false
+                                                        if (reply != null) webPushSubs = reply.subscriptions
+                                                        onMessage("Removed ${sub.label} from push notifications.")
+                                                    }
+                                                    .onFailure { err ->
+                                                        fcmBusy = false
+                                                        error = err.message ?: "Could not remove browser"
+                                                    }
+                                            }
+                                        }
+                                    ) {
                                         Icon(
                                             Icons.Rounded.Delete,
                                             contentDescription = "Remove ${sub.label}",
-                                            tint = MaterialTheme.colorScheme.error,
+                                            tint = MaterialTheme.colorScheme.error
                                         )
                                     }
                                 }
@@ -1408,9 +1536,9 @@ fun AccountSettingsScreen(
                         trailing = {
                             StatusPill(
                                 text = if (sessionState.biometricLockEnabled) "On" else "Off",
-                                tone = if (sessionState.biometricLockEnabled) PillTone.SUCCESS else PillTone.NEUTRAL,
+                                tone = if (sessionState.biometricLockEnabled) PillTone.SUCCESS else PillTone.NEUTRAL
                             )
-                        },
+                        }
                     ) {
                         Text(
                             text = if (deviceCaps.biometricAvailable) {
@@ -1419,7 +1547,7 @@ fun AccountSettingsScreen(
                                 "Set up a fingerprint or screen lock in Android Settings to enable biometric unlock."
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Row(
                             modifier = Modifier
@@ -1449,25 +1577,25 @@ fun AccountSettingsScreen(
                                                             onMessage("Fingerprint unlock enabled.")
                                                         }
                                                     },
-                                                    onError = { msg -> error = msg },
+                                                    onError = { msg -> error = msg }
                                                 )
                                             }
                                         }
-                                    },
+                                    }
                                 )
                                 .padding(vertical = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "Require fingerprint to open app",
                                 style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f)
                             )
                             Switch(
                                 checked = sessionState.biometricLockEnabled,
                                 enabled = deviceCaps.biometricAvailable,
-                                onCheckedChange = null,
+                                onCheckedChange = null
                             )
                         }
                     }
@@ -1483,19 +1611,19 @@ fun AccountSettingsScreen(
                             { StatusPill("${biometricKeys.size}", tone = PillTone.PRIMARY) }
                         } else {
                             null
-                        },
+                        }
                     ) {
                         Text(
                             text = "Hardware-backed Android signing keys used for fingerprint step-up " +
                                 "confirmations and passkey approvals. Revoking a key removes it from your account.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         if (biometricKeys.isEmpty()) {
                             Text(
                                 text = "No fingerprint step-up keys registered.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         } else {
                             biometricKeys.forEach { key ->
@@ -1511,19 +1639,19 @@ fun AccountSettingsScreen(
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(
                                             modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
                                         ) {
                                             Row(
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Text(
                                                     text = key.label.ifBlank { "Android device" },
-                                                    style = MaterialTheme.typography.titleSmall,
+                                                    style = MaterialTheme.typography.titleSmall
                                                 )
                                                 if (isThisDevice) {
                                                     StatusPill("This device", tone = PillTone.PRIMARY)
@@ -1532,13 +1660,13 @@ fun AccountSettingsScreen(
                                             Text(
                                                 text = keyMeta,
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                         OutlinedButton(
                                             enabled = biometricKeyBusyId == null,
                                             colors = ButtonDefaults.outlinedButtonColors(
-                                                contentColor = MaterialTheme.colorScheme.error,
+                                                contentColor = MaterialTheme.colorScheme.error
                                             ),
                                             onClick = {
                                                 biometricKeyBusyId = key.id
@@ -1552,19 +1680,25 @@ fun AccountSettingsScreen(
                                                     }
                                                         .onSuccess {
                                                             biometricKeys = biometricKeys.filterNot { it.id == key.id }
-                                                            if (sessionStorage != null && key.id == sessionStorage.state.value.biometricKeyId) {
+                                                            if (sessionStorage != null &&
+                                                                key.id == sessionStorage.state.value.biometricKeyId
+                                                            ) {
                                                                 BiometricKeyManager.deleteLocalKey()
                                                                 sessionStorage.setBiometricKeyId(null)
                                                             }
                                                             biometricKeyBusyId = null
-                                                            onMessage("Revoked ${key.label.ifBlank { "fingerprint key" }}.")
+                                                            onMessage(
+                                                                "Revoked ${key.label.ifBlank {
+                                                                    "fingerprint key"
+                                                                }}."
+                                                            )
                                                         }
                                                         .onFailure { err ->
                                                             biometricKeyBusyId = null
                                                             error = err.message ?: "Could not revoke biometric key"
                                                         }
                                                 }
-                                            },
+                                            }
                                         ) { Text("Revoke") }
                                     }
                                 }
@@ -1576,94 +1710,127 @@ fun AccountSettingsScreen(
 
             if (!hasHiddenStaffGates) {
                 item(key = "ai_clients", contentType = "ai_clients") {
-                SectionCard(
-                    title = "Connected AI Clients",
-                    tonal = true,
-                    trailing = if (aiClients.isNotEmpty()) {
-                        { StatusPill("${aiClients.size}", tone = PillTone.PRIMARY) }
-                    } else {
-                        null
-                    },
-                ) {
-                    Text(
+                    SectionCard(
+                        title = "Connected AI Clients",
+                        tonal = true,
+                        trailing = if (aiClients.isNotEmpty()) {
+                            { StatusPill("${aiClients.size}", tone = PillTone.PRIMARY) }
+                        } else {
+                            null
+                        }
+                    ) {
+                        Text(
                             text = "AI assistants (such as Gemini or Claude) authorized via MCP OAuth. " +
                                 "Revoking immediately ends that client's access.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (aiClients.isEmpty()) {
-                        Text(
-                            text = "No connected AI clients.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    } else {
-                        aiClients.forEach { client ->
-                            BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(client.clientName.ifBlank { "AI Client" }, style = MaterialTheme.typography.titleSmall)
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            client.relaySummary.forEach { g ->
-                                                g.relays.forEach { r ->
-                                                    val lbl = if (client.relaySummary.size > 1) "${g.siteName}: ${r.name}" else r.name
-                                                    StatusPill(lbl, tone = PillTone.PRIMARY)
-                                                }
-                                            }
-                                            if (client.allowActivity) StatusPill("Recent activity", tone = PillTone.NEUTRAL)
-                                            if ("doorking:stage" in client.scopes) StatusPill("Staging & relays", tone = PillTone.WARNING)
-                                            if (client.relaySummary.isEmpty() && "doorking:stage" !in client.scopes) {
-                                                StatusPill("Read-only", tone = PillTone.NEUTRAL)
-                                            }
-                                        }
-                                        Text(
-                                            text = formatLocalDateTime(client.createdAt).takeIf { it.isNotBlank() }?.let { "Connected $it" } ?: "Connected",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    IconButton(
-                                        enabled = aiBusyId == null,
-                                        onClick = {
-                                            aiBusyId = client.id
-                                            error = null
-                                            scope.launch {
-                                                runCatchingNonFatal {
-                                                    val res = api.revokeAiClient(client.id)
-                                                    if (!res.isSuccessful) error(res.parseApiError("Could not revoke AI client"))
-                                                    res.body()
-                                                }
-                                                    .onSuccess { reply ->
-                                                        aiBusyId = null
-                                                        if (reply != null) aiClients = reply.clients
-                                                        onMessage("Revoked ${client.clientName}.")
-                                                    }
-                                                    .onFailure { err ->
-                                                        aiBusyId = null
-                                                        error = err.message ?: "Could not revoke AI client"
-                                                    }
-                                            }
-                                        },
+                        if (aiClients.isEmpty()) {
+                            Text(
+                                text = "No connected AI clients.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            aiClients.forEach { client ->
+                                BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(
-                                            Icons.Rounded.Delete,
-                                            contentDescription = "Revoke ${client.clientName}",
-                                            tint = MaterialTheme.colorScheme.error,
-                                        )
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                client.clientName.ifBlank {
+                                                    "AI Client"
+                                                },
+                                                style = MaterialTheme.typography.titleSmall
+                                            )
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                client.relaySummary.forEach { g ->
+                                                    g.relays.forEach { r ->
+                                                        val lbl = if (client.relaySummary.size >
+                                                            1
+                                                        ) {
+                                                            "${g.siteName}: ${r.name}"
+                                                        } else {
+                                                            r.name
+                                                        }
+                                                        StatusPill(lbl, tone = PillTone.PRIMARY)
+                                                    }
+                                                }
+                                                if (client.allowActivity) {
+                                                    StatusPill(
+                                                        "Recent activity",
+                                                        tone = PillTone.NEUTRAL
+                                                    )
+                                                }
+                                                if ("doorking:stage" in
+                                                    client.scopes
+                                                ) {
+                                                    StatusPill("Staging & relays", tone = PillTone.WARNING)
+                                                }
+                                                if (client.relaySummary.isEmpty() &&
+                                                    "doorking:stage" !in client.scopes
+                                                ) {
+                                                    StatusPill("Read-only", tone = PillTone.NEUTRAL)
+                                                }
+                                            }
+                                            Text(
+                                                text =
+                                                    formatLocalDateTime(client.createdAt).takeIf {
+                                                        it.isNotBlank()
+                                                    }?.let { "Connected $it" }
+                                                        ?: "Connected",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        IconButton(
+                                            enabled = aiBusyId == null,
+                                            onClick = {
+                                                aiBusyId = client.id
+                                                error = null
+                                                scope.launch {
+                                                    runCatchingNonFatal {
+                                                        val res = api.revokeAiClient(client.id)
+                                                        if (!res.isSuccessful) {
+                                                            error(
+                                                                res.parseApiError("Could not revoke AI client")
+                                                            )
+                                                        }
+                                                        res.body()
+                                                    }
+                                                        .onSuccess { reply ->
+                                                            aiBusyId = null
+                                                            if (reply != null) aiClients = reply.clients
+                                                            onMessage("Revoked ${client.clientName}.")
+                                                        }
+                                                        .onFailure { err ->
+                                                            aiBusyId = null
+                                                            error = err.message ?: "Could not revoke AI client"
+                                                        }
+                                                }
+                                            }
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Delete,
+                                                contentDescription = "Revoke ${client.clientName}",
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
-            }
             }
 
             val socialState = socialAccounts
@@ -1678,30 +1845,30 @@ fun AccountSettingsScreen(
                         trailing = {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 if (socialState.identities.isNotEmpty()) {
                                     StatusPill("${socialState.identities.size}", tone = PillTone.PRIMARY)
                                 }
                                 IconButton(
                                     enabled = !socialBusy,
-                                    onClick = { scope.launch { refreshSocialAccounts() } },
+                                    onClick = { scope.launch { refreshSocialAccounts() } }
                                 ) {
                                     Icon(Icons.Rounded.Refresh, contentDescription = "Refresh social accounts")
                                 }
                             }
-                        },
+                        }
                     ) {
                         Text(
                             text = "Linked social providers for signing in to the Resident Portal.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         if (socialState.identities.isEmpty()) {
                             Text(
                                 text = "No social sign-in providers are linked to this account.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         } else {
                             socialState.identities.forEach { identity ->
@@ -1716,36 +1883,36 @@ fun AccountSettingsScreen(
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(
                                             modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
                                         ) {
                                             Text(
                                                 text = providerLabel,
-                                                style = MaterialTheme.typography.titleSmall,
+                                                style = MaterialTheme.typography.titleSmall
                                             )
                                             if (identity.email.isNotBlank()) {
                                                 Text(
                                                     text = identity.email,
-                                                    style = MaterialTheme.typography.bodySmall,
+                                                    style = MaterialTheme.typography.bodySmall
                                                 )
                                             }
                                             if (meta.isNotBlank()) {
                                                 Text(
                                                     text = meta,
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
                                         }
                                         OutlinedButton(
                                             enabled = !socialBusy,
                                             colors = ButtonDefaults.outlinedButtonColors(
-                                                contentColor = MaterialTheme.colorScheme.error,
+                                                contentColor = MaterialTheme.colorScheme.error
                                             ),
-                                            onClick = { unlinkSocialTarget = identity },
+                                            onClick = { unlinkSocialTarget = identity }
                                         ) {
                                             Text("Unlink")
                                         }
@@ -1769,7 +1936,7 @@ fun AccountSettingsScreen(
                                         } else {
                                             launchSocialLink(provider)
                                         }
-                                    },
+                                    }
                                 ) {
                                     Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
@@ -1780,7 +1947,7 @@ fun AccountSettingsScreen(
                             Text(
                                 text = lockReason,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -1796,18 +1963,18 @@ fun AccountSettingsScreen(
                             { StatusPill("${ssoIdentities.size}", tone = PillTone.PRIMARY) }
                         } else {
                             null
-                        },
+                        }
                     ) {
                         Text(
                             text = "Linked single sign-on providers that can sign in to this account.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         if (ssoIdentities.isEmpty()) {
                             Text(
                                 text = "No single sign-on providers are linked to this account.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         } else {
                             ssoIdentities.forEach { identity ->
@@ -1822,36 +1989,36 @@ fun AccountSettingsScreen(
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(
                                             modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
                                         ) {
                                             Text(
                                                 text = providerLabel,
-                                                style = MaterialTheme.typography.titleSmall,
+                                                style = MaterialTheme.typography.titleSmall
                                             )
                                             if (identity.email.isNotBlank()) {
                                                 Text(
                                                     text = identity.email,
-                                                    style = MaterialTheme.typography.bodySmall,
+                                                    style = MaterialTheme.typography.bodySmall
                                                 )
                                             }
                                             if (meta.isNotBlank()) {
                                                 Text(
                                                     text = meta,
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
                                         }
                                         OutlinedButton(
                                             enabled = !ssoBusy,
                                             colors = ButtonDefaults.outlinedButtonColors(
-                                                contentColor = MaterialTheme.colorScheme.error,
+                                                contentColor = MaterialTheme.colorScheme.error
                                             ),
-                                            onClick = { unlinkSsoTarget = identity },
+                                            onClick = { unlinkSsoTarget = identity }
                                         ) {
                                             Text("Unlink")
                                         }
@@ -1865,109 +2032,111 @@ fun AccountSettingsScreen(
 
             if (!accountSecurityLocked) {
                 item(key = "passkeys", contentType = "passkeys") {
-                SectionCard(
-                    title = "Passkeys",
-                    tonal = true,
-                    trailing = { StatusPill("${passkeys.size}", tone = PillTone.PRIMARY) },
-                ) {
-                    if (passkeys.isEmpty()) {
-                        Text(
-                            "No passkeys registered on this account yet.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        passkeys.forEach { pk ->
-                            BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
+                    SectionCard(
+                        title = "Passkeys",
+                        tonal = true,
+                        trailing = { StatusPill("${passkeys.size}", tone = PillTone.PRIMARY) }
+                    ) {
+                        if (passkeys.isEmpty()) {
+                            Text(
+                                "No passkeys registered on this account yet.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            passkeys.forEach { pk ->
+                                BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                                     Row(
-                                        modifier = Modifier.weight(1f),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(
-                                            Icons.Rounded.Fingerprint,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                        Column {
-                                            Text(pk.name, style = MaterialTheme.typography.titleSmall)
-                                            Text(
-                                                "${pk.site}${if (pk.synced) " · Synced" else ""}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        Row(
+                                            modifier = Modifier.weight(1f),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Fingerprint,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                            Column {
+                                                Text(pk.name, style = MaterialTheme.typography.titleSmall)
+                                                Text(
+                                                    "${pk.site}${if (pk.synced) " · Synced" else ""}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                        IconButton(onClick = { deletePasskeyTarget = pk }) {
+                                            Icon(
+                                                Icons.Rounded.Delete,
+                                                contentDescription = "Remove passkey ${pk.name}",
+                                                tint = MaterialTheme.colorScheme.error
                                             )
                                         }
-                                    }
-                                    IconButton(onClick = { deletePasskeyTarget = pk }) {
-                                        Icon(
-                                            Icons.Rounded.Delete,
-                                            contentDescription = "Remove passkey ${pk.name}",
-                                            tint = MaterialTheme.colorScheme.error,
-                                        )
                                     }
                                 }
                             }
                         }
-                    }
-                    if (passkeyAuthenticator != null) {
-                        FilledTonalButton(
-                            onClick = { showAddPasskeyDialog = true },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                            Text("Add passkey on this device")
+                        if (passkeyAuthenticator != null) {
+                            FilledTonalButton(
+                                onClick = { showAddPasskeyDialog = true },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                                Text("Add passkey on this device")
+                            }
                         }
-                    }
-                    if (passkeys.isNotEmpty()) {
-                        OutlinedButton(
-                            enabled = !approvalBusy,
-                            onClick = {
-                                approvalBusy = true
-                                error = null
-                                scope.launch {
-                                    try {
-                                        passkeyApproval = api.createPasskeyApprovalCode()
-                                    } catch (ce: CancellationException) {
-                                        throw ce
-                                    } catch (err: Throwable) {
-                                        error = ApiClientFactory.parseErrorMessage(err)
-                                    } finally {
-                                        approvalBusy = false
+                        if (passkeys.isNotEmpty()) {
+                            OutlinedButton(
+                                enabled = !approvalBusy,
+                                onClick = {
+                                    approvalBusy = true
+                                    error = null
+                                    scope.launch {
+                                        try {
+                                            passkeyApproval = api.createPasskeyApprovalCode()
+                                        } catch (ce: CancellationException) {
+                                            throw ce
+                                        } catch (err: Throwable) {
+                                            error = ApiClientFactory.parseErrorMessage(err)
+                                        } finally {
+                                            approvalBusy = false
+                                        }
                                     }
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Icon(Icons.Rounded.Devices, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                            Text(
-                                when {
-                                    approvalBusy -> "Generating code…"
-                                    passkeyApproval != null -> "New approval code"
-                                    else -> "Approve another device"
                                 },
-                            )
-                        }
-                        passkeyApproval?.let { approval ->
-                            PasskeyApprovalCodeCard(
-                                approval = approval,
-                                serverUrl = serverUrl,
-                                onCopy = { label, value, feedback ->
-                                    val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    clip.setPrimaryClip(ClipData.newPlainText(label, value))
-                                    onMessage(feedback)
-                                },
-                            )
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Rounded.Devices, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                                Text(
+                                    when {
+                                        approvalBusy -> "Generating code…"
+                                        passkeyApproval != null -> "New approval code"
+                                        else -> "Approve another device"
+                                    }
+                                )
+                            }
+                            passkeyApproval?.let { approval ->
+                                PasskeyApprovalCodeCard(
+                                    approval = approval,
+                                    serverUrl = serverUrl,
+                                    onCopy = { label, value, feedback ->
+                                        val clip = context.getSystemService(
+                                            Context.CLIPBOARD_SERVICE
+                                        ) as ClipboardManager
+                                        clip.setPrimaryClip(ClipData.newPlainText(label, value))
+                                        onMessage(feedback)
+                                    }
+                                )
+                            }
                         }
                     }
                 }
-            }
             }
 
             if (!accountSecurityLocked) {
@@ -1975,7 +2144,7 @@ fun AccountSettingsScreen(
                     AccountPasswordSection(
                         api = api,
                         onError = { error = it },
-                        onMessage = onMessage,
+                        onMessage = onMessage
                     )
                 }
             }
@@ -2005,7 +2174,7 @@ fun AccountSettingsScreen(
                             title = { Text("Trigger test crash?") },
                             text = {
                                 Text(
-                                    "This will intentionally crash DoorKing Gate to verify Crashlytics fatal crash reporting and stack-trace deobfuscation. Relaunch the app once afterward so Firebase uploads the report.",
+                                    "This will intentionally crash DoorKing Gate to verify Crashlytics fatal crash reporting and stack-trace deobfuscation. Relaunch the app once afterward so Firebase uploads the report."
                                 )
                             },
                             dismissButton = {
@@ -2017,23 +2186,23 @@ fun AccountSettingsScreen(
                                 Button(
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = MaterialTheme.colorScheme.error,
-                                        contentColor = MaterialTheme.colorScheme.onError,
+                                        contentColor = MaterialTheme.colorScheme.onError
                                     ),
                                     onClick = {
                                         showTestCrashConfirm = false
                                         throw RuntimeException("DoorKing Crashlytics test fatal crash")
-                                    },
+                                    }
                                 ) {
                                     Text("Crash app")
                                 }
-                            },
+                            }
                         )
                     }
                 }
 
                 SectionCard(
                     title = if (showCrashDiagnostics) "Privacy & diagnostics" else "Privacy",
-                    tonal = true,
+                    tonal = true
                 ) {
                     if (firebaseReady && sessionStorage != null && sessionState != null) {
                         Text(
@@ -2043,7 +2212,7 @@ fun AccountSettingsScreen(
                                 "codes, phone numbers, or passwords are ever collected. This preference also " +
                                 "syncs to paired Wear OS watches. Off by default.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Row(
                             modifier = Modifier
@@ -2059,28 +2228,31 @@ fun AccountSettingsScreen(
                                                 WearPhoneSyncHelper.pushSessionToWatches(
                                                     context.applicationContext,
                                                     sessionStorage,
-                                                    api,
+                                                    api
                                                 )
                                             }
                                             onMessage(
-                                                if (enabled) "Diagnostics & usage analytics enabled."
-                                                else "Diagnostics & usage analytics disabled.",
+                                                if (enabled) {
+                                                    "Diagnostics & usage analytics enabled."
+                                                } else {
+                                                    "Diagnostics & usage analytics disabled."
+                                                }
                                             )
                                         }
-                                    },
+                                    }
                                 )
                                 .padding(vertical = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "Share diagnostics & usage analytics",
                                 style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f)
                             )
                             Switch(
                                 checked = crashlyticsEnabled,
-                                onCheckedChange = null,
+                                onCheckedChange = null
                             )
                         }
                         if (crashlyticsEnabled) {
@@ -2088,13 +2260,20 @@ fun AccountSettingsScreen(
                                 onClick = {
                                     val sent = FirebaseHelper.sendTestDiagnostic(context)
                                     onMessage(
-                                        if (sent) "Test diagnostic sent to Firebase Crashlytics & Performance."
-                                        else "Diagnostics are unavailable in this build.",
+                                        if (sent) {
+                                            "Test diagnostic sent to Firebase Crashlytics & Performance."
+                                        } else {
+                                            "Diagnostics are unavailable in this build."
+                                        }
                                     )
                                 },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Icon(Icons.Rounded.BugReport, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(
+                                    Icons.Rounded.BugReport,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
                                 Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                                 Text("Send test diagnostic")
                             }
@@ -2119,7 +2298,7 @@ fun AccountSettingsScreen(
                                 }
                             }
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(ButtonDefaults.IconSpacing))
@@ -2134,7 +2313,7 @@ fun AccountSettingsScreen(
                         onClick = onSwitchToStaff,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 48.dp),
+                            .heightIn(min = 48.dp)
                     ) {
                         Icon(Icons.Rounded.SwapHoriz, contentDescription = null)
                         Spacer(Modifier.width(ButtonDefaults.IconSpacing))
@@ -2148,11 +2327,11 @@ fun AccountSettingsScreen(
                     onClick = onSignOut,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
+                        contentColor = MaterialTheme.colorScheme.onError
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 48.dp),
+                        .heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null)
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))

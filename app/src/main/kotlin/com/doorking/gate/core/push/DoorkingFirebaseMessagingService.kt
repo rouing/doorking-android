@@ -31,10 +31,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Uploads rotated FCM tokens asynchronously with a connected-network constraint so
  * [DoorkingFirebaseMessagingService.onNewToken] never blocks an IPC thread.
  */
-class FcmTokenSyncWorker(
-    appContext: Context,
-    params: WorkerParameters,
-) : CoroutineWorker(appContext, params) {
+class FcmTokenSyncWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
         val app = applicationContext as? DoorkingApp ?: return Result.failure()
@@ -49,7 +46,7 @@ class FcmTokenSyncWorker(
         val registered = FirebaseHelper.registerCurrentDevice(
             context = applicationContext,
             api = app.container.api,
-            sessionStorage = app.container.sessionStorage,
+            sessionStorage = app.container.sessionStorage
         )
         return when {
             registered -> Result.success()
@@ -67,13 +64,13 @@ class FcmTokenSyncWorker(
                 .setConstraints(
                     Constraints.Builder()
                         .setRequiredNetworkType(NetworkType.CONNECTED)
-                        .build(),
+                        .build()
                 )
                 .build()
             WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
                 WORK_NAME,
                 ExistingWorkPolicy.REPLACE,
-                request,
+                request
             )
         }
     }
@@ -145,7 +142,7 @@ class DoorkingFirebaseMessagingService : FirebaseMessagingService() {
                                 if (hasQuickWidget || hasSingleWidget || hasTileSlots) {
                                     GateWidgetUpdater.enqueueSync(
                                         applicationContext,
-                                        ExistingWorkPolicy.APPEND_OR_REPLACE,
+                                        ExistingWorkPolicy.APPEND_OR_REPLACE
                                     )
                                 }
                             }
@@ -185,7 +182,7 @@ class DoorkingFirebaseMessagingService : FirebaseMessagingService() {
                 this,
                 tag.hashCode(),
                 launchIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val title = "Approve new passkey?"
             val body = "$deviceLabel wants to add a passkey. Tap to verify."
@@ -224,7 +221,7 @@ class DoorkingFirebaseMessagingService : FirebaseMessagingService() {
             this,
             tag.hashCode(),
             launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         val notification = NotificationCompat.Builder(this, FirebaseHelper.CHANNEL_ID)

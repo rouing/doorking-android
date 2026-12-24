@@ -27,7 +27,7 @@ data class DoorkingSemanticColors(
     val warning: Color,
     val onWarning: Color,
     val warningContainer: Color,
-    val onWarningContainer: Color,
+    val onWarningContainer: Color
 )
 
 internal val LightSemanticColors = DoorkingSemanticColors(
@@ -38,7 +38,7 @@ internal val LightSemanticColors = DoorkingSemanticColors(
     warning = WarningLight,
     onWarning = OnWarningLight,
     warningContainer = WarningContainerLight,
-    onWarningContainer = OnWarningContainerLight,
+    onWarningContainer = OnWarningContainerLight
 )
 
 internal val DarkSemanticColors = DoorkingSemanticColors(
@@ -49,7 +49,7 @@ internal val DarkSemanticColors = DoorkingSemanticColors(
     warning = WarningDark,
     onWarning = OnWarningDark,
     warningContainer = WarningContainerDark,
-    onWarningContainer = OnWarningContainerDark,
+    onWarningContainer = OnWarningContainerDark
 )
 
 val LocalDoorkingColors = staticCompositionLocalOf { LightSemanticColors }
@@ -89,7 +89,7 @@ internal val BrandLightScheme = lightColorScheme(
     errorContainer = ErrorContainerLight,
     onErrorContainer = OnErrorContainerLight,
     outline = Color(0xFF72777F),
-    outlineVariant = Color(0xFFC2C7CF),
+    outlineVariant = Color(0xFFC2C7CF)
 )
 
 internal val BrandDarkScheme = darkColorScheme(
@@ -126,7 +126,7 @@ internal val BrandDarkScheme = darkColorScheme(
     errorContainer = ErrorContainerDark,
     onErrorContainer = OnErrorContainerDark,
     outline = Color(0xFF9398A0),
-    outlineVariant = Color(0xFF42474E),
+    outlineVariant = Color(0xFF42474E)
 )
 
 // Exact M3 shape scale (4 / 8 / 12 / 16 / 28 dp).
@@ -135,14 +135,14 @@ val DoorkingShapes = Shapes(
     small = RoundedCornerShape(8.dp),
     medium = RoundedCornerShape(12.dp),
     large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    extraLarge = RoundedCornerShape(28.dp)
 )
 
 @Composable
 fun DoorkingTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = true,
-    content: @Composable () -> Unit,
+    content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
     val config = LocalConfiguration.current
@@ -160,7 +160,7 @@ fun DoorkingTheme(
             colorScheme = colorScheme,
             typography = DoorkingTypography,
             shapes = DoorkingShapes,
-            content = content,
+            content = content
         )
     }
 }

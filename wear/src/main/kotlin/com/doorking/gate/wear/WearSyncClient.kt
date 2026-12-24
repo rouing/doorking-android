@@ -30,7 +30,7 @@ object WearSyncClient {
                 messageClient.sendMessage(
                     node.id,
                     WearSyncProtocol.PATH_REQUEST_SYNC,
-                    ByteArray(0),
+                    ByteArray(0)
                 ).await()
                 sent = true
             } catch (ce: CancellationException) {

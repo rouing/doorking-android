@@ -13,9 +13,7 @@ import okhttp3.Response
  * - Scrubs gate phone numbers, resident codes, snapshot keys, resource IDs, and query strings via
  *   [FirebaseHelper.sanitizePerfUrl] before starting an [com.google.firebase.perf.metrics.HttpMetric].
  */
-class FirebasePerfInterceptor(
-    private val appContext: Context,
-) : Interceptor {
+class FirebasePerfInterceptor(private val appContext: Context) : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()

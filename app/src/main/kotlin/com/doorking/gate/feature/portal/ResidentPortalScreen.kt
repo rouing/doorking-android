@@ -52,14 +52,6 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.text.input.KeyboardType
-import com.doorking.gate.core.media.MediaItemEntry
-import com.doorking.gate.core.media.MediaViewerDialog
-import com.doorking.gate.core.ui.components.AccessCredentialsSection
-import com.doorking.gate.core.ui.components.HiddenStaffGatesBanner
-import com.doorking.gate.feature.admin.AccountSettingsScreen
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -79,13 +71,14 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.TextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -103,47 +96,50 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.doorking.gate.AppContainer
 import com.doorking.gate.core.auth.ThemeMode
+import com.doorking.gate.core.media.MediaItemEntry
+import com.doorking.gate.core.media.MediaViewerDialog
 import com.doorking.gate.core.media.PdfShareHelper
 import com.doorking.gate.core.network.BuzzRelayLabelDto
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.PortalStatusReply
 import com.doorking.gate.core.network.SessionResponse
 import com.doorking.gate.core.network.TransactionRowDto
+import com.doorking.gate.core.ui.components.AccessCredentialsSection
 import com.doorking.gate.core.ui.components.BrandSurface
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
 import com.doorking.gate.core.ui.components.GateBrandTitle
+import com.doorking.gate.core.ui.components.HiddenStaffGatesBanner
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.SectionCard
 import com.doorking.gate.core.ui.components.StatusPill
-import androidx.compose.ui.graphics.vector.ImageVector
 import com.doorking.gate.core.ui.components.SwitchRow
 import com.doorking.gate.core.ui.theme.LocalDoorkingColors
+import com.doorking.gate.feature.admin.AccountSettingsScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-private enum class PortalTab(
-    val label: String,
-    val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector,
-) {
+private enum class PortalTab(val label: String, val selectedIcon: ImageVector, val unselectedIcon: ImageVector) {
     GATE("Gate", Icons.Rounded.Fence, Icons.Outlined.Fence),
     ACTIVITY("Activity", Icons.Rounded.History, Icons.Outlined.History),
     REQUESTS("Requests", Icons.AutoMirrored.Rounded.Assignment, Icons.AutoMirrored.Outlined.Assignment),
-    ACCOUNT("Account", Icons.Rounded.Person, Icons.Outlined.Person),
+    ACCOUNT("Account", Icons.Rounded.Person, Icons.Outlined.Person)
 }
 
 private val PortalTabHistorySaver: Saver<ArrayDeque<PortalTab>, Any> = listSaver(
@@ -153,7 +149,7 @@ private val PortalTabHistorySaver: Saver<ArrayDeque<PortalTab>, Any> = listSaver
             saved.mapNotNull { name -> PortalTab.entries.firstOrNull { it.name == name } }
                 .forEach(::addLast)
         }
-    },
+    }
 )
 
 private val BUZZ_BUTTON_SHAPE = RoundedCornerShape(16.dp)
@@ -161,7 +157,7 @@ private val PORTAL_REQUEST_KINDS = listOf(
     "phone" to "Update call-box phone number",
     "hidden" to "Change directory visibility",
     "cardIssue" to "Lost / damaged remote or card",
-    "other" to "Other request",
+    "other" to "Other request"
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -174,12 +170,12 @@ fun ResidentPortalScreen(
     onSelectTheme: (ThemeMode) -> Unit,
     onSwitchToStaff: (() -> Unit)?,
     onSignOut: () -> Unit,
-    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
 ) {
     val factory = remember(container, gatePhone) { ResidentPortalViewModel.factory(container, gatePhone) }
     val vm: ResidentPortalViewModel = viewModel(
         key = "portal-$gatePhone",
-        factory = factory,
+        factory = factory
     )
     val state by vm.uiState.collectAsStateWithLifecycle()
     val sessionState = container.sessionStorage.state.collectAsStateWithLifecycle()
@@ -256,13 +252,13 @@ fun ResidentPortalScreen(
                                 surface = BrandSurface.COMPACT,
                                 maxHeight = 30.dp,
                                 maxWidth = 150.dp,
-                                textStyle = MaterialTheme.typography.titleLarge,
+                                textStyle = MaterialTheme.typography.titleLarge
                             )
                             portalMe?.unit?.let { unit ->
                                 Text(
                                     text = "Unit ${unit.directoryCode} · ${unit.name}",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -276,7 +272,7 @@ fun ResidentPortalScreen(
                         IconButton(onClick = { vm.loadAll(initial = false) }) {
                             Icon(Icons.Rounded.Refresh, contentDescription = "Refresh")
                         }
-                    },
+                    }
                 )
             },
             bottomBar = {
@@ -287,32 +283,42 @@ fun ResidentPortalScreen(
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = { selectTab(entry) },
-                                icon = { Icon(if (selected) entry.selectedIcon else entry.unselectedIcon, contentDescription = null) },
-                                label = { Text(entry.label) },
+                                icon = {
+                                    Icon(
+                                        if (selected) entry.selectedIcon else entry.unselectedIcon,
+                                        contentDescription = null
+                                    )
+                                },
+                                label = { Text(entry.label) }
                             )
                         }
                     }
                 }
-            },
+            }
         ) { padding ->
             Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .consumeWindowInsets(padding)
-                    .padding(padding),
+                    .padding(padding)
             ) {
                 if (useRail) {
                     NavigationRail(
                         windowInsets = WindowInsets.displayCutout.only(WindowInsetsSides.Start),
-                        modifier = Modifier.fillMaxHeight(),
+                        modifier = Modifier.fillMaxHeight()
                     ) {
                         PortalTab.entries.forEach { entry ->
                             val selected = tab == entry
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = { selectTab(entry) },
-                                icon = { Icon(if (selected) entry.selectedIcon else entry.unselectedIcon, contentDescription = null) },
-                                label = { Text(entry.label) },
+                                icon = {
+                                    Icon(
+                                        if (selected) entry.selectedIcon else entry.unselectedIcon,
+                                        contentDescription = null
+                                    )
+                                },
+                                label = { Text(entry.label) }
                             )
                         }
                     }
@@ -322,7 +328,7 @@ fun ResidentPortalScreen(
                 if (state.loading && state.me == null) {
                     FullScreenLoading(
                         label = "Loading your gate…",
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f)
                     )
                 } else {
                     PullToRefreshBox(
@@ -330,16 +336,16 @@ fun ResidentPortalScreen(
                         onRefresh = { vm.loadAll(initial = false) },
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight(),
+                            .fillMaxHeight()
                     ) {
                         Box(
                             modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.TopCenter,
+                            contentAlignment = Alignment.TopCenter
                         ) {
                             Box(
                                 modifier = Modifier
                                     .widthIn(max = 600.dp)
-                                    .fillMaxSize(),
+                                    .fillMaxSize()
                             ) {
                                 when (tab) {
                                     PortalTab.GATE -> PortalGateTab(
@@ -355,18 +361,24 @@ fun ResidentPortalScreen(
                                                 vm.downloadInstructionsPdfBytes()
                                                     .onSuccess { (name, bytes) ->
                                                         PdfShareHelper.sharePdfBytes(context, name, bytes)
-                                                            .onFailure { snackbar.showSnackbar(it.message ?: "Share failed") }
+                                                            .onFailure {
+                                                                snackbar.showSnackbar(it.message ?: "Share failed")
+                                                            }
                                                     }
-                                                    .onFailure { snackbar.showSnackbar(it.message ?: "Download failed") }
+                                                    .onFailure {
+                                                        snackbar.showSnackbar(it.message ?: "Download failed")
+                                                    }
                                             }
                                         },
                                         onCopyCode = { code ->
-                                            val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            val clip = context.getSystemService(
+                                                Context.CLIPBOARD_SERVICE
+                                            ) as ClipboardManager
                                             clip.setPrimaryClip(ClipData.newPlainText("Gate Entry Code", code))
                                             scope.launch { snackbar.showSnackbar("Entry code copied") }
                                         },
                                         onRetry = { vm.loadAll(initial = false) },
-                                        statusFlow = vm.status,
+                                        statusFlow = vm.status
                                     )
 
                                     PortalTab.ACTIVITY -> PortalActivityTab(
@@ -375,12 +387,12 @@ fun ResidentPortalScreen(
                                         gatePhone = gatePhone,
                                         okHttpClient = container.mediaOkHttpClient,
                                         hardwareVideoDecoding = hardwareVideoDecoding,
-                                        onReport = vm::reportSuspicious,
+                                        onReport = vm::reportSuspicious
                                     )
 
                                     PortalTab.REQUESTS -> PortalRequestsTab(
                                         state = state,
-                                        onSubmit = vm::submitRequest,
+                                        onSubmit = vm::submitRequest
                                     )
 
                                     PortalTab.ACCOUNT -> AccountSettingsScreen(
@@ -395,7 +407,7 @@ fun ResidentPortalScreen(
                                         onSwitchToStaff = onSwitchToStaff,
                                         onProfileUpdated = { vm.loadAll(initial = false) },
                                         onMessage = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
-                                        onSignOut = onSignOut,
+                                        onSignOut = onSignOut
                                     )
                                 }
                             }
@@ -420,7 +432,7 @@ internal fun PortalGateTab(
     onSharePdf: () -> Unit,
     onCopyCode: (String) -> Unit,
     onRetry: () -> Unit = {},
-    statusFlow: StateFlow<PortalStatusReply>? = null,
+    statusFlow: StateFlow<PortalStatusReply>? = null
 ) {
     val me = state.me
     var confirmReroll by rememberSaveable { mutableStateOf(false) }
@@ -431,21 +443,26 @@ internal fun PortalGateTab(
             onDismissRequest = { confirmReroll = false },
             title = { Text("Generate a new gate code?") },
             text = {
-                Text("This replaces your $entryCodeDigits-digit entry code with a new random code. Changes sync to the physical gate on the next scheduled send (or immediately if auto-send is enabled).")
+                Text(
+                    "This replaces your $entryCodeDigits-digit entry code with a new random code. Changes sync to the physical gate on the next scheduled send (or immediately if auto-send is enabled)."
+                )
             },
             confirmButton = {
-                Button(onClick = { confirmReroll = false; onReroll() }) { Text("Generate new code") }
+                Button(onClick = {
+                    confirmReroll = false
+                    onReroll()
+                }) { Text("Generate new code") }
             },
             dismissButton = {
                 TextButton(onClick = { confirmReroll = false }) { Text("Cancel") }
-            },
+            }
         )
     }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (hasHiddenStaffGates) {
             item(key = "hidden_staff_gates", contentType = "banner") {
@@ -464,21 +481,25 @@ internal fun PortalGateTab(
                         FilterChip(
                             selected = u.directoryCode == me.unit.directoryCode,
                             onClick = { onSelectUnit(u.directoryCode) },
-                            label = { Text("Unit ${u.directoryCode} · ${u.name}") },
+                            label = { Text("Unit ${u.directoryCode} · ${u.name}") }
                         )
                     }
                 }
             }
         }
 
-        val liveRelaysAvailable = GateConnTypes.liveRelaysAvailable(me.gate.connType, me.gate.capabilities, state.status)
+        val liveRelaysAvailable = GateConnTypes.liveRelaysAvailable(
+            me.gate.connType,
+            me.gate.capabilities,
+            state.status
+        )
         if (!liveRelaysAvailable) {
             item(key = "buzz_unavailable", contentType = "note") {
                 Text(
                     text = GateConnTypes.residentBuzzUnavailableMessage(me.gate.capabilities),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
@@ -491,7 +512,7 @@ internal fun PortalGateTab(
                     buzzingRelay = state.buzzingRelay,
                     statusFlow = statusFlow,
                     fallbackStatus = state.status,
-                    onBuzz = onBuzz,
+                    onBuzz = onBuzz
                 )
             }
         }
@@ -504,13 +525,13 @@ internal fun PortalGateTab(
                     if (me.reroll.pendingSend) {
                         StatusPill(text = "Sync pending", tone = PillTone.WARNING)
                     }
-                },
+                }
             ) {
                 EntryCodeRow(
                     unitCode = me.unit.directoryCode,
                     entryCode = me.unit.entryCode,
                     entryCodeDigits = entryCodeDigits,
-                    onCopyCode = onCopyCode,
+                    onCopyCode = onCopyCode
                 )
 
                 if (me.gate.capabilities.supportsHiddenDirectory) {
@@ -523,7 +544,7 @@ internal fun PortalGateTab(
                         },
                         checked = me.unit.hidden,
                         enabled = !state.visibilityBusy,
-                        onCheckedChange = onSetDirectoryHidden,
+                        onCheckedChange = onSetDirectoryHidden
                     )
                 }
 
@@ -531,14 +552,14 @@ internal fun PortalGateTab(
                     FilledTonalButton(
                         onClick = { confirmReroll = true },
                         enabled = !state.rerollBusy && me.reroll.remainingToday > 0,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
                             if (state.rerollBusy) {
                                 "Generating…"
                             } else {
                                 "Get a new gate code (${me.reroll.remainingToday}/${me.reroll.maxPerDay} left today)"
-                            },
+                            }
                         )
                     }
                 }
@@ -546,7 +567,7 @@ internal fun PortalGateTab(
                 FilledTonalButton(
                     onClick = onSharePdf,
                     enabled = !state.pdfBusy,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Rounded.PictureAsPdf, contentDescription = null)
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
@@ -564,7 +585,7 @@ internal fun PortalGateTab(
                     title = "Assigned remotes & cards",
                     credentials = credentials,
                     onCopyNumber = onCopyCode,
-                    topLevel = true,
+                    topLevel = true
                 )
             }
         }
@@ -581,7 +602,7 @@ private fun PortalBuzzSection(
     buzzingRelay: Int?,
     statusFlow: StateFlow<PortalStatusReply>?,
     fallbackStatus: PortalStatusReply,
-    onBuzz: (Int, String) -> Unit,
+    onBuzz: (Int, String) -> Unit
 ) {
     val status = if (statusFlow != null) {
         statusFlow.collectAsStateWithLifecycle().value
@@ -593,7 +614,7 @@ private fun PortalBuzzSection(
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         relays.forEach { entry ->
             val isBuzzing = buzzingRelay == entry.relay
@@ -616,10 +637,14 @@ private fun PortalBuzzSection(
             }
             val buttonLabel = when {
                 isBuzzing -> "Opening ${entry.name}…"
+
                 isOffline -> "${entry.name} · Gate offline"
+
                 isBusy -> status.percent?.let { "${entry.name} · Busy $it%" }
                     ?: "${entry.name} · Busy"
+
                 isCooldown -> "${entry.name} · Wait ${status.cooldownSeconds}s"
+
                 else -> "Open ${entry.name}"
             }
 
@@ -634,17 +659,17 @@ private fun PortalBuzzSection(
                     containerColor = containerColor,
                     contentColor = contentColor,
                     disabledContainerColor = containerColor,
-                    disabledContentColor = contentColor,
+                    disabledContentColor = contentColor
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 56.dp),
+                    .heightIn(min = 56.dp)
             ) {
                 if (isBuzzing) {
                     CircularProgressIndicator(
                         strokeWidth = 2.dp,
                         color = contentColor,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(20.dp)
                     )
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                     Text(buttonLabel, style = MaterialTheme.typography.titleMedium)
@@ -656,7 +681,7 @@ private fun PortalBuzzSection(
                             isCooldown -> Icons.Rounded.Schedule
                             else -> Icons.Rounded.LockOpen
                         },
-                        contentDescription = null,
+                        contentDescription = null
                     )
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                     Text(buttonLabel, style = MaterialTheme.typography.titleMedium)
@@ -667,24 +692,19 @@ private fun PortalBuzzSection(
 }
 
 @Composable
-private fun EntryCodeRow(
-    unitCode: String,
-    entryCode: String,
-    entryCodeDigits: Int = 4,
-    onCopyCode: (String) -> Unit,
-) {
+private fun EntryCodeRow(unitCode: String, entryCode: String, entryCodeDigits: Int = 4, onCopyCode: (String) -> Unit) {
     var revealCode by remember(unitCode) { mutableStateOf(false) }
 
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = "Entry code",
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             val display = when {
                 entryCode.isBlank() -> "None assigned"
@@ -695,12 +715,12 @@ private fun EntryCodeRow(
                 text = display,
                 style = MaterialTheme.typography.headlineSmall.copy(
                     fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                ),
+                    fontWeight = FontWeight.Bold
+                )
             )
             RevealCountdownLabel(
                 revealed = revealCode,
-                onExpired = { revealCode = false },
+                onExpired = { revealCode = false }
             )
         }
         if (entryCode.isNotBlank()) {
@@ -708,7 +728,7 @@ private fun EntryCodeRow(
                 IconButton(onClick = { revealCode = !revealCode }) {
                     Icon(
                         imageVector = if (revealCode) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                        contentDescription = if (revealCode) "Hide entry code" else "Reveal entry code",
+                        contentDescription = if (revealCode) "Hide entry code" else "Reveal entry code"
                     )
                 }
                 IconButton(onClick = { onCopyCode(entryCode) }) {
@@ -723,10 +743,7 @@ private fun EntryCodeRow(
  * Isolated 1 Hz countdown leaf so ticking 30s -> 0s recomposes only this label instead of the whole tab.
  */
 @Composable
-private fun RevealCountdownLabel(
-    revealed: Boolean,
-    onExpired: () -> Unit,
-) {
+private fun RevealCountdownLabel(revealed: Boolean, onExpired: () -> Unit) {
     if (!revealed) return
     var revealSeconds by remember { mutableIntStateOf(30) }
     val latestOnExpired by rememberUpdatedState(onExpired)
@@ -744,7 +761,7 @@ private fun RevealCountdownLabel(
         Text(
             text = "Hides automatically in ${revealSeconds}s",
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
@@ -757,7 +774,7 @@ private fun PortalActivityTab(
     gatePhone: String,
     okHttpClient: okhttp3.OkHttpClient,
     hardwareVideoDecoding: Boolean = true,
-    onReport: (TransactionRowDto, String) -> Unit,
+    onReport: (TransactionRowDto, String) -> Unit
 ) {
     val keyedActivity = remember(state.activity) {
         val seen = HashMap<String, Int>(state.activity.size)
@@ -787,26 +804,29 @@ private fun PortalActivityTab(
             items = items,
             okHttpClient = okHttpClient,
             hardwareVideoDecoding = hardwareVideoDecoding,
-            onDismiss = { viewing = null },
+            onDismiss = { viewing = null }
         )
     }
 
     if (reporting != null) {
         AlertDialog(
-            onDismissRequest = { reportingKey = null; reportNote = "" },
+            onDismissRequest = {
+                reportingKey = null
+                reportNote = ""
+            },
             title = { Text("Report suspicious activity") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = "${reporting.eventType} · ${reporting.date} ${reporting.time}",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyMedium
                     )
                     TextField(
                         value = reportNote,
                         onValueChange = { reportNote = it },
                         label = { Text("Optional details for management") },
                         minLines = 2,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             },
@@ -818,15 +838,18 @@ private fun PortalActivityTab(
                 }) { Text("Submit report") }
             },
             dismissButton = {
-                TextButton(onClick = { reportingKey = null; reportNote = "" }) { Text("Cancel") }
-            },
+                TextButton(onClick = {
+                    reportingKey = null
+                    reportNote = ""
+                }) { Text("Cancel") }
+            }
         )
     }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (keyedActivity.isEmpty()) {
             item(key = "empty", contentType = "empty") {
@@ -836,7 +859,7 @@ private fun PortalActivityTab(
                         text = "Gate entries using your directory code, entry code, remotes, or " +
                             "Buzz Me In appear here.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -844,7 +867,7 @@ private fun PortalActivityTab(
             items(
                 items = keyedActivity,
                 key = { it.first },
-                contentType = { "activity_row" },
+                contentType = { "activity_row" }
             ) { (rowKey, row) ->
                 val accessTone = when {
                     row.access.contains("Deny", ignoreCase = true) -> PillTone.ERROR
@@ -856,19 +879,19 @@ private fun PortalActivityTab(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
                                 text = row.eventType.ifBlank { "Gate Event" },
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.titleSmall
                             )
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 if (row.access.isNotBlank()) StatusPill(row.access, tone = accessTone)
                                 StatusPill(timestampLabel, tone = PillTone.NEUTRAL)
@@ -876,13 +899,24 @@ private fun PortalActivityTab(
                                 if (row.reported == true) StatusPill("Reported", tone = PillTone.WARNING)
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             if (state.showSnapshots && row.camera && row.minute.isNotBlank() && unitCode.isNotBlank()) {
                                 IconButton(onClick = {
                                     val q = "?code=$unitCode"
                                     val items = listOf(
-                                        MediaItemEntry("Video", "$base/api/portal/gates/$gatePhone/snapshots/${row.minute}/ch1.mp4$q", isVideo = true),
-                                        MediaItemEntry("Photo", "$base/api/portal/gates/$gatePhone/snapshots/${row.minute}/ch1.jpg$q", isVideo = false),
+                                        MediaItemEntry(
+                                            "Video",
+                                            "$base/api/portal/gates/$gatePhone/snapshots/${row.minute}/ch1.mp4$q",
+                                            isVideo = true
+                                        ),
+                                        MediaItemEntry(
+                                            "Photo",
+                                            "$base/api/portal/gates/$gatePhone/snapshots/${row.minute}/ch1.jpg$q",
+                                            isVideo = false
+                                        )
                                     )
                                     viewing = row to items
                                 }) {
@@ -906,7 +940,7 @@ private fun PortalActivityTab(
 @Composable
 private fun PortalRequestsTab(
     state: ResidentPortalUiState,
-    onSubmit: (kind: String, phone: String, note: String, onDone: () -> Unit) -> Unit,
+    onSubmit: (kind: String, phone: String, note: String, onDone: () -> Unit) -> Unit
 ) {
     var kindExpanded by rememberSaveable { mutableStateOf(false) }
     var selectedKind by rememberSaveable { mutableStateOf(PORTAL_REQUEST_KINDS.first().first) }
@@ -918,30 +952,34 @@ private fun PortalRequestsTab(
             .fillMaxSize()
             .imePadding(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (state.me?.portal?.allowRequests == true) {
             item(key = "form", contentType = "request_form") {
                 SectionCard(title = "Request a Change", tonal = true) {
                     ExposedDropdownMenuBox(
                         expanded = kindExpanded,
-                        onExpandedChange = { kindExpanded = !kindExpanded },
+                        onExpandedChange = { kindExpanded = !kindExpanded }
                     ) {
                         TextField(
-                            value = PORTAL_REQUEST_KINDS.firstOrNull { it.first == selectedKind }?.second ?: selectedKind,
+                            value =
+                                PORTAL_REQUEST_KINDS.firstOrNull { it.first == selectedKind }?.second ?: selectedKind,
                             onValueChange = {},
                             readOnly = true,
                             label = { Text("Request type") },
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = kindExpanded) },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                         )
                         ExposedDropdownMenu(expanded = kindExpanded, onDismissRequest = { kindExpanded = false }) {
                             PORTAL_REQUEST_KINDS.forEach { (id, label) ->
                                 DropdownMenuItem(
                                     text = { Text(label) },
-                                    onClick = { selectedKind = id; kindExpanded = false },
+                                    onClick = {
+                                        selectedKind = id
+                                        kindExpanded = false
+                                    }
                                 )
                             }
                         }
@@ -953,7 +991,7 @@ private fun PortalRequestsTab(
                             label = { Text("New phone number") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                     TextField(
@@ -961,17 +999,19 @@ private fun PortalRequestsTab(
                         onValueChange = { note = it },
                         label = { Text("Details") },
                         minLines = 2,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
                     )
                     Button(
-                        enabled = !state.requestBusy && (selectedKind != "phone" || phone.isNotBlank()) && (selectedKind == "phone" || note.isNotBlank()),
+                        enabled =
+                            !state.requestBusy && (selectedKind != "phone" || phone.isNotBlank()) &&
+                                (selectedKind == "phone" || note.isNotBlank()),
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
                             onSubmit(selectedKind, phone, note) {
                                 phone = ""
                                 note = ""
                             }
-                        },
+                        }
                     ) {
                         Text(if (state.requestBusy) "Sending…" else "Send request to management")
                     }
@@ -990,7 +1030,7 @@ private fun PortalRequestsTab(
                             "Self-service requests are currently turned off for this gate."
                         },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -1005,7 +1045,7 @@ private fun PortalRequestsTab(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(text = req.kind.replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.titleSmall)
                     StatusPill(text = req.status.replaceFirstChar(Char::uppercase), tone = tone)
@@ -1017,7 +1057,7 @@ private fun PortalRequestsTab(
                     Text(
                         text = "Management: ${req.reviewNote}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

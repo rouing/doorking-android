@@ -41,10 +41,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,15 +66,15 @@ import com.doorking.gate.core.network.JobDto
 import com.doorking.gate.core.network.JobErrorCode
 import com.doorking.gate.core.network.RelayStateCodes
 import com.doorking.gate.core.network.SendPreviewDto
-import com.doorking.gate.core.network.normalize1812RelayName
 import com.doorking.gate.core.network.isUnknownRelay
+import com.doorking.gate.core.network.normalize1812RelayName
 import com.doorking.gate.core.network.relayNameMaxLength
-import com.doorking.gate.feature.admin.SERIES1812_TCP_EMAIL_PAUSE_NOTE
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.theme.LocalDoorkingColors
+import com.doorking.gate.feature.admin.SERIES1812_TCP_EMAIL_PAUSE_NOTE
 import com.doorking.gate.feature.admin.SettingsDraftActions
 
 @Composable
@@ -88,7 +88,7 @@ fun GateControlSheetContent(
     onPull: (String) -> Unit,
     onOpenLiveRelays: () -> Unit,
     onShowProgress: () -> Unit,
-    onClose: () -> Unit,
+    onClose: () -> Unit
 ) {
     val cache = state.residentsReply?.cache
     val running = state.job?.state == "running"
@@ -108,14 +108,18 @@ fun GateControlSheetContent(
                 Button(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
+                        contentColor = MaterialTheme.colorScheme.onError
                     ),
-                    onClick = { confirmReset = false; onResetWorkingCopy(); onClose() },
+                    onClick = {
+                        confirmReset = false
+                        onResetWorkingCopy()
+                        onClose()
+                    }
                 ) { Text("Reset to Gate") }
             },
             dismissButton = {
                 TextButton(onClick = { confirmReset = false }) { Text("Cancel") }
-            },
+            }
         )
     }
 
@@ -145,17 +149,17 @@ fun GateControlSheetContent(
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text("Gate connection", style = MaterialTheme.typography.titleLarge)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 if (jobPill != null) {
                     StatusPill(text = jobPill.first, tone = jobPill.second)
@@ -169,12 +173,12 @@ fun GateControlSheetContent(
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     text = GateConnTypes.LOCAL_SERIAL_SYNC_BANNER,
                     style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                 )
             }
         }
@@ -183,7 +187,7 @@ fun GateControlSheetContent(
             Text(
                 text = "Connection running (${state.job.what.orEmpty()}). Data reloads automatically when finished.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
@@ -194,7 +198,7 @@ fun GateControlSheetContent(
                     text = "The gate's link is offline. Actions resume when it reconnects.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
@@ -210,23 +214,29 @@ fun GateControlSheetContent(
                 enabled = draftActions.unsavedCount > 0 && draftActions.saveEnabled,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = semantic.success,
-                    contentColor = semantic.onSuccess,
+                    contentColor = semantic.onSuccess
                 ),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    if (draftActions.unsavedCount > 0) "Save to working copy (${draftActions.unsavedCount})"
-                    else "Save to working copy",
+                    if (draftActions.unsavedCount > 0) {
+                        "Save to working copy (${draftActions.unsavedCount})"
+                    } else {
+                        "Save to working copy"
+                    }
                 )
             }
             Button(
-                onClick = { draftActions.discard(); onClose() },
+                onClick = {
+                    draftActions.discard()
+                    onClose()
+                },
                 enabled = draftActions.unsavedCount > 0,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
+                    contentColor = MaterialTheme.colorScheme.onError
                 ),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Discard unsaved")
             }
@@ -237,8 +247,10 @@ fun GateControlSheetContent(
             val writesEnabled = state.capabilities.writesEnabled
             Button(
                 onClick = { onPreviewSend() },
-                enabled = serverInitiated && writesEnabled && isAdmin && !running && hasEdits && !hasConflicts && !state.sendPreviewBusy,
-                modifier = Modifier.fillMaxWidth(),
+                enabled =
+                    serverInitiated && writesEnabled && isAdmin && !running && hasEdits && !hasConflicts &&
+                        !state.sendPreviewBusy,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 if (state.sendPreviewBusy) {
                     CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
@@ -252,13 +264,13 @@ fun GateControlSheetContent(
                 Text(
                     text = WRITES_DISABLED_1812_NOTICE,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else if (!isAdmin) {
                 Text(
                     text = "Ask a gate admin to review and Send to gate.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             if (hasEdits || hasConflicts) {
@@ -267,9 +279,9 @@ fun GateControlSheetContent(
                     enabled = !running,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer
                     ),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
@@ -280,9 +292,12 @@ fun GateControlSheetContent(
         }
 
         FilledTonalButton(
-            onClick = { onPull("residents"); onClose() },
+            onClick = {
+                onPull("residents")
+                onClose()
+            },
             enabled = serverInitiated && !running,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Rounded.People, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
@@ -290,9 +305,12 @@ fun GateControlSheetContent(
         }
 
         FilledTonalButton(
-            onClick = { onPull("transactions"); onClose() },
+            onClick = {
+                onPull("transactions")
+                onClose()
+            },
             enabled = serverInitiated && !running,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.AutoMirrored.Rounded.ListAlt, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
@@ -300,9 +318,12 @@ fun GateControlSheetContent(
         }
 
         FilledTonalButton(
-            onClick = { onClose(); onOpenLiveRelays() },
+            onClick = {
+                onClose()
+                onOpenLiveRelays()
+            },
             enabled = serverInitiated && liveRelays,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
@@ -313,17 +334,20 @@ fun GateControlSheetContent(
                 text = GateConnTypes.liveRelaysUnavailableMessage(
                     state.connType,
                     state.capabilities,
-                    state.boardRevision,
+                    state.boardRevision
                 ),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
         if (state.job != null && state.job.log.isNotEmpty()) {
             FilledTonalButton(
-                onClick = { onClose(); onShowProgress() },
-                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    onClose()
+                    onShowProgress()
+                },
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(ButtonDefaults.IconSpacing))
@@ -343,7 +367,7 @@ fun SendPreviewDialog(
     onDismiss: () -> Unit,
     fullImageSync: Boolean = false,
     writesEnabled: Boolean = true,
-    systemFamily: String = GateSystemFamilies.SERIES30,
+    systemFamily: String = GateSystemFamilies.SERIES30
 ) {
     val bridgeUnsafe = preview.bridgeUnsafeSection?.takeIf { it.isNotBlank() }
     val hasProfileBlockers = preview.profileBlockers.isNotEmpty()
@@ -353,36 +377,36 @@ fun SendPreviewDialog(
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (!writesEnabled) {
                     ErrorBanner(WRITES_DISABLED_1812_NOTICE)
                 }
                 if (bridgeUnsafe != null) {
                     ErrorBanner(
-                        "This change touches the $bridgeUnsafe section, which cannot be sent safely through the serial bridge. Send is disabled.",
+                        "This change touches the $bridgeUnsafe section, which cannot be sent safely through the serial bridge. Send is disabled."
                     )
                 }
                 if (hasProfileBlockers) {
                     ErrorBanner(
-                        "This change uses settings this gate does not support. Remove or adjust these items before sending.",
+                        "This change uses settings this gate does not support. Remove or adjust these items before sending."
                     )
                     preview.profileBlockers.forEach { blocker ->
                         BubbleCard {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = blocker.label,
                                     style = MaterialTheme.typography.titleSmall,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1f)
                                 )
                                 if (blocker.change.isNotBlank()) {
                                     StatusPill(
                                         text = blocker.change,
-                                        tone = PillTone.ERROR,
+                                        tone = PillTone.ERROR
                                     )
                                 }
                             }
@@ -390,7 +414,7 @@ fun SendPreviewDialog(
                                 Text(
                                     text = "${f.field}: ${f.from.ifBlank { "—" }} → ${f.to.ifBlank { "—" }}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -400,7 +424,7 @@ fun SendPreviewDialog(
                     Text(
                         text = GateConnTypes.fullImageSyncNoteFor(systemFamily),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 if (preview.changes.isEmpty()) {
@@ -411,23 +435,27 @@ fun SendPreviewDialog(
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(text = change.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                Text(
+                                    text = change.label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    modifier = Modifier.weight(1f)
+                                )
                                 StatusPill(
                                     text = change.change,
                                     tone = when (change.change) {
                                         "added" -> PillTone.SUCCESS
                                         "removed" -> PillTone.ERROR
                                         else -> PillTone.PRIMARY
-                                    },
+                                    }
                                 )
                             }
                             change.fields.forEach { f ->
                                 Text(
                                     text = "${f.field}: ${f.from.ifBlank { "—" }} → ${f.to.ifBlank { "—" }}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -438,12 +466,12 @@ fun SendPreviewDialog(
         confirmButton = {
             Button(
                 onClick = onConfirmSend,
-                enabled = writesEnabled && bridgeUnsafe == null && !hasProfileBlockers,
+                enabled = writesEnabled && bridgeUnsafe == null && !hasProfileBlockers
             ) { Text("Send to gate") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
+        }
     )
 }
 
@@ -451,7 +479,7 @@ data class JobProgressInfo(
     val percent: Int?,
     val statusLabel: String,
     val isComplete: Boolean = false,
-    val isOutOfBandConflict: Boolean = false,
+    val isOutOfBandConflict: Boolean = false
 )
 
 private val LOG_PERCENT_REGEX = Regex("""(\d{1,3})\s*%""")
@@ -490,7 +518,7 @@ fun parseJobProgress(job: JobDto): JobProgressInfo {
                 "Job failed"
             },
             isComplete = false,
-            isOutOfBandConflict = outOfBand,
+            isOutOfBandConflict = outOfBand
         )
     }
 
@@ -506,7 +534,7 @@ fun parseJobProgress(job: JobDto): JobProgressInfo {
     return JobProgressInfo(
         percent = latestPercent,
         statusLabel = fallbackStage,
-        isComplete = false,
+        isComplete = false
     )
 }
 
@@ -515,7 +543,7 @@ private fun formatJobTitle(what: String?): String = when (what?.lowercase()) {
     "residents" -> "Pulling residents"
     "send" -> "Sending to gate"
     null, "" -> "Gate job"
-    else -> "Gate job (${what})"
+    else -> "Gate job ($what)"
 }
 
 @Composable
@@ -529,7 +557,7 @@ fun JobProgressDialog(
     onRefresh: () -> Unit = {},
     onPullResidents: (() -> Unit)? = null,
     onForceOverwriteSend: ((Long) -> Unit)? = null,
-    onDismiss: () -> Unit,
+    onDismiss: () -> Unit
 ) {
     val progressInfo = remember(job.state, job.errorCode, job.log, job.error) { parseJobProgress(job) }
     var showRawLog by remember { mutableStateOf(false) }
@@ -584,13 +612,13 @@ fun JobProgressDialog(
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
                 ) { Text("Overwrite") }
             },
             dismissButton = {
                 TextButton(onClick = { confirmOverwriteForGen = null }) { Text("Cancel") }
-            },
+            }
         )
     }
     AlertDialog(
@@ -606,7 +634,7 @@ fun JobProgressDialog(
                     }
                 } else {
                     formatJobTitle(job.what)
-                },
+                }
             )
         },
         text = {
@@ -623,19 +651,19 @@ fun JobProgressDialog(
                 if (actionBusy || awaitingReplacement) {
                     StatusPill(
                         if (actionBusy) "Starting job…" else "Waiting for new job status…",
-                        tone = PillTone.PRIMARY,
+                        tone = PillTone.PRIMARY
                     )
                 }
                 if (progressInfo.isOutOfBandConflict) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         if (onPullResidents != null) {
                             FilledTonalButton(
                                 enabled = !actionsDisabled,
                                 onClick = onPullResidents,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f)
                             ) { Text("Pull") }
                         }
                         if (isAdmin && onForceOverwriteSend != null) {
@@ -644,9 +672,9 @@ fun JobProgressDialog(
                                 onClick = { confirmOverwriteForGen = activeConflictGen },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.error,
-                                    contentColor = MaterialTheme.colorScheme.onError,
+                                    contentColor = MaterialTheme.colorScheme.onError
                                 ),
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f)
                             ) { Text("Overwrite") }
                         }
                     }
@@ -659,13 +687,13 @@ fun JobProgressDialog(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = progressInfo.statusLabel,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f)
                         )
                         if (progressInfo.percent != null) {
                             Text(
@@ -675,7 +703,7 @@ fun JobProgressDialog(
                                     LocalDoorkingColors.current.success
                                 } else {
                                     MaterialTheme.colorScheme.primary
-                                },
+                                }
                             )
                         }
                     }
@@ -687,7 +715,7 @@ fun JobProgressDialog(
                             } else {
                                 MaterialTheme.colorScheme.primary
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth()
                         )
                     } else if (job.state == "running") {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -696,12 +724,12 @@ fun JobProgressDialog(
 
                 FilledTonalButton(
                     onClick = { showRawLog = !showRawLog },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(
                         imageVector = if (showRawLog) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                     Text(if (showRawLog) "Hide raw log" else "Show raw log")
@@ -713,14 +741,14 @@ fun JobProgressDialog(
                             .fillMaxWidth()
                             .heightIn(max = 260.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shape = MaterialTheme.shapes.small,
+                        shape = MaterialTheme.shapes.small
                     ) {
                         Text(
                             text = job.log.takeLast(50).joinToString("\n").ifBlank { "Waiting for log output…" },
                             style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                             modifier = Modifier
                                 .verticalScroll(logScroll)
-                                .padding(12.dp),
+                                .padding(12.dp)
                         )
                     }
                 }
@@ -731,7 +759,7 @@ fun JobProgressDialog(
         },
         dismissButton = {
             TextButton(onClick = onRefresh) { Text("Refresh") }
-        },
+        }
     )
 }
 
@@ -741,7 +769,7 @@ private val HOLD_DURATION_OPTIONS = listOf(
     60 to "Auto-release after 1 hour",
     120 to "Auto-release after 2 hours",
     240 to "Auto-release after 4 hours",
-    0 to "Hold until manually released",
+    0 to "Hold until manually released"
 )
 
 @Composable
@@ -749,19 +777,19 @@ private fun LiveRelaysUnavailableContent(
     connType: String,
     capabilities: GateCapabilities,
     boardRevision: String?,
-    onClose: () -> Unit,
+    onClose: () -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Live Relays", style = MaterialTheme.typography.titleLarge)
         Text(
             text = GateConnTypes.liveRelaysUnavailableMessage(connType, capabilities, boardRevision),
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         TextButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Close") }
         Spacer(Modifier.height(12.dp))
@@ -777,14 +805,14 @@ fun LiveRelaysSheetContent(
     onToggleRelay: (relay: Int, holdOpen: Boolean, holdMinutes: Int) -> Unit,
     onCancelTimer: (relay: Int) -> Unit,
     onRenameRelay: ((relay: Int, newName: String) -> Unit)? = null,
-    onClose: () -> Unit,
+    onClose: () -> Unit
 ) {
     if (!state.supportsLiveRelays) {
         LiveRelaysUnavailableContent(
             connType = state.connType,
             capabilities = state.capabilities,
             boardRevision = state.boardRevision,
-            onClose = onClose,
+            onClose = onClose
         )
         return
     }
@@ -808,12 +836,12 @@ fun LiveRelaysSheetContent(
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text("Live Relays", style = MaterialTheme.typography.titleLarge)
             FilledTonalButton(onClick = onRefresh, enabled = !state.relaysBusy) {
@@ -828,12 +856,12 @@ fun LiveRelaysSheetContent(
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     text = SERIES1812_TCP_EMAIL_PAUSE_NOTE,
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                 )
             }
         }
@@ -843,12 +871,12 @@ fun LiveRelaysSheetContent(
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     text = WRITES_DISABLED_1812_NOTICE,
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                 )
             }
         }
@@ -856,7 +884,7 @@ fun LiveRelaysSheetContent(
         if (isAdmin) {
             ExposedDropdownMenuBox(
                 expanded = holdMenuOpen,
-                onExpandedChange = { holdMenuOpen = !holdMenuOpen },
+                onExpandedChange = { holdMenuOpen = !holdMenuOpen }
             ) {
                 TextField(
                     value = HOLD_DURATION_OPTIONS.firstOrNull { it.first == holdMinutes }?.second ?: "30 min",
@@ -866,13 +894,16 @@ fun LiveRelaysSheetContent(
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = holdMenuOpen) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                 )
                 ExposedDropdownMenu(expanded = holdMenuOpen, onDismissRequest = { holdMenuOpen = false }) {
                     HOLD_DURATION_OPTIONS.forEach { (mins, label) ->
                         DropdownMenuItem(
                             text = { Text(label) },
-                            onClick = { holdMinutes = mins; holdMenuOpen = false },
+                            onClick = {
+                                holdMinutes = mins
+                                holdMenuOpen = false
+                            }
                         )
                     }
                 }
@@ -883,7 +914,7 @@ fun LiveRelaysSheetContent(
             Text(
                 text = "No openable relays configured for this gate.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
@@ -898,12 +929,12 @@ fun LiveRelaysSheetContent(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(text = label, style = MaterialTheme.typography.titleMedium)
                             if (canRenameRelays && !isEditingThis) {
@@ -912,13 +943,13 @@ fun LiveRelaysSheetContent(
                                         editingRelay = relayNum
                                         editingName = state.prefs.relayLabels[relayNum.toString()].orEmpty()
                                     },
-                                    modifier = Modifier.size(32.dp),
+                                    modifier = Modifier.size(32.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Edit,
                                         contentDescription = "Rename $label",
                                         modifier = Modifier.size(16.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -931,7 +962,7 @@ fun LiveRelaysSheetContent(
                                     RelayStateCodes.RELEASED -> PillTone.SUCCESS
                                     RelayStateCodes.UNKNOWN -> PillTone.ERROR
                                     else -> PillTone.NEUTRAL
-                                },
+                                }
                             )
                             if (timer != null) {
                                 StatusPill(text = "Auto-release set", tone = PillTone.PRIMARY)
@@ -943,17 +974,17 @@ fun LiveRelaysSheetContent(
                             enabled = !state.relaysBusy && relay != null && !(is1812 && isUnknownRelay(relay.code)),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (isOpen) MaterialTheme.colorScheme.primary else semantic.warning,
-                                contentColor = if (isOpen) MaterialTheme.colorScheme.onPrimary else semantic.onWarning,
+                                contentColor = if (isOpen) MaterialTheme.colorScheme.onPrimary else semantic.onWarning
                             ),
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onToggleRelay(relayNum, !isOpen, holdMinutes)
-                            },
+                            }
                         ) {
                             Icon(
                                 imageVector = if (isOpen) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                                 contentDescription = null,
-                                modifier = Modifier.size(16.dp),
+                                modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.padding(horizontal = 2.dp))
                             Text(if (isOpen) "Release" else "Hold Open")
@@ -964,7 +995,7 @@ fun LiveRelaysSheetContent(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         TextField(
                             value = editingName,
@@ -972,7 +1003,7 @@ fun LiveRelaysSheetContent(
                             label = { Text("Relay name") },
                             placeholder = { Text("Relay $relayNum") },
                             singleLine = true,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f)
                         )
                         TextButton(onClick = { editingRelay = null }) { Text("Cancel") }
                         Button(
@@ -984,14 +1015,14 @@ fun LiveRelaysSheetContent(
                                 }
                                 editingRelay = null
                                 onRenameRelay(relayNum, next)
-                            },
+                            }
                         ) { Text("Save") }
                     }
                 }
                 if (isAdmin && timer != null) {
                     TextButton(
                         onClick = { onCancelTimer(relayNum) },
-                        enabled = !state.relaysBusy,
+                        enabled = !state.relaysBusy
                     ) {
                         Text("Cancel auto-release timer")
                     }

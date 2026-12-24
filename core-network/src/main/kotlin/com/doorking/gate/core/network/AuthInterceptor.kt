@@ -3,6 +3,8 @@ package com.doorking.gate.core.network
 import android.net.TrafficStats
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.auth.serverOriginOf
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,8 +24,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
-import java.io.IOException
-import java.util.concurrent.atomic.AtomicBoolean
 
 class ServerNotConfiguredException : IOException("DoorKing server URL is not configured")
 
@@ -61,20 +61,20 @@ class DoorkingAuthInterceptor(
     private val json: Json,
     private val onSessionCleared: () -> Unit = {},
     @Volatile var stepUpCoordinator: StepUpCoordinator? = null,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 ) : Interceptor {
 
     constructor(
         sessionStorage: SessionStorage,
         authEvents: AuthEventBus,
         json: Json,
-        stepUpCoordinator: StepUpCoordinator,
+        stepUpCoordinator: StepUpCoordinator
     ) : this(
         sessionStorage = sessionStorage,
         authEvents = authEvents,
         json = json,
         onSessionCleared = {},
-        stepUpCoordinator = stepUpCoordinator,
+        stepUpCoordinator = stepUpCoordinator
     )
 
     private val clearingSession = AtomicBoolean(false)
@@ -184,11 +184,7 @@ class DoorkingAuthInterceptor(
         return response
     }
 
-    private fun awaitStepUp(
-        call: Call,
-        coordinator: StepUpCoordinator,
-        errorBody: ApiErrorResponse,
-    ): Boolean {
+    private fun awaitStepUp(call: Call, coordinator: StepUpCoordinator, errorBody: ApiErrorResponse): Boolean {
         if (call.isCanceled()) return false
         return try {
             runBlocking {
@@ -212,11 +208,7 @@ class DoorkingAuthInterceptor(
         }
     }
 
-    private fun proceedTagged(
-        chain: Interceptor.Chain,
-        request: okhttp3.Request,
-        tag: Int,
-    ): Response {
+    private fun proceedTagged(chain: Interceptor.Chain, request: okhttp3.Request, tag: Int): Response {
         runCatching { TrafficStats.setThreadStatsTag(tag) }
         return try {
             chain.proceed(request)
@@ -270,13 +262,13 @@ class DoorkingAuthInterceptor(
             "/api/social/google-nonce",
             "/api/social/google-id-token",
             "/api/passkey/options",
-            "/api/passkey/session",
+            "/api/passkey/session"
         )
 
         private val STEP_UP_PATHS = setOf(
             "/api/me/step-up/options",
             "/api/me/step-up",
-            "/api/me/step-up/biometric/options",
+            "/api/me/step-up/biometric/options"
         )
 
         private val BEARER_ISSUE_PATHS = setOf(
@@ -287,7 +279,7 @@ class DoorkingAuthInterceptor(
             "/api/social/native-exchange",
             "/api/social/google-id-token",
             "/api/setup",
-            "/api/invite",
+            "/api/invite"
         )
 
         const val TAG_OTHER = 0x444B00
@@ -351,7 +343,9 @@ class DoorkingAuthInterceptor(
 
         fun isUnauthenticatedRequest(method: String, path: String): Boolean {
             if (path == "/api/session" && method.equals("POST", ignoreCase = true)) return true
-            if (path.startsWith("/api/branding/") && (method.equals("GET", ignoreCase = true) || method.equals("HEAD", ignoreCase = true))) {
+            if (path.startsWith("/api/branding/") &&
+                (method.equals("GET", ignoreCase = true) || method.equals("HEAD", ignoreCase = true))
+            ) {
                 return true
             }
             return path in UNAUTHENTICATED_PATHS

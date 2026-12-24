@@ -15,9 +15,8 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextField
-import com.doorking.gate.core.ui.components.SwitchRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +35,7 @@ import com.doorking.gate.core.network.settingFirmwareNotice
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
+import com.doorking.gate.core.ui.components.SwitchRow
 import com.doorking.gate.core.ui.components.TimePickerField
 
 // Render a single schema-driven 1812 setting row keyed on GateSettingRowDto.kind.
@@ -49,7 +49,7 @@ fun SchemaSettingFieldCard(
     boardInfo: BoardInfoDto? = null,
     maxRelays: Int = SERIES1812_RELAY_COUNT,
     relayLabels: Map<String, String> = emptyMap(),
-    onValueChange: (String) -> Unit,
+    onValueChange: (String) -> Unit
 ) {
     val disabled = readOnly || !setting.editable
     val fwNotice = settingFirmwareNotice(setting.minFwRev, setting.maxFwRev, boardInfo)
@@ -61,7 +61,7 @@ fun SchemaSettingFieldCard(
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(setting.name, style = MaterialTheme.typography.titleSmall)
@@ -70,7 +70,7 @@ fun SchemaSettingFieldCard(
                     Text(
                         text = helpText,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -85,7 +85,7 @@ fun SchemaSettingFieldCard(
             Text(
                 text = fwNotice,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.tertiary,
+                color = MaterialTheme.colorScheme.tertiary
             )
         }
 
@@ -95,17 +95,22 @@ fun SchemaSettingFieldCard(
                     title = if (parseBool1812(value)) "Yes" else "No",
                     checked = parseBool1812(value),
                     enabled = !disabled,
-                    onCheckedChange = { onValueChange(formatBool1812(it)) },
+                    onCheckedChange = { onValueChange(formatBool1812(it)) }
                 )
             }
+
             "number" -> {
                 val rawBoardValue = value.startsWith("? (")
                 val rangeHint = buildString {
                     val min = setting.min
                     val max = setting.max
-                    if (min != null && max != null) append("Range: $min–$max")
-                    else if (min != null) append("Min: $min")
-                    else if (max != null) append("Max: $max")
+                    if (min != null && max != null) {
+                        append("Range: $min–$max")
+                    } else if (min != null) {
+                        append("Min: $min")
+                    } else if (max != null) {
+                        append("Max: $max")
+                    }
                 }
                 TextField(
                     value = value,
@@ -125,9 +130,10 @@ fun SchemaSettingFieldCard(
                     } else {
                         KeyboardOptions(keyboardType = KeyboardType.Number)
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
+
             "enum" -> {
                 SchemaOptionDropdown(
                     options = setting.options.orEmpty(),
@@ -135,14 +141,15 @@ fun SchemaSettingFieldCard(
                     enabled = !disabled,
                     isError = validationError != null,
                     supportingText = validationError,
-                    onSelect = onValueChange,
+                    onSelect = onValueChange
                 )
             }
+
             "timeRange" -> {
                 val parsed = parseTimeRange1812(value)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     TimePickerField(
                         label = "Start",
@@ -152,7 +159,7 @@ fun SchemaSettingFieldCard(
                         },
                         enabled = !disabled,
                         allowClear = true,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f)
                     )
                     TimePickerField(
                         label = "End",
@@ -162,29 +169,30 @@ fun SchemaSettingFieldCard(
                         },
                         enabled = !disabled,
                         allowClear = true,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f)
                     )
                 }
                 if (validationError != null) {
                     Text(
                         text = validationError,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
+                        color = MaterialTheme.colorScheme.error
                     )
                 }
             }
+
             "dayMask" -> {
                 val days = parseDayMask1812(value)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     DAY_MASK_NAMES_1812.forEachIndexed { index, name ->
                         FilterChip(
                             selected = days[index],
                             enabled = !disabled,
                             onClick = { onValueChange(toggleDayMask1812(value, index)) },
-                            label = { Text(name.take(3)) },
+                            label = { Text(name.take(3)) }
                         )
                     }
                 }
@@ -192,22 +200,23 @@ fun SchemaSettingFieldCard(
                     Text(
                         text = validationError,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
+                        color = MaterialTheme.colorScheme.error
                     )
                 }
             }
+
             "relayMask" -> {
                 val activeRelays = parseRelayMask1812(value, maxRelays)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     for (relay in 0 until maxRelays) {
                         FilterChip(
                             selected = relay in activeRelays,
                             enabled = !disabled,
                             onClick = { onValueChange(toggleRelayMask1812(value, relay, maxRelays)) },
-                            label = { Text(relayDisplayName(relayLabels, relay)) },
+                            label = { Text(relayDisplayName(relayLabels, relay)) }
                         )
                     }
                 }
@@ -215,10 +224,11 @@ fun SchemaSettingFieldCard(
                     Text(
                         text = validationError,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
+                        color = MaterialTheme.colorScheme.error
                     )
                 }
             }
+
             "date" -> {
                 TextField(
                     value = value,
@@ -228,9 +238,10 @@ fun SchemaSettingFieldCard(
                     singleLine = true,
                     isError = validationError != null,
                     supportingText = { if (validationError != null) Text(validationError) },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
+
             "time" -> {
                 TimePickerField(
                     label = setting.name,
@@ -238,16 +249,17 @@ fun SchemaSettingFieldCard(
                     onValueChange = onValueChange,
                     enabled = !disabled,
                     allowClear = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
                 if (validationError != null) {
                     Text(
                         text = validationError,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
+                        color = MaterialTheme.colorScheme.error
                     )
                 }
             }
+
             "monthDay" -> {
                 TextField(
                     value = value,
@@ -257,9 +269,10 @@ fun SchemaSettingFieldCard(
                     singleLine = true,
                     isError = validationError != null,
                     supportingText = { if (validationError != null) Text(validationError) },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
+
             "bitMask" -> {
                 TextField(
                     value = value,
@@ -268,9 +281,10 @@ fun SchemaSettingFieldCard(
                     singleLine = true,
                     isError = validationError != null,
                     supportingText = { if (validationError != null) Text(validationError) },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
+
             "floorMask" -> {
                 TextField(
                     value = value,
@@ -280,9 +294,10 @@ fun SchemaSettingFieldCard(
                     singleLine = true,
                     isError = validationError != null,
                     supportingText = { if (validationError != null) Text(validationError) },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
+
             "device" -> {
                 val parsed = parseDevice1812(value)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -295,7 +310,7 @@ fun SchemaSettingFieldCard(
                         placeholder = "Device type",
                         onSelect = { nextType ->
                             onValueChange(applyDeviceTypeSelection1812(nextType, parsed.deviceNumber))
-                        },
+                        }
                     )
                     TextField(
                         value = parsed.deviceNumber,
@@ -309,10 +324,11 @@ fun SchemaSettingFieldCard(
                         isError = validationError != null,
                         supportingText = { if (validationError != null) Text(validationError) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
+
             else -> {
                 val limit = setting.maxLength
                 val masked = setting.secret && isMaskedSecret(value)
@@ -345,7 +361,7 @@ fun SchemaSettingFieldCard(
                         }
                         if (hint != null) Text(hint)
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
@@ -361,14 +377,14 @@ private fun SchemaOptionDropdown(
     isError: Boolean,
     supportingText: String?,
     placeholder: String? = null,
-    onSelect: (String) -> Unit,
+    onSelect: (String) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selectedLabel = options.firstOrNull { it.value == value }?.label ?: value
     ExposedDropdownMenuBox(
         expanded = expanded && enabled,
         onExpandedChange = { if (enabled) expanded = !expanded },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth()
     ) {
         TextField(
             value = selectedLabel,
@@ -382,11 +398,11 @@ private fun SchemaOptionDropdown(
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded && enabled) },
             modifier = Modifier
                 .fillMaxWidth()
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
         )
         ExposedDropdownMenu(
             expanded = expanded && enabled,
-            onDismissRequest = { expanded = false },
+            onDismissRequest = { expanded = false }
         ) {
             options.forEach { option ->
                 DropdownMenuItem(
@@ -394,7 +410,7 @@ private fun SchemaOptionDropdown(
                     onClick = {
                         onSelect(option.value)
                         expanded = false
-                    },
+                    }
                 )
             }
         }

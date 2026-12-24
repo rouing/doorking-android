@@ -35,7 +35,7 @@ class BridgeSec2ClientTest {
         val cmd0 = BridgeSec2Client.encodeCmd0("u".toByteArray(), byteArrayOf(1, 2))
         assertArrayEquals(
             byteArrayOf(0x10, 0x02, 0x62, 0x0A, 0xA2.toByte(), 0x01, 0x07, 0x0A, 0x01, 0x75, 0x12, 0x02, 0x01, 0x02),
-            cmd0,
+            cmd0
         )
         val decoded0 = BridgeSec2Client.decodeMessage(cmd0) as Sec2Message.Cmd0
         assertArrayEquals("u".toByteArray(), decoded0.username)
@@ -44,7 +44,7 @@ class BridgeSec2ClientTest {
         val cmd1 = BridgeSec2Client.encodeCmd1(byteArrayOf(9, 8, 7))
         assertArrayEquals(
             byteArrayOf(0x10, 0x02, 0x62, 0x0A, 0x08, 0x02, 0xB2.toByte(), 0x01, 0x05, 0x0A, 0x03, 9, 8, 7),
-            cmd1,
+            cmd1
         )
         assertArrayEquals(byteArrayOf(9, 8, 7), (BridgeSec2Client.decodeMessage(cmd1) as Sec2Message.Cmd1).clientProof)
     }
@@ -52,20 +52,30 @@ class BridgeSec2ClientTest {
     @Test
     fun decodeRejectsWrongSecVerTruncationAndUnknownPayload() {
         assertThrows(Sec2Exception::class.java) { BridgeSec2Client.decodeMessage(byteArrayOf(0x10, 0x01)) }
-        assertThrows(Sec2Exception::class.java) { BridgeSec2Client.decodeMessage(byteArrayOf(0x10, 0x02, 0x62, 0x05, 0x01)) }
+        assertThrows(Sec2Exception::class.java) {
+            BridgeSec2Client.decodeMessage(byteArrayOf(0x10, 0x02, 0x62, 0x05, 0x01))
+        }
         assertThrows(Sec2Exception::class.java) { BridgeSec2Client.decodeMessage(byteArrayOf(0x10, 0x02)) }
     }
 
     @Test
     fun nonceCounterIsBigEndianAndAdvancesPerOperation() {
-        val iv = ByteArray(12).also { it[0] = 7; it[11] = 0xFF.toByte() }
+        val iv = ByteArray(12).also {
+            it[0] = 7
+            it[11] = 0xFF.toByte()
+        }
         val first = BridgeSec2Client.takeAndIncrementNonce(iv)
         assertEquals(0xFF.toByte(), first[11])
         assertEquals(0x00.toByte(), iv[11])
         assertEquals(0x01.toByte(), iv[10])
         assertEquals(7.toByte(), iv[0])
 
-        val wrap = ByteArray(12).also { it[8] = -1; it[9] = -1; it[10] = -1; it[11] = -1 }
+        val wrap = ByteArray(12).also {
+            it[8] = -1
+            it[9] = -1
+            it[10] = -1
+            it[11] = -1
+        }
         BridgeSec2Client.takeAndIncrementNonce(wrap)
         assertEquals(0L, BridgeSec2Client.nonceCounter(wrap))
         assertThrows(Sec2Exception::class.java) { BridgeSec2Client.takeAndIncrementNonce(wrap) }
@@ -74,7 +84,8 @@ class BridgeSec2ClientTest {
 
     @Test
     fun handshakeDerivesSameKeyAsDeviceAndCipherRoundTrips() {
-        val client = BridgeSec2Client("alice", "s3cret", clientPrivateA = BigInteger("abcdef0123456789abcdef0123456789", 16))
+        val client =
+            BridgeSec2Client("alice", "s3cret", clientPrivateA = BigInteger("abcdef0123456789abcdef0123456789", 16))
         val cmd0 = BridgeSec2Client.decodeMessage(client.buildCmd0()) as Sec2Message.Cmd0
         assertEquals(SRP_BYTE_LEN, cmd0.clientPubkey.size)
 
@@ -130,7 +141,7 @@ class BridgeSec2ClientTest {
         val client = BridgeSec2Client(
             "vec_user",
             "vec_password",
-            clientPrivateA = BigInteger("123456789abcdef0123456789abcdef0", 16),
+            clientPrivateA = BigInteger("123456789abcdef0123456789abcdef0", 16)
         )
         val cmd0 = BridgeSec2Client.decodeMessage(client.buildCmd0()) as Sec2Message.Cmd0
         val device = Sec2TestDevice("vec_user", "vec_password", vecSalt)

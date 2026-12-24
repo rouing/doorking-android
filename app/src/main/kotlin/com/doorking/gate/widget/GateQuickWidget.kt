@@ -67,7 +67,7 @@ class GateQuickWidget : GlanceAppWidget() {
     override val stateDefinition: GlanceStateDefinition<*> = PreferencesGlanceStateDefinition
     override val sizeMode: SizeMode = SizeMode.Exact
     override val previewSizeMode: PreviewSizeMode = SizeMode.Responsive(
-        setOf(DpSize(110.dp, 80.dp), DpSize(250.dp, 140.dp)),
+        setOf(DpSize(110.dp, 80.dp), DpSize(250.dp, 140.dp))
     )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
@@ -88,19 +88,14 @@ class GateQuickWidget : GlanceAppWidget() {
         }
     }
 
-    override fun onCompositionError(
-        context: Context,
-        glanceId: GlanceId,
-        appWidgetId: Int,
-        throwable: Throwable,
-    ) {
+    override fun onCompositionError(context: Context, glanceId: GlanceId, appWidgetId: Int, throwable: Throwable) {
         val openIntent = PendingIntent.getActivity(
             context,
             appWidgetId,
             Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val fallback = RemoteViews(context.packageName, android.R.layout.simple_list_item_1).apply {
             setTextViewText(android.R.id.text1, "Tap to open Doorking Gate")
@@ -153,10 +148,10 @@ class GateQuickWidget : GlanceAppWidget() {
             buzzRelayName = "Main Gate",
             relays = listOf(
                 WidgetRelayEntry(relay = 0, name = "Main Gate"),
-                WidgetRelayEntry(relay = 1, name = "Walk Gate"),
+                WidgetRelayEntry(relay = 1, name = "Walk Gate")
             ),
             unitCode = "101",
-            busy = false,
+            busy = false
         )
 
         fun snapshotFromPrefs(prefs: Preferences): GateWidgetSnapshot {
@@ -176,7 +171,7 @@ class GateQuickWidget : GlanceAppWidget() {
                 busy = prefs[KEY_BUSY] ?: false,
                 systemFamily = prefs[KEY_SYSTEM_FAMILY] ?: GateSystemFamilies.SERIES30,
                 connType = prefs[KEY_CONN_TYPE] ?: GateConnTypes.DEFAULT,
-                tapToActOnly = prefs[KEY_TAP_TO_ACT_ONLY] ?: false,
+                tapToActOnly = prefs[KEY_TAP_TO_ACT_ONLY] ?: false
             )
         }
     }
@@ -186,14 +181,10 @@ internal enum class TinyTileStyle {
     BUSY,
     OPENED,
     ACTIVE,
-    MUTED,
+    MUTED
 }
 
-internal data class TinyTileState(
-    val label: String,
-    val contentDescription: String,
-    val style: TinyTileStyle,
-)
+internal data class TinyTileState(val label: String, val contentDescription: String, val style: TinyTileStyle)
 
 internal fun isOpenedStatus(statusText: String): Boolean {
     val trimmed = statusText.trim()
@@ -209,41 +200,42 @@ internal fun resolveTinyTileState(snapshot: GateWidgetSnapshot): TinyTileState =
     snapshot.busy -> TinyTileState(
         label = "Opening…",
         contentDescription = "Opening ${snapshot.buzzRelayName}",
-        style = TinyTileStyle.BUSY,
+        style = TinyTileStyle.BUSY
     )
+
     !snapshot.signedIn -> TinyTileState(
         label = "Sign in",
         contentDescription = "Sign in to Doorking Gate",
-        style = TinyTileStyle.MUTED,
+        style = TinyTileStyle.MUTED
     )
+
     isOpenedStatus(snapshot.statusText) -> {
         val isAlreadyOpen = snapshot.statusText.trim().endsWith("already open", ignoreCase = true)
         TinyTileState(
             label = if (isAlreadyOpen) "Already open" else "Opened!",
             contentDescription = snapshot.statusText.trim().ifBlank { "${snapshot.buzzRelayName} opened" },
-            style = TinyTileStyle.OPENED,
+            style = TinyTileStyle.OPENED
         )
     }
+
     !snapshot.canBuzz -> {
         val status = snapshot.statusText.ifBlank { "Gate" }
         TinyTileState(
             label = status,
             contentDescription = status,
-            style = TinyTileStyle.MUTED,
+            style = TinyTileStyle.MUTED
         )
     }
+
     else -> TinyTileState(
         label = snapshot.buzzRelayName,
         contentDescription = "Open ${snapshot.buzzRelayName}",
-        style = TinyTileStyle.ACTIVE,
+        style = TinyTileStyle.ACTIVE
     )
 }
 
 @Composable
-private fun GateWidgetContent(
-    snapshot: GateWidgetSnapshot,
-    isPreview: Boolean = false,
-) {
+private fun GateWidgetContent(snapshot: GateWidgetSnapshot, isPreview: Boolean = false) {
     val size = LocalSize.current
     val isTiny = size.width < 120.dp || size.height < 90.dp
     val compact = size.height < 120.dp
@@ -264,16 +256,18 @@ private fun GateWidgetContent(
         }
         val action = when {
             tinyState.style == TinyTileStyle.BUSY || tinyState.style == TinyTileStyle.OPENED -> null
+
             !isPreview && snapshot.signedIn && snapshot.canBuzz && snapshot.gatePhone.isNotBlank() -> {
                 actionRunCallback<BuzzGateWidgetAction>(
                     actionParametersOf(
                         BuzzGateWidgetAction.KEY_PHONE to snapshot.gatePhone,
                         BuzzGateWidgetAction.KEY_RELAY to snapshot.buzzRelay,
                         BuzzGateWidgetAction.KEY_RELAY_NAME to snapshot.buzzRelayName,
-                        BuzzGateWidgetAction.KEY_UNIT_CODE to snapshot.unitCode.orEmpty(),
-                    ),
+                        BuzzGateWidgetAction.KEY_UNIT_CODE to snapshot.unitCode.orEmpty()
+                    )
                 )
             }
+
             else -> actionStartActivity<MainActivity>()
         }
         val tileModifier = GlanceModifier
@@ -285,19 +279,19 @@ private fun GateWidgetContent(
         Column(
             modifier = tileModifier,
             verticalAlignment = Alignment.Vertical.CenterVertically,
-            horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
+            horizontalAlignment = Alignment.Horizontal.CenterHorizontally
         ) {
             if (tinyState.style == TinyTileStyle.BUSY) {
                 CircularProgressIndicator(
                     modifier = GlanceModifier.size(22.dp),
-                    color = tileFg,
+                    color = tileFg
                 )
             } else {
                 Image(
                     provider = ImageProvider(R.drawable.ic_widget_lock),
                     contentDescription = tinyState.contentDescription,
                     colorFilter = ColorFilter.tint(tileFg),
-                    modifier = GlanceModifier.size(22.dp),
+                    modifier = GlanceModifier.size(22.dp)
                 )
             }
             Spacer(GlanceModifier.height(3.dp))
@@ -307,8 +301,8 @@ private fun GateWidgetContent(
                 style = TextStyle(
                     color = tileFg,
                     fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                ),
+                    fontWeight = FontWeight.Bold
+                )
             )
         }
         return
@@ -333,30 +327,30 @@ private fun GateWidgetContent(
             .appWidgetBackground()
             .background(GlanceTheme.colors.widgetBackground)
             .padding(14.dp),
-        verticalAlignment = Alignment.Vertical.CenterVertically,
+        verticalAlignment = Alignment.Vertical.CenterVertically
     ) {
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Vertical.CenterVertically,
+            verticalAlignment = Alignment.Vertical.CenterVertically
         ) {
             Row(
                 modifier = GlanceModifier
                     .defaultWeight()
                     .clickable(actionStartActivity<MainActivity>()),
-                verticalAlignment = Alignment.Vertical.CenterVertically,
+                verticalAlignment = Alignment.Vertical.CenterVertically
             ) {
                 Box(
                     modifier = GlanceModifier
                         .size(34.dp)
                         .cornerRadius(10.dp)
                         .background(GlanceTheme.colors.primaryContainer),
-                    contentAlignment = Alignment.Center,
+                    contentAlignment = Alignment.Center
                 ) {
                     Image(
                         provider = ImageProvider(R.drawable.ic_widget_gate),
                         contentDescription = "Doorking Gate",
                         colorFilter = ColorFilter.tint(GlanceTheme.colors.onPrimaryContainer),
-                        modifier = GlanceModifier.size(20.dp),
+                        modifier = GlanceModifier.size(20.dp)
                     )
                 }
                 Spacer(GlanceModifier.width(10.dp))
@@ -367,8 +361,8 @@ private fun GateWidgetContent(
                         style = TextStyle(
                             color = GlanceTheme.colors.onSurface,
                             fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
+                            fontWeight = FontWeight.Bold
+                        )
                     )
                     if (!compact && snapshot.subtitle.isNotBlank()) {
                         Text(
@@ -376,8 +370,8 @@ private fun GateWidgetContent(
                             maxLines = 1,
                             style = TextStyle(
                                 color = GlanceTheme.colors.onSurfaceVariant,
-                                fontSize = 12.sp,
-                            ),
+                                fontSize = 12.sp
+                            )
                         )
                     }
                 }
@@ -387,7 +381,7 @@ private fun GateWidgetContent(
                 modifier = GlanceModifier
                     .background(statusBg)
                     .cornerRadius(999.dp)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
                 Text(
                     text = if (snapshot.busy) "Opening…" else snapshot.statusText,
@@ -395,8 +389,8 @@ private fun GateWidgetContent(
                     style = TextStyle(
                         color = statusFg,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
+                        fontWeight = FontWeight.Medium
+                    )
                 )
             }
             // Dedicated 48dp touch target for refreshing widget state (Android accessibility minimum).
@@ -409,15 +403,15 @@ private fun GateWidgetContent(
                             actionStartActivity<MainActivity>()
                         } else {
                             actionRunCallback<RefreshGateWidgetAction>()
-                        },
+                        }
                     ),
-                contentAlignment = Alignment.Center,
+                contentAlignment = Alignment.Center
             ) {
                 Image(
                     provider = ImageProvider(R.drawable.ic_widget_refresh),
                     contentDescription = "Refresh gate status",
                     colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurfaceVariant),
-                    modifier = GlanceModifier.size(20.dp),
+                    modifier = GlanceModifier.size(20.dp)
                 )
             }
         }
@@ -429,9 +423,10 @@ private fun GateWidgetContent(
                 Button(
                     text = "Sign in to Doorking Gate",
                     onClick = actionStartActivity<MainActivity>(),
-                    modifier = GlanceModifier.fillMaxWidth(),
+                    modifier = GlanceModifier.fillMaxWidth()
                 )
             }
+
             snapshot.canBuzz && (isPreview || snapshot.gatePhone.isNotBlank()) -> {
                 val visibleRelays = snapshot.relays
                     .ifEmpty { listOf(WidgetRelayEntry(snapshot.buzzRelay, snapshot.buzzRelayName)) }
@@ -444,9 +439,10 @@ private fun GateWidgetContent(
                             entry = entry,
                             label = if (snapshot.busy) "Opening ${entry.name}…" else "Open ${entry.name}",
                             modifier = GlanceModifier.fillMaxWidth(),
-                            isPreview = isPreview,
+                            isPreview = isPreview
                         )
                     }
+
                     visibleRelays.size in 2..3 && size.width < 220.dp -> {
                         Column(modifier = GlanceModifier.fillMaxWidth()) {
                             visibleRelays.forEachIndexed { idx, entry ->
@@ -456,11 +452,12 @@ private fun GateWidgetContent(
                                     entry = entry,
                                     label = if (snapshot.busy) "Opening…" else entry.name,
                                     modifier = GlanceModifier.fillMaxWidth(),
-                                    isPreview = isPreview,
+                                    isPreview = isPreview
                                 )
                             }
                         }
                     }
+
                     visibleRelays.size in 2..3 -> {
                         Row(modifier = GlanceModifier.fillMaxWidth()) {
                             visibleRelays.forEachIndexed { idx, entry ->
@@ -470,11 +467,12 @@ private fun GateWidgetContent(
                                     entry = entry,
                                     label = if (snapshot.busy) "Opening…" else entry.name,
                                     modifier = GlanceModifier.defaultWeight(),
-                                    isPreview = isPreview,
+                                    isPreview = isPreview
                                 )
                             }
                         }
                     }
+
                     else -> {
                         val rows = visibleRelays.chunked(2)
                         Column(modifier = GlanceModifier.fillMaxWidth()) {
@@ -488,7 +486,7 @@ private fun GateWidgetContent(
                                             entry = entry,
                                             label = if (snapshot.busy) "Opening…" else entry.name,
                                             modifier = GlanceModifier.defaultWeight(),
-                                            isPreview = isPreview,
+                                            isPreview = isPreview
                                         )
                                     }
                                 }
@@ -497,11 +495,12 @@ private fun GateWidgetContent(
                     }
                 }
             }
+
             else -> {
                 Button(
                     text = "Open Doorking Gate",
                     onClick = actionStartActivity<MainActivity>(),
-                    modifier = GlanceModifier.fillMaxWidth(),
+                    modifier = GlanceModifier.fillMaxWidth()
                 )
             }
         }
@@ -514,7 +513,7 @@ private fun RelayBuzzButton(
     entry: WidgetRelayEntry,
     label: String,
     modifier: GlanceModifier,
-    isPreview: Boolean = false,
+    isPreview: Boolean = false
 ) {
     val onClick = if (isPreview) {
         actionStartActivity<MainActivity>()
@@ -524,8 +523,8 @@ private fun RelayBuzzButton(
                 BuzzGateWidgetAction.KEY_PHONE to snapshot.gatePhone,
                 BuzzGateWidgetAction.KEY_RELAY to entry.relay,
                 BuzzGateWidgetAction.KEY_RELAY_NAME to entry.name,
-                BuzzGateWidgetAction.KEY_UNIT_CODE to snapshot.unitCode.orEmpty(),
-            ),
+                BuzzGateWidgetAction.KEY_UNIT_CODE to snapshot.unitCode.orEmpty()
+            )
         )
     }
     Button(
@@ -534,9 +533,9 @@ private fun RelayBuzzButton(
         maxLines = 1,
         colors = ButtonDefaults.buttonColors(
             backgroundColor = GlanceTheme.colors.primary,
-            contentColor = GlanceTheme.colors.onPrimary,
+            contentColor = GlanceTheme.colors.onPrimary
         ),
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier
     )
 }

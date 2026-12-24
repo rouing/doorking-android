@@ -5,20 +5,16 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-data class RegisteredKeyMaterial(
-    val keyId: String,
-    val publicKeySpkiBase64: String,
-    val label: String,
-)
+data class RegisteredKeyMaterial(val keyId: String, val publicKeySpkiBase64: String, val label: String)
 
 /**
  * Manages device-bound ECDSA P-256 keypairs inside Android Keystore with `AUTH_BIOMETRIC_STRONG`.
@@ -64,7 +60,7 @@ object BiometricKeyManager {
         RegisteredKeyMaterial(
             keyId = keyId,
             publicKeySpkiBase64 = spki,
-            label = deviceLabel(),
+            label = deviceLabel()
         )
     }
 

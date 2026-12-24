@@ -34,7 +34,7 @@ data class OpenableGateRelay(
     /** Optional detected board ID from the gate controller handshake. */
     val boardId: Int? = null,
     /** Optional detected firmware revision from the gate controller handshake. */
-    val boardFwRev: Int? = null,
+    val boardFwRev: Int? = null
 )
 
 /** Availability and cooldown status of a single gate. */
@@ -53,7 +53,7 @@ data class GateStatusInfo(
     /** Optional detected board ID from the gate controller handshake. */
     val boardId: Int? = null,
     /** Optional detected firmware revision from the gate controller handshake. */
-    val boardFwRev: Int? = null,
+    val boardFwRev: Int? = null
 )
 
 /** Outcome of an attempt to momentarily open a gate entrance relay. */
@@ -70,7 +70,7 @@ data class OpenGateResult(
     /** Human-readable confirmation or instruction message for the user. */
     val message: String,
     /** Optional PendingIntent that opens Doorking Gate when interactive confirmation is required. */
-    val openAppIntent: PendingIntent? = null,
+    val openAppIntent: PendingIntent? = null
 )
 
 /**
@@ -98,40 +98,40 @@ sealed class GateAppFunctionException(message: String) : RuntimeException(messag
  */
 object GateAppFunctionLogic {
 
-    suspend fun loadReadyTiles(
-        sessionStorage: SessionStorage,
-        api: DoorkingApi,
-    ): List<CarRelayTile> {
+    suspend fun loadReadyTiles(sessionStorage: SessionStorage, api: DoorkingApi): List<CarRelayTile> {
         val stored = sessionStorage.awaitLoaded()
         if (stored.biometricLockEnabled) {
             throw GateAppFunctionException.PermissionRequired(
-                "Doorking Gate is locked. Open the app and unlock before using voice commands.",
+                "Doorking Gate is locked. Open the app and unlock before using voice commands."
             )
         }
         return when (val state = CarGateRepository.fetchState(sessionStorage, api)) {
             CarGateUiState.Loading -> throw GateAppFunctionException.SystemUnknown("Gate state is still loading.")
+
             CarGateUiState.SignedOut -> throw GateAppFunctionException.PermissionRequired(
-                "Sign in to Doorking Gate before opening gates with voice commands.",
+                "Sign in to Doorking Gate before opening gates with voice commands."
             )
+
             is CarGateUiState.NoBuzzableGates -> throw GateAppFunctionException.ElementNotFound(state.reason)
+
             is CarGateUiState.Error -> throw GateAppFunctionException.SystemUnknown(state.message)
+
             is CarGateUiState.Ready -> state.relays
         }
     }
 
-    fun toOpenableRelays(tiles: List<CarRelayTile>): List<OpenableGateRelay> =
-        tiles.map { tile ->
-            OpenableGateRelay(
-                gateName = tile.gateName,
-                relayName = tile.relayName,
-                status = tile.statusText,
-                canOpen = tile.canBuzz,
-                requiresPasskeyConfirmation = tile.requirePasskey,
-                systemFamily = tile.systemFamily,
-                boardId = tile.boardInfo?.boardId,
-                boardFwRev = tile.boardInfo?.fwRev,
-            )
-        }
+    fun toOpenableRelays(tiles: List<CarRelayTile>): List<OpenableGateRelay> = tiles.map { tile ->
+        OpenableGateRelay(
+            gateName = tile.gateName,
+            relayName = tile.relayName,
+            status = tile.statusText,
+            canOpen = tile.canBuzz,
+            requiresPasskeyConfirmation = tile.requirePasskey,
+            systemFamily = tile.systemFamily,
+            boardId = tile.boardInfo?.boardId,
+            boardFwRev = tile.boardInfo?.fwRev
+        )
+    }
 
     fun resolveGateStatus(tiles: List<CarRelayTile>, gateName: String?): GateStatusInfo {
         val candidates = filterByGate(tiles, gateName)
@@ -139,13 +139,13 @@ object GateAppFunctionLogic {
         if (distinctGates.isEmpty()) {
             val available = tiles.map { it.gateName }.distinct().joinToString(", ")
             throw GateAppFunctionException.ElementNotFound(
-                "No gate matched '${gateName.orEmpty()}'. Available gates: $available.",
+                "No gate matched '${gateName.orEmpty()}'. Available gates: $available."
             )
         }
         if (distinctGates.size > 1) {
             val names = distinctGates.joinToString(", ") { it.second }
             throw GateAppFunctionException.InvalidArgument(
-                "Multiple gates match. Specify one of: $names.",
+                "Multiple gates match. Specify one of: $names."
             )
         }
         val first = candidates.first()
@@ -156,19 +156,15 @@ object GateAppFunctionLogic {
             cooldownSeconds = first.cooldownSeconds,
             systemFamily = first.systemFamily,
             boardId = first.boardInfo?.boardId,
-            boardFwRev = first.boardInfo?.fwRev,
+            boardFwRev = first.boardInfo?.fwRev
         )
     }
 
-    fun matchRelayTile(
-        tiles: List<CarRelayTile>,
-        relayName: String,
-        gateName: String?,
-    ): CarRelayTile {
+    fun matchRelayTile(tiles: List<CarRelayTile>, relayName: String, gateName: String?): CarRelayTile {
         val wantedRelay = relayName.trim()
         if (wantedRelay.isEmpty()) {
             throw GateAppFunctionException.InvalidArgument(
-                "Specify the relay or entrance name to open, such as Entry.",
+                "Specify the relay or entrance name to open, such as Entry."
             )
         }
 
@@ -176,7 +172,7 @@ object GateAppFunctionLogic {
         if (gateFiltered.isEmpty()) {
             val availableGates = tiles.map { it.gateName }.distinct().joinToString(", ")
             throw GateAppFunctionException.ElementNotFound(
-                "No gate matched '${gateName.orEmpty()}'. Available gates: $availableGates.",
+                "No gate matched '${gateName.orEmpty()}'. Available gates: $availableGates."
             )
         }
 
@@ -191,13 +187,13 @@ object GateAppFunctionLogic {
         if (matches.isEmpty()) {
             val available = gateFiltered.joinToString(", ") { "${it.relayName} (${it.gateName})" }
             throw GateAppFunctionException.ElementNotFound(
-                "No relay matched '$wantedRelay'. Available entrances: $available.",
+                "No relay matched '$wantedRelay'. Available entrances: $available."
             )
         }
         if (matches.size > 1) {
             val options = matches.joinToString(", ") { "${it.relayName} at ${it.gateName}" }
             throw GateAppFunctionException.InvalidArgument(
-                "Multiple entrances matched '$wantedRelay'. Specify the gate name: $options.",
+                "Multiple entrances matched '$wantedRelay'. Specify the gate name: $options."
             )
         }
         return matches.first()
@@ -208,7 +204,7 @@ object GateAppFunctionLogic {
         api: DoorkingApi,
         relayName: String,
         gateName: String?,
-        openAppIntentProvider: () -> PendingIntent?,
+        openAppIntentProvider: () -> PendingIntent?
     ): OpenGateResult {
         val stored = sessionStorage.awaitLoaded()
         if (stored.biometricLockEnabled) {
@@ -218,7 +214,7 @@ object GateAppFunctionLogic {
                 opened = false,
                 alreadyOpen = false,
                 message = "Doorking Gate is locked. Open the app and unlock to open the gate.",
-                openAppIntent = openAppIntentProvider(),
+                openAppIntent = openAppIntentProvider()
             )
         }
 
@@ -232,23 +228,23 @@ object GateAppFunctionLogic {
                 opened = false,
                 alreadyOpen = false,
                 message = "${tile.gateName} requires confirmation in Doorking Gate before opening ${tile.relayName}.",
-                openAppIntent = openAppIntentProvider(),
+                openAppIntent = openAppIntentProvider()
             )
         }
         val allowedRelays = tile.capabilities?.let { GateRelayFilter.filter(it, listOf(tile.relay)) }
         if (allowedRelays != null && tile.relay !in allowedRelays) {
             throw GateAppFunctionException.InvalidArgument(
-                "Relay ${tile.relay} is not available on ${tile.gateName}.",
+                "Relay ${tile.relay} is not available on ${tile.gateName}."
             )
         }
         if (tile.liveRelaysUnavailable) {
             throw GateAppFunctionException.InvalidArgument(
-                GateConnTypes.residentBuzzUnavailableMessage(tile.capabilities),
+                GateConnTypes.residentBuzzUnavailableMessage(tile.capabilities)
             )
         }
         if (!tile.canBuzz) {
             throw GateAppFunctionException.InvalidArgument(
-                "${tile.relayName} at ${tile.gateName} is currently unavailable: ${tile.statusText}.",
+                "${tile.relayName} at ${tile.gateName} is currently unavailable: ${tile.statusText}."
             )
         }
 
@@ -258,16 +254,18 @@ object GateAppFunctionLogic {
                 relayName = tile.relayName,
                 opened = true,
                 alreadyOpen = outcome.alreadyOpen,
-                message = outcome.message,
+                message = outcome.message
             )
+
             CarBuzzResult.RequiresPhonePasskey -> OpenGateResult(
                 gateName = tile.gateName,
                 relayName = tile.relayName,
                 opened = false,
                 alreadyOpen = false,
                 message = "${tile.gateName} requires confirmation in Doorking Gate before opening ${tile.relayName}.",
-                openAppIntent = openAppIntentProvider(),
+                openAppIntent = openAppIntentProvider()
             )
+
             is CarBuzzResult.Failed -> throw GateAppFunctionException.SystemUnknown(outcome.message)
         }
     }

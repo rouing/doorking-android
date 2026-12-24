@@ -20,17 +20,17 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -53,18 +53,18 @@ import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.SectionCard
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.feature.auth.validateNewPassword
+import java.time.Duration
+import java.time.Instant
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import java.time.Duration
-import java.time.Instant
 
 @Composable
 internal fun PasskeyApprovalCodeCard(
     approval: PasskeyApprovalCodeReply,
     serverUrl: String,
-    onCopy: (label: String, value: String, feedback: String) -> Unit,
+    onCopy: (label: String, value: String, feedback: String) -> Unit
 ) {
     val formattedCode = remember(approval.code) {
         val clean = approval.code.trim()
@@ -105,40 +105,40 @@ internal fun PasskeyApprovalCodeCard(
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = "One-time approval code",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Text(
                     text = formattedCode,
                     style = MaterialTheme.typography.headlineSmall.copy(
                         fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                    ),
+                        fontWeight = FontWeight.Bold
+                    )
                 )
             }
             StatusPill(
                 text = expiryLabel,
-                tone = if (secondsLeft > 0) PillTone.PRIMARY else PillTone.WARNING,
+                tone = if (secondsLeft > 0) PillTone.PRIMARY else PillTone.WARNING
             )
         }
         Text(
             text = "Sign in on your other device and enter this code under User Settings → Passkeys, " +
                 "or open the approval link below.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             FilledTonalButton(
                 onClick = { onCopy("Passkey Approval Code", formattedCode, "Approval code copied.") },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f)
             ) {
                 Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(ButtonDefaults.IconSpacing))
@@ -146,7 +146,7 @@ internal fun PasskeyApprovalCodeCard(
             }
             OutlinedButton(
                 onClick = { onCopy("Passkey Approval Link", approvalUrl, "Approval link copied.") },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f)
             ) {
                 Icon(Icons.Rounded.Link, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(ButtonDefaults.IconSpacing))
@@ -164,7 +164,7 @@ internal fun AccountEmailSection(
     api: DoorkingApi,
     onError: (String?) -> Unit,
     onMessage: (String) -> Unit,
-    onSaved: suspend () -> Unit,
+    onSaved: suspend () -> Unit
 ) {
     val initialEmail = pendingEmail.ifBlank { confirmedEmail }
     var email by remember(initialEmail, syncVersion) { mutableStateOf(initialEmail) }
@@ -184,12 +184,12 @@ internal fun AccountEmailSection(
                 confirmedEmail.isNotBlank() -> StatusPill("Confirmed", tone = PillTone.SUCCESS)
                 else -> Unit
             }
-        },
+        }
     ) {
         Text(
             text = "Used for password resets, security alerts, and notifications.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         if (confirmedEmail.isNotBlank()) {
             Text("Confirmed: $confirmedEmail", style = MaterialTheme.typography.bodySmall)
@@ -198,7 +198,7 @@ internal fun AccountEmailSection(
             Text(
                 "Waiting for confirmation: $pendingEmail",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             FilledTonalButton(
                 onClick = {
@@ -211,7 +211,7 @@ internal fun AccountEmailSection(
                             .onFailure { onError(it.message ?: "Could not resend link") }
                     }
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Rounded.MarkEmailRead, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(ButtonDefaults.IconSpacing))
@@ -224,14 +224,14 @@ internal fun AccountEmailSection(
             label = { Text("Email address") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
         if (emailChanged) {
             PasswordOutlinedField(
                 value = emailPassword,
                 onValueChange = { emailPassword = it },
                 label = "Current password to confirm email change",
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
         }
         Button(
@@ -262,7 +262,7 @@ internal fun AccountEmailSection(
                         }
                         .onFailure { onError(it.message ?: "Email save failed") }
                 }
-            },
+            }
         ) { Text("Save email") }
     }
 }
@@ -275,7 +275,7 @@ internal fun AccountPhoneSection(
     api: DoorkingApi,
     onError: (String?) -> Unit,
     onMessage: (String) -> Unit,
-    onSaved: suspend () -> Unit,
+    onSaved: suspend () -> Unit
 ) {
     var phone by remember(savedPhone, syncVersion) { mutableStateOf(savedPhone) }
     val scope = rememberCoroutineScope()
@@ -288,12 +288,12 @@ internal fun AccountPhoneSection(
                 "Optional contact number visible to gate administrators."
             },
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             TextField(
                 value = phone,
@@ -302,7 +302,7 @@ internal fun AccountPhoneSection(
                 placeholder = { Text("(214) 555-0100") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f)
             )
             Button(onClick = {
                 onError(null)
@@ -331,11 +331,7 @@ internal fun AccountPhoneSection(
 }
 
 @Composable
-internal fun AccountPasswordSection(
-    api: DoorkingApi,
-    onError: (String?) -> Unit,
-    onMessage: (String) -> Unit,
-) {
+internal fun AccountPasswordSection(api: DoorkingApi, onError: (String?) -> Unit, onMessage: (String) -> Unit) {
     var currentPw by remember { mutableStateOf("") }
     var newPw by remember { mutableStateOf("") }
     var confirmPw by remember { mutableStateOf("") }
@@ -349,7 +345,7 @@ internal fun AccountPasswordSection(
             label = "Current password",
             visible = showPasswords,
             onToggleVisibility = { showPasswords = !showPasswords },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
         PasswordOutlinedField(
             value = newPw,
@@ -357,7 +353,7 @@ internal fun AccountPasswordSection(
             label = "New password (12+ chars)",
             visible = showPasswords,
             showVisibilityToggle = false,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
         PasswordOutlinedField(
             value = confirmPw,
@@ -365,7 +361,7 @@ internal fun AccountPasswordSection(
             label = "Confirm new password",
             visible = showPasswords,
             showVisibilityToggle = false,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
         Button(
             enabled = currentPw.isNotBlank() && newPw.isNotBlank() && confirmPw.isNotBlank(),
@@ -390,7 +386,7 @@ internal fun AccountPasswordSection(
                         }
                         .onFailure { onError(it.message ?: "Password update failed") }
                 }
-            },
+            }
         ) { Text("Update password") }
     }
 }
@@ -398,32 +394,32 @@ internal fun AccountPasswordSection(
 @Composable
 internal fun GateAlertPrefsSection(
     alertPrefs: Map<String, AlertChannelPref>,
-    onChange: (categoryKey: String, next: AlertChannelPref) -> Unit,
+    onChange: (categoryKey: String, next: AlertChannelPref) -> Unit
 ) {
     HorizontalDivider()
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = "Gate alerts",
             style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f)
         )
         Text(
             text = "Email",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            modifier = Modifier.width(56.dp),
+            modifier = Modifier.width(56.dp)
         )
         Text(
             text = "Push",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            modifier = Modifier.width(56.dp),
+            modifier = Modifier.width(56.dp)
         )
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -434,20 +430,20 @@ internal fun GateAlertPrefsSection(
                     .fillMaxWidth()
                     .padding(vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
                         text = meta.label,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
                         text = meta.description,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Switch(
@@ -455,14 +451,14 @@ internal fun GateAlertPrefsSection(
                     onCheckedChange = { onChange(meta.key, pref.copy(email = it)) },
                     modifier = Modifier
                         .width(56.dp)
-                        .semantics { contentDescription = "${meta.label} email alerts" },
+                        .semantics { contentDescription = "${meta.label} email alerts" }
                 )
                 Switch(
                     checked = pref.push,
                     onCheckedChange = { onChange(meta.key, pref.copy(push = it)) },
                     modifier = Modifier
                         .width(56.dp)
-                        .semantics { contentDescription = "${meta.label} push alerts" },
+                        .semantics { contentDescription = "${meta.label} push alerts" }
                 )
             }
         }

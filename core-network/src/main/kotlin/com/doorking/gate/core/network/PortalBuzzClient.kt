@@ -14,12 +14,12 @@ class PortalBuzzClient(private val api: DoorkingApi) {
         phone: String,
         relay: Int,
         code: String? = null,
-        interactiveStepUp: Boolean = false,
+        interactiveStepUp: Boolean = false
     ): PortalBuzzResult = try {
         val response = api.portalBuzz(
             phone,
             BuzzRequest(relay, code),
-            noInteractiveStepUp = if (interactiveStepUp) null else "1",
+            noInteractiveStepUp = if (interactiveStepUp) null else "1"
         )
         val result = response.body()
         if (response.isSuccessful) {

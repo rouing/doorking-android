@@ -40,7 +40,7 @@ class WearSyncListenerService : WearableListenerService() {
                             app.sessionStorage.setCrashlyticsEnabled(payload.diagnosticsOptIn)
                             WearFirebaseHelper.setDiagnosticsOptIn(
                                 applicationContext,
-                                payload.diagnosticsOptIn,
+                                payload.diagnosticsOptIn
                             )
                             if (payload.lastGatePhone.isNotBlank()) {
                                 app.sessionStorage.setLastGatePhone(payload.lastGatePhone)
@@ -54,6 +54,7 @@ class WearSyncListenerService : WearableListenerService() {
                     }
                 }
             }
+
             WearSyncProtocol.PATH_SIGN_OUT -> {
                 app.appScope.launch(Dispatchers.IO) {
                     withContext(NonCancellable) {
@@ -87,7 +88,9 @@ class WearSyncListenerService : WearableListenerService() {
                     val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
                     dataMap.getBoolean(WearSyncProtocol.KEY_DIAGNOSTICS_OPT_IN, false)
                 }
+
                 DataEvent.TYPE_DELETED -> false
+
                 else -> diagnosticsOptInUpdate
             }
         }

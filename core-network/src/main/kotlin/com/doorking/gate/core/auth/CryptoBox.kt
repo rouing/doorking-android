@@ -20,9 +20,7 @@ interface TokenCipher {
     fun decrypt(ciphertext: String): String?
 }
 
-class KeystoreTokenCipher(
-    private val keyAlias: String = "doorking_session_aes_gcm",
-) : TokenCipher {
+class KeystoreTokenCipher(private val keyAlias: String = "doorking_session_aes_gcm") : TokenCipher {
 
     @Volatile
     private var cachedKey: SecretKey? = null
@@ -75,7 +73,7 @@ class KeystoreTokenCipher(
                 val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
                 val spec = KeyGenParameterSpec.Builder(
                     keyAlias,
-                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
                 )
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                     .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)

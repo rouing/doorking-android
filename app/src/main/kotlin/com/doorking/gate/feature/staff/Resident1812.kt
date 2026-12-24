@@ -23,7 +23,7 @@ val DEV_TYPE_LABELS_1812: Map<String, String> = mapOf(
     "card" to "Card",
     "transmitter" to "Transmitter",
     "access_code" to "Access code",
-    "other" to "Other",
+    "other" to "Other"
 )
 
 val RELAY_MODES_1812: List<String> = listOf("momentary", "hold")
@@ -122,7 +122,7 @@ fun validateDeviceNumber1812(devType: String, raw: String): String? {
 fun formatDeviceNumber1812(
     devType: String,
     raw: String,
-    entryCodeDigits: Int = DEFAULT_ENTRY_CODE_DIGITS_1812,
+    entryCodeDigits: Int = DEFAULT_ENTRY_CODE_DIGITS_1812
 ): String {
     val trimmed = raw.trim()
     if (devType.isBlank() || trimmed.isEmpty() || !DIGITS_ONLY_REGEX.matches(trimmed)) return trimmed
@@ -161,13 +161,12 @@ fun hasDirCodeAnomaly1812(row: ResidentRowDto): Boolean {
 }
 
 // True when an 1812 row has no name, phone, entry code, cards, or device credential.
-fun isEmptySlot1812Row(row: ResidentRowDto): Boolean =
-    row.name.isBlank() &&
-        row.phone.isBlank() &&
-        row.entryCode.isBlank() &&
-        row.devType.isNullOrBlank() &&
-        row.deviceNumber.isNullOrBlank() &&
-        row.cards.isEmpty()
+fun isEmptySlot1812Row(row: ResidentRowDto): Boolean = row.name.isBlank() &&
+    row.phone.isBlank() &&
+    row.entryCode.isBlank() &&
+    row.devType.isNullOrBlank() &&
+    row.deviceNumber.isNullOrBlank() &&
+    row.cards.isEmpty()
 
 // Display label for a relay state code ("0", "1", "2" -> Unknown (comm error)).
 fun relayStateLabel(code: String?): String = when (code) {

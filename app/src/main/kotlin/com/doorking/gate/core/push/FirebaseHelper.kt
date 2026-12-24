@@ -80,7 +80,7 @@ object FirebaseHelper {
         val channel = NotificationChannel(
             CHANNEL_ID,
             "Gate Alerts",
-            NotificationManager.IMPORTANCE_HIGH,
+            NotificationManager.IMPORTANCE_HIGH
         ).apply {
             description = "DoorKing gate alerts, security notices, and resident portal updates"
         }
@@ -98,11 +98,7 @@ object FirebaseHelper {
         }
     }
 
-    suspend fun setCrashlyticsOptIn(
-        context: Context,
-        enabled: Boolean,
-        syncToWatch: Boolean = true,
-    ) {
+    suspend fun setCrashlyticsOptIn(context: Context, enabled: Boolean, syncToWatch: Boolean = true) {
         val effective = enabled && !BuildConfig.DEBUG
         crashlyticsOptedIn = effective
         withContext(Dispatchers.IO) {
@@ -141,8 +137,8 @@ object FirebaseHelper {
                             FirebaseAnalytics.ConsentStatus.GRANTED
                         } else {
                             FirebaseAnalytics.ConsentStatus.DENIED
-                        },
-                    ),
+                        }
+                    )
                 )
                 analytics.setAnalyticsCollectionEnabled(effective)
                 if (effective) {
@@ -187,7 +183,7 @@ object FirebaseHelper {
         "gate_buzz",
         "watch_sync",
         "onboarding_step",
-        "diagnostics_test",
+        "diagnostics_test"
     )
     private val ALLOWED_ANALYTICS_PARAM_KEYS = setOf(
         "method",
@@ -195,7 +191,7 @@ object FirebaseHelper {
         "result",
         "trigger",
         "step",
-        "outcome",
+        "outcome"
     )
     private val NON_TOKEN_CHAR_REGEX = Regex("[^a-z0-9_]")
     private val MULTI_UNDERSCORE_REGEX = Regex("_+")
@@ -207,24 +203,20 @@ object FirebaseHelper {
      * `[a-z0-9_]` tokens (max 32 chars, no leading/trailing underscores) so PII and invalid
      * Firebase Performance tokens are never recorded.
      */
-    fun sanitizeTraceToken(raw: String): String =
-        raw.trim()
-            .lowercase(Locale.US)
-            .replace(NON_TOKEN_CHAR_REGEX, "_")
-            .replace(MULTI_UNDERSCORE_REGEX, "_")
-            .trim('_')
-            .take(32)
-            .trimEnd('_')
+    fun sanitizeTraceToken(raw: String): String = raw.trim()
+        .lowercase(Locale.US)
+        .replace(NON_TOKEN_CHAR_REGEX, "_")
+        .replace(MULTI_UNDERSCORE_REGEX, "_")
+        .trim('_')
+        .take(32)
+        .trimEnd('_')
 
     /**
      * Computes FCM delivery lag in milliseconds from an epoch-ms `sentAt` data field.
      * Clamps minor future clock skew (<= 60s) to `0` and upper-bounds at 24h (`86_400_000L`).
      * Returns `null` when missing, non-numeric, non-positive, or more than 60s in the future.
      */
-    fun computeDeliveryLagMs(
-        sentAtRaw: String?,
-        nowMs: Long = System.currentTimeMillis(),
-    ): Long? {
+    fun computeDeliveryLagMs(sentAtRaw: String?, nowMs: Long = System.currentTimeMillis()): Long? {
         if (sentAtRaw.isNullOrBlank()) return null
         val sentAt = sentAtRaw.trim().toLongOrNull() ?: return null
         if (sentAt <= 0L) return null
@@ -273,7 +265,7 @@ object FirebaseHelper {
     private val RESIDENT_CODE_REGEX = Regex("(/residents/)(\\d+)")
     private val SNAPSHOT_PATH_REGEX = Regex("(/snapshots/)(\\d{8}-\\d{4})/([^/]+)")
     private val RESOURCE_ID_REGEX = Regex(
-        "(/(?:passkeys|biometric-keys|ai-clients|fcm|push|api-keys|webhooks|schedules|history|pull-archive|suspicious-reports|resident-requests|users)/)([^/]+)",
+        "(/(?:passkeys|biometric-keys|ai-clients|fcm|push|api-keys|webhooks|schedules|history|pull-archive|suspicious-reports|resident-requests|users)/)([^/]+)"
     )
 
     suspend fun configureCrashlytics(context: Context, enabled: Boolean = false) {
@@ -381,8 +373,7 @@ object FirebaseHelper {
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
 
-    fun defaultDeviceLabel(): String =
-        "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Android" }.take(60)
+    fun defaultDeviceLabel(): String = "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Android" }.take(60)
 
     suspend fun fetchFcmToken(context: Context): String? {
         if (!isAvailable(context)) return null
@@ -408,7 +399,7 @@ object FirebaseHelper {
         context: Context,
         api: DoorkingApi,
         sessionStorage: SessionStorage,
-        requirePermission: Boolean = true,
+        requirePermission: Boolean = true
     ): Boolean {
         if (!isAvailable(context)) return false
         val stored = sessionStorage.awaitLoaded()
@@ -436,11 +427,7 @@ object FirebaseHelper {
      * Avoids calling `fetchFcmToken()` unless the user opted in or FCM auto-init was enabled,
      * then deletes the local token and disables auto-init.
      */
-    suspend fun unregisterCurrentDevice(
-        context: Context,
-        api: DoorkingApi,
-        sessionStorage: SessionStorage? = null,
-    ) {
+    suspend fun unregisterCurrentDevice(context: Context, api: DoorkingApi, sessionStorage: SessionStorage? = null) {
         if (!isAvailable(context)) return
         val stored = sessionStorage?.awaitLoaded()
         val optedIn = stored?.pushOptIn == true
@@ -472,10 +459,7 @@ object FirebaseHelper {
      * Opts this device out of push notifications, disables FCM auto-init, and deletes the local
      * FCM token on [Dispatchers.IO].
      */
-    suspend fun disablePushOptIn(
-        context: Context,
-        sessionStorage: SessionStorage,
-    ) {
+    suspend fun disablePushOptIn(context: Context, sessionStorage: SessionStorage) {
         sessionStorage.setPushOptIn(false)
         sessionStorage.setFcmTokenId(null)
         deleteFcmTokenAndDisableAutoInit(context)
@@ -504,9 +488,7 @@ object FirebaseHelper {
 /**
  * Thread-safe, zero-PII wrapper around Firebase Performance [Trace] with idempotent [stop].
  */
-class PerfTraceHandle internal constructor(
-    private val trace: Trace,
-) {
+class PerfTraceHandle internal constructor(private val trace: Trace) {
     private val stopped = AtomicBoolean(false)
 
     fun putAttribute(key: String, value: String) {

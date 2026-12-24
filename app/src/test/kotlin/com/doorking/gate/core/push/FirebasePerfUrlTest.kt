@@ -14,26 +14,26 @@ class FirebasePerfUrlTest {
         assertEquals(
             "https://gate.example.com/api/gates/:phone/residents/:code",
             FirebaseHelper.sanitizePerfUrl(
-                "https://gate.example.com/api/gates/5551234567/residents/101?foo=bar",
-            ),
+                "https://gate.example.com/api/gates/5551234567/residents/101?foo=bar"
+            )
         )
         assertEquals(
             "https://gate.example.com/api/portal/gates/:phone/snapshots/:minute/:file",
             FirebaseHelper.sanitizePerfUrl(
-                "https://gate.example.com/api/portal/gates/5551234567/snapshots/20261129-2210/ch1.mp4?code=101",
-            ),
+                "https://gate.example.com/api/portal/gates/5551234567/snapshots/20261129-2210/ch1.mp4?code=101"
+            )
         )
         assertEquals(
             "https://gate.example.com/api/me/biometric-keys/:id",
             FirebaseHelper.sanitizePerfUrl(
-                "https://gate.example.com/api/me/biometric-keys/key-abc-123#frag",
-            ),
+                "https://gate.example.com/api/me/biometric-keys/key-abc-123#frag"
+            )
         )
         assertEquals(
             "https://gate.example.com/api/portal/gates/:phone/buzz",
             FirebaseHelper.sanitizePerfUrl(
-                "https://gate.example.com/api/portal/gates/5551234567/buzz",
-            ),
+                "https://gate.example.com/api/portal/gates/5551234567/buzz"
+            )
         )
     }
 
@@ -46,8 +46,8 @@ class FirebasePerfUrlTest {
                 "result" to "already_open",
                 "phone" to "5551234567",
                 "user" to "alice",
-                "entryCode" to "4821",
-            ),
+                "entryCode" to "4821"
+            )
         )
         assertEquals(mapOf("surface" to "widget", "result" to "already_open"), allowed)
         assertEquals(null, FirebaseHelper.sanitizeAnalyticsParams("unknown_event", mapOf("surface" to "app")))
@@ -111,7 +111,7 @@ class FirebasePerfUrlTest {
         assertSame(clean, FirebaseHelper.scrubThrowable(clean))
 
         val cause = IllegalStateException(
-            "Request to https://gate.example.com/api/gates/5551234567/buzz failed for alice@example.com with Bearer secret_token_123",
+            "Request to https://gate.example.com/api/gates/5551234567/buzz failed for alice@example.com with Bearer secret_token_123"
         )
         val outer = RuntimeException("Auth failed with dks_abcdefgh12345678", cause)
         val scrubbed = FirebaseHelper.scrubThrowable(outer)

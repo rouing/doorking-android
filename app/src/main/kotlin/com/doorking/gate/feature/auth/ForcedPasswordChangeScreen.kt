@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
@@ -26,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.doorking.gate.core.ui.components.ErrorBanner
@@ -53,7 +53,7 @@ fun validateNewPassword(newPassword: String, confirmPassword: String): String? =
 fun ForcedPasswordChangeScreen(
     username: String,
     onChangePassword: suspend (currentPassword: String, newPassword: String) -> Result<Unit>,
-    onSignOut: () -> Unit,
+    onSignOut: () -> Unit
 ) {
     var currentPassword by remember { mutableStateOf("") }
     var newPassword by remember { mutableStateOf("") }
@@ -92,9 +92,9 @@ fun ForcedPasswordChangeScreen(
                     IconButton(onClick = onSignOut) {
                         Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = "Sign out")
                     }
-                },
+                }
             )
-        },
+        }
     ) { padding ->
         Column(
             modifier = Modifier
@@ -104,14 +104,14 @@ fun ForcedPasswordChangeScreen(
                 .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             SectionCard(title = "Update password for $username", tonal = true) {
                 Text(
                     text = "Your account requires a new password of at least $MIN_PASSWORD_LENGTH characters " +
                         "before you can open any gate.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 PasswordOutlinedField(
                     value = currentPassword,
@@ -121,7 +121,7 @@ fun ForcedPasswordChangeScreen(
                     visible = showPasswords,
                     onToggleVisibility = { showPasswords = !showPasswords },
                     imeAction = ImeAction.Next,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
                 PasswordOutlinedField(
                     value = newPassword,
@@ -131,7 +131,7 @@ fun ForcedPasswordChangeScreen(
                     visible = showPasswords,
                     showVisibilityToggle = false,
                     imeAction = ImeAction.Next,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
                 PasswordOutlinedField(
                     value = confirmPassword,
@@ -142,15 +142,17 @@ fun ForcedPasswordChangeScreen(
                     showVisibilityToggle = false,
                     imeAction = ImeAction.Done,
                     onDone = submit,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 error?.let { ErrorBanner(it) }
 
                 Button(
-                    enabled = !busy && currentPassword.isNotBlank() && newPassword.isNotBlank() && confirmPassword.isNotBlank(),
+                    enabled =
+                        !busy && currentPassword.isNotBlank() && newPassword.isNotBlank() &&
+                            confirmPassword.isNotBlank(),
                     modifier = Modifier.fillMaxWidth(),
-                    onClick = submit,
+                    onClick = submit
                 ) {
                     if (busy) {
                         CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))

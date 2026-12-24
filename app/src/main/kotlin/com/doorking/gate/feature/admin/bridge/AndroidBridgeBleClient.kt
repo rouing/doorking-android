@@ -32,7 +32,6 @@ import com.doorking.gate.core.network.BridgeLanClient
 import com.doorking.gate.core.network.BridgeLanException
 import com.doorking.gate.core.network.BridgeLanOtaProgress
 import com.doorking.gate.core.network.BridgeProvisionInfo
-import com.doorking.gate.core.network.requireFirmwareSize
 import com.doorking.gate.core.network.BridgeSec2Client
 import com.doorking.gate.core.network.Sec2Cipher
 import com.doorking.gate.core.network.Sec2Exception
@@ -44,12 +43,13 @@ import com.doorking.gate.core.network.encodeBleOtaPacket
 import com.doorking.gate.core.network.encodeBleSec2Frame
 import com.doorking.gate.core.network.parseBleOtaAck
 import com.doorking.gate.core.network.requireBleOtaMtu
+import com.doorking.gate.core.network.requireFirmwareSize
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
@@ -69,23 +69,17 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 
 /** Discovered BLE Serial Bridge (`DKS-Bridge-*`). */
-data class DiscoveredBleBridge(
-    val device: BluetoothDevice,
-    val address: String,
-    val name: String,
-    val rssi: Int,
-)
+data class DiscoveredBleBridge(val device: BluetoothDevice, val address: String, val name: String, val rssi: Int)
 
 /** Runtime permissions required for BLE bridge scanning and GATT connections (`minSdk = 34`). */
 fun requiredBridgeBlePermissions(): List<String> = listOf(
     Manifest.permission.BLUETOOTH_SCAN,
-    Manifest.permission.BLUETOOTH_CONNECT,
+    Manifest.permission.BLUETOOTH_CONNECT
 )
 
-fun hasBridgeBlePermissions(context: Context): Boolean =
-    requiredBridgeBlePermissions().all { perm ->
-        ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
-    }
+fun hasBridgeBlePermissions(context: Context): Boolean = requiredBridgeBlePermissions().all { perm ->
+    ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+}
 
 fun isBleHardwareSupported(context: Context): Boolean =
     context.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)
@@ -138,7 +132,7 @@ fun scanForBridgeDevices(context: Context): Flow<List<DiscoveredBleBridge>> = ca
                     device = device,
                     address = address,
                     name = name,
-                    rssi = result.rssi,
+                    rssi = result.rssi
                 )
                 trySend(byAddress.values.sortedByDescending { it.rssi })
             }
@@ -177,7 +171,7 @@ class AndroidBridgeBleSession private constructor(
     private val gattQueue: GattIoCoordinator,
     private val channelState: BleChannelState,
     private val initialMtu: Int,
-    initialInfo: BridgeProvisionInfo,
+    initialInfo: BridgeProvisionInfo
 ) {
     // The MTU can still be raised after the connect-time wait gave up, so read the coordinator's latest value.
     val negotiatedMtu: Int
@@ -211,7 +205,7 @@ class AndroidBridgeBleSession private constructor(
             val resp0 = sendSec2FrameLocked(
                 channel = BridgeBleProtocol.CHAN_SEC2_SESSION,
                 payload = sec2.buildCmd0(),
-                timeoutMs = BridgeBleProtocol.SRP_TIMEOUT_MS,
+                timeoutMs = BridgeBleProtocol.SRP_TIMEOUT_MS
             )
             val cmd1 = try {
                 withContext(Dispatchers.Default) { sec2.processResp0(resp0) }
@@ -221,7 +215,7 @@ class AndroidBridgeBleSession private constructor(
             val resp1 = sendSec2FrameLocked(
                 channel = BridgeBleProtocol.CHAN_SEC2_SESSION,
                 payload = cmd1,
-                timeoutMs = BridgeBleProtocol.SRP_TIMEOUT_MS,
+                timeoutMs = BridgeBleProtocol.SRP_TIMEOUT_MS
             )
             val cipher = try {
                 withContext(Dispatchers.Default) { sec2.processResp1(resp1) }
@@ -241,7 +235,8 @@ class AndroidBridgeBleSession private constructor(
             info = parsed
             return parsed
         }
-        val parsed = readInfoUnauthenticated(gattQueue, infoChar, controlChar, channelState, negotiatedMtu, controlMutex)
+        val parsed =
+            readInfoUnauthenticated(gattQueue, infoChar, controlChar, channelState, negotiatedMtu, controlMutex)
         info = parsed
         return parsed
     }
@@ -264,7 +259,7 @@ class AndroidBridgeBleSession private constructor(
         val wifiAllowed = info.boardVariant != BridgeBoardVariants.P4_ETH && "wifi" in info.features
         BridgeLanClient.checkConfigureFields(
             parsed,
-            wifiAllowed = wifiAllowed,
+            wifiAllowed = wifiAllowed
         )
         val reply = sendControlJson(jsonText = payloadJson)
         val restarts = (reply["restart"] as? JsonPrimitive)?.booleanOrNull == true ||
@@ -276,15 +271,11 @@ class AndroidBridgeBleSession private constructor(
         return reply
     }
 
-    suspend fun flashOta(
-        bytes: ByteArray,
-        boardVariant: String,
-        onProgress: ((BridgeLanOtaProgress) -> Unit)? = null,
-    ) {
+    suspend fun flashOta(bytes: ByteArray, boardVariant: String, onProgress: ((BridgeLanOtaProgress) -> Unit)? = null) {
         ensureOpen()
         val targetOtaChar = otaChar ?: throw BridgeBleException(
             "unknown_op",
-            "This bridge firmware does not support Bluetooth OTA.",
+            "This bridge firmware does not support Bluetooth OTA."
         )
         requireBleOtaMtu(negotiatedMtu)
         try {
@@ -315,7 +306,7 @@ class AndroidBridgeBleSession private constructor(
             }
             val beginReply = sendControlJson(
                 jsonText = beginPayload,
-                timeoutMs = BridgeBleProtocol.OTA_BEGIN_TIMEOUT_MS,
+                timeoutMs = BridgeBleProtocol.OTA_BEGIN_TIMEOUT_MS
             )
             otaBegun = true
             val maxChunkFromBridge = (beginReply["maxChunk"] as? JsonPrimitive)?.intOrNull
@@ -361,8 +352,8 @@ class AndroidBridgeBleSession private constructor(
                         bytes = offset.toLong(),
                         total = total,
                         percent = pct,
-                        kbps = (offset / 1024.0) / elapsedSec,
-                    ),
+                        kbps = (offset / 1024.0) / elapsedSec
+                    )
                 )
 
                 if (tracker.shouldAwaitAck(offset.toLong())) {
@@ -371,7 +362,7 @@ class AndroidBridgeBleSession private constructor(
                         channelState.otaAckChannel.receive()
                     } ?: throw BridgeBleException(
                         "ota_timeout",
-                        "Bluetooth OTA timed out waiting for bridge acknowledgement.",
+                        "Bluetooth OTA timed out waiting for bridge acknowledgement."
                     )
                     val ack = ackResult.getOrThrow()
                     if (!ack.ok) {
@@ -404,7 +395,7 @@ class AndroidBridgeBleSession private constructor(
     fun abortOta() {
         otaAbortRequested = true
         channelState.otaAckChannel.trySend(
-            Result.failure(CancellationException("Bluetooth OTA aborted.")),
+            Result.failure(CancellationException("Bluetooth OTA aborted."))
         )
     }
 
@@ -432,7 +423,7 @@ class AndroidBridgeBleSession private constructor(
 
     private suspend fun sendControlJson(
         jsonText: String,
-        timeoutMs: Long = BridgeBleProtocol.COMMAND_TIMEOUT_MS,
+        timeoutMs: Long = BridgeBleProtocol.COMMAND_TIMEOUT_MS
     ): JsonObject = controlMutex.withLock {
         ensureOpen()
         val cipher = sec2Cipher
@@ -453,7 +444,10 @@ class AndroidBridgeBleSession private constructor(
                 // The command may already have reached the bridge, so the cipher counters can no longer be trusted.
                 cipher.close()
                 sec2Cipher = null
-                throw BridgeBleException("sec2_session_expired", "The bridge did not reply in time. Unlock Security 2 again.")
+                throw BridgeBleException(
+                    "sec2_session_expired",
+                    "The bridge did not reply in time. Unlock Security 2 again."
+                )
             } catch (t: Throwable) {
                 // Failure or cancel after the request was written leaves the same counter mismatch.
                 cipher.close()
@@ -472,11 +466,7 @@ class AndroidBridgeBleSession private constructor(
         return sendPlainNdjsonLocked(gattQueue, controlChar, channelState, clean, negotiatedMtu, timeoutMs)
     }
 
-    private suspend fun sendSec2FrameLocked(
-        channel: Byte,
-        payload: ByteArray,
-        timeoutMs: Long,
-    ): ByteArray {
+    private suspend fun sendSec2FrameLocked(channel: Byte, payload: ByteArray, timeoutMs: Long): ByteArray {
         val frame = encodeBleSec2Frame(channel, payload)
         val attPayload = bleAttPayloadSize(negotiatedMtu)
         val chunks = chunkBleBytes(frame, attPayload)
@@ -487,7 +477,7 @@ class AndroidBridgeBleSession private constructor(
                     gatt = gatt,
                     characteristic = controlChar,
                     data = chunk,
-                    writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT,
+                    writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
                 )
             }
             return withTimeout(timeoutMs) { waiter.await() }
@@ -499,10 +489,7 @@ class AndroidBridgeBleSession private constructor(
 
     companion object {
         @SuppressLint("MissingPermission")
-        suspend fun connect(
-            context: Context,
-            device: BluetoothDevice,
-        ): AndroidBridgeBleSession {
+        suspend fun connect(context: Context, device: BluetoothDevice): AndroidBridgeBleSession {
             if (!hasBridgeBlePermissions(context)) {
                 throw BridgeBleException("permission_denied", blePermissionDeniedGuidance())
             }
@@ -551,7 +538,7 @@ class AndroidBridgeBleSession private constructor(
                     gattQueue = gattQueue,
                     channelState = channelState,
                     initialMtu = mtu,
-                    initialInfo = info,
+                    initialInfo = info
                 )
             } catch (t: Throwable) {
                 channelState.closeWith(t)
@@ -565,7 +552,7 @@ class AndroidBridgeBleSession private constructor(
         private suspend fun enableNotifications(
             gatt: BluetoothGatt,
             gattQueue: GattIoCoordinator,
-            characteristic: BluetoothGattCharacteristic,
+            characteristic: BluetoothGattCharacteristic
         ) {
             if (!gatt.setCharacteristicNotification(characteristic, true)) {
                 throw BridgeBleException("cccd_failed", "Could not enable Bluetooth notifications.")
@@ -580,7 +567,7 @@ class AndroidBridgeBleSession private constructor(
             controlChar: BluetoothGattCharacteristic,
             channelState: BleChannelState,
             mtu: Int,
-            controlMutex: Mutex,
+            controlMutex: Mutex
         ): BridgeProvisionInfo {
             if (infoChar != null) {
                 val readBytes = runCatchingNonFatal {
@@ -600,7 +587,7 @@ class AndroidBridgeBleSession private constructor(
                     channelState = channelState,
                     jsonText = """{"op":"info"}""",
                     mtu = mtu,
-                    timeoutMs = BridgeBleProtocol.COMMAND_TIMEOUT_MS,
+                    timeoutMs = BridgeBleProtocol.COMMAND_TIMEOUT_MS
                 )
             }
             return BridgeLanClient.parseInfo(obj)
@@ -612,7 +599,7 @@ class AndroidBridgeBleSession private constructor(
             channelState: BleChannelState,
             jsonText: String,
             mtu: Int,
-            timeoutMs: Long,
+            timeoutMs: Long
         ): JsonObject {
             val gatt = gattQueue.currentGatt()
             val attPayload = bleAttPayloadSize(mtu)
@@ -624,7 +611,7 @@ class AndroidBridgeBleSession private constructor(
                         gatt = gatt,
                         characteristic = controlChar,
                         data = chunk,
-                        writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT,
+                        writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
                     )
                 }
                 val line = withTimeout(timeoutMs) { waiter.await() }
@@ -864,27 +851,25 @@ private class GattIoCoordinator {
             deferred.complete(gatt.services.orEmpty())
         } else {
             deferred.completeExceptionally(
-                BridgeBleException("discover_failed", "Service discovery failed (status $status)."),
+                BridgeBleException("discover_failed", "Service discovery failed (status $status).")
             )
         }
     }
 
     @SuppressLint("MissingPermission")
-    suspend fun readCharacteristic(
-        characteristic: BluetoothGattCharacteristic,
-        gatt: BluetoothGatt,
-    ): ByteArray = opMutex.withLock {
-        val deferred = CompletableDeferred<ByteArray>()
-        pendingRead = deferred
-        return try {
-            if (!gatt.readCharacteristic(characteristic)) {
-                throw BridgeBleException("gatt_read_failed", "Could not start characteristic read.")
+    suspend fun readCharacteristic(characteristic: BluetoothGattCharacteristic, gatt: BluetoothGatt): ByteArray =
+        opMutex.withLock {
+            val deferred = CompletableDeferred<ByteArray>()
+            pendingRead = deferred
+            return try {
+                if (!gatt.readCharacteristic(characteristic)) {
+                    throw BridgeBleException("gatt_read_failed", "Could not start characteristic read.")
+                }
+                withTimeout(BridgeBleProtocol.COMMAND_TIMEOUT_MS) { deferred.await() }
+            } finally {
+                pendingRead = null
             }
-            withTimeout(BridgeBleProtocol.COMMAND_TIMEOUT_MS) { deferred.await() }
-        } finally {
-            pendingRead = null
         }
-    }
 
     fun onCharacteristicRead(value: ByteArray, status: Int) {
         val deferred = pendingRead ?: return
@@ -893,46 +878,49 @@ private class GattIoCoordinator {
             deferred.complete(value)
         } else {
             deferred.completeExceptionally(
-                BridgeBleException("gatt_read_failed", "Bluetooth read failed (status $status)."),
+                BridgeBleException("gatt_read_failed", "Bluetooth read failed (status $status).")
             )
         }
     }
 
     @SuppressLint("MissingPermission")
-    suspend fun writeDescriptor(
-        gatt: BluetoothGatt,
-        descriptor: BluetoothGattDescriptor,
-        value: ByteArray,
-    ) = opMutex.withLock {
-        var attempt = 0
-        while (attempt < MAX_BUSY_RETRIES) {
-            attempt += 1
-            val deferred = CompletableDeferred<Int>()
-            pendingDescriptorWrite = deferred
-            val rc = gatt.writeDescriptor(descriptor, value)
-            if (rc == BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY) {
-                pendingDescriptorWrite = null
-                delay(BUSY_RETRY_DELAY_MS)
-                continue
+    suspend fun writeDescriptor(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, value: ByteArray) =
+        opMutex.withLock {
+            var attempt = 0
+            while (attempt < MAX_BUSY_RETRIES) {
+                attempt += 1
+                val deferred = CompletableDeferred<Int>()
+                pendingDescriptorWrite = deferred
+                val rc = gatt.writeDescriptor(descriptor, value)
+                if (rc == BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY) {
+                    pendingDescriptorWrite = null
+                    delay(BUSY_RETRY_DELAY_MS)
+                    continue
+                }
+                if (rc != BluetoothStatusCodes.SUCCESS) {
+                    pendingDescriptorWrite = null
+                    throw BridgeBleException(
+                        "cccd_failed",
+                        "Could not subscribe to Bluetooth notifications (status $rc)."
+                    )
+                }
+                val cbStatus = try {
+                    withTimeout(BridgeBleProtocol.COMMAND_TIMEOUT_MS) { deferred.await() }
+                } finally {
+                    pendingDescriptorWrite = null
+                }
+                if (cbStatus == BluetoothGatt.GATT_SUCCESS) return@withLock
+                if (cbStatus == BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY) {
+                    delay(BUSY_RETRY_DELAY_MS)
+                    continue
+                }
+                throw BridgeBleException(
+                    "cccd_failed",
+                    "Bluetooth notification subscription rejected (status $cbStatus)."
+                )
             }
-            if (rc != BluetoothStatusCodes.SUCCESS) {
-                pendingDescriptorWrite = null
-                throw BridgeBleException("cccd_failed", "Could not subscribe to Bluetooth notifications (status $rc).")
-            }
-            val cbStatus = try {
-                withTimeout(BridgeBleProtocol.COMMAND_TIMEOUT_MS) { deferred.await() }
-            } finally {
-                pendingDescriptorWrite = null
-            }
-            if (cbStatus == BluetoothGatt.GATT_SUCCESS) return@withLock
-            if (cbStatus == BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY) {
-                delay(BUSY_RETRY_DELAY_MS)
-                continue
-            }
-            throw BridgeBleException("cccd_failed", "Bluetooth notification subscription rejected (status $cbStatus).")
+            throw BridgeBleException("gatt_busy", "Bluetooth remained busy while enabling notifications.")
         }
-        throw BridgeBleException("gatt_busy", "Bluetooth remained busy while enabling notifications.")
-    }
 
     fun onDescriptorWrite(status: Int) {
         val deferred = pendingDescriptorWrite ?: return
@@ -949,7 +937,7 @@ private class GattIoCoordinator {
         gatt: BluetoothGatt,
         characteristic: BluetoothGattCharacteristic,
         data: ByteArray,
-        writeType: Int,
+        writeType: Int
     ) = opMutex.withLock {
         var attempt = 0
         while (attempt < MAX_BUSY_RETRIES) {
@@ -1005,10 +993,8 @@ private class GattIoCoordinator {
     }
 }
 
-private class BridgeGattCallback(
-    private val gattQueue: GattIoCoordinator,
-    private val channelState: BleChannelState,
-) : BluetoothGattCallback() {
+private class BridgeGattCallback(private val gattQueue: GattIoCoordinator, private val channelState: BleChannelState) :
+    BluetoothGattCallback() {
     @SuppressLint("MissingPermission")
     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
         if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
@@ -1016,7 +1002,13 @@ private class BridgeGattCallback(
         } else if (newState == BluetoothProfile.STATE_DISCONNECTED || status != BluetoothGatt.GATT_SUCCESS) {
             val err = BridgeBleException(
                 "disconnected",
-                if (status != BluetoothGatt.GATT_SUCCESS) "Bluetooth connection failed (GATT status $status)." else "Bluetooth device disconnected.",
+                if (status !=
+                    BluetoothGatt.GATT_SUCCESS
+                ) {
+                    "Bluetooth connection failed (GATT status $status)."
+                } else {
+                    "Bluetooth device disconnected."
+                }
             )
             gattQueue.onDisconnected(err)
             channelState.closeWith(err)
@@ -1037,31 +1029,23 @@ private class BridgeGattCallback(
         gatt: BluetoothGatt,
         characteristic: BluetoothGattCharacteristic,
         value: ByteArray,
-        status: Int,
+        status: Int
     ) {
         gattQueue.onCharacteristicRead(value, status)
     }
 
-    override fun onDescriptorWrite(
-        gatt: BluetoothGatt,
-        descriptor: BluetoothGattDescriptor,
-        status: Int,
-    ) {
+    override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
         gattQueue.onDescriptorWrite(status)
     }
 
-    override fun onCharacteristicWrite(
-        gatt: BluetoothGatt,
-        characteristic: BluetoothGattCharacteristic,
-        status: Int,
-    ) {
+    override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
         gattQueue.onCharacteristicWrite(status)
     }
 
     override fun onCharacteristicChanged(
         gatt: BluetoothGatt,
         characteristic: BluetoothGattCharacteristic,
-        value: ByteArray,
+        value: ByteArray
     ) {
         when (characteristic.uuid) {
             BridgeBleProtocol.CONTROL_CHAR_UUID -> channelState.onControlNotification(value)

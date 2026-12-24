@@ -38,19 +38,16 @@ private class TestWearSnapshotCache : WearSnapshotCache {
     }
 }
 
-private class TestWearSessionStorage(
-    serverUrl: String,
-    token: String,
-    lastGatePhone: String? = null,
-) : SessionStorage {
+private class TestWearSessionStorage(serverUrl: String, token: String, lastGatePhone: String? = null) :
+    SessionStorage {
     private val _state = MutableStateFlow(
         StoredAuthState(
             serverUrl = normalizeServerUrl(serverUrl, fallback = ""),
             sessionToken = token,
             lastGatePhone = lastGatePhone,
             loaded = true,
-            tokenServerOrigin = serverOriginOf(serverUrl),
-        ),
+            tokenServerOrigin = serverOriginOf(serverUrl)
+        )
     )
     override val state: StateFlow<StoredAuthState> = _state.asStateFlow()
     override fun currentServerUrl(): String = _state.value.serverUrl
@@ -90,15 +87,15 @@ class Series1812WearTest {
         family: String = GateSystemFamilies.SERIES1812,
         maxRelays: Int = 8,
         supportsRelay0: Boolean = true,
-        manualRelayRefreshOnly: Boolean = false,
+        manualRelayRefreshOnly: Boolean = false
     ): String = ApiClientFactory.json.encodeToString(
         GateCapabilities.EMPTY_RESTRICTED.copy(
             systemFamily = family,
             liveRelays = true,
             maxRelays = maxRelays,
             supportsRelay0 = supportsRelay0,
-            manualRelayRefreshOnly = manualRelayRefreshOnly,
-        ),
+            manualRelayRefreshOnly = manualRelayRefreshOnly
+        )
     )
 
     @Test
@@ -107,8 +104,8 @@ class Series1812WearTest {
         assertTrue(
             ApiClientFactory.json.decodeFromString(
                 GateCapabilities.serializer(),
-                capsJson(manualRelayRefreshOnly = true),
-            ).manualRelayRefreshOnly,
+                capsJson(manualRelayRefreshOnly = true)
+            ).manualRelayRefreshOnly
         )
     }
 
@@ -128,8 +125,16 @@ class Series1812WearTest {
         val relays = (0..10).map {
             WearRelayItem(gatePhone = "2145550100", relay = it, name = "Relay $it")
         }
-        val caps1812 = GateCapabilities.EMPTY_RESTRICTED.copy(systemFamily = GateSystemFamilies.SERIES1812, maxRelays = 8, supportsRelay0 = true)
-        val caps30 = GateCapabilities.EMPTY_RESTRICTED.copy(systemFamily = GateSystemFamilies.SERIES30, maxRelays = 19, supportsRelay0 = true)
+        val caps1812 = GateCapabilities.EMPTY_RESTRICTED.copy(
+            systemFamily = GateSystemFamilies.SERIES1812,
+            maxRelays = 8,
+            supportsRelay0 = true
+        )
+        val caps30 = GateCapabilities.EMPTY_RESTRICTED.copy(
+            systemFamily = GateSystemFamilies.SERIES30,
+            maxRelays = 19,
+            supportsRelay0 = true
+        )
         assertEquals((0..7).toList(), filterWearRelays(relays, caps1812).map { it.relay })
         assertEquals((0..10).toList(), filterWearRelays(relays, caps30).map { it.relay })
     }
@@ -153,18 +158,24 @@ class Series1812WearTest {
                         }
                       ]
                     }
-                    """.trimIndent(),
+                    """.trimIndent()
                 )
+
                 "/api/portal/gates/2145550100/me" -> json("""{"error":"not resident"}""", 404)
+
                 "/api/portal/gates/2145550100/activity" -> json("""{"rows":[]}""")
+
                 "/api/gates/2145550100/relays" -> {
                     relaysCalls.incrementAndGet()
                     json("""{"relays":[]}""")
                 }
+
                 "/api/gates/2145550100/prefs" -> json(
-                    """{"relayLabels":{"0":"Front Gate","3":"Service Door"}}""",
+                    """{"relayLabels":{"0":"Front Gate","3":"Service Door"}}"""
                 )
+
                 "/api/gates/2145550100/data" -> json("""{"transactions":{"rows":[]}}""")
+
                 else -> json("""{"error":"not found"}""", 404)
             }
         }
@@ -203,10 +214,13 @@ class Series1812WearTest {
                         }
                       ]
                     }
-                    """.trimIndent(),
+                    """.trimIndent()
                 )
+
                 "/api/portal/gates/2145550100/me" -> json("""{"error":"not resident"}""", 404)
+
                 "/api/portal/gates/2145550100/activity" -> json("""{"rows":[]}""")
+
                 "/api/gates/2145550100/relays" -> json(
                     """
                     {
@@ -216,9 +230,11 @@ class Series1812WearTest {
                         { "relay": 8, "name": "Out of range", "code": "0", "state": "Released" }
                       ]
                     }
-                    """.trimIndent(),
+                    """.trimIndent()
                 )
+
                 "/api/gates/2145550100/data" -> json("""{"transactions":{"rows":[]}}""")
+
                 else -> json("""{"error":"not found"}""", 404)
             }
         }
@@ -245,6 +261,7 @@ class Series1812WearTest {
                     recordedMethod = request.method
                     json("""{"ok":true,"relay":3,"pulseSeconds":4,"alreadyOpen":false}""")
                 }
+
                 else -> json("""{"error":"not found"}""", 404)
             }
         }
@@ -279,8 +296,9 @@ class Series1812WearTest {
                         }
                       ]
                     }
-                    """.trimIndent(),
+                    """.trimIndent()
                 )
+
                 "/api/portal/gates/2145550100/me" -> json(
                     """
                     {
@@ -304,13 +322,16 @@ class Series1812WearTest {
                       },
                       "reroll": { "remainingToday": 1 }
                     }
-                    """.trimIndent(),
+                    """.trimIndent()
                 )
+
                 "/api/portal/gates/2145550100/status" -> {
                     statusCalls.incrementAndGet()
                     json("""{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
                 }
+
                 "/api/portal/gates/2145550100/activity" -> json("""{"rows":[]}""")
+
                 else -> json("""{"error":"not found"}""", 404)
             }
         }
@@ -345,14 +366,19 @@ class Series1812WearTest {
                         }
                       ]
                     }
-                    """.trimIndent(),
+                    """.trimIndent()
                 )
+
                 "/api/portal/gates/2145550100/me" -> json("""{"error":"not resident"}""", 404)
+
                 "/api/portal/gates/2145550100/activity" -> json("""{"rows":[]}""")
+
                 "/api/gates/2145550100/prefs" -> json(
-                    """{"relayLabels":{"0":"Front Gate","1":"Side Gate","2":"Unused"}}""",
+                    """{"relayLabels":{"0":"Front Gate","1":"Side Gate","2":"Unused"}}"""
                 )
+
                 "/api/gates/2145550100/data" -> json("""{"transactions":{"rows":[]}}""")
+
                 else -> json("""{"error":"not found"}""", 404)
             }
         }
@@ -386,12 +412,17 @@ class Series1812WearTest {
                         }
                       ]
                     }
-                    """.trimIndent(),
+                    """.trimIndent()
                 )
+
                 "/api/portal/gates/2145550100/me" -> json("""{"error":"not resident"}""", 404)
+
                 "/api/portal/gates/2145550100/activity" -> json("""{"rows":[]}""")
+
                 "/api/gates/2145550100/prefs" -> json("""{"relayLabels":{"0":"Front Gate"}}""")
+
                 "/api/gates/2145550100/data" -> json("""{"transactions":{"rows":[]}}""")
+
                 else -> json("""{"error":"not found"}""", 404)
             }
         }

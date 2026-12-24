@@ -4,7 +4,6 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
-import androidx.core.os.trace
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.ReportDrawn
 import androidx.activity.compose.setContent
@@ -61,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.os.trace
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -92,7 +92,7 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : FragmentActivity() {
     private val inAppUpdateLauncher = registerForActivityResult(
-        ActivityResultContracts.StartIntentSenderForResult(),
+        ActivityResultContracts.StartIntentSenderForResult()
     ) { /* Play InstallStateUpdatedListener tracks download & install progress */ }
 
     private var playUpdateController: PlayInAppUpdateController? = null
@@ -170,13 +170,13 @@ class MainActivity : FragmentActivity() {
                             statusBarStyle = SystemBarStyle.auto(
                                 lightScrim = Color.TRANSPARENT,
                                 darkScrim = Color.TRANSPARENT,
-                                detectDarkMode = { darkTheme },
+                                detectDarkMode = { darkTheme }
                             ),
                             navigationBarStyle = SystemBarStyle.auto(
                                 lightScrim = Color.argb(0xe6, 0xFF, 0xFF, 0xFF),
                                 darkScrim = Color.argb(0x80, 0x1b, 0x1b, 0x1b),
-                                detectDarkMode = { darkTheme },
-                            ),
+                                detectDarkMode = { darkTheme }
+                            )
                         )
                     }
 
@@ -184,7 +184,9 @@ class MainActivity : FragmentActivity() {
                     // empty StoredAuthState(loaded = false) would prematurely unlock before reading prefs.
                     val hasSession = !authState.sessionToken.isNullOrBlank()
                     LaunchedEffect(authState.loaded, hasSession, authState.biometricLockEnabled) {
-                        if (authState.loaded && (!hasSession || !authState.biometricLockEnabled) && !app.biometricUnlocked.value) {
+                        if (authState.loaded && (!hasSession || !authState.biometricLockEnabled) &&
+                            !app.biometricUnlocked.value
+                        ) {
                             app.biometricUnlocked.value = true
                         }
                     }
@@ -193,7 +195,7 @@ class MainActivity : FragmentActivity() {
                         loaded = authState.loaded,
                         hasSession = hasSession,
                         biometricLockEnabled = authState.biometricLockEnabled,
-                        alreadyUnlocked = isUnlocked,
+                        alreadyUnlocked = isUnlocked
                     )
 
                     suspend fun fetchPendingApprovals(prioritizeId: String? = null) {
@@ -229,9 +231,12 @@ class MainActivity : FragmentActivity() {
                                 container.consoleApproveLinks.collect { code ->
                                     container.consoleApproveLinks.resetReplayCache()
                                     val session = runCatchingNonFatal { container.api.getSession() }.getOrNull()
-                                    if (session == null || !session.loggedIn || session.mustChangePassword || session.isResidentOnly) {
+                                    if (session == null || !session.loggedIn || session.mustChangePassword ||
+                                        session.isResidentOnly
+                                    ) {
                                         if (session?.isResidentOnly == true) {
-                                            approvalToast = "Console sign-in approval requires a staff or admin account."
+                                            approvalToast =
+                                                "Console sign-in approval requires a staff or admin account."
                                         }
                                         return@collect
                                     }
@@ -262,7 +267,7 @@ class MainActivity : FragmentActivity() {
                                 try {
                                     appSnackbarHostState.showSnackbar(
                                         message = currentApprovalToast,
-                                        duration = SnackbarDuration.Short,
+                                        duration = SnackbarDuration.Short
                                     )
                                 } finally {
                                     if (approvalToast == currentApprovalToast) {
@@ -273,7 +278,9 @@ class MainActivity : FragmentActivity() {
                         }
                     }
 
-                    val showUpdateBanner = updateReady && !updateReadyDismissed && authState.loaded && !locked && activeUpdateController != null
+                    val showUpdateBanner =
+                        updateReady && !updateReadyDismissed && authState.loaded && !locked &&
+                            activeUpdateController != null
 
                     DoorkingTheme(darkTheme = darkTheme) {
                         Column(modifier = Modifier.fillMaxSize()) {
@@ -281,20 +288,24 @@ class MainActivity : FragmentActivity() {
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
                                     color = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 ) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                                            .windowInsetsPadding(
+                                                WindowInsets.safeDrawing.only(
+                                                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                                                )
+                                            )
                                             .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Text(
                                             text = "Update downloaded — restart to install",
                                             style = MaterialTheme.typography.bodyMedium,
-                                            modifier = Modifier.weight(1f),
+                                            modifier = Modifier.weight(1f)
                                         )
                                         TextButton(onClick = { activeUpdateController.completeUpdate() }) {
                                             Text("Restart")
@@ -304,11 +315,11 @@ class MainActivity : FragmentActivity() {
                                                 updateReadyDismissed = true
                                                 activeUpdateController.dismissReadyBanner()
                                             },
-                                            modifier = Modifier.size(48.dp),
+                                            modifier = Modifier.size(48.dp)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Close,
-                                                contentDescription = "Dismiss update banner",
+                                                contentDescription = "Dismiss update banner"
                                             )
                                         }
                                     }
@@ -323,127 +334,136 @@ class MainActivity : FragmentActivity() {
                                             Modifier.consumeWindowInsets(WindowInsets.statusBars)
                                         } else {
                                             Modifier
-                                        },
-                                    ),
-                            ) {
-                            if (!authState.loaded) {
-                                Surface(
-                                    modifier = Modifier.fillMaxSize(),
-                                    color = MaterialTheme.colorScheme.surface,
-                                ) {}
-                            } else if (locked) {
-                                BiometricLockOverlay(
-                                    activity = this@MainActivity,
-                                    onUnlocked = { app.biometricUnlocked.value = true },
-                                    onSignOut = {
-                                        scope.launch {
-                                            runCatching {
-                                                FirebaseHelper.unregisterCurrentDevice(
-                                                    this@MainActivity,
-                                                    container.api,
-                                                    container.sessionStorage,
-                                                )
-                                            }
-                                            val bioKeyId = container.sessionStorage.state.value
-                                                .biometricKeyId?.takeIf { it.isNotBlank() }
-                                            runCatching { container.api.signOut(LogoutRequest(bioKeyId)) }
-                                            container.sessionStorage.clearSessionToken()
-                                            container.authEvents.emit(AuthEvent.SessionExpired)
-                                            app.biometricUnlocked.value = false
-                                            app.backgroundedAtMs = 0L
                                         }
-                                    },
-                                )
-                            } else {
-                                DoorkingNavRoot(
-                                    container = container,
-                                    snackbarHostState = appSnackbarHostState,
-                                )
-                                val activeApproval = pendingApprovals.firstOrNull()
-                                if (activeApproval != null && hasSession) {
-                                    PasskeyApprovalDialog(
+                                    )
+                            ) {
+                                if (!authState.loaded) {
+                                    Surface(
+                                        modifier = Modifier.fillMaxSize(),
+                                        color = MaterialTheme.colorScheme.surface
+                                    ) {}
+                                } else if (locked) {
+                                    BiometricLockOverlay(
                                         activity = this@MainActivity,
-                                        request = activeApproval,
-                                        biometricKeyId = authState.biometricKeyId,
-                                        onRespond = { body ->
-                                            val res = container.api.respondPasskeyApproval(activeApproval.id, body)
-                                            if (!res.isSuccessful) {
-                                                val msg = res.parseApiError("Request failed")
-                                                if (res.code() == 404 || res.code() == 410) {
-                                                    pendingApprovals = pendingApprovals.filterNot { it.id == activeApproval.id }
+                                        onUnlocked = { app.biometricUnlocked.value = true },
+                                        onSignOut = {
+                                            scope.launch {
+                                                runCatching {
+                                                    FirebaseHelper.unregisterCurrentDevice(
+                                                        this@MainActivity,
+                                                        container.api,
+                                                        container.sessionStorage
+                                                    )
                                                 }
-                                                error(msg)
+                                                val bioKeyId = container.sessionStorage.state.value
+                                                    .biometricKeyId?.takeIf { it.isNotBlank() }
+                                                runCatching { container.api.signOut(LogoutRequest(bioKeyId)) }
+                                                container.sessionStorage.clearSessionToken()
+                                                container.authEvents.emit(AuthEvent.SessionExpired)
+                                                app.biometricUnlocked.value = false
+                                                app.backgroundedAtMs = 0L
                                             }
-                                            val tag = "passkey-approval-${activeApproval.id}"
-                                            NotificationManagerCompat.from(this@MainActivity).cancel(tag, tag.hashCode())
-                                            pendingApprovals = pendingApprovals.filterNot { it.id == activeApproval.id }
-                                            approvalToast = if (body.decision == "approve") {
-                                                "Passkey approval sent."
-                                            } else {
-                                                "Passkey request denied."
-                                            }
-                                        },
-                                        onDismissLocal = {
-                                            pendingApprovals = pendingApprovals.filterNot { it.id == activeApproval.id }
-                                        },
+                                        }
                                     )
-                                }
-                                val consoleCode = pendingConsoleApproveCode
-                                if (consoleCode != null && hasSession) {
-                                    BridgeConsoleApproveDialog(
-                                        initialCode = consoleCode,
-                                        codeFromLink = consoleCode.isNotBlank(),
-                                        api = container.api,
-                                        availableGates = consoleApproveGates,
-                                        onDismiss = { pendingConsoleApproveCode = null },
-                                        onMessage = { approvalToast = it },
+                                } else {
+                                    DoorkingNavRoot(
+                                        container = container,
+                                        snackbarHostState = appSnackbarHostState
                                     )
-                                }
-                                if (showCrashReportDialog) {
-                                    AlertDialog(
-                                        onDismissRequest = {
-                                            showCrashReportDialog = false
-                                            scope.launch(Dispatchers.IO) {
-                                                FirebaseHelper.deleteUnsentCrashlyticsReports(this@MainActivity)
-                                                CrashStore.clear(this@MainActivity)
-                                            }
-                                        },
-                                        title = { Text("Send crash report?") },
-                                        text = {
-                                            Text(
-                                                "DoorKing Gate closed unexpectedly the last time it ran. Would you like to send a one-time crash report to help fix the issue? Passwords, gate codes, and personal info are not included.",
-                                            )
-                                        },
-                                        dismissButton = {
-                                            TextButton(
-                                                onClick = {
-                                                    showCrashReportDialog = false
-                                                    scope.launch(Dispatchers.IO) {
-                                                        FirebaseHelper.deleteUnsentCrashlyticsReports(this@MainActivity)
-                                                        CrashStore.clear(this@MainActivity)
+                                    val activeApproval = pendingApprovals.firstOrNull()
+                                    if (activeApproval != null && hasSession) {
+                                        PasskeyApprovalDialog(
+                                            activity = this@MainActivity,
+                                            request = activeApproval,
+                                            biometricKeyId = authState.biometricKeyId,
+                                            onRespond = { body ->
+                                                val res = container.api.respondPasskeyApproval(activeApproval.id, body)
+                                                if (!res.isSuccessful) {
+                                                    val msg = res.parseApiError("Request failed")
+                                                    if (res.code() == 404 || res.code() == 410) {
+                                                        pendingApprovals =
+                                                            pendingApprovals.filterNot { it.id == activeApproval.id }
                                                     }
-                                                },
-                                            ) {
-                                                Text("Don't send")
+                                                    error(msg)
+                                                }
+                                                val tag = "passkey-approval-${activeApproval.id}"
+                                                NotificationManagerCompat.from(
+                                                    this@MainActivity
+                                                ).cancel(tag, tag.hashCode())
+                                                pendingApprovals =
+                                                    pendingApprovals.filterNot { it.id == activeApproval.id }
+                                                approvalToast = if (body.decision == "approve") {
+                                                    "Passkey approval sent."
+                                                } else {
+                                                    "Passkey request denied."
+                                                }
+                                            },
+                                            onDismissLocal = {
+                                                pendingApprovals =
+                                                    pendingApprovals.filterNot { it.id == activeApproval.id }
                                             }
-                                        },
-                                        confirmButton = {
-                                            Button(
-                                                onClick = {
-                                                    showCrashReportDialog = false
-                                                    scope.launch(Dispatchers.IO) {
-                                                        FirebaseHelper.sendUnsentCrashlyticsReports(this@MainActivity)
-                                                        CrashStore.clear(this@MainActivity)
+                                        )
+                                    }
+                                    val consoleCode = pendingConsoleApproveCode
+                                    if (consoleCode != null && hasSession) {
+                                        BridgeConsoleApproveDialog(
+                                            initialCode = consoleCode,
+                                            codeFromLink = consoleCode.isNotBlank(),
+                                            api = container.api,
+                                            availableGates = consoleApproveGates,
+                                            onDismiss = { pendingConsoleApproveCode = null },
+                                            onMessage = { approvalToast = it }
+                                        )
+                                    }
+                                    if (showCrashReportDialog) {
+                                        AlertDialog(
+                                            onDismissRequest = {
+                                                showCrashReportDialog = false
+                                                scope.launch(Dispatchers.IO) {
+                                                    FirebaseHelper.deleteUnsentCrashlyticsReports(this@MainActivity)
+                                                    CrashStore.clear(this@MainActivity)
+                                                }
+                                            },
+                                            title = { Text("Send crash report?") },
+                                            text = {
+                                                Text(
+                                                    "DoorKing Gate closed unexpectedly the last time it ran. Would you like to send a one-time crash report to help fix the issue? Passwords, gate codes, and personal info are not included."
+                                                )
+                                            },
+                                            dismissButton = {
+                                                TextButton(
+                                                    onClick = {
+                                                        showCrashReportDialog = false
+                                                        scope.launch(Dispatchers.IO) {
+                                                            FirebaseHelper.deleteUnsentCrashlyticsReports(
+                                                                this@MainActivity
+                                                            )
+                                                            CrashStore.clear(this@MainActivity)
+                                                        }
                                                     }
-                                                    approvalToast = "Crash report sent. Thank you!"
-                                                },
-                                            ) {
-                                                Text("Send report")
+                                                ) {
+                                                    Text("Don't send")
+                                                }
+                                            },
+                                            confirmButton = {
+                                                Button(
+                                                    onClick = {
+                                                        showCrashReportDialog = false
+                                                        scope.launch(Dispatchers.IO) {
+                                                            FirebaseHelper.sendUnsentCrashlyticsReports(
+                                                                this@MainActivity
+                                                            )
+                                                            CrashStore.clear(this@MainActivity)
+                                                        }
+                                                        approvalToast = "Crash report sent. Thank you!"
+                                                    }
+                                                ) {
+                                                    Text("Send report")
+                                                }
                                             }
-                                        },
-                                    )
+                                        )
+                                    }
                                 }
-                            }
                             }
                         }
                     }
@@ -469,7 +489,7 @@ class MainActivity : FragmentActivity() {
                     hasSession = !st.sessionToken.isNullOrBlank(),
                     biometricLockEnabled = st.biometricLockEnabled,
                     alreadyUnlocked = app.biometricUnlocked.value,
-                    backgroundDurationMs = bgMs,
+                    backgroundDurationMs = bgMs
                 )
             ) {
                 app.biometricUnlocked.value = false
@@ -587,7 +607,7 @@ private fun PasskeyApprovalDialog(
     request: PendingPasskeyApprovalDto,
     biometricKeyId: String?,
     onRespond: suspend (RespondPasskeyApprovalRequest) -> Unit,
-    onDismissLocal: () -> Unit,
+    onDismissLocal: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var busy by remember(request.id) { mutableStateOf(false) }
@@ -623,8 +643,8 @@ private fun PasskeyApprovalDialog(
                                     decision = "approve",
                                     pickedNumber = pickedNumber,
                                     biometricKeyId = keyId,
-                                    signature = sigB64,
-                                ),
+                                    signature = sigB64
+                                )
                             )
                         }.onFailure { err ->
                             error = err.message ?: "Approval failed"
@@ -638,7 +658,7 @@ private fun PasskeyApprovalDialog(
                 },
                 onCancelled = {
                     busy = false
-                },
+                }
             )
         }
     }
@@ -663,7 +683,7 @@ private fun PasskeyApprovalDialog(
             Icon(
                 imageVector = Icons.Rounded.Fingerprint,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = MaterialTheme.colorScheme.primary
             )
         },
         title = { Text("Approve new passkey?") },
@@ -673,25 +693,25 @@ private fun PasskeyApprovalDialog(
                     Text(
                         text = request.deviceLabel.ifBlank { "Another device" },
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.SemiBold
                     )
                     if (request.ip.isNotBlank()) {
                         Text(
                             text = "IP: ${request.ip}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
                 Text(
                     text = "Tap the matching 2-digit number shown on your other device",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (request.choices.isNotEmpty()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         request.choices.take(3).forEach { choice ->
                             FilledTonalButton(
@@ -699,13 +719,13 @@ private fun PasskeyApprovalDialog(
                                 onClick = { onPickNumber(choice) },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 56.dp),
+                                    .heightIn(min = 56.dp)
                             ) {
                                 Text(
                                     text = choice.toString(),
                                     style = MaterialTheme.typography.headlineSmall,
                                     fontWeight = FontWeight.Bold,
-                                    textAlign = TextAlign.Center,
+                                    textAlign = TextAlign.Center
                                 )
                             }
                         }
@@ -719,9 +739,9 @@ private fun PasskeyApprovalDialog(
                 enabled = !busy,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
+                    contentColor = MaterialTheme.colorScheme.onError
                 ),
-                onClick = { onDeny() },
+                onClick = { onDeny() }
             ) {
                 Text("Deny")
             }
@@ -730,16 +750,12 @@ private fun PasskeyApprovalDialog(
             TextButton(enabled = !busy, onClick = onDismissLocal) {
                 Text("Later")
             }
-        },
+        }
     )
 }
 
 @Composable
-private fun BiometricLockOverlay(
-    activity: FragmentActivity,
-    onUnlocked: () -> Unit,
-    onSignOut: () -> Unit,
-) {
+private fun BiometricLockOverlay(activity: FragmentActivity, onUnlocked: () -> Unit, onSignOut: () -> Unit) {
     ReportDrawn()
     var error by remember { mutableStateOf<String?>(null) }
     var promptTrigger by remember { mutableIntStateOf(0) }
@@ -750,37 +766,37 @@ private fun BiometricLockOverlay(
             activity = activity,
             onSuccess = { currentOnUnlocked() },
             onError = { msg -> error = msg },
-            onCancelled = { /* User can tap Unlock button */ },
+            onCancelled = { /* User can tap Unlock button */ }
         )
     }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.surface
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 32.dp),
             verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Icon(
                 imageVector = Icons.Rounded.Fence,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(56.dp),
+                modifier = Modifier.size(56.dp)
             )
             Spacer(Modifier.height(16.dp))
             Text(
                 text = "Doorking Gate is locked",
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.headlineSmall
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 text = "Confirm your fingerprint or device screen lock to continue.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             error?.let {
                 Spacer(Modifier.height(16.dp))
@@ -792,7 +808,7 @@ private fun BiometricLockOverlay(
                     error = null
                     promptTrigger++
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Rounded.Fingerprint, contentDescription = null)
                 Spacer(Modifier.width(ButtonDefaults.IconSpacing))

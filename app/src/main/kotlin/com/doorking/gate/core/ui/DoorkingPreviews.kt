@@ -38,32 +38,27 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.TextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SecondaryScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.doorking.gate.core.network.GateCapabilities
-import com.doorking.gate.core.network.GateConnTypes
-import com.doorking.gate.core.network.GateSystemFamilies
-import com.doorking.gate.core.ui.components.BubbleCard
-import com.doorking.gate.core.ui.components.HelpIconButton
-import com.doorking.gate.core.ui.components.PillTone
-import com.doorking.gate.core.ui.components.StatusPill
-import com.doorking.gate.core.ui.components.TimePickerField
 import com.doorking.gate.core.network.BuzzRelayLabelDto
 import com.doorking.gate.core.network.CameraChannelDto
 import com.doorking.gate.core.network.CameraSettingsDto
 import com.doorking.gate.core.network.DeviceRangeDto
+import com.doorking.gate.core.network.GateCapabilities
+import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GatePrefsDto
+import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.PortalCapabilitiesDto
 import com.doorking.gate.core.network.PortalCardDto
 import com.doorking.gate.core.network.PortalGateDto
@@ -81,6 +76,11 @@ import com.doorking.gate.core.network.SnapshotMinuteDto
 import com.doorking.gate.core.network.SsoProviderInfo
 import com.doorking.gate.core.network.TransactionRowDto
 import com.doorking.gate.core.network.WorkingCopyCacheDto
+import com.doorking.gate.core.ui.components.BubbleCard
+import com.doorking.gate.core.ui.components.HelpIconButton
+import com.doorking.gate.core.ui.components.PillTone
+import com.doorking.gate.core.ui.components.StatusPill
+import com.doorking.gate.core.ui.components.TimePickerField
 import com.doorking.gate.core.ui.theme.DoorkingTheme
 import com.doorking.gate.feature.auth.SignInScreen
 import com.doorking.gate.feature.portal.PortalGateTab
@@ -106,7 +106,7 @@ private val sampleStaffState = StaffGateUiState(
                 entryCode = "4829",
                 cards = listOf("10421", "10422"),
                 portalEnabled = true,
-                note = "Main building north unit",
+                note = "Main building north unit"
             ),
             ResidentRowDto(
                 directoryCode = "102",
@@ -117,7 +117,7 @@ private val sampleStaffState = StaffGateUiState(
                 entryCode = "7391",
                 cards = listOf("10455"),
                 portalEnabled = true,
-                portalInvited = true,
+                portalInvited = true
             ),
             ResidentRowDto(
                 directoryCode = "104",
@@ -126,7 +126,7 @@ private val sampleStaffState = StaffGateUiState(
                 areaCode = "469",
                 phone = "5550193",
                 entryCode = "6150",
-                hidden = true,
+                hidden = true
             ),
             ResidentRowDto(
                 directoryCode = "901",
@@ -135,7 +135,7 @@ private val sampleStaffState = StaffGateUiState(
                 hidden = true,
                 entryCode = "8142",
                 securityLevel = JsonPrimitive(2),
-                note = "Tue/Fri morning pickup",
+                note = "Tue/Fri morning pickup"
             ),
             ResidentRowDto(
                 directoryCode = "902",
@@ -144,7 +144,7 @@ private val sampleStaffState = StaffGateUiState(
                 hidden = true,
                 entryCode = "5294",
                 cards = listOf("10810"),
-                securityLevel = JsonPrimitive(1),
+                securityLevel = JsonPrimitive(1)
             ),
             ResidentRowDto(
                 directoryCode = "905",
@@ -152,10 +152,10 @@ private val sampleStaffState = StaffGateUiState(
                 type = "Vendor",
                 hidden = true,
                 entryCode = "3719",
-                securityLevel = JsonPrimitive(1),
-            ),
+                securityLevel = JsonPrimitive(1)
+            )
         ),
-        cache = WorkingCopyCacheDto(exists = true, edited = true),
+        cache = WorkingCopyCacheDto(exists = true, edited = true)
     ),
     transactions = listOf(
         TransactionRowDto(
@@ -168,7 +168,7 @@ private val sampleStaffState = StaffGateUiState(
             name = "Jordan Rivera",
             directoryCode = "101",
             relay = "0",
-            camera = true,
+            camera = true
         ),
         TransactionRowDto(
             ts = 1700000200000L,
@@ -180,7 +180,7 @@ private val sampleStaffState = StaffGateUiState(
             name = "Samira Patel",
             directoryCode = "102",
             relay = "0",
-            camera = true,
+            camera = true
         ),
         TransactionRowDto(
             ts = 1700000100000L,
@@ -191,29 +191,29 @@ private val sampleStaffState = StaffGateUiState(
             access = "Deny (Unknown)",
             name = "Card #55912",
             relay = "0",
-            camera = true,
-        ),
+            camera = true
+        )
     ),
     prefs = GatePrefsDto(
         relayLabels = mapOf("0" to "Main Gate", "1" to "Exit Gate", "2" to "Walk Gate"),
         deviceAssociation = listOf(
             DeviceRangeDto("Clickers", "10000", "19999"),
-            DeviceRangeDto("Cards", "00001", "09999"),
-        ),
+            DeviceRangeDto("Cards", "00001", "09999")
+        )
     ),
     cameras = CameraSettingsDto(enabled = true, mode = "video", channels = listOf(CameraChannelDto(1, "Entry"))),
     snapshots = mapOf(
         "20261122-1432" to SnapshotMinuteDto(status = "done", files = listOf("ch1.mp4")),
-        "20261122-1415" to SnapshotMinuteDto(status = "done", files = listOf("ch1.mp4")),
+        "20261122-1415" to SnapshotMinuteDto(status = "done", files = listOf("ch1.mp4"))
     ),
     relays = listOf(
         RelayDto(relay = 0, code = "1", state = "Active"),
         RelayDto(relay = 1, code = "0", state = "Inactive"),
-        RelayDto(relay = 2, code = "0", state = "Inactive"),
+        RelayDto(relay = 2, code = "0", state = "Inactive")
     ),
     relayTimers = listOf(
-        RelayTimerDto(phone = "2145550100", relay = 0, releaseAt = "2026-11-22T15:00:00Z"),
-    ),
+        RelayTimerDto(phone = "2145550100", relay = 0, releaseAt = "2026-11-22T15:00:00Z")
+    )
 )
 
 private val samplePortalState = ResidentPortalUiState(
@@ -226,7 +226,7 @@ private val samplePortalState = ResidentPortalUiState(
             adminPhone = "2145550199",
             connType = GateConnTypes.DKS_CELLULAR,
             systemFamily = GateSystemFamilies.SERIES30,
-            capabilities = GateCapabilities.EMPTY_RESTRICTED.copy(liveRelays = true, writesEnabled = true),
+            capabilities = GateCapabilities.EMPTY_RESTRICTED.copy(liveRelays = true, writesEnabled = true)
         ),
         units = listOf(PortalUnitSummaryDto("101", "Jordan Rivera")),
         unit = PortalUnitDto(
@@ -235,7 +235,7 @@ private val samplePortalState = ResidentPortalUiState(
             phone = "2145550142",
             entryCode = "4829",
             cards = listOf(PortalCardDto("10421", "Remote"), PortalCardDto("10422", "Clickers")),
-            email = "jordan@example.com",
+            email = "jordan@example.com"
         ),
         portal = PortalCapabilitiesDto(
             enabled = true,
@@ -243,11 +243,11 @@ private val samplePortalState = ResidentPortalUiState(
             buzzRelays = listOf(0, 2),
             pulseSeconds = 2,
             maxRerollsPerDay = 2,
-            buzzRelayLabels = listOf(BuzzRelayLabelDto(0, "Main Gate"), BuzzRelayLabelDto(2, "Walk Gate")),
+            buzzRelayLabels = listOf(BuzzRelayLabelDto(0, "Main Gate"), BuzzRelayLabelDto(2, "Walk Gate"))
         ),
-        reroll = PortalRerollStatusDto(usedToday = 0, maxPerDay = 2, remainingToday = 2),
+        reroll = PortalRerollStatusDto(usedToday = 0, maxPerDay = 2, remainingToday = 2)
     ),
-    status = PortalStatusReply(available = true, cooldownSeconds = 0, liveRelaysSupported = true),
+    status = PortalStatusReply(available = true, cooldownSeconds = 0, liveRelaysSupported = true)
 )
 
 @Preview(name = "01 Sign In (Light)", showSystemUi = true, device = "spec:width=412dp,height=915dp,dpi=420")
@@ -259,13 +259,13 @@ fun SignInLightPreview() {
             initialSessionInfo = SessionResponse(
                 loggedIn = false,
                 emailEnabled = true,
-                sso = listOf(SsoProviderInfo("work", "Work SSO")),
+                sso = listOf(SsoProviderInfo("work", "Work SSO"))
             ),
             onProbeServer = { Result.success(SessionResponse()) },
             onSignInPassword = { _, _, _ -> Result.success(SessionResponse()) },
             onSignInPasskey = { _, _ -> Result.success(null) },
             onRequestPasswordReset = { _, _ -> Result.success("Sent") },
-            onStartSso = { _, _ -> Result.success("https://example.com") },
+            onStartSso = { _, _ -> Result.success("https://example.com") }
         )
     }
 }
@@ -284,21 +284,25 @@ fun ResidentPortalPreview() {
                             Text(
                                 "Unit 101 · Jordan Rivera",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     },
-                    actions = { IconButton(onClick = {}) { Icon(Icons.Rounded.Refresh, null) } },
+                    actions = { IconButton(onClick = {}) { Icon(Icons.Rounded.Refresh, null) } }
                 )
             },
             bottomBar = {
                 NavigationBar {
-                    NavigationBarItem(selected = true, onClick = {}, icon = { Icon(Icons.Rounded.Fence, null) }, label = { Text("Gate") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Rounded.History, null) }, label = { Text("Activity") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.AutoMirrored.Rounded.Assignment, null) }, label = { Text("Requests") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Rounded.Person, null) }, label = { Text("Account") })
+                    NavigationBarItem(selected = true, onClick = {
+                    }, icon = { Icon(Icons.Rounded.Fence, null) }, label = { Text("Gate") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.Rounded.History, null) }, label = { Text("Activity") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.AutoMirrored.Rounded.Assignment, null) }, label = { Text("Requests") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.Rounded.Person, null) }, label = { Text("Account") })
                 }
-            },
+            }
         ) { padding ->
             Surface(modifier = Modifier.fillMaxSize().consumeWindowInsets(padding).padding(padding)) {
                 PortalGateTab(
@@ -307,7 +311,7 @@ fun ResidentPortalPreview() {
                     onBuzz = { _, _ -> },
                     onReroll = {},
                     onSharePdf = {},
-                    onCopyCode = {},
+                    onCopyCode = {}
                 )
             }
         }
@@ -315,7 +319,12 @@ fun ResidentPortalPreview() {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Preview(name = "03 Staff Residents (Dark)", showSystemUi = true, uiMode = Configuration.UI_MODE_NIGHT_YES, device = "spec:width=412dp,height=915dp,dpi=420")
+@Preview(
+    name = "03 Staff Residents (Dark)",
+    showSystemUi = true,
+    uiMode = Configuration.UI_MODE_NIGHT_YES,
+    device = "spec:width=412dp,height=915dp,dpi=420"
+)
 @Composable
 fun StaffResidentsDarkPreview() {
     DoorkingTheme(darkTheme = true, dynamicColor = false) {
@@ -328,11 +337,11 @@ fun StaffResidentsDarkPreview() {
                             Text(
                                 "Unsent working-copy changes",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     },
-                    actions = { IconButton(onClick = {}) { Icon(Icons.Rounded.Refresh, null) } },
+                    actions = { IconButton(onClick = {}) { Icon(Icons.Rounded.Refresh, null) } }
                 )
             },
             floatingActionButton = {
@@ -340,13 +349,20 @@ fun StaffResidentsDarkPreview() {
             },
             bottomBar = {
                 NavigationBar {
-                    NavigationBarItem(selected = true, onClick = {}, icon = { Icon(Icons.Rounded.People, null) }, label = { Text("Residents") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Rounded.Work, null) }, label = { Text("Vendors") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.AutoMirrored.Rounded.ListAlt, null) }, label = { Text("Activity") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { BadgedBox(badge = { Badge() }) { Icon(Icons.Rounded.Fence, null) } }, label = { Text("Gate") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Rounded.MoreHoriz, null) }, label = { Text("More") })
+                    NavigationBarItem(selected = true, onClick = {
+                    }, icon = { Icon(Icons.Rounded.People, null) }, label = { Text("Residents") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.Rounded.Work, null) }, label = { Text("Vendors") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.AutoMirrored.Rounded.ListAlt, null) }, label = { Text("Activity") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = {
+                        BadgedBox(badge = { Badge() }) { Icon(Icons.Rounded.Fence, null) }
+                    }, label = { Text("Gate") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.Rounded.MoreHoriz, null) }, label = { Text("More") })
                 }
-            },
+            }
         ) { padding ->
             Surface(modifier = Modifier.fillMaxSize().consumeWindowInsets(padding).padding(padding)) {
                 DirectoryTab(
@@ -360,7 +376,7 @@ fun StaffResidentsDarkPreview() {
                     onSave = { _, _, _, _, _, _, _, _ -> },
                     onDelete = {},
                     onShareWelcomePdf = {},
-                    onDecideConflict = { _, _, _ -> },
+                    onDecideConflict = { _, _, _ -> }
                 )
             }
         }
@@ -368,7 +384,12 @@ fun StaffResidentsDarkPreview() {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Preview(name = "04 Staff Activity (Dark)", showSystemUi = true, uiMode = Configuration.UI_MODE_NIGHT_YES, device = "spec:width=412dp,height=915dp,dpi=420")
+@Preview(
+    name = "04 Staff Activity (Dark)",
+    showSystemUi = true,
+    uiMode = Configuration.UI_MODE_NIGHT_YES,
+    device = "spec:width=412dp,height=915dp,dpi=420"
+)
 @Composable
 fun StaffActivityDarkPreview() {
     DoorkingTheme(darkTheme = true, dynamicColor = false) {
@@ -381,22 +402,29 @@ fun StaffActivityDarkPreview() {
                             Text(
                                 "Unsent working-copy changes",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     },
-                    actions = { IconButton(onClick = {}) { Icon(Icons.Rounded.Refresh, null) } },
+                    actions = { IconButton(onClick = {}) { Icon(Icons.Rounded.Refresh, null) } }
                 )
             },
             bottomBar = {
                 NavigationBar {
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Rounded.People, null) }, label = { Text("Residents") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Rounded.Work, null) }, label = { Text("Vendors") })
-                    NavigationBarItem(selected = true, onClick = {}, icon = { Icon(Icons.AutoMirrored.Rounded.ListAlt, null) }, label = { Text("Activity") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { BadgedBox(badge = { Badge() }) { Icon(Icons.Rounded.Fence, null) } }, label = { Text("Gate") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Rounded.MoreHoriz, null) }, label = { Text("More") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.Rounded.People, null) }, label = { Text("Residents") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.Rounded.Work, null) }, label = { Text("Vendors") })
+                    NavigationBarItem(selected = true, onClick = {
+                    }, icon = { Icon(Icons.AutoMirrored.Rounded.ListAlt, null) }, label = { Text("Activity") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = {
+                        BadgedBox(badge = { Badge() }) { Icon(Icons.Rounded.Fence, null) }
+                    }, label = { Text("Gate") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.Rounded.MoreHoriz, null) }, label = { Text("More") })
                 }
-            },
+            }
         ) { padding ->
             Surface(modifier = Modifier.fillMaxSize().consumeWindowInsets(padding).padding(padding)) {
                 TransactionsTab(
@@ -405,14 +433,19 @@ fun StaffActivityDarkPreview() {
                     gatePhone = "2145550100",
                     okHttpClient = OkHttpClient(),
                     onLoadOlder = {},
-                    onRequestSnapshot = {},
+                    onRequestSnapshot = {}
                 )
             }
         }
     }
 }
 
-@Preview(name = "05 Live Relays Sheet (Dark)", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES, widthDp = 412)
+@Preview(
+    name = "05 Live Relays Sheet (Dark)",
+    showBackground = true,
+    uiMode = Configuration.UI_MODE_NIGHT_YES,
+    widthDp = 412
+)
 @Composable
 fun LiveRelaysSheetPreview() {
     DoorkingTheme(darkTheme = true, dynamicColor = false) {
@@ -423,7 +456,7 @@ fun LiveRelaysSheetPreview() {
                 onRefresh = {},
                 onToggleRelay = { _, _, _ -> },
                 onCancelTimer = {},
-                onClose = {},
+                onClose = {}
             )
         }
     }
@@ -443,7 +476,7 @@ fun GateControlSheetPreview() {
                 onPull = {},
                 onOpenLiveRelays = {},
                 onShowProgress = {},
-                onClose = {},
+                onClose = {}
             )
         }
     }
@@ -472,7 +505,8 @@ fun PlayStoreGateSettingsPreview() {
             topBar = {
                 TopAppBar(
                     navigationIcon = {
-                        IconButton(onClick = {}) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
+                        IconButton(onClick = {
+                        }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
                     },
                     title = {
                         Column {
@@ -480,53 +514,64 @@ fun PlayStoreGateSettingsPreview() {
                             Text(
                                 "Oakridge Condos",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                    },
+                    }
                 )
             },
             bottomBar = {
                 NavigationBar {
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Rounded.People, null) }, label = { Text("Residents") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Rounded.Work, null) }, label = { Text("Vendors") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.AutoMirrored.Rounded.ListAlt, null) }, label = { Text("Activity") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Rounded.Fence, null) }, label = { Text("Gate") })
-                    NavigationBarItem(selected = true, onClick = {}, icon = { Icon(Icons.Rounded.MoreHoriz, null) }, label = { Text("More") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.Rounded.People, null) }, label = { Text("Residents") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.Rounded.Work, null) }, label = { Text("Vendors") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.AutoMirrored.Rounded.ListAlt, null) }, label = { Text("Activity") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.Rounded.Fence, null) }, label = { Text("Gate") })
+                    NavigationBarItem(selected = true, onClick = {
+                    }, icon = { Icon(Icons.Rounded.MoreHoriz, null) }, label = { Text("More") })
                 }
-            },
+            }
         ) { padding ->
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .consumeWindowInsets(padding)
-                    .padding(padding),
+                    .padding(padding)
             ) {
                 SecondaryScrollableTabRow(selectedTabIndex = 3, edgePadding = 12.dp) {
-                    listOf("Facility", "Holidays", "Security", "Hold Open", "Display", "APB", "System").forEachIndexed { idx, label ->
+                    listOf("Facility", "Holidays", "Security", "Hold Open", "Display", "APB", "System").forEachIndexed {
+                            idx,
+                            label
+                        ->
                         Tab(selected = idx == 3, onClick = {}, text = { Text(label) })
                     }
                 }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Hold Open", style = MaterialTheme.typography.titleLarge)
-                                HelpIconButton(title = "Hold Open", text = "Times when the gate stays open automatically.")
+                                HelpIconButton(
+                                    title = "Hold Open",
+                                    text = "Times when the gate stays open automatically."
+                                )
                             }
                             Button(
                                 onClick = {},
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.error,
-                                    contentColor = MaterialTheme.colorScheme.onError,
-                                ),
+                                    contentColor = MaterialTheme.colorScheme.onError
+                                )
                             ) { Text("Clear") }
                         }
                     }
@@ -535,20 +580,33 @@ fun PlayStoreGateSettingsPreview() {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 StatusPill("Row #1 · Main Gate", tone = PillTone.PRIMARY)
                                 StatusPill("Active", tone = PillTone.SUCCESS)
                             }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TimePickerField(label = "Start", value = "07:00", onValueChange = {}, modifier = Modifier.weight(1f))
-                                TimePickerField(label = "End", value = "19:00", onValueChange = {}, modifier = Modifier.weight(1f))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                TimePickerField(label = "Start", value = "07:00", onValueChange = {
+                                }, modifier = Modifier.weight(1f))
+                                TimePickerField(label = "End", value = "19:00", onValueChange = {
+                                }, modifier = Modifier.weight(1f))
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                listOf("S" to false, "M" to true, "T" to true, "W" to true, "T" to true, "F" to true, "S" to false).forEach { (d, on) ->
+                                listOf(
+                                    "S" to false,
+                                    "M" to true,
+                                    "T" to true,
+                                    "W" to true,
+                                    "T" to true,
+                                    "F" to true,
+                                    "S" to false
+                                ).forEach { (d, on) ->
                                     Surface(
                                         shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
                                         color = if (on) {
@@ -561,7 +619,7 @@ fun PlayStoreGateSettingsPreview() {
                                         } else {
                                             MaterialTheme.colorScheme.onSurfaceVariant
                                         },
-                                        modifier = Modifier.weight(1f).height(36.dp),
+                                        modifier = Modifier.weight(1f).height(36.dp)
                                     ) {
                                         androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
                                             Text(d, style = MaterialTheme.typography.labelMedium)
@@ -572,9 +630,13 @@ fun PlayStoreGateSettingsPreview() {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Relays", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    "Relays",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                                 FilterChip(selected = true, onClick = {}, label = { Text("R0") })
                                 FilterChip(selected = false, onClick = {}, label = { Text("R1") })
                                 FilterChip(selected = true, onClick = {}, label = { Text("R2") })
@@ -586,7 +648,7 @@ fun PlayStoreGateSettingsPreview() {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text("Anti-Pass Back Mode", style = MaterialTheme.typography.titleSmall)
                                 StatusPill("Synced", tone = PillTone.NEUTRAL)
@@ -603,7 +665,7 @@ fun PlayStoreGateSettingsPreview() {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text("Scheduled Re-Sync All", style = MaterialTheme.typography.titleSmall)
                                 Switch(checked = true, onCheckedChange = {})
@@ -614,7 +676,7 @@ fun PlayStoreGateSettingsPreview() {
                                 readOnly = true,
                                 label = { Text("Talk time (m:ss)") },
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
@@ -638,25 +700,30 @@ fun PlayStoreTransactionsPreview() {
                             Text(
                                 "Gate activity · 24h",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     },
                     actions = {
                         IconButton(onClick = {}) { Icon(Icons.Rounded.Download, null) }
                         IconButton(onClick = {}) { Icon(Icons.Rounded.Refresh, null) }
-                    },
+                    }
                 )
             },
             bottomBar = {
                 NavigationBar {
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Rounded.People, null) }, label = { Text("Residents") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Rounded.Work, null) }, label = { Text("Vendors") })
-                    NavigationBarItem(selected = true, onClick = {}, icon = { Icon(Icons.AutoMirrored.Rounded.ListAlt, null) }, label = { Text("Activity") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Rounded.Fence, null) }, label = { Text("Gate") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Rounded.MoreHoriz, null) }, label = { Text("More") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.Rounded.People, null) }, label = { Text("Residents") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.Rounded.Work, null) }, label = { Text("Vendors") })
+                    NavigationBarItem(selected = true, onClick = {
+                    }, icon = { Icon(Icons.AutoMirrored.Rounded.ListAlt, null) }, label = { Text("Activity") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.Rounded.Fence, null) }, label = { Text("Gate") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.Rounded.MoreHoriz, null) }, label = { Text("More") })
                 }
-            },
+            }
         ) { padding ->
             Surface(modifier = Modifier.fillMaxSize().consumeWindowInsets(padding).padding(padding)) {
                 TransactionsTab(
@@ -665,7 +732,7 @@ fun PlayStoreTransactionsPreview() {
                     gatePhone = "2145550100",
                     okHttpClient = OkHttpClient(),
                     onLoadOlder = {},
-                    onRequestSnapshot = {},
+                    onRequestSnapshot = {}
                 )
             }
         }
@@ -686,32 +753,39 @@ fun PlayStoreResidentsPreview() {
                             Text(
                                 "Unsent working-copy changes",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     },
                     actions = {
                         IconButton(onClick = {}) { Icon(Icons.Rounded.Download, null) }
                         IconButton(onClick = {}) { Icon(Icons.Rounded.Refresh, null) }
-                    },
+                    }
                 )
             },
             floatingActionButton = {
                 ExtendedFloatingActionButton(
                     onClick = {},
                     icon = { Icon(Icons.Rounded.Add, null) },
-                    text = { Text("Add resident") },
+                    text = { Text("Add resident") }
                 )
             },
             bottomBar = {
                 NavigationBar {
-                    NavigationBarItem(selected = true, onClick = {}, icon = { Icon(Icons.Rounded.People, null) }, label = { Text("Residents") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Rounded.Work, null) }, label = { Text("Vendors") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.AutoMirrored.Rounded.ListAlt, null) }, label = { Text("Activity") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { BadgedBox(badge = { Badge() }) { Icon(Icons.Rounded.Fence, null) } }, label = { Text("Gate") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Rounded.MoreHoriz, null) }, label = { Text("More") })
+                    NavigationBarItem(selected = true, onClick = {
+                    }, icon = { Icon(Icons.Rounded.People, null) }, label = { Text("Residents") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.Rounded.Work, null) }, label = { Text("Vendors") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.AutoMirrored.Rounded.ListAlt, null) }, label = { Text("Activity") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = {
+                        BadgedBox(badge = { Badge() }) { Icon(Icons.Rounded.Fence, null) }
+                    }, label = { Text("Gate") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.Rounded.MoreHoriz, null) }, label = { Text("More") })
                 }
-            },
+            }
         ) { padding ->
             Surface(modifier = Modifier.fillMaxSize().consumeWindowInsets(padding).padding(padding)) {
                 DirectoryTab(
@@ -725,7 +799,7 @@ fun PlayStoreResidentsPreview() {
                     onSave = { _, _, _, _, _, _, _, _ -> },
                     onDelete = {},
                     onShareWelcomePdf = {},
-                    onDecideConflict = { _, _, _ -> },
+                    onDecideConflict = { _, _, _ -> }
                 )
             }
         }
@@ -746,32 +820,37 @@ fun PlayStoreVendorsPreview() {
                             Text(
                                 "Vendor access codes",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     },
                     actions = {
                         IconButton(onClick = {}) { Icon(Icons.Rounded.Download, null) }
                         IconButton(onClick = {}) { Icon(Icons.Rounded.Refresh, null) }
-                    },
+                    }
                 )
             },
             floatingActionButton = {
                 ExtendedFloatingActionButton(
                     onClick = {},
                     icon = { Icon(Icons.Rounded.Add, null) },
-                    text = { Text("Add vendor") },
+                    text = { Text("Add vendor") }
                 )
             },
             bottomBar = {
                 NavigationBar {
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Rounded.People, null) }, label = { Text("Residents") })
-                    NavigationBarItem(selected = true, onClick = {}, icon = { Icon(Icons.Rounded.Work, null) }, label = { Text("Vendors") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.AutoMirrored.Rounded.ListAlt, null) }, label = { Text("Activity") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Rounded.Fence, null) }, label = { Text("Gate") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Rounded.MoreHoriz, null) }, label = { Text("More") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.Rounded.People, null) }, label = { Text("Residents") })
+                    NavigationBarItem(selected = true, onClick = {
+                    }, icon = { Icon(Icons.Rounded.Work, null) }, label = { Text("Vendors") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.AutoMirrored.Rounded.ListAlt, null) }, label = { Text("Activity") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.Rounded.Fence, null) }, label = { Text("Gate") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.Rounded.MoreHoriz, null) }, label = { Text("More") })
                 }
-            },
+            }
         ) { padding ->
             Surface(modifier = Modifier.fillMaxSize().consumeWindowInsets(padding).padding(padding)) {
                 DirectoryTab(
@@ -785,7 +864,7 @@ fun PlayStoreVendorsPreview() {
                     onSave = { _, _, _, _, _, _, _, _ -> },
                     onDelete = {},
                     onShareWelcomePdf = {},
-                    onDecideConflict = { _, _, _ -> },
+                    onDecideConflict = { _, _, _ -> }
                 )
             }
         }
@@ -801,7 +880,8 @@ fun PlayStoreRelaysPreview() {
             topBar = {
                 TopAppBar(
                     navigationIcon = {
-                        IconButton(onClick = {}) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
+                        IconButton(onClick = {
+                        }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
                     },
                     title = {
                         Column {
@@ -809,22 +889,27 @@ fun PlayStoreRelaysPreview() {
                             Text(
                                 "Oakridge Condos",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     },
-                    actions = { IconButton(onClick = {}) { Icon(Icons.Rounded.Refresh, null) } },
+                    actions = { IconButton(onClick = {}) { Icon(Icons.Rounded.Refresh, null) } }
                 )
             },
             bottomBar = {
                 NavigationBar {
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Rounded.People, null) }, label = { Text("Residents") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Rounded.Work, null) }, label = { Text("Vendors") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.AutoMirrored.Rounded.ListAlt, null) }, label = { Text("Activity") })
-                    NavigationBarItem(selected = true, onClick = {}, icon = { Icon(Icons.Rounded.Fence, null) }, label = { Text("Gate") })
-                    NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Rounded.MoreHoriz, null) }, label = { Text("More") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.Rounded.People, null) }, label = { Text("Residents") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.Rounded.Work, null) }, label = { Text("Vendors") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.AutoMirrored.Rounded.ListAlt, null) }, label = { Text("Activity") })
+                    NavigationBarItem(selected = true, onClick = {
+                    }, icon = { Icon(Icons.Rounded.Fence, null) }, label = { Text("Gate") })
+                    NavigationBarItem(selected = false, onClick = {
+                    }, icon = { Icon(Icons.Rounded.MoreHoriz, null) }, label = { Text("More") })
                 }
-            },
+            }
         ) { padding ->
             Surface(modifier = Modifier.fillMaxSize().consumeWindowInsets(padding).padding(padding)) {
                 LiveRelaysSheetContent(
@@ -833,7 +918,7 @@ fun PlayStoreRelaysPreview() {
                     onRefresh = {},
                     onToggleRelay = { _, _, _ -> },
                     onCancelTimer = {},
-                    onClose = {},
+                    onClose = {}
                 )
             }
         }

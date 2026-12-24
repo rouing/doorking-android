@@ -73,9 +73,8 @@ fun formatTransactionHeadline(row: TransactionRowDto): String {
     }
 }
 
-private fun isPortalOpenRow(row: TransactionRowDto): Boolean =
-    row.source.equals("portal", ignoreCase = true) ||
-        row.eventType.equals("Portal Open", ignoreCase = true)
+private fun isPortalOpenRow(row: TransactionRowDto): Boolean = row.source.equals("portal", ignoreCase = true) ||
+    row.eventType.equals("Portal Open", ignoreCase = true)
 
 private fun relaysCompatible(a: String, b: String): Boolean {
     val na = a.trim().lowercase()
@@ -118,6 +117,7 @@ fun hidePortalHoldNoise(rows: List<TransactionRowDto>): List<TransactionRowDto> 
         val row = rows[i]
         when {
             isPortalOpenRow(row) -> portalIndices.add(i)
+
             row.eventType.equals("Hold Begin", ignoreCase = true) -> {
                 if (row.ts > 0L) {
                     beginsByBucket.getOrPut(row.ts / PORTAL_HOLD_MATCH_WINDOW_MS) { ArrayList(2) }.add(i)
@@ -128,6 +128,7 @@ fun hidePortalHoldNoise(rows: List<TransactionRowDto>): List<TransactionRowDto> 
                     beginsAllByMinute.getOrPut(row.minute) { ArrayList(2) }.add(i)
                 }
             }
+
             row.eventType.equals("Hold End", ignoreCase = true) -> {
                 if (row.ts > 0L) {
                     endsByBucket.getOrPut(row.ts / PORTAL_HOLD_MATCH_WINDOW_MS) { ArrayList(2) }.add(i)
@@ -149,7 +150,7 @@ fun hidePortalHoldNoise(rows: List<TransactionRowDto>): List<TransactionRowDto> 
         byBucket: HashMap<Long, MutableList<Int>>,
         noTsByMinute: HashMap<String, MutableList<Int>>,
         allByMinute: HashMap<String, MutableList<Int>>,
-        extraPredicate: (Int) -> Boolean,
+        extraPredicate: (Int) -> Boolean
     ): Int {
         var best = Int.MAX_VALUE
         fun scanList(list: List<Int>?) {
@@ -184,7 +185,7 @@ fun hidePortalHoldNoise(rows: List<TransactionRowDto>): List<TransactionRowDto> 
             byBucket = beginsByBucket,
             noTsByMinute = beginsNoTsByMinute,
             allByMinute = beginsAllByMinute,
-            extraPredicate = { true },
+            extraPredicate = { true }
         )
         if (beginIdx < 0) continue
         val beginTs = rows[beginIdx].ts
@@ -196,7 +197,7 @@ fun hidePortalHoldNoise(rows: List<TransactionRowDto>): List<TransactionRowDto> 
             extraPredicate = { idx ->
                 beginTs <= 0L || rows[idx].ts <= 0L ||
                     kotlin.math.abs(rows[idx].ts - beginTs) <= PORTAL_HOLD_MATCH_WINDOW_MS
-            },
+            }
         )
         if (endIdx < 0) continue
         hidden[beginIdx] = true
@@ -212,10 +213,7 @@ fun hidePortalHoldNoise(rows: List<TransactionRowDto>): List<TransactionRowDto> 
     return result
 }
 
-private data class KeyedTransaction(
-    val key: String,
-    val row: TransactionRowDto,
-)
+private data class KeyedTransaction(val key: String, val row: TransactionRowDto)
 
 private fun keyTransactions(rows: List<TransactionRowDto>): List<KeyedTransaction> {
     val seen = HashMap<String, Int>(rows.size)
@@ -248,7 +246,7 @@ fun TransactionsTab(
     hardwareVideoDecoding: Boolean = true,
     onLoadOlder: () -> Unit,
     onRequestSnapshot: (minute: String) -> Unit,
-    onStopSnapshots: () -> Unit = {},
+    onStopSnapshots: () -> Unit = {}
 ) {
     var query by remember { mutableStateOf("") }
     var viewing by remember { mutableStateOf<Pair<TransactionRowDto, List<MediaItemEntry>>?>(null) }
@@ -284,7 +282,7 @@ fun TransactionsTab(
             items = items,
             okHttpClient = okHttpClient,
             hardwareVideoDecoding = hardwareVideoDecoding,
-            onDismiss = { viewing = null },
+            onDismiss = { viewing = null }
         )
     }
 
@@ -296,7 +294,7 @@ fun TransactionsTab(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (state.error != null) {
             item(key = "error", contentType = "error") { ErrorBanner(state.error) }
@@ -306,7 +304,7 @@ fun TransactionsTab(
             SearchPillBar(
                 query = query,
                 onQueryChange = { query = it },
-                placeholder = "Search activity",
+                placeholder = "Search activity"
             )
         }
 
@@ -317,27 +315,30 @@ fun TransactionsTab(
                 val kindLabel = if (isVideoMode) "videos" else "snapshots"
                 val progressText = when {
                     activeRun.stopping -> "Stopping camera $kindLabel…"
+
                     prog != null && prog.frames > 0 ->
                         "Downloading camera $kindLabel (${prog.framesDone}/${prog.frames})…"
+
                     prog != null && prog.minutes > 0 ->
                         "Downloading camera $kindLabel (${prog.minutesDone}/${prog.minutes})…"
+
                     else -> "Downloading camera $kindLabel…"
                 }
                 BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(progressText, style = MaterialTheme.typography.titleSmall)
                             if (prog != null && prog.frames > 0) {
                                 LinearProgressIndicator(
                                     progress = { (prog.framesDone.toFloat() / prog.frames.toFloat()).coerceIn(0f, 1f) },
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             } else {
                                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -348,9 +349,9 @@ fun TransactionsTab(
                             onClick = onStopSnapshots,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.error,
-                                contentColor = MaterialTheme.colorScheme.onError,
+                                contentColor = MaterialTheme.colorScheme.onError
                             ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
@@ -368,7 +369,7 @@ fun TransactionsTab(
                     Text(
                         text = "Open the Gate tab and tap Pull transactions to download recent gate events.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -382,7 +383,7 @@ fun TransactionsTab(
                         hasCamera && row.camera && row.minute.isNotBlank() -> "tx_action"
                         else -> "tx_plain"
                     }
-                },
+                }
             ) { (_, row) ->
                 val activeSnap = state.snapshots[row.minute]?.takeIf { it.status != "removed" }
                 val allFiles = activeSnap?.files.orEmpty()
@@ -417,11 +418,11 @@ fun TransactionsTab(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             val headline = remember(row.name, row.eventType, row.directoryCode, row.number) {
                                 formatTransactionHeadline(row)
@@ -437,7 +438,7 @@ fun TransactionsTab(
                             Text(text = headline, style = MaterialTheme.typography.titleSmall)
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 if (combined.isNotBlank()) {
                                     StatusPill(text = combined, tone = accessTone)
@@ -469,7 +470,7 @@ fun TransactionsTab(
                                     .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                                     .clickable(
                                         role = Role.Button,
-                                        onClickLabel = if (hasVideoFile) "Play gate video" else "View gate snapshot",
+                                        onClickLabel = if (hasVideoFile) "Play gate video" else "View gate snapshot"
                                     ) {
                                         val displayFiles = if (isVideoMode && hasVideoFile) {
                                             allFiles.filter { it.endsWith(".mp4", ignoreCase = true) }
@@ -480,12 +481,12 @@ fun TransactionsTab(
                                             MediaItemEntry(
                                                 label = file.substringBefore('.').uppercase(),
                                                 url = "$base/api/gates/$gatePhone/snapshots/${row.minute}/$file",
-                                                isVideo = file.endsWith(".mp4", ignoreCase = true),
+                                                isVideo = file.endsWith(".mp4", ignoreCase = true)
                                             )
                                         }
                                         viewing = row to mediaEntries
                                     },
-                                contentAlignment = Alignment.Center,
+                                contentAlignment = Alignment.Center
                             ) {
                                 if (thumbUrl != null) {
                                     val imageRequest = remember(context, thumbUrl) {
@@ -498,7 +499,7 @@ fun TransactionsTab(
                                         model = imageRequest,
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
-                                        modifier = Modifier.matchParentSize(),
+                                        modifier = Modifier.matchParentSize()
                                     )
                                 }
                                 if (hasVideoFile) {
@@ -507,13 +508,13 @@ fun TransactionsTab(
                                             .size(28.dp)
                                             .clip(CircleShape)
                                             .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.68f)),
-                                        contentAlignment = Alignment.Center,
+                                        contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.PlayArrow,
                                             contentDescription = null,
                                             tint = Color.White,
-                                            modifier = Modifier.size(18.dp),
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
                                 }
@@ -521,13 +522,13 @@ fun TransactionsTab(
                         } else if (hasCamera && row.camera && row.minute.isNotBlank()) {
                             FilledTonalButton(
                                 onClick = { onRequestSnapshot(row.minute) },
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                             ) {
                                 Icon(Icons.Rounded.Videocam, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text(
                                     text = if (isVideoMode) "Get video" else "Get snap",
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelMedium
                                 )
                             }
                         }
@@ -540,7 +541,7 @@ fun TransactionsTab(
                     FilledTonalButton(
                         onClick = onLoadOlder,
                         enabled = !state.loadingOlderTx,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(if (state.loadingOlderTx) "Loading older…" else "Load older activity")
                     }

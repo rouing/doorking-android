@@ -56,8 +56,8 @@ class SessionBootstrapViewModelTest {
             incrementalTransactions = true,
             maxRelays = 19,
             writesEnabled = true,
-            supportsRelay0 = true,
-        ),
+            supportsRelay0 = true
+        )
     )
 
     private val defaultGateWireFields =
@@ -80,7 +80,7 @@ class SessionBootstrapViewModelTest {
     fun routesLoggedOutToSignIn() {
         val route = SessionBootstrapViewModel.resolveStartRoute(
             session = SessionResponse(loggedIn = false),
-            lastGatePhone = null,
+            lastGatePhone = null
         )
         assertEquals(AppRoute.SignIn, route)
     }
@@ -98,10 +98,10 @@ class SessionBootstrapViewModelTest {
                     connType = GateConnTypes.DKS_CELLULAR,
                     systemFamily = GateSystemFamilies.SERIES30,
                     openableRelays = emptyList(),
-                    capabilities = GateCapabilities.EMPTY_RESTRICTED,
-                ),
+                    capabilities = GateCapabilities.EMPTY_RESTRICTED
+                )
             ),
-            lastGatePhone = "2145550100",
+            lastGatePhone = "2145550100"
         )
         assertEquals(AppRoute.ForcedPasswordChange, route)
     }
@@ -119,10 +119,10 @@ class SessionBootstrapViewModelTest {
                     connType = GateConnTypes.DKS_CELLULAR,
                     systemFamily = GateSystemFamilies.SERIES30,
                     openableRelays = emptyList(),
-                    capabilities = GateCapabilities.EMPTY_RESTRICTED,
-                ),
+                    capabilities = GateCapabilities.EMPTY_RESTRICTED
+                )
             ),
-            lastGatePhone = null,
+            lastGatePhone = null
         )
         assertEquals(AppRoute.ResidentPortal("2145550100"), route)
     }
@@ -141,10 +141,10 @@ class SessionBootstrapViewModelTest {
                     connType = GateConnTypes.DKS_CELLULAR,
                     systemFamily = GateSystemFamilies.SERIES30,
                     openableRelays = emptyList(),
-                    capabilities = GateCapabilities.EMPTY_RESTRICTED,
-                ),
+                    capabilities = GateCapabilities.EMPTY_RESTRICTED
+                )
             ),
-            lastGatePhone = null,
+            lastGatePhone = null
         )
         assertEquals(AppRoute.StaffGate("2145550100"), route)
     }
@@ -153,7 +153,7 @@ class SessionBootstrapViewModelTest {
     fun routesStaffWithoutOpenGateToGatePicker() {
         val route = SessionBootstrapViewModel.resolveStartRoute(
             session = SessionResponse(loggedIn = true, user = "alice", gate = null),
-            lastGatePhone = null,
+            lastGatePhone = null
         )
         assertEquals(AppRoute.GatePicker, route)
     }
@@ -175,12 +175,12 @@ class SessionBootstrapViewModelTest {
             primaryServer.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":true,"user":"alice"}"""),
+                    .setBody("""{"loggedIn":true,"user":"alice"}""")
             )
             inviteServer.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"username":"bob","isResident":true,"email":"bob@example.com"}"""),
+                    .setBody("""{"username":"bob","isResident":true,"email":"bob@example.com"}""")
             )
 
             val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
@@ -203,7 +203,7 @@ class SessionBootstrapViewModelTest {
 
     private fun kotlinx.coroutines.test.TestScope.awaitBootstrap(
         vm: SessionBootstrapViewModel,
-        predicate: (BootstrapState) -> Boolean,
+        predicate: (BootstrapState) -> Boolean
     ): BootstrapState {
         val deadline = System.currentTimeMillis() + 5_000L
         while (System.currentTimeMillis() < deadline) {
@@ -217,68 +217,71 @@ class SessionBootstrapViewModelTest {
     }
 
     @Test
-    fun acceptInviteClearsOldSessionSwitchesServerAndDelaysNavigationUntilOnboardingCompletes() = runTest(testDispatcher) {
-        val primaryServer = MockWebServer()
-        val inviteServer = MockWebServer()
-        primaryServer.start()
-        inviteServer.start()
-        try {
-            val primaryUrl = primaryServer.url("/").toString().trimEnd('/')
-            val inviteUrl = inviteServer.url("/").toString().trimEnd('/')
-            val oldToken = "dks_${"8".repeat(64)}"
-            val newToken = "dks_${"9".repeat(64)}"
-            val storage = FakeSessionStorage(initialServerUrl = primaryUrl, initialToken = oldToken)
-            val events = AuthEventBus()
-            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$primaryUrl/")
+    fun acceptInviteClearsOldSessionSwitchesServerAndDelaysNavigationUntilOnboardingCompletes() =
+        runTest(testDispatcher) {
+            val primaryServer = MockWebServer()
+            val inviteServer = MockWebServer()
+            primaryServer.start()
+            inviteServer.start()
+            try {
+                val primaryUrl = primaryServer.url("/").toString().trimEnd('/')
+                val inviteUrl = inviteServer.url("/").toString().trimEnd('/')
+                val oldToken = "dks_${"8".repeat(64)}"
+                val newToken = "dks_${"9".repeat(64)}"
+                val storage = FakeSessionStorage(initialServerUrl = primaryUrl, initialToken = oldToken)
+                val events = AuthEventBus()
+                val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$primaryUrl/")
 
-            primaryServer.enqueue(
-                MockResponse().setResponseCode(200)
-                    .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":true,"user":"alice"}"""),
-            )
-            primaryServer.enqueue(
-                MockResponse().setResponseCode(200)
-                    .addHeader("Content-Type", "application/json")
-                    .setBody("""{"ok":true}"""),
-            )
-            inviteServer.enqueue(
-                MockResponse().setResponseCode(200)
-                    .addHeader("Content-Type", "application/json")
-                    .setBody("""{"ok":true,"sessionToken":"$newToken"}"""),
-            )
-            inviteServer.enqueue(
-                MockResponse().setResponseCode(200)
-                    .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":true,"user":"bob","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","role":"resident",$defaultGateWireFields}}"""),
-            )
+                primaryServer.enqueue(
+                    MockResponse().setResponseCode(200)
+                        .addHeader("Content-Type", "application/json")
+                        .setBody("""{"loggedIn":true,"user":"alice"}""")
+                )
+                primaryServer.enqueue(
+                    MockResponse().setResponseCode(200)
+                        .addHeader("Content-Type", "application/json")
+                        .setBody("""{"ok":true}""")
+                )
+                inviteServer.enqueue(
+                    MockResponse().setResponseCode(200)
+                        .addHeader("Content-Type", "application/json")
+                        .setBody("""{"ok":true,"sessionToken":"$newToken"}""")
+                )
+                inviteServer.enqueue(
+                    MockResponse().setResponseCode(200)
+                        .addHeader("Content-Type", "application/json")
+                        .setBody(
+                            """{"loggedIn":true,"user":"bob","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","role":"resident",$defaultGateWireFields}}"""
+                        )
+                )
 
-            var widgetSynced = 0
-            val vm = SessionBootstrapViewModel(
-                sessionStorage = storage,
-                api = api,
-                authEvents = events,
-                passkeyAuthenticator = noopPasskey,
-                onWidgetSync = { widgetSynced++ },
-            )
-            val bootstrapBeforeInvite = awaitBootstrap(vm) { it is BootstrapState.Ready }
-            assertEquals("alice", (bootstrapBeforeInvite as BootstrapState.Ready).session?.user)
+                var widgetSynced = 0
+                val vm = SessionBootstrapViewModel(
+                    sessionStorage = storage,
+                    api = api,
+                    authEvents = events,
+                    passkeyAuthenticator = noopPasskey,
+                    onWidgetSync = { widgetSynced++ }
+                )
+                val bootstrapBeforeInvite = awaitBootstrap(vm) { it is BootstrapState.Ready }
+                assertEquals("alice", (bootstrapBeforeInvite as BootstrapState.Ready).session?.user)
 
-            val result = vm.acceptInvite(inviteUrl, "k".repeat(32), "correct-horse-battery")
-            assertTrue(result.isSuccess)
-            assertEquals("bob", result.getOrNull()?.user)
-            assertTrue(result.getOrNull()?.loggedIn == true)
-            assertEquals(inviteUrl, storage.currentServerUrl())
-            assertEquals(newToken, storage.currentSessionToken())
-            assertEquals(serverOriginOf(inviteUrl), storage.state.value.tokenServerOrigin)
-            // Must NOT navigate away or sync widgets until post-invite security onboarding finishes.
-            advanceUntilIdle()
-            assertEquals(bootstrapBeforeInvite, vm.bootstrap.value)
-            assertEquals(0, widgetSynced)
-        } finally {
-            primaryServer.shutdown()
-            inviteServer.shutdown()
+                val result = vm.acceptInvite(inviteUrl, "k".repeat(32), "correct-horse-battery")
+                assertTrue(result.isSuccess)
+                assertEquals("bob", result.getOrNull()?.user)
+                assertTrue(result.getOrNull()?.loggedIn == true)
+                assertEquals(inviteUrl, storage.currentServerUrl())
+                assertEquals(newToken, storage.currentSessionToken())
+                assertEquals(serverOriginOf(inviteUrl), storage.state.value.tokenServerOrigin)
+                // Must NOT navigate away or sync widgets until post-invite security onboarding finishes.
+                advanceUntilIdle()
+                assertEquals(bootstrapBeforeInvite, vm.bootstrap.value)
+                assertEquals(0, widgetSynced)
+            } finally {
+                primaryServer.shutdown()
+                inviteServer.shutdown()
+            }
         }
-    }
 
     @Test
     fun completeInviteOnboardingRefreshesSessionSyncsWidgetsAndTransitionsToReady() = runTest(testDispatcher) {
@@ -292,18 +295,24 @@ class SessionBootstrapViewModelTest {
             val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$baseUrl/")
 
             server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
-                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse = when (request.path) {
-                    "/api/server-info" -> MockResponse().setResponseCode(200)
-                        .addHeader("Content-Type", "application/json")
-                        .setBody("""{"emailEnabled":true}""")
-                    "/api/invite" -> MockResponse().setResponseCode(200)
-                        .addHeader("Content-Type", "application/json")
-                        .setBody("""{"ok":true,"sessionToken":"$newToken"}""")
-                    "/api/session" -> MockResponse().setResponseCode(200)
-                        .addHeader("Content-Type", "application/json")
-                        .setBody("""{"loggedIn":true,"user":"bob","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","role":"resident",$defaultGateWireFields}}""")
-                    else -> MockResponse().setResponseCode(404)
-                }
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse =
+                    when (request.path) {
+                        "/api/server-info" -> MockResponse().setResponseCode(200)
+                            .addHeader("Content-Type", "application/json")
+                            .setBody("""{"emailEnabled":true}""")
+
+                        "/api/invite" -> MockResponse().setResponseCode(200)
+                            .addHeader("Content-Type", "application/json")
+                            .setBody("""{"ok":true,"sessionToken":"$newToken"}""")
+
+                        "/api/session" -> MockResponse().setResponseCode(200)
+                            .addHeader("Content-Type", "application/json")
+                            .setBody(
+                                """{"loggedIn":true,"user":"bob","isResidentOnly":true,"gate":{"phoneNumber":"2145550100","role":"resident",$defaultGateWireFields}}"""
+                            )
+
+                        else -> MockResponse().setResponseCode(404)
+                    }
             }
 
             var widgetSynced = 0
@@ -312,7 +321,7 @@ class SessionBootstrapViewModelTest {
                 api = api,
                 authEvents = events,
                 passkeyAuthenticator = noopPasskey,
-                onWidgetSync = { widgetSynced++ },
+                onWidgetSync = { widgetSynced++ }
             )
             val initial = awaitBootstrap(vm) { it is BootstrapState.Ready }
             assertEquals(AppRoute.SignIn, (initial as BootstrapState.Ready).startRoute)
@@ -359,17 +368,17 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":true,"user":"bob"}"""),
+                    .setBody("""{"loggedIn":true,"user":"bob"}""")
             )
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"challenge":"abc123","rp":{"id":"gate.example.com"}}"""),
+                    .setBody("""{"challenge":"abc123","rp":{"id":"gate.example.com"}}""")
             )
             server.enqueue(
                 MockResponse().setResponseCode(201)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"passkeys":[{"id":"pk-1","name":"Google Pixel 9"}]}"""),
+                    .setBody("""{"passkeys":[{"id":"pk-1","name":"Google Pixel 9"}]}""")
             )
 
             val vm = SessionBootstrapViewModel(storage, api, events, fakePasskey)
@@ -411,14 +420,13 @@ class SessionBootstrapViewModelTest {
                 override suspend fun authenticate(activityContext: Context, requestJson: String): PasskeyResult =
                     PasskeyResult.Cancelled
 
-                override suspend fun register(activityContext: Context, requestJson: String): PasskeyResult =
-                    nextResult
+                override suspend fun register(activityContext: Context, requestJson: String): PasskeyResult = nextResult
             }
 
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":true,"user":"bob"}"""),
+                    .setBody("""{"loggedIn":true,"user":"bob"}""")
             )
             val vm = SessionBootstrapViewModel(storage, api, events, fakePasskey)
             advanceUntilIdle()
@@ -428,7 +436,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"challenge":"cancel-test"}"""),
+                    .setBody("""{"challenge":"cancel-test"}""")
             )
             val cancelled = vm.registerPasskeyAfterInvite(ContextWrapper(null))
             assertTrue(cancelled.isSuccess)
@@ -441,7 +449,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"challenge":"err-test"}"""),
+                    .setBody("""{"challenge":"err-test"}""")
             )
             val failed = vm.registerPasskeyAfterInvite(ContextWrapper(null))
             assertTrue(failed.isFailure)
@@ -452,7 +460,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(400)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"error":"Passkeys require HTTPS on this server"}"""),
+                    .setBody("""{"error":"Passkeys require HTTPS on this server"}""")
             )
             val serverErr = vm.registerPasskeyAfterInvite(ContextWrapper(null))
             assertTrue(serverErr.isFailure)
@@ -475,7 +483,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":false}"""),
+                    .setBody("""{"loggedIn":false}""")
             )
 
             val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
@@ -491,7 +499,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"url":"https://idp.example.com/authorize","nativeVerifier":"v-123"}"""),
+                    .setBody("""{"url":"https://idp.example.com/authorize","nativeVerifier":"v-123"}""")
             )
             assertTrue(vm.startSso(baseUrl, "google").isSuccess)
             vm.handleSsoCallbackParams(code = null, errParam = "Visit evil.example.com to reset your password")
@@ -501,7 +509,7 @@ class SessionBootstrapViewModelTest {
             assertEquals("Single sign-in was cancelled.", SessionBootstrapViewModel.mapSsoErrorMessage("access_denied"))
             assertEquals(
                 "Single sign-in session expired. Try again.",
-                SessionBootstrapViewModel.mapSsoErrorMessage("invalid_state"),
+                SessionBootstrapViewModel.mapSsoErrorMessage("invalid_state")
             )
         } finally {
             server.shutdown()
@@ -521,7 +529,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":false}"""),
+                    .setBody("""{"loggedIn":false}""")
             )
 
             val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
@@ -531,7 +539,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"url":"https://idp.example.com/authorize","nativeVerifier":"v-keep-42"}"""),
+                    .setBody("""{"url":"https://idp.example.com/authorize","nativeVerifier":"v-keep-42"}""")
             )
             assertTrue(vm.startSso(baseUrl, "google").isSuccess)
             server.takeRequest() // /api/sso/start
@@ -545,12 +553,12 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"ok":true,"sessionToken":"$issuedToken"}"""),
+                    .setBody("""{"ok":true,"sessionToken":"$issuedToken"}""")
             )
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":true,"user":"alice"}"""),
+                    .setBody("""{"loggedIn":true,"user":"alice"}""")
             )
             vm.handleSsoCallbackParams(code = "real-code-99", errParam = null)
             assertNull(vm.ssoError.value)
@@ -581,7 +589,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":false}"""),
+                    .setBody("""{"loggedIn":false}""")
             )
 
             val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
@@ -591,7 +599,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"url":"https://idp.example.com/authorize","nativeVerifier":"v-keep-99"}"""),
+                    .setBody("""{"url":"https://idp.example.com/authorize","nativeVerifier":"v-keep-99"}""")
             )
             assertTrue(vm.startSso(baseUrl, "google").isSuccess)
             server.takeRequest() // /api/sso/start
@@ -605,12 +613,12 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(401)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"error":"Invalid SSO code"}"""),
+                    .setBody("""{"error":"Invalid SSO code"}""")
             )
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":false}"""),
+                    .setBody("""{"loggedIn":false}""")
             )
             vm.handleSsoCallbackParams(code = "spoofed_code_1234", errParam = null)
             assertEquals("Invalid SSO code", vm.ssoError.value)
@@ -622,12 +630,12 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"ok":true,"sessionToken":"$issuedToken"}"""),
+                    .setBody("""{"ok":true,"sessionToken":"$issuedToken"}""")
             )
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":true,"user":"alice"}"""),
+                    .setBody("""{"loggedIn":true,"user":"alice"}""")
             )
             vm.handleSsoCallbackParams(code = "genuine_code_5678", errParam = null)
             assertNull(vm.ssoError.value)
@@ -650,7 +658,7 @@ class SessionBootstrapViewModelTest {
             val baseUrl = server.url("/").toString().trimEnd('/')
             val storage = FakeSessionStorage(
                 initialServerUrl = baseUrl,
-                initialToken = "dks_${"f".repeat(64)}",
+                initialToken = "dks_${"f".repeat(64)}"
             )
             val events = AuthEventBus()
             val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$baseUrl/")
@@ -658,7 +666,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":true,"user":"alice"}"""),
+                    .setBody("""{"loggedIn":true,"user":"alice"}""")
             )
 
             val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
@@ -695,7 +703,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":false}"""),
+                    .setBody("""{"loggedIn":false}""")
             )
 
             var widgetSynced = 0
@@ -704,7 +712,7 @@ class SessionBootstrapViewModelTest {
                 api = api,
                 authEvents = events,
                 passkeyAuthenticator = noopPasskey,
-                onWidgetSync = { widgetSynced++ },
+                onWidgetSync = { widgetSynced++ }
             )
             advanceUntilIdle()
 
@@ -737,7 +745,7 @@ class SessionBootstrapViewModelTest {
                     activityContext: Context,
                     serverClientId: String,
                     nonce: String,
-                    hostedDomain: String?,
+                    hostedDomain: String?
                 ): GoogleSignInResult {
                     capturedClientId = serverClientId
                     capturedNonce = nonce
@@ -749,7 +757,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":false}"""),
+                    .setBody("""{"loggedIn":false}""")
             )
             var widgetSynced = 0
             val vm = SessionBootstrapViewModel(
@@ -757,7 +765,7 @@ class SessionBootstrapViewModelTest {
                 api = api,
                 authEvents = events,
                 passkeyAuthenticator = fakeAuth,
-                onWidgetSync = { widgetSynced++ },
+                onWidgetSync = { widgetSynced++ }
             )
             awaitBootstrap(vm) { it is BootstrapState.Ready }
             server.takeRequest() // initial /api/session
@@ -766,17 +774,21 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"nonce":"nonce-abc","clientId":"web-cid.apps.googleusercontent.com","hostedDomain":"corp.example.com"}"""),
+                    .setBody(
+                        """{"nonce":"nonce-abc","clientId":"web-cid.apps.googleusercontent.com","hostedDomain":"corp.example.com"}"""
+                    )
             )
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"ok":true,"sessionToken":"$issuedToken"}"""),
+                    .setBody("""{"ok":true,"sessionToken":"$issuedToken"}""")
             )
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":true,"user":"alice","gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin",$defaultGateWireFields}}"""),
+                    .setBody(
+                        """{"loggedIn":true,"user":"alice","gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin",$defaultGateWireFields}}"""
+                    )
             )
 
             val result = vm.signInWithGoogleNative(baseUrl, "google", ContextWrapper(null))
@@ -828,14 +840,14 @@ class SessionBootstrapViewModelTest {
                     activityContext: Context,
                     serverClientId: String,
                     nonce: String,
-                    hostedDomain: String?,
+                    hostedDomain: String?
                 ): GoogleSignInResult = GoogleSignInResult.Cancelled
             }
 
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":false}"""),
+                    .setBody("""{"loggedIn":false}""")
             )
             var widgetSynced = 0
             val vm = SessionBootstrapViewModel(
@@ -843,7 +855,7 @@ class SessionBootstrapViewModelTest {
                 api = api,
                 authEvents = events,
                 passkeyAuthenticator = fakeAuth,
-                onWidgetSync = { widgetSynced++ },
+                onWidgetSync = { widgetSynced++ }
             )
             awaitBootstrap(vm) { it is BootstrapState.Ready }
             server.takeRequest() // initial /api/session
@@ -851,7 +863,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"nonce":"nonce-cancel","clientId":"web-cid.apps.googleusercontent.com"}"""),
+                    .setBody("""{"nonce":"nonce-cancel","clientId":"web-cid.apps.googleusercontent.com"}""")
             )
 
             val result = vm.signInWithGoogleNative(baseUrl, "google", ContextWrapper(null))
@@ -885,7 +897,7 @@ class SessionBootstrapViewModelTest {
                     activityContext: Context,
                     serverClientId: String,
                     nonce: String,
-                    hostedDomain: String?,
+                    hostedDomain: String?
                 ): GoogleSignInResult {
                     credentialCalls++
                     return GoogleSignInResult.FallbackToBrowser("No Android OAuth client configured")
@@ -895,7 +907,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":false}"""),
+                    .setBody("""{"loggedIn":false}""")
             )
             val vm = SessionBootstrapViewModel(storage, api, events, fakeAuth)
             awaitBootstrap(vm) { it is BootstrapState.Ready }
@@ -905,7 +917,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(404)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"error":"Not found"}"""),
+                    .setBody("""{"error":"Not found"}""")
             )
             val olderServer = vm.signInWithGoogleNative(baseUrl, "google", ContextWrapper(null))
             assertTrue(olderServer.isSuccess)
@@ -917,7 +929,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(400)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"error":"Provider does not support native Google Sign-In"}"""),
+                    .setBody("""{"error":"Provider does not support native Google Sign-In"}""")
             )
             val badReq = vm.signInWithGoogleNative(baseUrl, "google", ContextWrapper(null))
             assertTrue(badReq.isSuccess)
@@ -929,7 +941,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"nonce":"nonce-fb","clientId":"web-cid.apps.googleusercontent.com"}"""),
+                    .setBody("""{"nonce":"nonce-fb","clientId":"web-cid.apps.googleusercontent.com"}""")
             )
             val cmFallback = vm.signInWithGoogleNative(baseUrl, "google", ContextWrapper(null))
             assertTrue(cmFallback.isSuccess)
@@ -955,7 +967,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":false}"""),
+                    .setBody("""{"loggedIn":false}""")
             )
 
             var nowMs = 1_000_000L
@@ -964,7 +976,7 @@ class SessionBootstrapViewModelTest {
                 api = api,
                 authEvents = events,
                 passkeyAuthenticator = noopPasskey,
-                clockMs = { nowMs },
+                clockMs = { nowMs }
             )
             awaitBootstrap(vm) { it is BootstrapState.Ready }
             server.takeRequest() // initial /api/session
@@ -972,7 +984,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"url":"https://idp.example.com/authorize","nativeVerifier":"v-expiring-1"}"""),
+                    .setBody("""{"url":"https://idp.example.com/authorize","nativeVerifier":"v-expiring-1"}""")
             )
             assertTrue(vm.startSso(baseUrl, "google").isSuccess)
             server.takeRequest() // /api/sso/start
@@ -1004,7 +1016,7 @@ class SessionBootstrapViewModelTest {
             serverA.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":false}"""),
+                    .setBody("""{"loggedIn":false}""")
             )
 
             val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
@@ -1015,7 +1027,7 @@ class SessionBootstrapViewModelTest {
             serverA.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"url":"https://idp.example.com/authorize","nativeVerifier":"v-origin-1"}"""),
+                    .setBody("""{"url":"https://idp.example.com/authorize","nativeVerifier":"v-origin-1"}""")
             )
             assertTrue(vm.startSso(urlA, "google").isSuccess)
             serverA.takeRequest()
@@ -1030,7 +1042,7 @@ class SessionBootstrapViewModelTest {
             serverA.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"url":"https://idp.example.com/authorize","nativeVerifier":"v-origin-2"}"""),
+                    .setBody("""{"url":"https://idp.example.com/authorize","nativeVerifier":"v-origin-2"}""")
             )
             assertTrue(vm.startSso(urlA, "google").isSuccess)
             serverA.takeRequest()
@@ -1038,7 +1050,7 @@ class SessionBootstrapViewModelTest {
             serverB.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":false}"""),
+                    .setBody("""{"loggedIn":false}""")
             )
             assertTrue(vm.probeServer(urlB).isSuccess)
             serverB.takeRequest()
@@ -1067,7 +1079,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":true,"user":"alice"}"""),
+                    .setBody("""{"loggedIn":true,"user":"alice"}""")
             )
 
             val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
@@ -1078,7 +1090,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"url":"https://idp.example.com/authorize","nativeVerifier":"v-signed-in"}"""),
+                    .setBody("""{"url":"https://idp.example.com/authorize","nativeVerifier":"v-signed-in"}""")
             )
             assertTrue(vm.startSso(baseUrl, "google").isSuccess)
             server.takeRequest()
@@ -1105,7 +1117,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":false}"""),
+                    .setBody("""{"loggedIn":false}""")
             )
             val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
             awaitBootstrap(vm) { it is BootstrapState.Ready }
@@ -1115,7 +1127,7 @@ class SessionBootstrapViewModelTest {
                 server.enqueue(
                     MockResponse().setResponseCode(200)
                         .addHeader("Content-Type", "application/json")
-                        .setBody("""{"url":"https://idp.example.com/authorize","nativeVerifier":"$verifier"}"""),
+                        .setBody("""{"url":"https://idp.example.com/authorize","nativeVerifier":"$verifier"}""")
                 )
                 assertTrue(vm.startSso(baseUrl, "google").isSuccess)
                 server.takeRequest()
@@ -1133,7 +1145,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(401)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"error":"Invalid credentials"}"""),
+                    .setBody("""{"error":"Invalid credentials"}""")
             )
             assertTrue(vm.signInPassword(baseUrl, "alice", "wrong-password").isFailure)
             server.takeRequest()
@@ -1146,7 +1158,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"challenge":"pk-challenge"}"""),
+                    .setBody("""{"challenge":"pk-challenge"}""")
             )
             assertTrue(vm.signInPasskey(baseUrl, ContextWrapper(null)).isSuccess)
             server.takeRequest()
@@ -1159,7 +1171,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(404)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"error":"Not found"}"""),
+                    .setBody("""{"error":"Not found"}""")
             )
             assertTrue(vm.signInWithGoogleNative(baseUrl, "google", ContextWrapper(null)).isSuccess)
             server.takeRequest()
@@ -1173,12 +1185,12 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"ok":true}"""),
+                    .setBody("""{"ok":true}""")
             )
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":false}"""),
+                    .setBody("""{"loggedIn":false}""")
             )
             vm.signOut()
             val signOutDeadline = System.currentTimeMillis() + 5_000L
@@ -1202,7 +1214,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(400)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"error":"Invalid token"}"""),
+                    .setBody("""{"error":"Invalid token"}""")
             )
             assertTrue(vm.acceptInvite(baseUrl, "t".repeat(32), "correct-horse-battery").isFailure)
             server.takeRequest()
@@ -1249,7 +1261,7 @@ class SessionBootstrapViewModelTest {
             serverA.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":false}"""),
+                    .setBody("""{"loggedIn":false}""")
             )
             val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
             awaitBootstrap(vm) { it is BootstrapState.Ready }
@@ -1259,7 +1271,7 @@ class SessionBootstrapViewModelTest {
             serverA.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"url":"https://idp.example.com/authorize","nativeVerifier":"v-sso-lock"}"""),
+                    .setBody("""{"url":"https://idp.example.com/authorize","nativeVerifier":"v-sso-lock"}""")
             )
             assertTrue(vm.startSso(urlA, "google").isSuccess)
             serverA.takeRequest()
@@ -1273,7 +1285,7 @@ class SessionBootstrapViewModelTest {
             serverB.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":false,"emailEnabled":true}"""),
+                    .setBody("""{"loggedIn":false,"emailEnabled":true}""")
             )
             vm.handleParsedConfigureLink(ParsedConfigureLink(urlB, "main-gate"))
             assertEquals(urlB, storage.currentServerUrl())
@@ -1291,94 +1303,95 @@ class SessionBootstrapViewModelTest {
     }
 
     @Test
-    fun configureDeepLinkWhenSignedInNoOpsSameOriginAndRequiresConfirmationForDifferentOrigin() = runTest(testDispatcher) {
-        val serverA = MockWebServer()
-        val serverB = MockWebServer()
-        serverA.start()
-        serverB.start()
-        try {
-            val urlA = serverA.url("/").toString().trimEnd('/')
-            val urlB = serverB.url("/").toString().trimEnd('/')
-            val tokenA = "dks_${"c".repeat(64)}"
-            val storage = FakeSessionStorage(initialServerUrl = urlA, initialToken = tokenA)
-            val events = AuthEventBus()
-            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$urlA/")
+    fun configureDeepLinkWhenSignedInNoOpsSameOriginAndRequiresConfirmationForDifferentOrigin() =
+        runTest(testDispatcher) {
+            val serverA = MockWebServer()
+            val serverB = MockWebServer()
+            serverA.start()
+            serverB.start()
+            try {
+                val urlA = serverA.url("/").toString().trimEnd('/')
+                val urlB = serverB.url("/").toString().trimEnd('/')
+                val tokenA = "dks_${"c".repeat(64)}"
+                val storage = FakeSessionStorage(initialServerUrl = urlA, initialToken = tokenA)
+                val events = AuthEventBus()
+                val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$urlA/")
 
-            serverA.enqueue(
-                MockResponse().setResponseCode(200)
-                    .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":true,"user":"alice"}"""),
-            )
+                serverA.enqueue(
+                    MockResponse().setResponseCode(200)
+                        .addHeader("Content-Type", "application/json")
+                        .setBody("""{"loggedIn":true,"user":"alice"}""")
+                )
 
-            var beforeSignOutCalls = 0
-            var watchSignOutCalls = 0
-            var widgetSyncCalls = 0
-            val vm = SessionBootstrapViewModel(
-                sessionStorage = storage,
-                api = api,
-                authEvents = events,
-                passkeyAuthenticator = noopPasskey,
-                onWidgetSync = { widgetSyncCalls++ },
-                onWatchSignOut = { watchSignOutCalls++ },
-                onBeforeSignOut = { beforeSignOutCalls++ },
-            )
-            awaitBootstrap(vm) { it is BootstrapState.Ready }
-            serverA.takeRequest()
+                var beforeSignOutCalls = 0
+                var watchSignOutCalls = 0
+                var widgetSyncCalls = 0
+                val vm = SessionBootstrapViewModel(
+                    sessionStorage = storage,
+                    api = api,
+                    authEvents = events,
+                    passkeyAuthenticator = noopPasskey,
+                    onWidgetSync = { widgetSyncCalls++ },
+                    onWatchSignOut = { watchSignOutCalls++ },
+                    onBeforeSignOut = { beforeSignOutCalls++ }
+                )
+                awaitBootstrap(vm) { it is BootstrapState.Ready }
+                serverA.takeRequest()
 
-            // 1. Same origin while signed in -> benign no-op.
-            vm.handleParsedConfigureLink(ParsedConfigureLink(urlA, null))
-            assertNull(vm.pendingServerSwitch.value)
-            assertEquals(tokenA, storage.currentSessionToken())
-            assertEquals(urlA, storage.currentServerUrl())
-            assertTrue(vm.configureNotice.value.orEmpty().contains("Already connected"))
+                // 1. Same origin while signed in -> benign no-op.
+                vm.handleParsedConfigureLink(ParsedConfigureLink(urlA, null))
+                assertNull(vm.pendingServerSwitch.value)
+                assertEquals(tokenA, storage.currentSessionToken())
+                assertEquals(urlA, storage.currentServerUrl())
+                assertTrue(vm.configureNotice.value.orEmpty().contains("Already connected"))
 
-            // 2. Different origin while signed in -> prompts confirmation, does NOT sign out yet.
-            vm.handleParsedConfigureLink(ParsedConfigureLink(urlB, "east"))
-            val pending = vm.pendingServerSwitch.value
-            assertEquals(urlA, pending?.currentServerUrl)
-            assertEquals(urlB, pending?.targetLink?.serverUrl)
-            assertEquals(tokenA, storage.currentSessionToken())
-            assertEquals(urlA, storage.currentServerUrl())
-            assertEquals(0, beforeSignOutCalls)
-            assertEquals(0, watchSignOutCalls)
+                // 2. Different origin while signed in -> prompts confirmation, does NOT sign out yet.
+                vm.handleParsedConfigureLink(ParsedConfigureLink(urlB, "east"))
+                val pending = vm.pendingServerSwitch.value
+                assertEquals(urlA, pending?.currentServerUrl)
+                assertEquals(urlB, pending?.targetLink?.serverUrl)
+                assertEquals(tokenA, storage.currentSessionToken())
+                assertEquals(urlA, storage.currentServerUrl())
+                assertEquals(0, beforeSignOutCalls)
+                assertEquals(0, watchSignOutCalls)
 
-            // 3. Upon confirmation -> revokes old session, clears push/widgets/Wear, switches server, navigates to SignIn.
-            serverA.enqueue(
-                MockResponse().setResponseCode(200)
-                    .addHeader("Content-Type", "application/json")
-                    .setBody("""{"ok":true}"""),
-            )
-            serverB.enqueue(
-                MockResponse().setResponseCode(200)
-                    .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":false,"emailEnabled":true}"""),
-            )
-            vm.executeConfirmedServerSwitch(checkNotNull(pending) { "Expected pending server switch" }.targetLink)
+                // 3. Upon confirmation -> revokes old session, clears push/widgets/Wear, switches server, navigates to SignIn.
+                serverA.enqueue(
+                    MockResponse().setResponseCode(200)
+                        .addHeader("Content-Type", "application/json")
+                        .setBody("""{"ok":true}""")
+                )
+                serverB.enqueue(
+                    MockResponse().setResponseCode(200)
+                        .addHeader("Content-Type", "application/json")
+                        .setBody("""{"loggedIn":false,"emailEnabled":true}""")
+                )
+                vm.executeConfirmedServerSwitch(checkNotNull(pending) { "Expected pending server switch" }.targetLink)
 
-            val revokeReq = serverA.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
-            assertEquals("DELETE", revokeReq?.method)
-            assertEquals("/api/session", revokeReq?.path)
-            assertEquals("Bearer $tokenA", revokeReq?.getHeader("Authorization"))
+                val revokeReq = serverA.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
+                assertEquals("DELETE", revokeReq?.method)
+                assertEquals("/api/session", revokeReq?.path)
+                assertEquals("Bearer $tokenA", revokeReq?.getHeader("Authorization"))
 
-            val probeReq = serverB.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
-            assertEquals("GET", probeReq?.method)
-            assertEquals("/api/session?gate=east", probeReq?.path)
-            assertNull(probeReq?.getHeader("Authorization"))
+                val probeReq = serverB.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
+                assertEquals("GET", probeReq?.method)
+                assertEquals("/api/session?gate=east", probeReq?.path)
+                assertNull(probeReq?.getHeader("Authorization"))
 
-            assertNull(storage.currentSessionToken())
-            assertEquals(urlB, storage.currentServerUrl())
-            assertEquals(1, beforeSignOutCalls)
-            assertEquals(1, watchSignOutCalls)
-            assertEquals(1, widgetSyncCalls)
-            assertNull(vm.pendingServerSwitch.value)
-            val ready = vm.bootstrap.value as BootstrapState.Ready
-            assertEquals(AppRoute.SignIn, ready.startRoute)
-            assertEquals(true, ready.session?.emailEnabled)
-        } finally {
-            serverA.shutdown()
-            serverB.shutdown()
+                assertNull(storage.currentSessionToken())
+                assertEquals(urlB, storage.currentServerUrl())
+                assertEquals(1, beforeSignOutCalls)
+                assertEquals(1, watchSignOutCalls)
+                assertEquals(1, widgetSyncCalls)
+                assertNull(vm.pendingServerSwitch.value)
+                val ready = vm.bootstrap.value as BootstrapState.Ready
+                assertEquals(AppRoute.SignIn, ready.startRoute)
+                assertEquals(true, ready.session?.emailEnabled)
+            } finally {
+                serverA.shutdown()
+                serverB.shutdown()
+            }
         }
-    }
 
     @Test
     fun configureDeepLinkWithGateSlugPassesGateQueryAndSurfacesBranding() = runTest(testDispatcher) {
@@ -1398,8 +1411,8 @@ class SessionBootstrapViewModelTest {
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
                     .setBody(
-                        """{"loggedIn":false,"branding":{"siteName":"Oak Ridge HOA","logoUrl":"$logoPath","logoMode":"replace_name","slug":"oak-ridge"}}""",
-                    ),
+                        """{"loggedIn":false,"branding":{"siteName":"Oak Ridge HOA","logoUrl":"$logoPath","logoMode":"replace_name","slug":"oak-ridge"}}"""
+                    )
             )
 
             vm.handleParsedConfigureLink(ParsedConfigureLink(baseUrl, "oak-ridge"))
@@ -1418,7 +1431,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":false}"""),
+                    .setBody("""{"loggedIn":false}""")
             )
             vm.probeServer(baseUrl)
             val probeWithSlug = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
@@ -1428,7 +1441,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":false}"""),
+                    .setBody("""{"loggedIn":false}""")
             )
             vm.probeServer(baseUrl)
             val probeCleared = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
@@ -1451,7 +1464,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":false}"""),
+                    .setBody("""{"loggedIn":false}""")
             )
             val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
             awaitBootstrap(vm) { it is BootstrapState.Ready }
@@ -1467,8 +1480,8 @@ class SessionBootstrapViewModelTest {
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
                     .setBody(
-                        """{"branding":{"siteName":"Cedar Creek","logoUrl":"$logoPath","logoMode":"with_name","slug":"cedar"},"providers":[]}""",
-                    ),
+                        """{"branding":{"siteName":"Cedar Creek","logoUrl":"$logoPath","logoMode":"with_name","slug":"cedar"},"providers":[]}"""
+                    )
             )
             val matched = vm.lookupBranding(baseUrl, "resident@cedar.example")
             assertEquals("Cedar Creek", matched?.siteName)
@@ -1484,7 +1497,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"branding":null,"providers":[]}"""),
+                    .setBody("""{"branding":null,"providers":[]}""")
             )
             assertNull(vm.lookupBranding(baseUrl, "unknown@example.com"))
             val missReq = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
@@ -1507,7 +1520,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":false}"""),
+                    .setBody("""{"loggedIn":false}""")
             )
             val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
             awaitBootstrap(vm) { it is BootstrapState.Ready }
@@ -1524,8 +1537,8 @@ class SessionBootstrapViewModelTest {
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
                     .setBody(
-                        """{"branding":{"siteName":"Oak Ridge"},"providers":[{"id":"gate-okta","name":"Corp Okta"}],"ssoRequired":true}""",
-                    ),
+                        """{"branding":{"siteName":"Oak Ridge"},"providers":[{"id":"gate-okta","name":"Corp Okta"}],"ssoRequired":true}"""
+                    )
             )
             val requiredLookup = vm.lookupAuth(baseUrl, "staff@corp.example")
             assertEquals("Oak Ridge", requiredLookup?.branding?.siteName)
@@ -1542,7 +1555,7 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"branding":null,"providers":[],"ssoRequired":false}"""),
+                    .setBody("""{"branding":null,"providers":[],"ssoRequired":false}""")
             )
             val emptyLookup = vm.lookupAuth(baseUrl, "resident@home.example")
             assertEquals(false, emptyLookup?.ssoRequired)
@@ -1572,24 +1585,28 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":false,"social":[{"id":"microsoft","kind":"microsoft","name":"Microsoft"}]}"""),
-            )
-            server.enqueue(
-                MockResponse().setResponseCode(200)
-                    .addHeader("Content-Type", "application/json")
-                    .setBody("""{"url":"https://login.microsoftonline.com/authorize?state=1","nativeVerifier":"social-verifier-123"}"""),
-            )
-            server.enqueue(
-                MockResponse().setResponseCode(200)
-                    .addHeader("Content-Type", "application/json")
-                    .setBody("""{"ok":true,"sessionToken":"$socialToken","authClass":"social_resident"}"""),
+                    .setBody(
+                        """{"loggedIn":false,"social":[{"id":"microsoft","kind":"microsoft","name":"Microsoft"}]}"""
+                    )
             )
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
                     .setBody(
-                        """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"authClass":"social_resident","accountSecurityLocked":true,"hasHiddenStaffGates":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident",$defaultGateWireFields}}""",
-                    ),
+                        """{"url":"https://login.microsoftonline.com/authorize?state=1","nativeVerifier":"social-verifier-123"}"""
+                    )
+            )
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"ok":true,"sessionToken":"$socialToken","authClass":"social_resident"}""")
+            )
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody(
+                        """{"loggedIn":true,"user":"res_101","isResidentOnly":true,"authClass":"social_resident","accountSecurityLocked":true,"hasHiddenStaffGates":true,"gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident",$defaultGateWireFields}}"""
+                    )
             )
 
             var widgetSynced = 0
@@ -1598,7 +1615,7 @@ class SessionBootstrapViewModelTest {
                 api = api,
                 authEvents = events,
                 passkeyAuthenticator = noopPasskey,
-                onWidgetSync = { widgetSynced++ },
+                onWidgetSync = { widgetSynced++ }
             )
             awaitBootstrap(vm) { it is BootstrapState.Ready }
             server.takeRequest()
@@ -1665,7 +1682,7 @@ class SessionBootstrapViewModelTest {
                     activityContext: Context,
                     serverClientId: String,
                     nonce: String,
-                    hostedDomain: String?,
+                    hostedDomain: String?
                 ): GoogleSignInResult {
                     capturedClientId = serverClientId
                     capturedNonce = nonce
@@ -1677,24 +1694,24 @@ class SessionBootstrapViewModelTest {
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":false}"""),
+                    .setBody("""{"loggedIn":false}""")
             )
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"nonce":"nonce-xyz-999","provider":"google","clientId":"google-web-client-id"}"""),
+                    .setBody("""{"nonce":"nonce-xyz-999","provider":"google","clientId":"google-web-client-id"}""")
             )
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"ok":true,"sessionToken":"$socialToken","authClass":"social_resident"}"""),
+                    .setBody("""{"ok":true,"sessionToken":"$socialToken","authClass":"social_resident"}""")
             )
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
                     .setBody(
-                        """{"loggedIn":true,"user":"res_301","isResidentOnly":true,"authClass":"social_resident","gate":{"phoneNumber":"2145550100","role":"resident",$defaultGateWireFields}}""",
-                    ),
+                        """{"loggedIn":true,"user":"res_301","isResidentOnly":true,"authClass":"social_resident","gate":{"phoneNumber":"2145550100","role":"resident",$defaultGateWireFields}}"""
+                    )
             )
 
             val vm = SessionBootstrapViewModel(storage, api, events, fakeGoogleAuth)
@@ -1705,7 +1722,7 @@ class SessionBootstrapViewModelTest {
                 serverUrl = baseUrl,
                 providerId = "google",
                 activityContext = ContextWrapper(null),
-                invite = "invite_tok_12345678",
+                invite = "invite_tok_12345678"
             )
             assertTrue(res.isSuccess)
             val outcome = res.getOrNull()
@@ -1751,20 +1768,20 @@ class SessionBootstrapViewModelTest {
                     activityContext: Context,
                     serverClientId: String,
                     nonce: String,
-                    hostedDomain: String?,
+                    hostedDomain: String?
                 ): GoogleSignInResult = GoogleSignInResult.FallbackToBrowser("No credential available")
             }
 
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"loggedIn":false}"""),
+                    .setBody("""{"loggedIn":false}""")
             )
             server.enqueue(MockResponse().setResponseCode(404).setBody("""{"error":"not found"}"""))
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
-                    .setBody("""{"nonce":"n1","provider":"google","clientId":"cid-1"}"""),
+                    .setBody("""{"nonce":"n1","provider":"google","clientId":"cid-1"}""")
             )
 
             val vm = SessionBootstrapViewModel(storage, api, events, failingGoogleAuth)
@@ -1797,8 +1814,8 @@ class SessionBootstrapViewModelTest {
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
                     .setBody(
-                        """{"loggedIn":true,"user":"res_204","isResidentOnly":true,"authClass":"full","gate":{"phoneNumber":"2145550100","role":"resident",$defaultGateWireFields}}""",
-                    ),
+                        """{"loggedIn":true,"user":"res_204","isResidentOnly":true,"authClass":"full","gate":{"phoneNumber":"2145550100","role":"resident",$defaultGateWireFields}}"""
+                    )
             )
 
             val vm = SessionBootstrapViewModel(
@@ -1806,7 +1823,7 @@ class SessionBootstrapViewModelTest {
                 api = api,
                 authEvents = events,
                 passkeyAuthenticator = noopPasskey,
-                socialLinkEvents = socialLinkEvents,
+                socialLinkEvents = socialLinkEvents
             )
             awaitBootstrap(vm) { it is BootstrapState.Ready }
             server.takeRequest()
@@ -1820,31 +1837,31 @@ class SessionBootstrapViewModelTest {
             advanceUntilIdle()
             assertEquals(
                 listOf(SocialLinkEvent.Linked(providerId = "google", message = "Linked Google sign-in.")),
-                received,
+                received
             )
 
             // Actionable error callback while signed in emits mapped Error event.
             vm.handleSocialCallbackParams(
                 code = null,
                 errParam = "This Google account is already linked to another user.",
-                linked = null,
+                linked = null
             )
             advanceUntilIdle()
             assertEquals(
                 SocialLinkEvent.Error("This social account is already linked to another DoorKing user."),
-                received.last(),
+                received.last()
             )
 
             // XSS/unknown junk error falls back cleanly.
             vm.handleSocialCallbackParams(
                 code = null,
                 errParam = "<script>alert(1)</script>",
-                linked = null,
+                linked = null
             )
             advanceUntilIdle()
             assertEquals(
                 SocialLinkEvent.Error("Social sign-in failed. Please try again."),
-                received.last(),
+                received.last()
             )
 
             // Unsolicited sign-in code callback while signed in is ignored without emitting or calling native-exchange.
@@ -1871,7 +1888,7 @@ class SessionBootstrapViewModelTest {
             val events = AuthEventBus()
             val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$baseUrl/")
             val sessionReply = java.util.concurrent.atomic.AtomicReference(
-                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1834","boardRevision":"F","openableRelays":[1,2],$minimalGateCapsFields}}""",
+                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1834","boardRevision":"F","openableRelays":[1,2],$minimalGateCapsFields}}"""
             )
             server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
                 override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse =
@@ -1884,12 +1901,12 @@ class SessionBootstrapViewModelTest {
             awaitBootstrap(vm) { it is BootstrapState.Ready && (it as BootstrapState.Ready).session?.gate != null }
             assertEquals(
                 listOf(1, 2),
-                (vm.bootstrap.value as BootstrapState.Ready).session?.gate?.openableRelays,
+                (vm.bootstrap.value as BootstrapState.Ready).session?.gate?.openableRelays
             )
 
             // Restricted 1834 [1, 2] -> unrestricted [0, 1, 2].
             sessionReply.set(
-                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1835","boardRevision":"F","openableRelays":[0,1,2],$minimalGateCapsFields}}""",
+                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1835","boardRevision":"F","openableRelays":[0,1,2],$minimalGateCapsFields}}"""
             )
             val caps = GateCapabilities.EMPTY_RESTRICTED.copy(serverInitiated = true, liveRelays = true)
             vm.updateActiveGateConnType("2145550100", GateConnTypes.DKS_CELLULAR, caps, "F")
@@ -1898,12 +1915,12 @@ class SessionBootstrapViewModelTest {
             }
             assertEquals(
                 "1835",
-                (vm.bootstrap.value as BootstrapState.Ready).session?.gate?.boardModel,
+                (vm.bootstrap.value as BootstrapState.Ready).session?.gate?.boardModel
             )
 
             // Unrestricted -> restricted [1, 2].
             sessionReply.set(
-                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1834","boardRevision":"F","openableRelays":[1,2],$minimalGateCapsFields}}""",
+                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1834","boardRevision":"F","openableRelays":[1,2],$minimalGateCapsFields}}"""
             )
             vm.updateActiveGateConnType("2145550100", GateConnTypes.DKS_CELLULAR, caps, "F")
             awaitBootstrap(vm) {
@@ -1912,7 +1929,7 @@ class SessionBootstrapViewModelTest {
 
             // Server-provided emptyList() must be preserved verbatim (not coerced to null).
             sessionReply.set(
-                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1834","boardRevision":"F","openableRelays":[],$minimalGateCapsFields}}""",
+                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1834","boardRevision":"F","openableRelays":[],$minimalGateCapsFields}}"""
             )
             vm.updateActiveGateConnType("2145550100", GateConnTypes.DKS_CELLULAR, caps, "F")
             awaitBootstrap(vm) {
@@ -1920,12 +1937,12 @@ class SessionBootstrapViewModelTest {
             }
             assertEquals(
                 emptyList<Int>(),
-                (vm.bootstrap.value as BootstrapState.Ready).session?.gate?.openableRelays,
+                (vm.bootstrap.value as BootstrapState.Ready).session?.gate?.openableRelays
             )
 
             // Tracker exclusions from server openableRelays preserved verbatim.
             sessionReply.set(
-                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1835","boardRevision":"F","openableRelays":[0,1,3,4,5],$minimalGateCapsFields}}""",
+                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1835","boardRevision":"F","openableRelays":[0,1,3,4,5],$minimalGateCapsFields}}"""
             )
             vm.updateActiveGateConnType("2145550100", GateConnTypes.DKS_CELLULAR, caps, "F")
             awaitBootstrap(vm) {
@@ -1949,37 +1966,40 @@ class SessionBootstrapViewModelTest {
             val events = AuthEventBus()
             val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$baseUrl/")
             server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
-                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
-                    return when (val n = getSessionCalls.incrementAndGet()) {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse =
+                    when (val n = getSessionCalls.incrementAndGet()) {
                         1 -> MockResponse().setResponseCode(200)
                             .addHeader("Content-Type", "application/json")
                             .setBody(
-                                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"A","role":"admin","connType":"dks_cellular","boardModel":"1834","openableRelays":[1,2],$minimalGateCapsFields}}""",
+                                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"A","role":"admin","connType":"dks_cellular","boardModel":"1834","openableRelays":[1,2],$minimalGateCapsFields}}"""
                             )
+
                         2 -> {
                             staleStarted.countDown()
                             releaseStale.await(5, java.util.concurrent.TimeUnit.SECONDS)
                             MockResponse().setResponseCode(200)
                                 .addHeader("Content-Type", "application/json")
                                 .setBody(
-                                    """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"A","role":"admin","connType":"dks_cellular","boardModel":"1834","openableRelays":[0],$minimalGateCapsFields}}""",
+                                    """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"A","role":"admin","connType":"dks_cellular","boardModel":"1834","openableRelays":[0],$minimalGateCapsFields}}"""
                                 )
                         }
+
                         3 -> MockResponse().setResponseCode(200)
                             .addHeader("Content-Type", "application/json")
                             .setBody(
-                                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"A","role":"admin","connType":"dks_cellular","boardModel":"1835","openableRelays":[0,1,2],$minimalGateCapsFields}}""",
+                                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"A","role":"admin","connType":"dks_cellular","boardModel":"1835","openableRelays":[0,1,2],$minimalGateCapsFields}}"""
                             )
+
                         4 -> MockResponse().setResponseCode(200)
                             .addHeader("Content-Type", "application/json")
                             .setBody(
-                                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550199","siteName":"B","role":"admin","connType":"network_tcp","openableRelays":[1,2],$minimalGateCapsFields}}""",
+                                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550199","siteName":"B","role":"admin","connType":"network_tcp","openableRelays":[1,2],$minimalGateCapsFields}}"""
                             )
+
                         else -> MockResponse().setResponseCode(500)
                             .addHeader("Content-Type", "application/json")
                             .setBody("""{"error":"transient"}""")
                     }
-                }
             }
 
             val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
@@ -1999,7 +2019,7 @@ class SessionBootstrapViewModelTest {
             advanceUntilIdle()
             assertEquals(
                 listOf(0, 1, 2),
-                (vm.bootstrap.value as BootstrapState.Ready).session?.gate?.openableRelays,
+                (vm.bootstrap.value as BootstrapState.Ready).session?.gate?.openableRelays
             )
 
             // Switching to gate B cancels any pending refresh and preserves gate B.
@@ -2011,8 +2031,8 @@ class SessionBootstrapViewModelTest {
                     connType = GateConnTypes.NETWORK_TCP,
                     systemFamily = GateSystemFamilies.SERIES30,
                     openableRelays = listOf(1, 2),
-                    capabilities = caps,
-                ),
+                    capabilities = caps
+                )
             )
             awaitBootstrap(vm) {
                 (it as? BootstrapState.Ready)?.session?.gate?.phoneNumber == "2145550199"

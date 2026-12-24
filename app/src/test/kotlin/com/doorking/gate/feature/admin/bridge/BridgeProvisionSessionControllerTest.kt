@@ -17,8 +17,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -44,7 +44,7 @@ class BridgeProvisionSessionControllerTest {
     private fun sec2Bridge(
         onLogoutStarted: (() -> Unit)? = null,
         logoutGate: CompletableDeferred<Unit>? = null,
-        events: CopyOnWriteArrayList<String> = CopyOnWriteArrayList(),
+        events: CopyOnWriteArrayList<String> = CopyOnWriteArrayList()
     ): Pair<FakeBridge, (String) -> BridgeLanClient> {
         val device = Sec2TestDevice("alice", "s3cret", ByteArray(16) { (it + 1).toByte() })
         var deviceProof = ByteArray(0)
@@ -58,6 +58,7 @@ class BridgeProvisionSessionControllerTest {
                     events += "info"
                     httpResponse(linkedInfoJson)
                 }
+
                 "/api/prov/sec2/session" -> when (val msg = BridgeSec2Client.decodeMessage(req.body)) {
                     is Sec2Message.Cmd0 -> {
                         events += "cmd0"
@@ -65,6 +66,7 @@ class BridgeProvisionSessionControllerTest {
                         cookie++
                         httpResponse(device.resp0(), extra = "Set-Cookie: session=$cookie; Path=/api/prov/sec2\r\n")
                     }
+
                     is Sec2Message.Cmd1 -> {
                         events += "cmd1"
                         if (!hasCookie || !msg.clientProof.contentEquals(device.m1)) {
@@ -75,8 +77,10 @@ class BridgeProvisionSessionControllerTest {
                             httpResponse(device.resp1(deviceProof, nonce))
                         }
                     }
+
                     else -> httpResponse("""{"ok":false}""", "400 Bad Request")
                 }
+
                 "/api/prov/sec2/cmd" -> {
                     val cipher = deviceCipher
                     if (!hasCookie || cipher == null) {
@@ -94,14 +98,17 @@ class BridgeProvisionSessionControllerTest {
                                 events += "logout_done"
                                 httpResponse(resp)
                             }
+
                             plain.contains(""""op":"info"""") -> {
                                 events += "sec2_info"
                                 httpResponse(cipher.encrypt(linkedInfoJson.toByteArray()))
                             }
+
                             else -> httpResponse(cipher.encrypt("""{"ok":true,"restart":false}""".toByteArray()))
                         }
                     }
                 }
+
                 else -> httpResponse("""{"ok":false}""", "404 Not Found")
             }
         }.also(fakes::add)
@@ -115,7 +122,7 @@ class BridgeProvisionSessionControllerTest {
         val controller = BridgeProvisionSessionController(
             initialUsername = "grant_user",
             initialPassword = "grant_password",
-            lanClientFactory = factory,
+            lanClientFactory = factory
         )
         try {
             assertEquals("grant_user", controller.state.value.sec2User)
@@ -169,7 +176,7 @@ class BridgeProvisionSessionControllerTest {
         val controller = BridgeProvisionSessionController(
             initialUsername = "alice",
             initialPassword = "s3cret",
-            lanClientFactory = factory,
+            lanClientFactory = factory
         )
         try {
             controller.connectLan("bridge.local")
@@ -195,12 +202,12 @@ class BridgeProvisionSessionControllerTest {
         val logoutGate = CompletableDeferred<Unit>()
         val (_, factory) = sec2Bridge(
             onLogoutStarted = { logoutStarted.complete(Unit) },
-            logoutGate = logoutGate,
+            logoutGate = logoutGate
         )
         val controller = BridgeProvisionSessionController(
             initialUsername = "alice",
             initialPassword = "s3cret",
-            lanClientFactory = factory,
+            lanClientFactory = factory
         )
         try {
             controller.connectLan("bridge.local")
@@ -229,7 +236,7 @@ class BridgeProvisionSessionControllerTest {
         val controller = BridgeProvisionSessionController(
             initialUsername = "alice",
             initialPassword = "s3cret",
-            lanClientFactory = factory,
+            lanClientFactory = factory
         )
         controller.connectLan("bridge.local")
         controller.unlockLanSec2("bridge.local")
@@ -249,7 +256,9 @@ class BridgeProvisionSessionControllerTest {
     @Test
     fun failedReconnectClearsStaleInfoAndDoesNotRetainNewClient() = runBlocking {
         val (_, goodFactory) = sec2Bridge()
-        val badFake = FakeBridge { httpResponse("""{"ok":false,"error":"busy"}""", "500 Internal Server Error") }.also(fakes::add)
+        val badFake = FakeBridge {
+            httpResponse("""{"ok":false,"error":"busy"}""", "500 Internal Server Error")
+        }.also(fakes::add)
         val factoryCalls = AtomicInteger(0)
         val controller = BridgeProvisionSessionController(
             lanClientFactory = { host ->
@@ -258,7 +267,7 @@ class BridgeProvisionSessionControllerTest {
                     2 -> createTestBridgeLanClient(host, badFake.server.localPort, "127.0.0.1")
                     else -> goodFactory(host)
                 }
-            },
+            }
         )
         try {
             controller.connectLan("bridge-a.local")
@@ -283,12 +292,12 @@ class BridgeProvisionSessionControllerTest {
         val logoutGate = CompletableDeferred<Unit>()
         val (_, factory) = sec2Bridge(
             onLogoutStarted = { logoutStarted.complete(Unit) },
-            logoutGate = logoutGate,
+            logoutGate = logoutGate
         )
         val controller = BridgeProvisionSessionController(
             initialUsername = "alice",
             initialPassword = "s3cret",
-            lanClientFactory = factory,
+            lanClientFactory = factory
         )
         val otaScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
@@ -410,11 +419,13 @@ class BridgeProvisionSessionControllerTest {
             sec2Required = false,
             serialReady = true,
             claimCode = null,
-            server = BridgeProvisionServer(host = "bridge.example.test"),
+            server = BridgeProvisionServer(host = "bridge.example.test")
         )
         val equivalentDraft = ProvisionConfigDraft(serverHost = "  Bridge.Example.Test.:443  ")
         assertFalse(equivalentDraft.hasChangesComparedTo(info, wifiAllowed = false))
-        assertTrue(equivalentDraft.toConfigureJson(wifiAllowed = false).contains("\"serverHost\":\"bridge.example.test\""))
+        assertTrue(
+            equivalentDraft.toConfigureJson(wifiAllowed = false).contains("\"serverHost\":\"bridge.example.test\"")
+        )
 
         val changedDraft = ProvisionConfigDraft(serverHost = "  Other.Example.Test.:443  ")
         assertTrue(changedDraft.hasChangesComparedTo(info, wifiAllowed = false))

@@ -1,8 +1,8 @@
 package com.doorking.gate.wear
 
 import android.content.Context
-import androidx.core.content.edit
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.DoorkingApi
@@ -30,7 +30,7 @@ data class WearRelayItem(
     val name: String,
     val unitCode: String? = null,
     val isPortal: Boolean = true,
-    val stateLabel: String = "",
+    val stateLabel: String = ""
 )
 
 @Serializable
@@ -49,7 +49,7 @@ data class WearGateSnapshot(
     val relaysUnavailableReason: String = "",
     val systemFamily: String = GateSystemFamilies.SERIES30,
     val connType: String = GateConnTypes.DEFAULT,
-    val tapToActOnly: Boolean = false,
+    val tapToActOnly: Boolean = false
 )
 
 // Maps relay status code "2" (1812 expansion comm error) or state "2"/"Unknown" to "Unknown" for Wear display.
@@ -65,7 +65,7 @@ fun mapWearRelayStateLabel(state: String?, code: String? = null): String {
 fun filterWearRelays(
     relays: List<WearRelayItem>,
     capabilities: GateCapabilities,
-    openableRelays: List<Int> = relays.map { it.relay },
+    openableRelays: List<Int> = relays.map { it.relay }
 ): List<WearRelayItem> {
     val allowed = GateRelayFilter.filter(capabilities, openableRelays, relays.map { it.relay }).toHashSet()
     return relays.filter { it.relay in allowed }
@@ -77,27 +77,18 @@ data class WearActivityItem(
     val date: String,
     val time: String,
     val relay: String,
-    val name: String = "",
+    val name: String = ""
 )
 
 sealed interface WearLoadResult {
     data object Unlinked : WearLoadResult
-    data class Loaded(
-        val snapshot: WearGateSnapshot,
-        val activity: List<WearActivityItem>,
-    ) : WearLoadResult
-    data class Error(
-        val message: String,
-        val cached: WearGateSnapshot? = null,
-    ) : WearLoadResult
+    data class Loaded(val snapshot: WearGateSnapshot, val activity: List<WearActivityItem>) : WearLoadResult
+    data class Error(val message: String, val cached: WearGateSnapshot? = null) : WearLoadResult
 }
 
 sealed interface WearBuzzResult {
-    data class Opened(
-        val message: String,
-        val alreadyOpen: Boolean = false,
-        val cooldownSeconds: Int = 0,
-    ) : WearBuzzResult
+    data class Opened(val message: String, val alreadyOpen: Boolean = false, val cooldownSeconds: Int = 0) :
+        WearBuzzResult
     data object RequiresPhonePasskey : WearBuzzResult
     data class Failed(val message: String) : WearBuzzResult
 }
@@ -142,7 +133,7 @@ class WearGateRepository(
     private val cache: WearSnapshotCache,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val traceStarter: (String) -> WearPerfTraceHandle? = { null },
-    private val buzzLogger: (surface: String, result: String) -> Unit = { _, _ -> },
+    private val buzzLogger: (surface: String, result: String) -> Unit = { _, _ -> }
 ) {
     fun readCachedSnapshot(): WearGateSnapshot = cache.read()
 
@@ -153,8 +144,8 @@ class WearGateRepository(
                 linked = true,
                 gatePhone = gatePhone.ifBlank { existing.gatePhone },
                 gateName = gateName.ifBlank { existing.gateName.ifBlank { gatePhone } },
-                updatedAtMs = clockMs(),
-            ),
+                updatedAtMs = clockMs()
+            )
         )
     }
 
@@ -170,8 +161,8 @@ class WearGateRepository(
             existing.copy(
                 statusText = if (existing.tapToActOnly) "Unknown" else "Ready",
                 cooldownSeconds = 0,
-                updatedAtMs = clockMs(),
-            ),
+                updatedAtMs = clockMs()
+            )
         )
         return true
     }
@@ -204,17 +195,17 @@ class WearGateRepository(
                     }
                     return WearLoadResult.Error(
                         message = ApiClientFactory.parseErrorMessage(http),
-                        cached = cache.read().takeIf { it.linked },
+                        cached = cache.read().takeIf { it.linked }
                     )
                 }
                 return WearLoadResult.Error(
                     message = ApiClientFactory.parseErrorMessage(http),
-                    cached = cache.read().takeIf { it.linked },
+                    cached = cache.read().takeIf { it.linked }
                 )
             } catch (err: Throwable) {
                 return WearLoadResult.Error(
                     message = ApiClientFactory.parseErrorMessage(err),
-                    cached = cache.read().takeIf { it.linked },
+                    cached = cache.read().takeIf { it.linked }
                 )
             }
 
@@ -226,7 +217,7 @@ class WearGateRepository(
                     linked = true,
                     gateName = "DoorKing Gate",
                     statusText = "No gates assigned",
-                    updatedAtMs = clockMs(),
+                    updatedAtMs = clockMs()
                 )
                 cache.write(emptySnapshot)
                 outcome = "ok"
@@ -274,10 +265,10 @@ class WearGateRepository(
                                 name = label.name.ifBlank { "Gate ${label.relay + 1}" },
                                 unitCode = unitCode,
                                 isPortal = true,
-                                stateLabel = if (tapToActOnly) "Unknown" else "",
+                                stateLabel = if (tapToActOnly) "Unknown" else ""
                             )
                         },
-                        portalMe.gate.capabilities,
+                        portalMe.gate.capabilities
                     )
                 } else {
                     emptyList()
@@ -287,12 +278,12 @@ class WearGateRepository(
                     ResolvedStatus(
                         statusText = if (portalMe.portal.requirePasskeyForBuzz) "Passkey on phone" else "Unknown",
                         isBusy = false,
-                        cooldownSeconds = 0,
+                        cooldownSeconds = 0
                     )
                 } else {
                     resolvePortalStatus(
                         requirePasskey = portalMe.portal.requirePasskeyForBuzz,
-                        status = portalStatus,
+                        status = portalStatus
                     )
                 }
 
@@ -315,7 +306,7 @@ class WearGateRepository(
                     },
                     systemFamily = systemFamily,
                     connType = connType,
-                    tapToActOnly = tapToActOnly,
+                    tapToActOnly = tapToActOnly
                 )
                 cache.write(snapshot)
                 val activity = portalActivity?.rows.orEmpty().take(MAX_ACTIVITY_ITEMS).map { it.toWearActivity() }
@@ -357,12 +348,12 @@ class WearGateRepository(
                         GateConnTypes.liveRelaysUnavailableMessage(
                             connType = staffConnType,
                             capabilities = selectedGate.capabilities,
-                            boardRevision = selectedGate.boardRevision,
+                            boardRevision = selectedGate.boardRevision
                         )
                     },
                     systemFamily = staffFamily,
                     connType = staffConnType,
-                    tapToActOnly = staffTapToActOnly,
+                    tapToActOnly = staffTapToActOnly
                 )
                 cache.write(snapshot)
                 val activity = dataReply?.transactions?.rows.orEmpty()
@@ -380,7 +371,7 @@ class WearGateRepository(
                 val relayLabels = prefs?.relayLabels.orEmpty()
                 val relayIndices = GateRelayFilter.filter(
                     selectedGate.capabilities,
-                    selectedGate.openableRelays,
+                    selectedGate.openableRelays
                 )
                 val relays = relayIndices.map { idx ->
                     val label = relayLabels[idx.toString()]?.takeIf { it.isNotBlank() } ?: "Relay $idx"
@@ -390,7 +381,7 @@ class WearGateRepository(
                         name = label,
                         unitCode = null,
                         isPortal = false,
-                        stateLabel = "Unknown",
+                        stateLabel = "Unknown"
                     )
                 }
                 val snapshot = WearGateSnapshot(
@@ -407,7 +398,7 @@ class WearGateRepository(
                     updatedAtMs = clockMs(),
                     systemFamily = staffFamily,
                     connType = staffConnType,
-                    tapToActOnly = true,
+                    tapToActOnly = true
                 )
                 cache.write(snapshot)
                 val activity = dataReply?.transactions?.rows.orEmpty()
@@ -428,11 +419,11 @@ class WearGateRepository(
                                 name = r.name.ifBlank { "Relay ${r.relay}" },
                                 unitCode = null,
                                 isPortal = false,
-                                stateLabel = mapWearRelayStateLabel(state = r.state, code = r.code),
+                                stateLabel = mapWearRelayStateLabel(state = r.state, code = r.code)
                             )
                         },
                         selectedGate.capabilities,
-                        selectedGate.openableRelays,
+                        selectedGate.openableRelays
                     )
                 } else {
                     emptyList()
@@ -451,7 +442,7 @@ class WearGateRepository(
                     updatedAtMs = clockMs(),
                     systemFamily = staffFamily,
                     connType = staffConnType,
-                    tapToActOnly = false,
+                    tapToActOnly = false
                 )
                 cache.write(snapshot)
                 val activity = dataReply?.transactions?.rows.orEmpty()
@@ -464,7 +455,7 @@ class WearGateRepository(
 
             return WearLoadResult.Error(
                 message = "Unable to load gate details",
-                cached = cache.read().takeIf { it.linked },
+                cached = cache.read().takeIf { it.linked }
             )
         } finally {
             perfTrace?.putAttribute("outcome", outcome)
@@ -478,7 +469,7 @@ class WearGateRepository(
         unitCode: String? = null,
         isPortal: Boolean = true,
         relayLabel: String? = null,
-        surface: String = "wear_app",
+        surface: String = "wear_app"
     ): WearBuzzResult {
         val label = relayLabel?.takeIf { it.isNotBlank() } ?: "Gate ${relay + 1}"
         val cached = cache.read()
@@ -501,8 +492,8 @@ class WearGateRepository(
                                     existing.copy(
                                         statusText = "Wait ${cooldown}s",
                                         cooldownSeconds = cooldown,
-                                        updatedAtMs = clockMs(),
-                                    ),
+                                        updatedAtMs = clockMs()
+                                    )
                                 )
                             }
                         }
@@ -510,17 +501,20 @@ class WearGateRepository(
                         WearBuzzResult.Opened(
                             message = if (buzz.alreadyOpen) "$label already open" else "$label opened",
                             alreadyOpen = buzz.alreadyOpen,
-                            cooldownSeconds = cooldown,
+                            cooldownSeconds = cooldown
                         )
                     }
+
                     PortalBuzzResult.RequiresStepUp -> {
                         outcome = "step_up"
                         WearBuzzResult.RequiresPhonePasskey
                     }
+
                     is PortalBuzzResult.Busy -> {
                         outcome = "busy"
                         WearBuzzResult.Failed(buzz.message)
                     }
+
                     is PortalBuzzResult.Failed -> {
                         outcome = "error"
                         WearBuzzResult.Failed(buzz.message)
@@ -551,7 +545,7 @@ class WearGateRepository(
                             outcome = if (body.alreadyOpen) "already_open" else "opened"
                             WearBuzzResult.Opened(
                                 message = if (body.alreadyOpen) "$label already open" else "$label opened",
-                                alreadyOpen = body.alreadyOpen,
+                                alreadyOpen = body.alreadyOpen
                             )
                         }
                     }
@@ -574,31 +568,27 @@ class WearGateRepository(
         cache.clear()
     }
 
-    private data class ResolvedStatus(
-        val statusText: String,
-        val isBusy: Boolean,
-        val cooldownSeconds: Int,
-    )
+    private data class ResolvedStatus(val statusText: String, val isBusy: Boolean, val cooldownSeconds: Int)
 
-    private fun resolvePortalStatus(
-        requirePasskey: Boolean,
-        status: PortalStatusReply?,
-    ): ResolvedStatus {
+    private fun resolvePortalStatus(requirePasskey: Boolean, status: PortalStatusReply?): ResolvedStatus {
         val isBusy = status != null && !status.available
         val cooldown = status?.cooldownSeconds?.coerceAtLeast(0) ?: 0
         val text = when {
             requirePasskey -> "Passkey on phone"
+
             isBusy -> {
                 val pct = status.percent?.let { " $it%" } ?: ""
                 "Busy$pct"
             }
+
             cooldown > 0 -> "Wait ${cooldown}s"
+
             else -> "Ready"
         }
         return ResolvedStatus(
             statusText = text,
             isBusy = isBusy,
-            cooldownSeconds = cooldown,
+            cooldownSeconds = cooldown
         )
     }
 
@@ -608,15 +598,14 @@ class WearGateRepository(
         return listOfNotNull(codePart, namePart).joinToString(" · ")
     }
 
-    private fun TransactionRowDto.toWearActivity(): WearActivityItem =
-        WearActivityItem(
-            eventType = eventType.ifBlank { "Access" },
-            access = access,
-            date = date,
-            time = time,
-            relay = relay,
-            name = name,
-        )
+    private fun TransactionRowDto.toWearActivity(): WearActivityItem = WearActivityItem(
+        eventType = eventType.ifBlank { "Access" },
+        access = access,
+        date = date,
+        time = time,
+        relay = relay,
+        name = name
+    )
 
     private companion object {
         const val MAX_ACTIVITY_ITEMS = 10

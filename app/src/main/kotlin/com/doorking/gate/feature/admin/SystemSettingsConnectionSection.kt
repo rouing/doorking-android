@@ -47,8 +47,8 @@ import com.doorking.gate.core.network.ProfileCheckDto
 import com.doorking.gate.core.network.RelayHoldDto
 import com.doorking.gate.core.network.TransportsInfo
 import com.doorking.gate.core.network.defaultNetPortFor
-import com.doorking.gate.core.network.normalizeBoardProfile
 import com.doorking.gate.core.network.errorBodyText
+import com.doorking.gate.core.network.normalizeBoardProfile
 import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.ui.components.BoardProfileFields
 import com.doorking.gate.core.ui.components.ConnTypeDropdown
@@ -67,16 +67,15 @@ import kotlinx.serialization.json.jsonPrimitive
 import retrofit2.HttpException
 
 /** Non-blocking advisory notice for a `profileCheck` mismatch without decoding `chip`. */
-internal fun formatProfileMismatchNotice(
-    systemFamily: String,
-    profileCheck: ProfileCheckDto?,
-): String? {
+internal fun formatProfileMismatchNotice(systemFamily: String, profileCheck: ProfileCheckDto?): String? {
     if (profileCheck?.state != "mismatch") return null
     return when (GateSystemFamilies.normalize(systemFamily)) {
         GateSystemFamilies.SERIES4E ->
             "The last pull reports a different MemPLUS setting than the profile saved here. This notice is advisory only and does not block pulls or sends."
+
         GateSystemFamilies.SERIES30 ->
             "The last pull reports a different board model than the profile saved here. This notice is advisory only and does not block pulls or sends."
+
         else ->
             "The last pull reports a different board profile than the one saved here. This notice is advisory only and does not block pulls or sends."
     }
@@ -106,7 +105,7 @@ internal data class GateConnectionForm(
     val memPlus: String? = null,
     val storedBoardModel: String? = null,
     val storedBoardRevision: String? = null,
-    val storedMemPlus: String? = null,
+    val storedMemPlus: String? = null
 ) {
     val isDirect: Boolean get() = GateConnTypes.isDirect(connType)
     val isClient: Boolean get() = GateConnTypes.isClient(connType)
@@ -117,24 +116,31 @@ internal data class GateConnectionForm(
         val baudError = "Choose a baud rate of ${allowedBauds.joinToString(" or ")}."
         return when {
             isClient && code.isNotEmpty() -> "Change the master code from a desktop browser connected via Web Serial."
+
             isClient && serialBaud !in allowedBauds -> baudError
+
             code.isNotEmpty() && (code.length != 4 || !code.all(Char::isDigit)) -> "The master code must be 4 digits."
+
             connType == GateConnTypes.NETWORK_TCP && netHost.isBlank() -> "Enter the gate's network host or IP address."
+
             connType == GateConnTypes.NETWORK_TCP && parsedNetPort() == null -> "Enter a port from 1 to 65535."
+
             connType == GateConnTypes.RS232 && serialDevice.isBlank() -> "Enter the serial device."
+
             connType == GateConnTypes.RS232 && serialBaud !in allowedBauds -> baudError
+
             connType == GateConnTypes.SERIAL_BRIDGE && bridgeDevice.isBlank() ->
                 "Choose a bridge. Claim one in the Bridges section first."
+
             !isDirect && !isClient && dksUser.isBlank() -> "Enter the DKS Cloud user."
+
             !isDirect && !isClient && dksPassword.isEmpty() && !dksPasswordSaved -> "Enter the DKS Cloud password."
+
             else -> null
         }
     }
 
-    fun toRequest(
-        previousConnType: String?,
-        supportsMemPlus: Boolean = false,
-    ): GateLoginUpdateRequest {
+    fun toRequest(previousConnType: String?, supportsMemPlus: Boolean = false): GateLoginUpdateRequest {
         val stored = normalizeBoardProfile(storedBoardModel, storedBoardRevision, storedMemPlus)
         val next = normalizeBoardProfile(boardModel, boardRevision, memPlus)
 
@@ -147,34 +153,37 @@ internal data class GateConnectionForm(
             connType = connType.takeIf { it != previousConnType },
             boardModel = diffModel,
             boardRevision = diffRevision,
-            memPlus = diffMemPlus,
+            memPlus = diffMemPlus
         )
         return when (connType) {
             GateConnTypes.NETWORK_TCP -> base.copy(netHost = netHost.trim(), netPort = parsedNetPort())
+
             GateConnTypes.RS232 -> base.copy(serialDevice = serialDevice.trim(), serialBaud = serialBaud)
+
             GateConnTypes.LOCAL_SERIAL -> base.copy(serialBaud = serialBaud)
+
             GateConnTypes.SERIAL_BRIDGE -> base.copy(
-                bridgeDevice = bridgeDevice.takeIf { it.isNotBlank() && (it != bridgeDeviceSaved || connType != previousConnType) },
+                bridgeDevice = bridgeDevice.takeIf {
+                    it.isNotBlank() &&
+                        (it != bridgeDeviceSaved || connType != previousConnType)
+                }
             )
+
             else -> base.copy(
                 dksUser = dksUser.trim(),
                 dksPassword = dksPassword.ifEmpty { null },
-                dksPhone = dksPhone.trim(),
+                dksPhone = dksPhone.trim()
             )
         }
     }
 
     /** Updates only the stored board profile baseline without resetting unsaved connection edits. */
-    fun withStoredBoardProfile(
-        boardModel: String?,
-        boardRevision: String?,
-        memPlus: String?,
-    ): GateConnectionForm {
+    fun withStoredBoardProfile(boardModel: String?, boardRevision: String?, memPlus: String?): GateConnectionForm {
         val normalized = normalizeBoardProfile(boardModel, boardRevision, memPlus)
         return copy(
             storedBoardModel = normalized.boardModel,
             storedBoardRevision = normalized.boardRevision,
-            storedMemPlus = normalized.memPlus,
+            storedMemPlus = normalized.memPlus
         )
     }
 
@@ -182,7 +191,8 @@ internal data class GateConnectionForm(
 
     companion object {
         fun from(login: GateLoginDto?): GateConnectionForm {
-            val allowedBauds = login?.capabilities?.serialBauds?.takeIf { it.isNotEmpty() } ?: GateConnTypes.SERIAL_BAUDS
+            val allowedBauds =
+                login?.capabilities?.serialBauds?.takeIf { it.isNotEmpty() } ?: GateConnTypes.SERIAL_BAUDS
             val rawBaud = login?.serialBaud ?: GateConnTypes.DEFAULT_SERIAL_BAUD
             val effectiveBaud = if (rawBaud in allowedBauds) {
                 rawBaud
@@ -192,7 +202,7 @@ internal data class GateConnectionForm(
             val normalized = normalizeBoardProfile(
                 boardModel = login?.boardModel,
                 boardRevision = login?.boardRevision,
-                memPlus = if (login?.capabilities?.supportsMemPlus == true) login.memPlus else null,
+                memPlus = if (login?.capabilities?.supportsMemPlus == true) login.memPlus else null
             )
             return GateConnectionForm(
                 connType = login?.connType ?: GateConnTypes.DEFAULT,
@@ -210,7 +220,7 @@ internal data class GateConnectionForm(
                 memPlus = normalized.memPlus,
                 storedBoardModel = normalized.boardModel,
                 storedBoardRevision = normalized.boardRevision,
-                storedMemPlus = normalized.memPlus,
+                storedMemPlus = normalized.memPlus
             )
         }
     }
@@ -224,32 +234,48 @@ private fun BridgeSelector(
     api: DoorkingApi,
     selectedId: String,
     onSelect: (String) -> Unit,
-    enabled: Boolean,
+    enabled: Boolean
 ) {
     var bridges by remember(gatePhone) { mutableStateOf<List<BridgeDeviceInfo>?>(null) }
     var expanded by remember { mutableStateOf(false) }
     LaunchedEffect(gatePhone) {
-        bridges = runCatchingNonFatal { api.listBridges(gatePhone).bridges.filter { it.state != "revoked" } }.getOrNull()
+        bridges =
+            runCatchingNonFatal { api.listBridges(gatePhone).bridges.filter { it.state != "revoked" } }.getOrNull()
     }
     val options = bridges.orEmpty()
     val selected = options.firstOrNull { it.id == selectedId }
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it && enabled && options.isNotEmpty() }) {
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = {
+        expanded = it && enabled && options.isNotEmpty()
+    }) {
         TextField(
             value = selected?.let { it.name.ifBlank { it.displayId.ifBlank { it.id } } }
-                ?: if (bridges == null) "Loading bridges…" else if (options.isEmpty()) "No bridges yet" else "Select a bridge",
+                ?: if (bridges ==
+                    null
+                ) {
+                    "Loading bridges…"
+                } else if (options.isEmpty()) {
+                    "No bridges yet"
+                } else {
+                    "Select a bridge"
+                },
             onValueChange = {},
             readOnly = true,
             enabled = enabled,
             singleLine = true,
             label = { Text("Bridge") },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth()
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { b ->
                 DropdownMenuItem(
-                    text = { Text("${b.name.ifBlank { b.displayId.ifBlank { b.id } }}${if (b.online) "" else " (offline)"}") },
-                    onClick = { onSelect(b.id); expanded = false },
+                    text = {
+                        Text("${b.name.ifBlank { b.displayId.ifBlank { b.id } }}${if (b.online) "" else " (offline)"}")
+                    },
+                    onClick = {
+                        onSelect(b.id)
+                        expanded = false
+                    }
                 )
             }
         }
@@ -273,7 +299,7 @@ internal fun GateLoginSectionContent(
     onRefreshAfterConflict: suspend () -> GateLoginDto?,
     onCheckStarted: () -> Unit,
     onConnTypeChanged: (connType: String, capabilities: GateCapabilities, boardRevision: String?) -> Unit,
-    onRelayHoldsChanged: (List<RelayHoldDto>) -> Unit,
+    onRelayHoldsChanged: (List<RelayHoldDto>) -> Unit
 ) {
     var form by remember(gatePhone, syncVersion) { mutableStateOf(GateConnectionForm.from(login)) }
     val relayHolds = login?.relayHolds.orEmpty()
@@ -300,7 +326,7 @@ internal fun GateLoginSectionContent(
         GateConnTypes.selectableOptions(
             transports = transports,
             current = login?.connType,
-            allowedConnTypes = loginCaps.allowedConnTypes,
+            allowedConnTypes = loginCaps.allowedConnTypes
         )
     }
     val storedIsClient = GateConnTypes.isClient(login?.connType)
@@ -318,7 +344,7 @@ internal fun GateLoginSectionContent(
                     enabled = removingHoldRelay == null,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
+                        contentColor = MaterialTheme.colorScheme.onError
                     ),
                     onClick = {
                         confirmRemoveHold = null
@@ -336,8 +362,8 @@ internal fun GateLoginSectionContent(
                                     ApiClientFactory.parseApiError(
                                         http.errorBodyText(),
                                         http.code(),
-                                        "Failed to remove hold record",
-                                    ),
+                                        "Failed to remove hold record"
+                                    )
                                 )
                                 if (http.code() == 404 || http.code() == 409) {
                                     onRefreshAfterConflict()
@@ -348,15 +374,15 @@ internal fun GateLoginSectionContent(
                                 removingHoldRelay = null
                             }
                         }
-                    },
+                    }
                 ) { Text("Remove record") }
             },
             dismissButton = {
                 TextButton(
                     enabled = removingHoldRelay == null,
-                    onClick = { confirmRemoveHold = null },
+                    onClick = { confirmRemoveHold = null }
                 ) { Text("Cancel") }
-            },
+            }
         )
     }
 
@@ -364,28 +390,28 @@ internal fun GateLoginSectionContent(
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainer,
             shape = MaterialTheme.shapes.medium,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
                     text = "System family: ${GateSystemFamilies.labelFor(login.systemFamily)}",
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleSmall
                 )
                 if (boardSummary != null) {
                     Text(
                         text = boardSummary,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 fwNotices.forEach { notice ->
                     Text(
                         text = notice,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.tertiary,
+                        color = MaterialTheme.colorScheme.tertiary
                     )
                 }
             }
@@ -397,12 +423,12 @@ internal fun GateLoginSectionContent(
             color = MaterialTheme.colorScheme.tertiaryContainer,
             contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
             shape = MaterialTheme.shapes.medium,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         ) {
             Text(
                 text = mismatchNotice,
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
             )
         }
     }
@@ -411,12 +437,12 @@ internal fun GateLoginSectionContent(
     if (login != null && !GateConnTypes.isKnown(login.connType)) {
         Text(
             text = "Connection type: ${login.connType}",
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleSmall
         )
         Text(
             text = GateConnTypes.UNKNOWN_TYPE_MANAGE_MESSAGE,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         return
     }
@@ -426,7 +452,7 @@ internal fun GateLoginSectionContent(
         onSelect = { form = form.copy(connType = it) },
         enabled = !busy && login != null,
         options = connOptions,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth()
     )
     when (form.connType) {
         GateConnTypes.NETWORK_TCP -> NetworkTargetFields(
@@ -435,43 +461,46 @@ internal fun GateLoginSectionContent(
             port = form.netPort,
             onPortChange = { form = form.copy(netPort = it) },
             allowedPorts = transports?.allowedPorts.orEmpty(),
-            enabled = !busy,
+            enabled = !busy
         )
+
         GateConnTypes.RS232 -> SerialTargetFields(
             device = form.serialDevice,
             onDeviceChange = { form = form.copy(serialDevice = it) },
             baud = form.serialBaud,
             onBaudChange = { form = form.copy(serialBaud = it) },
             bauds = allowedBauds,
-            enabled = !busy,
+            enabled = !busy
         )
+
         GateConnTypes.SERIAL_BRIDGE -> {
             Text(
                 text = "This gate talks to the board through its serial bridge. Choose which bridge it uses; " +
                     "claim or manage bridges in the Bridges section.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             BridgeSelector(
                 gatePhone = gatePhone,
                 api = api,
                 selectedId = form.bridgeDevice,
                 onSelect = { form = form.copy(bridgeDevice = it) },
-                enabled = !busy,
+                enabled = !busy
             )
         }
+
         GateConnTypes.LOCAL_SERIAL -> {
             Surface(
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     text = "${GateConnTypes.LOCAL_SERIAL_SYNC_BANNER}. Connect from a desktop Chromium " +
                         "browser to pull, send, or change the master code.",
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                 )
             }
             CompactDropdown(
@@ -484,9 +513,10 @@ internal fun GateLoginSectionContent(
                     }
                 },
                 enabled = !busy && login != null,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
         }
+
         else -> {
             TextField(
                 value = form.dksUser,
@@ -495,19 +525,19 @@ internal fun GateLoginSectionContent(
                 singleLine = true,
                 enabled = !busy,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
             PasswordOutlinedField(
                 value = form.dksPassword,
                 onValueChange = { form = form.copy(dksPassword = it) },
                 label = if (form.dksPasswordSaved) "DKS password (blank keeps saved)" else "DKS password",
                 enabled = !busy,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
             )
             DksSystemPhoneField(
                 value = form.dksPhone,
                 onValueChange = { form = form.copy(dksPhone = it) },
-                enabled = !busy,
+                enabled = !busy
             )
         }
     }
@@ -523,7 +553,7 @@ internal fun GateLoginSectionContent(
         onBoardModelChange = { nextModel ->
             form = form.copy(
                 boardModel = nextModel,
-                boardRevision = if (nextModel == null) null else form.boardRevision,
+                boardRevision = if (nextModel == null) null else form.boardRevision
             )
         },
         onBoardRevisionChange = { nextRev ->
@@ -532,7 +562,7 @@ internal fun GateLoginSectionContent(
         onMemPlusChange = { nextMem ->
             form = form.copy(memPlus = nextMem)
         },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth()
     )
 
     if (!form.isClient) {
@@ -544,7 +574,7 @@ internal fun GateLoginSectionContent(
             maxLength = 4,
             showVisibilityToggle = false,
             enabled = !busy,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
         )
     }
 
@@ -552,7 +582,7 @@ internal fun GateLoginSectionContent(
         Text(
             text = "Checking the new settings with a residents pull. They are saved when the pull succeeds.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 
@@ -567,9 +597,10 @@ internal fun GateLoginSectionContent(
                 val previousBoardRevision = login?.boardRevision
                 val request = form.toRequest(
                     previousConnType = previousConnType,
-                    supportsMemPlus = loginCaps.supportsMemPlus,
+                    supportsMemPlus = loginCaps.supportsMemPlus
                 )
-                val hadProfileChange = request.boardModel != null || request.boardRevision != null || request.memPlus != null
+                val hadProfileChange =
+                    request.boardModel != null || request.boardRevision != null || request.memPlus != null
                 var lastConnType = previousConnType
                 var lastCaps = previousCaps
                 var lastBoardRevision = previousBoardRevision
@@ -595,7 +626,7 @@ internal fun GateLoginSectionContent(
                     form = form.withStoredBoardProfile(
                         boardModel = reloaded.boardModel,
                         boardRevision = reloaded.boardRevision,
-                        memPlus = reloaded.memPlus,
+                        memPlus = reloaded.memPlus
                     )
                     propagateIfChanged(reloaded)
                 }
@@ -631,6 +662,7 @@ internal fun GateLoginSectionContent(
                             checkPassed = job?.state == "done"
                             when {
                                 checkPassed -> onMessage(savedLabel)
+
                                 job?.state == "failed" -> {
                                     val detail = job.error?.takeIf { it.isNotBlank() }
                                     onError(
@@ -638,9 +670,10 @@ internal fun GateLoginSectionContent(
                                             detail ?: "The check pull failed."
                                         } else {
                                             detail?.let { "Not saved: $it" } ?: "Not saved: the check pull failed."
-                                        },
+                                        }
                                     )
                                 }
+
                                 else -> onError("Lost track of the check pull. Refresh to see whether it was saved.")
                             }
                         } else {
@@ -663,18 +696,18 @@ internal fun GateLoginSectionContent(
                         busy = false
                     }
                 }
-            },
+            }
         ) { Text(if (busy) "Saving…" else "Save gate connection") }
     }
 
     if (relayHolds.isNotEmpty()) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = "Recorded relay holds",
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmall
             )
             relayHolds.forEach { hold ->
                 val label = relayDisplayName(relayLabels, hold.relay)
@@ -682,28 +715,28 @@ internal fun GateLoginSectionContent(
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
                                 text = "$label · $actor",
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodyMedium
                             )
                             if (hold.createdAt.isNotBlank()) {
                                 Text(
                                     text = "Recorded: ${formatLocalDateTime(hold.createdAt)}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             val releaseAt = hold.releaseAt
@@ -711,13 +744,13 @@ internal fun GateLoginSectionContent(
                                 Text(
                                     text = "Releases: ${formatLocalDateTime(releaseAt)}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                         OutlinedButton(
                             enabled = removingHoldRelay == null,
-                            onClick = { confirmRemoveHold = hold },
+                            onClick = { confirmRemoveHold = hold }
                         ) {
                             Text(if (removingHoldRelay == hold.relay) "Removing…" else "Remove record")
                         }

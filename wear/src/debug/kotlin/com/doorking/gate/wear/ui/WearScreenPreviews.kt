@@ -27,9 +27,9 @@ private fun WearHomeScreenPreview() {
                         entryCode = "4829",
                         relays = listOf(
                             WearRelayItem("2145550100", 0, "Vehicle Gate", "101"),
-                            WearRelayItem("2145550100", 1, "Pedestrian Door", "101"),
-                        ),
-                    ),
+                            WearRelayItem("2145550100", 1, "Pedestrian Door", "101")
+                        )
+                    )
                 ),
                 cooldownStateFlow = MutableStateFlow(WearCooldownState(statusText = "Ready")),
                 onRequestSync = {},
@@ -37,7 +37,7 @@ private fun WearHomeScreenPreview() {
                 onRefresh = {},
                 onOpenEntryCode = {},
                 onOpenActivity = {},
-                onDismissConfirmation = {},
+                onDismissConfirmation = {}
             )
         }
     }
@@ -51,9 +51,9 @@ private fun WearActivityScreenPreview() {
             WearActivityScreen(
                 activity = listOf(
                     WearActivityItem("Entry Code", "Admit", "11/30", "08:42", "1"),
-                    WearActivityItem("Portal Buzz", "Admit", "11/29", "19:15", "0"),
+                    WearActivityItem("Portal Buzz", "Admit", "11/29", "19:15", "0")
                 ),
-                onBack = {},
+                onBack = {}
             )
         }
     }
@@ -67,7 +67,7 @@ private fun WearEntryCodeScreenPreview() {
             WearEntryCodeScreen(
                 entryCode = "4829",
                 unitLabel = "Unit #101 · Resident",
-                onBack = {},
+                onBack = {}
             )
         }
     }

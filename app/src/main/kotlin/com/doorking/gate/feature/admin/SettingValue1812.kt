@@ -23,7 +23,7 @@ val DAY_MASK_NAMES_1812 = listOf(
     "Wednesday",
     "Thursday",
     "Friday",
-    "Saturday",
+    "Saturday"
 )
 
 val SERIES1812_SETTING_GROUPS = listOf(
@@ -38,18 +38,18 @@ val SERIES1812_SETTING_GROUPS = listOf(
     "Flash Codes",
     "Board Email",
     "Email Notifications",
-    "Troubleshooting",
+    "Troubleshooting"
 )
 
 val DEV_TYPE_OPTIONS_1812 = listOf(
     GateSettingOptionDto(value = "card", label = "Card"),
     GateSettingOptionDto(value = "transmitter", label = "Transmitter"),
     GateSettingOptionDto(value = "access_code", label = "Access Code"),
-    GateSettingOptionDto(value = "other", label = "Other"),
+    GateSettingOptionDto(value = "other", label = "Other")
 )
 
 val DEV_TYPE_OPTIONS_WITH_NONE_1812 = listOf(
-    GateSettingOptionDto(value = "", label = "None"),
+    GateSettingOptionDto(value = "", label = "None")
 ) + DEV_TYPE_OPTIONS_1812
 
 // Apply a selected device type option; selecting "None" ("") clears the whole setting value.
@@ -73,8 +73,7 @@ data class TimeRange1812(val start: String, val end: String)
 data class DeviceValue1812(val devType: String, val deviceNumber: String)
 
 // True when a string contains only bullet mask characters (U+2022).
-fun isMaskedSecret(value: String): Boolean =
-    value.isNotEmpty() && ALL_BULLETS_REGEX.matches(value)
+fun isMaskedSecret(value: String): Boolean = value.isNotEmpty() && ALL_BULLETS_REGEX.matches(value)
 
 // True when an edit should be kept in the unsaved map; blocks blank and masked secret values.
 fun shouldSubmitSecretEdit(setting: GateSettingRowDto, nextValue: String): Boolean {
@@ -83,17 +82,13 @@ fun shouldSubmitSecretEdit(setting: GateSettingRowDto, nextValue: String): Boole
 }
 
 // Return edits with any blank or all-bullet secret values stripped out.
-fun stripMaskedSecretEdits(
-    fields: List<GateSettingRowDto>,
-    edits: Map<String, String>,
-): Map<String, String> {
+fun stripMaskedSecretEdits(fields: List<GateSettingRowDto>, edits: Map<String, String>): Map<String, String> {
     val secretKeys = fields.filter { it.secret }.map { it.key }.toSet()
     return edits.filterNot { (key, value) -> key in secretKeys && (value.isBlank() || isMaskedSecret(value)) }
 }
 
 // Parse a board boolean string ("Yes"/"No") into a boolean.
-fun parseBool1812(value: String): Boolean =
-    value.trim().equals("yes", ignoreCase = true)
+fun parseBool1812(value: String): Boolean = value.trim().equals("yes", ignoreCase = true)
 
 // Format a boolean into the locked wire encoding ("Yes"/"No").
 fun formatBool1812(checked: Boolean): String = if (checked) "Yes" else "No"
@@ -105,7 +100,7 @@ fun parseTimeRange1812(value: String): TimeRange1812 {
     val match = TIME_RANGE_REGEX.matchEntire(trimmed) ?: return TimeRange1812("", "")
     return TimeRange1812(
         start = "${match.groupValues[1]}:${match.groupValues[2]}",
-        end = "${match.groupValues[3]}:${match.groupValues[4]}",
+        end = "${match.groupValues[3]}:${match.groupValues[4]}"
     )
 }
 
@@ -136,10 +131,9 @@ fun parseDayMask1812(value: String): List<Boolean> =
     DAY_MASK_LETTERS_1812.mapIndexed { i, letter -> value.getOrNull(i) == letter }
 
 // Format 7 booleans into the locked 7-char "SMTWTFS" mask (using "-" for clear).
-fun formatDayMask1812(days: List<Boolean>): String =
-    DAY_MASK_LETTERS_1812.mapIndexed { i, letter ->
-        if (days.getOrElse(i) { false }) letter else '-'
-    }.joinToString("")
+fun formatDayMask1812(days: List<Boolean>): String = DAY_MASK_LETTERS_1812.mapIndexed { i, letter ->
+    if (days.getOrElse(i) { false }) letter else '-'
+}.joinToString("")
 
 // Toggle a single day (0=Sunday..6=Saturday) in a "SMTWTFS" mask.
 fun toggleDayMask1812(value: String, dayIndex: Int): String {
@@ -182,11 +176,7 @@ fun formatRelayMask1812(relays: List<Int>, maxRelays: Int = SERIES1812_RELAY_COU
     relays.filter { it in 0 until maxRelays }.distinct().sorted().joinToString(",")
 
 // Toggle a relay index in a relayMask string.
-fun toggleRelayMask1812(
-    value: String,
-    relay: Int,
-    maxRelays: Int = SERIES1812_RELAY_COUNT,
-): String {
+fun toggleRelayMask1812(value: String, relay: Int, maxRelays: Int = SERIES1812_RELAY_COUNT): String {
     val list = parseRelayMask1812(value, maxRelays)
     val next = if (relay in list) list.filterNot { it == relay } else list + relay
     return formatRelayMask1812(next, maxRelays)
@@ -310,7 +300,7 @@ fun validateDevice1812(value: String): String? {
 fun validateSettingValue1812(
     setting: GateSettingRowDto,
     value: String,
-    maxRelays: Int = SERIES1812_RELAY_COUNT,
+    maxRelays: Int = SERIES1812_RELAY_COUNT
 ): String? {
     if (!setting.editable) return null
     if (setting.secret && isMaskedSecret(value)) return null
@@ -322,6 +312,7 @@ fun validateSettingValue1812(
             val limit = setting.maxLength
             if (limit != null && value.length > limit) "Must be at most $limit characters." else null
         }
+
         "number" -> {
             val trimmed = value.trim()
             if (trimmed.isEmpty()) return null
@@ -336,28 +327,42 @@ fun validateSettingValue1812(
                 else -> null
             }
         }
+
         "bool" -> {
             val lower = value.trim().lowercase()
             if (lower == "yes" || lower == "no") null else "Must be Yes or No."
         }
+
         "enum" -> {
             val options = setting.options
-            if (options.isNullOrEmpty() || options.any { it.value == value }) null
-            else "Choose one of the listed options."
+            if (options.isNullOrEmpty() || options.any { it.value == value }) {
+                null
+            } else {
+                "Choose one of the listed options."
+            }
         }
+
         "timeRange" -> validateTimeRange1812(value)
+
         "time" -> validateTime1812(value)
+
         "dayMask" -> validateDayMask1812(value)
+
         "relayMask" -> validateRelayMask1812(value, maxRelays)
+
         "date" -> validateDate1812(value)
+
         "monthDay" -> validateMonthDay1812(value)
+
         "bitMask" -> validateBitMask1812(value)
+
         "floorMask" -> validateFloorMask1812(value)
+
         "device" -> validateDevice1812(value)
+
         else -> null
     }
 }
-
 
 // Short plain-English board identity summary (e.g. "Board 1971 · FW 15A"), or null when unavailable.
 fun formatBoardSummary(boardInfo: BoardInfoDto?): String? {

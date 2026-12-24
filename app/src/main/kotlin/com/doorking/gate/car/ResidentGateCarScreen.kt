@@ -39,7 +39,7 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
     private val lockIconCache = HashMap<CarColor, CarIcon>(4)
     private val refreshIcon: CarIcon by lazy {
         CarIcon.Builder(
-            IconCompat.createWithResource(carContext, R.drawable.ic_widget_refresh),
+            IconCompat.createWithResource(carContext, R.drawable.ic_widget_refresh)
         ).build()
     }
     private var uiState: CarGateUiState = CarGateUiState.Loading
@@ -67,97 +67,95 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
                     syncJob?.cancel()
                     scope.cancel()
                 }
-            },
+            }
         )
     }
 
-    override fun onGetTemplate(): Template {
-        return when (val state = uiState) {
-            CarGateUiState.Loading -> GridTemplate.Builder()
-                .setTitle("Doorking Gate")
-                .setHeaderAction(Action.APP_ICON)
-                .setLoading(true)
-                .build()
+    override fun onGetTemplate(): Template = when (val state = uiState) {
+        CarGateUiState.Loading -> GridTemplate.Builder()
+            .setTitle("Doorking Gate")
+            .setHeaderAction(Action.APP_ICON)
+            .setLoading(true)
+            .build()
 
-            CarGateUiState.SignedOut -> MessageTemplate.Builder(
-                "Sign in to Doorking Gate on your phone first to open gates from Android Auto.",
+        CarGateUiState.SignedOut -> MessageTemplate.Builder(
+            "Sign in to Doorking Gate on your phone first to open gates from Android Auto."
+        )
+            .setTitle("Doorking Gate")
+            .setHeaderAction(Action.APP_ICON)
+            .setIcon(relayLockIcon(CarColor.PRIMARY))
+            .addAction(
+                Action.Builder()
+                    .setTitle("Check again")
+                    .setOnClickListener { refresh() }
+                    .build()
             )
-                .setTitle("Doorking Gate")
-                .setHeaderAction(Action.APP_ICON)
-                .setIcon(relayLockIcon(CarColor.PRIMARY))
-                .addAction(
-                    Action.Builder()
-                        .setTitle("Check again")
-                        .setOnClickListener { refresh() }
-                        .build(),
-                )
-                .build()
+            .build()
 
-            is CarGateUiState.NoBuzzableGates -> MessageTemplate.Builder(state.reason)
-                .setTitle("Doorking Gate")
-                .setHeaderAction(Action.APP_ICON)
-                .setIcon(relayLockIcon(CarColor.DEFAULT))
-                .addAction(
-                    Action.Builder()
-                        .setTitle("Refresh")
-                        .setOnClickListener { refresh() }
-                        .build(),
-                )
-                .build()
+        is CarGateUiState.NoBuzzableGates -> MessageTemplate.Builder(state.reason)
+            .setTitle("Doorking Gate")
+            .setHeaderAction(Action.APP_ICON)
+            .setIcon(relayLockIcon(CarColor.DEFAULT))
+            .addAction(
+                Action.Builder()
+                    .setTitle("Refresh")
+                    .setOnClickListener { refresh() }
+                    .build()
+            )
+            .build()
 
-            is CarGateUiState.Error -> MessageTemplate.Builder(state.message)
-                .setTitle("Doorking Gate")
-                .setHeaderAction(Action.APP_ICON)
-                .setIcon(relayLockIcon(CarColor.RED))
-                .addAction(
-                    Action.Builder()
-                        .setTitle("Retry")
-                        .setOnClickListener { refresh() }
-                        .build(),
-                )
-                .build()
+        is CarGateUiState.Error -> MessageTemplate.Builder(state.message)
+            .setTitle("Doorking Gate")
+            .setHeaderAction(Action.APP_ICON)
+            .setIcon(relayLockIcon(CarColor.RED))
+            .addAction(
+                Action.Builder()
+                    .setTitle("Retry")
+                    .setOnClickListener { refresh() }
+                    .build()
+            )
+            .build()
 
-            is CarGateUiState.Ready -> {
-                val listBuilder = ItemList.Builder()
-                for (tile in state.relays) {
-                    val isBuzzing = state.buzzingKey == tile.key
-                    val secondary = if (state.multipleGates) {
-                        "${tile.gateName} · ${tile.statusText}"
-                    } else {
-                        tile.statusText
-                    }
-                    val itemBuilder = GridItem.Builder()
-                        .setTitle(tile.relayName)
-                        .setText(secondary)
-                    if (isBuzzing) {
-                        itemBuilder.setLoading(true)
-                    } else {
-                        val tint = when {
-                            tile.canBuzz -> CarColor.PRIMARY
-                            tile.requirePasskey || tile.isBusy -> CarColor.YELLOW
-                            else -> CarColor.DEFAULT
-                        }
-                        itemBuilder
-                            .setImage(relayLockIcon(tint), GridItem.IMAGE_TYPE_ICON)
-                            .setOnClickListener { onRelayTapped(tile) }
-                    }
-                    listBuilder.addItem(itemBuilder.build())
+        is CarGateUiState.Ready -> {
+            val listBuilder = ItemList.Builder()
+            for (tile in state.relays) {
+                val isBuzzing = state.buzzingKey == tile.key
+                val secondary = if (state.multipleGates) {
+                    "${tile.gateName} · ${tile.statusText}"
+                } else {
+                    tile.statusText
                 }
-                val actionStrip = ActionStrip.Builder()
-                    .addAction(
-                        Action.Builder()
-                            .setIcon(refreshIcon)
-                            .setOnClickListener { refresh() }
-                            .build(),
-                    )
-                    .build()
-                GridTemplate.Builder()
-                    .setTitle(state.title)
-                    .setHeaderAction(Action.APP_ICON)
-                    .setActionStrip(actionStrip)
-                    .setSingleList(listBuilder.build())
-                    .build()
+                val itemBuilder = GridItem.Builder()
+                    .setTitle(tile.relayName)
+                    .setText(secondary)
+                if (isBuzzing) {
+                    itemBuilder.setLoading(true)
+                } else {
+                    val tint = when {
+                        tile.canBuzz -> CarColor.PRIMARY
+                        tile.requirePasskey || tile.isBusy -> CarColor.YELLOW
+                        else -> CarColor.DEFAULT
+                    }
+                    itemBuilder
+                        .setImage(relayLockIcon(tint), GridItem.IMAGE_TYPE_ICON)
+                        .setOnClickListener { onRelayTapped(tile) }
+                }
+                listBuilder.addItem(itemBuilder.build())
             }
+            val actionStrip = ActionStrip.Builder()
+                .addAction(
+                    Action.Builder()
+                        .setIcon(refreshIcon)
+                        .setOnClickListener { refresh() }
+                        .build()
+                )
+                .build()
+            GridTemplate.Builder()
+                .setTitle(state.title)
+                .setHeaderAction(Action.APP_ICON)
+                .setActionStrip(actionStrip)
+                .setSingleList(listBuilder.build())
+                .build()
         }
     }
 
@@ -174,7 +172,7 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
             while (isActive) {
                 when (val cur = uiState) {
                     CarGateUiState.SignedOut,
-                    is CarGateUiState.NoBuzzableGates,
+                    is CarGateUiState.NoBuzzableGates
                     -> {
                         // Stop automatic polling until user explicitly taps Refresh / Check again.
                         return@launch
@@ -278,6 +276,7 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
                             refreshStatusesAndApply(cur)
                         }
                     }
+
                     else -> refresh()
                 }
             }
@@ -290,7 +289,7 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
         val next = withContext(Dispatchers.IO) {
             CarGateRepository.refreshStatusesOnly(
                 api = app.container.api,
-                current = current,
+                current = current
             )
         }
         val latest = uiState
@@ -330,7 +329,7 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
         val next = withContext(Dispatchers.IO) {
             CarGateRepository.fetchState(
                 sessionStorage = app.container.sessionStorage,
-                api = app.container.api,
+                api = app.container.api
             )
         }
         consecutiveErrors = if (next is CarGateUiState.Error) {
@@ -352,7 +351,7 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
             CarToast.makeText(
                 carContext,
                 "Passkey required — open from your phone",
-                CarToast.LENGTH_LONG,
+                CarToast.LENGTH_LONG
             ).show()
             return
         }
@@ -360,7 +359,7 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
             CarToast.makeText(
                 carContext,
                 "${tile.relayName}: ${tile.statusText}",
-                CarToast.LENGTH_SHORT,
+                CarToast.LENGTH_SHORT
             ).show()
             refresh()
             return
@@ -391,7 +390,7 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
                 FirebaseHelper.logProductEvent(
                     carContext.applicationContext,
                     "gate_buzz",
-                    mapOf("surface" to "auto", "result" to traceOutcome),
+                    mapOf("surface" to "auto", "result" to traceOutcome)
                 )
             }
             val toast = when (outcome) {
@@ -404,7 +403,7 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
                 uiState = CarGateRepository.applyBuzzCooldown(
                     current = current,
                     gatePhone = tile.gatePhone,
-                    cooldownSeconds = outcome.cooldownSeconds,
+                    cooldownSeconds = outcome.cooldownSeconds
                 )
                 invalidate()
                 startPolling()
@@ -415,7 +414,7 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
                 val refreshed = withContext(Dispatchers.IO) {
                     CarGateRepository.refreshStatusesOnly(
                         api = app.container.api,
-                        current = current.copy(buzzingKey = null),
+                        current = current.copy(buzzingKey = null)
                     )
                 }
                 uiState = refreshed
@@ -437,18 +436,13 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
         const val ERROR_BACKOFF_MAX_MS = 60_000L
         const val MAX_POLL_ERRORS = 5
 
-        fun idlePollIntervalMs(pushOptIn: Boolean): Long =
-            if (pushOptIn) IDLE_POLL_WITH_PUSH_MS else IDLE_POLL_MS
+        fun idlePollIntervalMs(pushOptIn: Boolean): Long = if (pushOptIn) IDLE_POLL_WITH_PUSH_MS else IDLE_POLL_MS
 
-        fun shouldInvalidateCooldownTick(
-            isFirstTick: Boolean,
-            remainingSeconds: List<Int>,
-        ): Boolean {
+        fun shouldInvalidateCooldownTick(isFirstTick: Boolean, remainingSeconds: List<Int>): Boolean {
             if (isFirstTick) return true
             return remainingSeconds.any { s -> s == 0 || s % COOLDOWN_UI_STEP_SECONDS == 0 }
         }
 
-        fun shouldStopErrorPolling(consecutiveErrors: Int): Boolean =
-            consecutiveErrors >= MAX_POLL_ERRORS
+        fun shouldStopErrorPolling(consecutiveErrors: Int): Boolean = consecutiveErrors >= MAX_POLL_ERRORS
     }
 }
