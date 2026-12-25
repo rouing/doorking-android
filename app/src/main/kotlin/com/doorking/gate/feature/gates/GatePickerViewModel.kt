@@ -43,6 +43,7 @@ data class GatePickerUiState(
     val addError: String? = null,
     val addJob: JobDto? = null,
     val capabilities: GateCapabilities = GateCapabilities.EMPTY_RESTRICTED,
+    val capabilitiesLoaded: Boolean = false,
     val capabilitiesError: String? = null,
     val resolvingFamily: Boolean = false
 )
@@ -85,9 +86,9 @@ data class AddGateForm(
     fun validationError(capabilities: GateCapabilities? = null): String? {
         val code = masterCode.trim()
         val allowedConnTypes = capabilities?.allowedConnTypes
-        val allowedBauds = capabilities?.serialBauds?.takeIf { it.isNotEmpty() } ?: GateConnTypes.SERIAL_BAUDS
+        val allowedBauds = capabilities?.serialBauds.orEmpty()
         return when {
-            !allowedConnTypes.isNullOrEmpty() && connType !in allowedConnTypes ->
+            allowedConnTypes != null && connType !in allowedConnTypes ->
                 "${GateConnTypes.labelFor(
                     connType
                 )} is not supported for ${GateSystemFamilies.shortLabelFor(systemFamily)} gates."
@@ -101,6 +102,9 @@ data class AddGateForm(
             connType == GateConnTypes.NETWORK_TCP && parsedNetPort() == null -> "Enter a port from 1 to 65535."
 
             connType == GateConnTypes.RS232 && serialDevice.isBlank() -> "Enter the serial device."
+
+            connType == GateConnTypes.RS232 && allowedBauds.isEmpty() ->
+                "No serial baud rate is available for this gate."
 
             connType == GateConnTypes.RS232 && serialBaud !in allowedBauds ->
                 "Choose a baud rate of ${allowedBauds.joinToString(" or ")}."
@@ -125,7 +129,7 @@ data class AddGateForm(
         val profile = normalizeBoardProfile(
             boardModel = boardModel,
             boardRevision = boardRevision,
-            memPlus = if (capabilities?.supportsMemPlus == false) null else memPlus
+            memPlus = if (capabilities?.supportsMemPlus == true) memPlus else null
         )
         val base = AddGateRequest(
             phoneNumber = phoneNumber.trim().ifBlank { null },
@@ -300,6 +304,7 @@ class GatePickerViewModel(
         pendingProfile = null
         _uiState.value = _uiState.value.copy(
             capabilities = GateCapabilities.EMPTY_RESTRICTED,
+            capabilitiesLoaded = false,
             capabilitiesError = null,
             resolvingFamily = false
         )
@@ -339,6 +344,7 @@ class GatePickerViewModel(
                 if (seq != capabilitiesSeq) return@launch
                 _uiState.value = _uiState.value.copy(
                     capabilities = reply.capabilities,
+                    capabilitiesLoaded = true,
                     capabilitiesError = null,
                     resolvingFamily = false
                 )
@@ -397,6 +403,7 @@ class GatePickerViewModel(
                 pendingProfile = null
                 _uiState.value = _uiState.value.copy(
                     capabilities = familyReply.capabilities,
+                    capabilitiesLoaded = true,
                     capabilitiesError = null,
                     resolvingFamily = queuedProfile != null
                 )
@@ -412,6 +419,7 @@ class GatePickerViewModel(
                 if (seq != capabilitiesSeq) return@launch
                 _uiState.value = _uiState.value.copy(
                     capabilities = connReply.capabilities,
+                    capabilitiesLoaded = true,
                     capabilitiesError = null,
                     resolvingFamily = false
                 )
@@ -430,6 +438,7 @@ class GatePickerViewModel(
                     } else {
                         _uiState.value.capabilities
                     },
+                    capabilitiesLoaded = if (failedBeforeResolve) false else _uiState.value.capabilitiesLoaded,
                     capabilitiesError = ApiClientFactory.parseErrorMessage(err),
                     resolvingFamily = false
                 )
@@ -444,7 +453,7 @@ class GatePickerViewModel(
             )
             return
         }
-        val caps = _uiState.value.capabilities
+        val caps = _uiState.value.capabilities.takeIf { _uiState.value.capabilitiesLoaded }
         val invalid = form.validationError(caps)
         if (invalid != null) {
             _uiState.value = _uiState.value.copy(addError = invalid)

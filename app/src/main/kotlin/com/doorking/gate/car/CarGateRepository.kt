@@ -1,6 +1,7 @@
 package com.doorking.gate.car
 
 import com.doorking.gate.core.auth.SessionStorage
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.BoardInfoDto
 import com.doorking.gate.core.network.DoorkingApi
@@ -14,7 +15,6 @@ import com.doorking.gate.core.network.PortalStatusReply
 import com.doorking.gate.core.network.ServerNotConfiguredException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -74,8 +74,7 @@ object CarGateRepository {
             return CarGateUiState.SignedOut
         }
 
-        val session = runCatching { api.getSession() }.getOrElse { err ->
-            if (err is CancellationException) throw err
+        val session = runCatchingNonFatal { api.getSession() }.getOrElse { err ->
             if (err is ServerNotConfiguredException) return CarGateUiState.SignedOut
             return CarGateUiState.Error(ApiClientFactory.parseErrorMessage(err))
         }
@@ -96,8 +95,7 @@ object CarGateRepository {
         }
         stored.lastGatePhone?.takeIf { it.isNotBlank() }?.let(candidatePhones::add)
         if (!(session.isResidentOnly && sessionGatePhone != null)) {
-            runCatching { api.listGates().gates }
-                .onFailure { if (it is CancellationException) throw it }
+            runCatchingNonFatal { api.listGates().gates }
                 .getOrNull()
                 ?.forEach { gate ->
                     if (gate.phoneNumber.isNotBlank()) {
@@ -121,20 +119,14 @@ object CarGateRepository {
                     val canPrefetchStatus = manualOnlyByPhone[phone] == false
                     val (portalMe, prefetchedStatus) = if (canPrefetchStatus) {
                         val meDeferred = async {
-                            runCatching { api.getPortalMe(phone) }
-                                .onFailure { if (it is CancellationException) throw it }
-                                .getOrNull()
+                            runCatchingNonFatal { api.getPortalMe(phone) }.getOrNull()
                         }
                         val statusDeferred = async {
-                            runCatching { api.getPortalStatus(phone) }
-                                .onFailure { if (it is CancellationException) throw it }
-                                .getOrNull()
+                            runCatchingNonFatal { api.getPortalStatus(phone) }.getOrNull()
                         }
                         meDeferred.await() to statusDeferred.await()
                     } else {
-                        val me = runCatching { api.getPortalMe(phone) }
-                            .onFailure { if (it is CancellationException) throw it }
-                            .getOrNull()
+                        val me = runCatchingNonFatal { api.getPortalMe(phone) }.getOrNull()
                         me to null
                     }
                     if (portalMe == null) return@async null
@@ -143,12 +135,8 @@ object CarGateRepository {
                     val tapToActOnly = portalMe.gate.capabilities.manualRelayRefreshOnly
                     val status = when {
                         tapToActOnly -> null
-
                         canPrefetchStatus -> prefetchedStatus
-
-                        else -> runCatching { api.getPortalStatus(phone) }
-                            .onFailure { if (it is CancellationException) throw it }
-                            .getOrNull()
+                        else -> runCatchingNonFatal { api.getPortalStatus(phone) }.getOrNull()
                     }
                     if (!GateConnTypes.liveRelaysAvailable(portalMe.gate.capabilities, status)) {
                         liveRelaysBlocked.set(true)
@@ -243,7 +231,7 @@ object CarGateRepository {
         if (phones.isEmpty()) return current
         val statusByPhone: Map<String, PortalStatusReply?> = coroutineScope {
             phones.map { phone ->
-                async { phone to runCatching { api.getPortalStatus(phone) }.getOrNull() }
+                async { phone to runCatchingNonFatal { api.getPortalStatus(phone) }.getOrNull() }
             }.awaitAll().toMap()
         }
         val updatedRelays = current.relays.map { tile ->

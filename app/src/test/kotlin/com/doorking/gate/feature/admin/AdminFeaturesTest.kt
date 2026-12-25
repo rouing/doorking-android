@@ -1194,12 +1194,19 @@ class AdminFeaturesTest {
         val serial = GateConnectionForm.from(serialLogin)
         assertTrue(serial.isDirect)
         assertEquals(GateConnTypes.DEFAULT_SERIAL_BAUD, serial.serialBaud)
-        assertNull(serial.validationError())
+        assertNull(serial.validationError(serialLogin.capabilities))
+        assertEquals(
+            "No serial baud rate is available for this gate.",
+            serial.validationError(GateCapabilities.EMPTY_RESTRICTED)
+        )
         val serialUpdate = serial.copy(serialBaud = 9600).toRequest(previousConnType = GateConnTypes.RS232)
         assertNull(serialUpdate.connType)
         assertEquals("/dev/ttyS0", serialUpdate.serialDevice)
         assertEquals(9600, serialUpdate.serialBaud)
-        assertEquals("Enter the serial device.", serial.copy(serialDevice = "").validationError())
+        assertEquals(
+            "Enter the serial device.",
+            serial.copy(serialDevice = "").validationError(serialLogin.capabilities)
+        )
 
         val localSerialLogin = ApiClientFactory.json.decodeFromString<GateLoginDto>(
             """{"connType":"local_serial","systemFamily":"series30","serialBaud":9600,"capabilities":${capsJson(
@@ -1211,11 +1218,23 @@ class AdminFeaturesTest {
         assertTrue(localSerial.isClient)
         assertFalse(localSerial.isDirect)
         assertEquals(9600, localSerial.serialBaud)
-        assertNull(localSerial.validationError())
-        assertNotNull(localSerial.copy(masterCode = "4321").validationError())
+        assertNull(localSerial.validationError(localSerialLogin.capabilities))
+        assertNotNull(localSerial.copy(masterCode = "4321").validationError(localSerialLogin.capabilities))
         val localSerialUpdate = localSerial.toRequest(previousConnType = GateConnTypes.LOCAL_SERIAL)
         assertNull(localSerialUpdate.connType)
         assertEquals(9600, localSerialUpdate.serialBaud)
+
+        val noBaudLogin = ApiClientFactory.json.decodeFromString<GateLoginDto>(
+            """{"connType":"rs232","systemFamily":"series30","serialBaud":9600,"capabilities":${capsJson(
+                serialBauds = emptyList()
+            )},"serialDevice":"/dev/ttyS0"}"""
+        )
+        val noBaudForm = GateConnectionForm.from(noBaudLogin)
+        assertEquals(0, noBaudForm.serialBaud)
+        assertEquals(
+            "No serial baud rate is available for this gate.",
+            noBaudForm.validationError(noBaudLogin.capabilities)
+        )
         assertNull(localSerialUpdate.dksUser)
         assertNull(localSerialUpdate.dksPassword)
         assertNull(localSerialUpdate.dksPhone)
@@ -1223,7 +1242,7 @@ class AdminFeaturesTest {
         val defaults = GateConnectionForm.from(null)
         assertEquals(GateConnTypes.DEFAULT, defaults.connType)
         assertEquals("1040", defaults.netPort)
-        assertEquals(19200, defaults.serialBaud)
+        assertEquals(0, defaults.serialBaud)
     }
 
     @Test

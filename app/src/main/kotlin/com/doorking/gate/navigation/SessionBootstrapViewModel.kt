@@ -229,7 +229,7 @@ class SessionBootstrapViewModel(
             _pendingServerSwitch.value = null
             _pendingGateSlug.value = link.gateSlug
             sessionStorage.setServerUrl(link.serverUrl)
-            val info = runCatching { api.getSession(gate = link.gateSlug) }.getOrNull()
+            val info = runCatchingNonFatal { api.getSession(gate = link.gateSlug) }.getOrNull()
             _bootstrap.value = BootstrapState.Ready(AppRoute.SignIn, info)
             val host = link.serverUrl.removePrefix("https://").removePrefix("http://")
             _configureNotice.value = "Server set to $host."
@@ -276,13 +276,13 @@ class SessionBootstrapViewModel(
         _pendingServerSwitch.value = null
         _ssoError.value = null
         val bioKeyId = sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
-        runCatching { onBeforeSignOut() }
-        runCatching { api.signOut(LogoutRequest(bioKeyId)) }
+        runCatchingNonFatal { onBeforeSignOut() }
+        runCatchingNonFatal { api.signOut(LogoutRequest(bioKeyId)) }
         sessionStorage.clearSessionToken()
-        withContext(Dispatchers.IO) { runCatching { onWatchSignOut() } }
+        withContext(Dispatchers.IO) { runCatchingNonFatal { onWatchSignOut() } }
         _pendingGateSlug.value = targetLink.gateSlug
         sessionStorage.setServerUrl(targetLink.serverUrl)
-        val info = runCatching { api.getSession(gate = targetLink.gateSlug) }.getOrNull()
+        val info = runCatchingNonFatal { api.getSession(gate = targetLink.gateSlug) }.getOrNull()
         _bootstrap.value = BootstrapState.Ready(AppRoute.SignIn, info)
         onWidgetSync()
         val host = targetLink.serverUrl.removePrefix("https://").removePrefix("http://")
@@ -326,7 +326,7 @@ class SessionBootstrapViewModel(
         }
         _ssoError.value = null
         _bootstrap.value = BootstrapState.Loading
-        runCatching {
+        runCatchingNonFatal {
             val res = api.exchangeNativeSso(NativeSsoExchangeRequest(code = cleanCode, verifier = pending.verifier))
             if (!res.isSuccessful) error(res.parseApiError("SSO sign-in failed"))
             val token = res.body()?.sessionToken ?: error("Server did not return a native session token.")
@@ -338,7 +338,7 @@ class SessionBootstrapViewModel(
             onWidgetSync()
             syncWatches(session.gate?.siteName.orEmpty())
         }.onFailure { err ->
-            val info = runCatching { api.getSession(gate = _pendingGateSlug.value) }.getOrNull()
+            val info = runCatchingNonFatal { api.getSession(gate = _pendingGateSlug.value) }.getOrNull()
             _ssoError.value = err.message ?: "SSO sign-in failed"
             _bootstrap.value = BootstrapState.Ready(AppRoute.SignIn, info)
         }
@@ -402,7 +402,7 @@ class SessionBootstrapViewModel(
         }
         _ssoError.value = null
         _bootstrap.value = BootstrapState.Loading
-        runCatching {
+        runCatchingNonFatal {
             val res = api.exchangeSocialNative(
                 SocialNativeExchangeRequest(code = cleanCode, verifier = pending.verifier)
             )
@@ -423,7 +423,7 @@ class SessionBootstrapViewModel(
             onWidgetSync()
             syncWatches(session.gate?.siteName.orEmpty())
         }.onFailure { err ->
-            val info = runCatching { api.getSession(gate = _pendingGateSlug.value) }.getOrNull()
+            val info = runCatchingNonFatal { api.getSession(gate = _pendingGateSlug.value) }.getOrNull()
             _ssoError.value = err.message ?: "Social sign-in failed"
             _bootstrap.value = BootstrapState.Ready(AppRoute.SignIn, info)
         }
@@ -455,7 +455,7 @@ class SessionBootstrapViewModel(
 
     private fun syncWatches(gateName: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { onWatchSync(gateName) }
+            runCatchingNonFatal { onWatchSync(gateName) }
         }
     }
 
@@ -475,11 +475,11 @@ class SessionBootstrapViewModel(
                     return@launch
                 }
                 if (stored.sessionToken.isNullOrBlank()) {
-                    val info = runCatching { api.getSession(gate = _pendingGateSlug.value) }.getOrNull()
+                    val info = runCatchingNonFatal { api.getSession(gate = _pendingGateSlug.value) }.getOrNull()
                     _bootstrap.value = BootstrapState.Ready(AppRoute.SignIn, info)
                     return@launch
                 }
-                runCatching { api.getSession() }
+                runCatchingNonFatal { api.getSession() }
                     .onSuccess { session ->
                         if (!session.loggedIn) {
                             sessionStorage.clearSessionToken()
@@ -514,7 +514,7 @@ class SessionBootstrapViewModel(
         if (sessionStorage.currentServerUrl().isBlank()) {
             return Result.failure(ServerNotConfiguredException())
         }
-        return runCatching { api.getSession(gate = _pendingGateSlug.value) }
+        return runCatchingNonFatal { api.getSession(gate = _pendingGateSlug.value) }
     }
 
     suspend fun lookupAuth(serverUrl: String, identifier: String): AuthLookupResponse? {
@@ -548,7 +548,7 @@ class SessionBootstrapViewModel(
         sessionStorage.setServerUrl(serverUrl)
         pendingSsoState = null
         pendingSocialState = null
-        return runCatching {
+        return runCatchingNonFatal {
             val response = api.signIn(LoginRequest(user = identifier.trim(), password = password))
             if (!response.isSuccessful) error(response.parseApiError("Sign-in failed"))
             val token = response.body()?.sessionToken
@@ -602,7 +602,7 @@ class SessionBootstrapViewModel(
         sessionStorage.setServerUrl(serverUrl)
         pendingSsoState = null
         pendingSocialState = null
-        return runCatching {
+        return runCatchingNonFatal {
             val optRes = api.getPasskeySignInOptions()
             if (!optRes.isSuccessful) error(optRes.parseApiError("Passkey sign-in unavailable"))
             val optionsJson = optRes.body()?.toString() ?: error("Empty passkey options from server")
@@ -636,7 +636,7 @@ class SessionBootstrapViewModel(
         if (serverOriginOf(sessionStorage.currentServerUrl()) != prevOrigin) {
             pendingSsoState = null
         }
-        return runCatching {
+        return runCatchingNonFatal {
             val res = api.requestPasswordReset(PasswordResetRequest(identifier = identifier))
             if (!res.isSuccessful) error(res.parseApiError("Could not send reset link"))
             res.body()?.message?.ifBlank { "If that account exists, a reset link is on its way." }
@@ -651,7 +651,7 @@ class SessionBootstrapViewModel(
         _ssoError.value = null
         pendingSsoState = null
         pendingSocialState = null
-        return runCatching {
+        return runCatchingNonFatal {
             val res = api.startSso(SsoStartRequest(provider = providerId, native = true))
             if (!res.isSuccessful) error(res.parseApiError("Could not start SSO"))
             val body = res.body() ?: error("Server did not return an SSO redirect URL")
@@ -669,8 +669,8 @@ class SessionBootstrapViewModel(
     suspend fun startSocial(serverUrl: String, providerId: String, invite: String? = null): Result<String> {
         if (!invite.isNullOrBlank() && !sessionStorage.currentSessionToken().isNullOrBlank()) {
             val bioKeyId = sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
-            runCatching { onBeforeSignOut() }
-            runCatching { api.signOut(LogoutRequest(bioKeyId)) }
+            runCatchingNonFatal { onBeforeSignOut() }
+            runCatchingNonFatal { api.signOut(LogoutRequest(bioKeyId)) }
             sessionStorage.clearSessionToken()
         }
         sessionStorage.setServerUrl(serverUrl)
@@ -679,7 +679,7 @@ class SessionBootstrapViewModel(
         _ssoError.value = null
         pendingSsoState = null
         pendingSocialState = null
-        return runCatching {
+        return runCatchingNonFatal {
             val res = api.startSocial(
                 SocialStartRequest(
                     provider = providerId,
@@ -711,25 +711,25 @@ class SessionBootstrapViewModel(
     ): Result<GoogleSsoOutcome> {
         if (!invite.isNullOrBlank() && !sessionStorage.currentSessionToken().isNullOrBlank()) {
             val bioKeyId = sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
-            runCatching { onBeforeSignOut() }
-            runCatching { api.signOut(LogoutRequest(bioKeyId)) }
+            runCatchingNonFatal { onBeforeSignOut() }
+            runCatchingNonFatal { api.signOut(LogoutRequest(bioKeyId)) }
             sessionStorage.clearSessionToken()
         }
         sessionStorage.setServerUrl(serverUrl)
         _ssoError.value = null
         pendingSsoState = null
         pendingSocialState = null
-        return runCatching {
+        return runCatchingNonFatal {
             val nonceHttp = api.getSocialGoogleNonce(SocialGoogleNonceRequest(provider = providerId))
             if (!nonceHttp.isSuccessful) {
                 if (nonceHttp.code() == 404 || nonceHttp.code() == 400) {
-                    return@runCatching GoogleSsoOutcome.FallbackToBrowser
+                    return@runCatchingNonFatal GoogleSsoOutcome.FallbackToBrowser
                 }
                 error(nonceHttp.parseApiError("Could not start Google Sign-In"))
             }
-            val nonceRes = nonceHttp.body() ?: return@runCatching GoogleSsoOutcome.FallbackToBrowser
+            val nonceRes = nonceHttp.body() ?: return@runCatchingNonFatal GoogleSsoOutcome.FallbackToBrowser
             if (nonceRes.clientId.isBlank() || nonceRes.nonce.isBlank()) {
-                return@runCatching GoogleSsoOutcome.FallbackToBrowser
+                return@runCatchingNonFatal GoogleSsoOutcome.FallbackToBrowser
             }
             when (
                 val signIn = passkeyAuthenticator.signInWithGoogle(
@@ -778,7 +778,7 @@ class SessionBootstrapViewModel(
 
     suspend fun fetchSocialProvidersForInvite(serverUrl: String): List<PublicSocialProviderInfo> {
         val targetUrl = "${serverUrl.trimEnd('/')}/api/session"
-        return runCatching { api.getSessionAtUrl(targetUrl).social }.getOrDefault(emptyList())
+        return runCatchingNonFatal { api.getSessionAtUrl(targetUrl).social }.getOrDefault(emptyList())
     }
 
     suspend fun signInWithGoogleNative(
@@ -789,17 +789,17 @@ class SessionBootstrapViewModel(
         sessionStorage.setServerUrl(serverUrl)
         _ssoError.value = null
         pendingSsoState = null
-        return runCatching {
+        return runCatchingNonFatal {
             val nonceHttp = api.getGoogleSsoNonce(GoogleNonceRequest(provider = providerId))
             if (!nonceHttp.isSuccessful) {
                 if (nonceHttp.code() == 404 || nonceHttp.code() == 400) {
-                    return@runCatching GoogleSsoOutcome.FallbackToBrowser
+                    return@runCatchingNonFatal GoogleSsoOutcome.FallbackToBrowser
                 }
                 error(nonceHttp.parseApiError("Could not start Google Sign-In"))
             }
-            val nonceRes = nonceHttp.body() ?: return@runCatching GoogleSsoOutcome.FallbackToBrowser
+            val nonceRes = nonceHttp.body() ?: return@runCatchingNonFatal GoogleSsoOutcome.FallbackToBrowser
             if (nonceRes.clientId.isBlank() || nonceRes.nonce.isBlank()) {
-                return@runCatching GoogleSsoOutcome.FallbackToBrowser
+                return@runCatchingNonFatal GoogleSsoOutcome.FallbackToBrowser
             }
             when (
                 val signIn = passkeyAuthenticator.signInWithGoogle(
@@ -841,7 +841,7 @@ class SessionBootstrapViewModel(
         }
     }
 
-    suspend fun changePassword(currentPassword: String, newPassword: String): Result<Unit> = runCatching {
+    suspend fun changePassword(currentPassword: String, newPassword: String): Result<Unit> = runCatchingNonFatal {
         val res = api.changePassword(
             ChangePasswordRequest(currentPassword = currentPassword, newPassword = newPassword)
         )
@@ -854,7 +854,7 @@ class SessionBootstrapViewModel(
      * Previews an invitation against [serverUrl] without mutating `sessionStorage.serverUrl` or
      * attaching the user's existing Bearer session token.
      */
-    suspend fun checkInvite(serverUrl: String, token: String): Result<InviteCheckResponse> = runCatching {
+    suspend fun checkInvite(serverUrl: String, token: String): Result<InviteCheckResponse> = runCatchingNonFatal {
         val targetUrl = "${serverUrl.trimEnd('/')}/api/invite/check"
         val res = api.checkInviteAtUrl(targetUrl, InviteCheckRequest(token = token))
         if (!res.isSuccessful) error(res.parseApiError("Invalid invitation link"))
@@ -867,13 +867,13 @@ class SessionBootstrapViewModel(
      * fingerprint lock) can complete before [completeInviteOnboarding] enters the app.
      */
     suspend fun acceptInvite(serverUrl: String, token: String, password: String): Result<SessionResponse> =
-        runCatching {
+        runCatchingNonFatal {
             pendingSsoState = null
             pendingSocialState = null
             if (!sessionStorage.currentSessionToken().isNullOrBlank()) {
                 val bioKeyId = sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
-                runCatching { onBeforeSignOut() }
-                runCatching { api.signOut(LogoutRequest(bioKeyId)) }
+                runCatchingNonFatal { onBeforeSignOut() }
+                runCatchingNonFatal { api.signOut(LogoutRequest(bioKeyId)) }
                 sessionStorage.clearSessionToken()
             }
             sessionStorage.setServerUrl(serverUrl)
@@ -894,7 +894,7 @@ class SessionBootstrapViewModel(
     suspend fun registerPasskeyAfterInvite(
         activityContext: Context,
         label: String = defaultPasskeyLabel()
-    ): Result<Boolean> = runCatching {
+    ): Result<Boolean> = runCatchingNonFatal {
         val optRes = api.getPasskeyRegistrationOptions()
         if (!optRes.isSuccessful) {
             error(optRes.parseApiError("Could not start passkey setup"))
@@ -933,7 +933,7 @@ class SessionBootstrapViewModel(
         refreshSession()
     }
 
-    suspend fun completePasskeyStepUp(activityContext: Context): Result<Boolean> = runCatching {
+    suspend fun completePasskeyStepUp(activityContext: Context): Result<Boolean> = runCatchingNonFatal {
         val optRes = stepUpApi.getStepUpOptions()
         if (!optRes.isSuccessful) error(optRes.parseApiError("Step-up passkey unavailable"))
         val optionsJson = optRes.body()?.toString() ?: error("Empty step-up options")
@@ -951,7 +951,7 @@ class SessionBootstrapViewModel(
         }
     }
 
-    suspend fun completePasswordStepUp(password: String): Result<Boolean> = runCatching {
+    suspend fun completePasswordStepUp(password: String): Result<Boolean> = runCatchingNonFatal {
         val confirmRes = stepUpApi.confirmStepUpWithPassword(StepUpPasswordRequest(password = password))
         if (!confirmRes.isSuccessful) error(confirmRes.parseApiError("Password confirmation refused"))
         true
@@ -977,10 +977,10 @@ class SessionBootstrapViewModel(
             ) {
                 return
             }
-            val mat = runCatching {
+            val mat = runCatchingNonFatal {
                 withContext(Dispatchers.IO) { BiometricKeyManager.generateFreshKey() }
             }.getOrNull() ?: return
-            val registered = runCatching {
+            val registered = runCatchingNonFatal {
                 val res = stepUpApi.registerBiometricKey(
                     RegisterBiometricKeyRequest(
                         keyId = mat.keyId,
@@ -1002,7 +1002,7 @@ class SessionBootstrapViewModel(
         }
     }
 
-    suspend fun requestBiometricStepUpChallenge(): Result<Pair<String, String>> = runCatching {
+    suspend fun requestBiometricStepUpChallenge(): Result<Pair<String, String>> = runCatchingNonFatal {
         val loaded = sessionStorage.awaitLoaded()
         val keyId = loaded.biometricKeyId?.takeIf { it.isNotBlank() }
             ?: error("Fingerprint step-up key not registered on this device")
@@ -1023,7 +1023,7 @@ class SessionBootstrapViewModel(
         keyId: String,
         challenge: String,
         signatureBase64: String
-    ): Result<Boolean> = runCatching {
+    ): Result<Boolean> = runCatchingNonFatal {
         val confirmRes = stepUpApi.confirmStepUpWithBiometric(
             StepUpBiometricSignedRequest(
                 biometricKeyId = keyId,
@@ -1088,7 +1088,7 @@ class SessionBootstrapViewModel(
     fun returnToGatePicker() {
         cancelActiveGateRefresh()
         viewModelScope.launch {
-            runCatching { api.closeGate() }
+            runCatchingNonFatal { api.closeGate() }
             sessionStorage.setLastGatePhone(null)
             val current = (_bootstrap.value as? BootstrapState.Ready)?.session
             _bootstrap.value =
@@ -1188,12 +1188,12 @@ class SessionBootstrapViewModel(
         _pendingServerSwitch.value = null
         viewModelScope.launch {
             val bioKeyId = sessionStorage.state.value.biometricKeyId?.takeIf { it.isNotBlank() }
-            runCatching { onBeforeSignOut() }
-            runCatching { api.signOut(LogoutRequest(bioKeyId)) }
+            runCatchingNonFatal { onBeforeSignOut() }
+            runCatchingNonFatal { api.signOut(LogoutRequest(bioKeyId)) }
             sessionStorage.clearSessionToken()
-            launch(Dispatchers.IO) { runCatching { onWatchSignOut() } }
+            launch(Dispatchers.IO) { runCatchingNonFatal { onWatchSignOut() } }
             val info = if (sessionStorage.currentServerUrl().isNotBlank()) {
-                runCatching { api.getSession() }.getOrNull()
+                runCatchingNonFatal { api.getSession() }.getOrNull()
             } else {
                 null
             }

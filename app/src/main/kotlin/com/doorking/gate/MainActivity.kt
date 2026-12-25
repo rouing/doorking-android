@@ -209,7 +209,7 @@ class MainActivity : FragmentActivity() {
                             return
                         }
                         lastApprovalFetchMs = now
-                        val list = runCatching { container.api.getPendingPasskeyApprovals().requests }
+                        val list = runCatchingNonFatal { container.api.getPendingPasskeyApprovals().requests }
                             .getOrNull() ?: return
                         pendingApprovals = if (!prioritizeId.isNullOrBlank()) {
                             val hit = list.firstOrNull { it.id == prioritizeId }
@@ -348,7 +348,7 @@ class MainActivity : FragmentActivity() {
                                         onUnlocked = { app.biometricUnlocked.value = true },
                                         onSignOut = {
                                             scope.launch {
-                                                runCatching {
+                                                runCatchingNonFatal {
                                                     FirebaseHelper.unregisterCurrentDevice(
                                                         this@MainActivity,
                                                         container.api,
@@ -357,7 +357,7 @@ class MainActivity : FragmentActivity() {
                                                 }
                                                 val bioKeyId = container.sessionStorage.state.value
                                                     .biometricKeyId?.takeIf { it.isNotBlank() }
-                                                runCatching { container.api.signOut(LogoutRequest(bioKeyId)) }
+                                                runCatchingNonFatal { container.api.signOut(LogoutRequest(bioKeyId)) }
                                                 container.sessionStorage.clearSessionToken()
                                                 container.authEvents.emit(AuthEvent.SessionExpired)
                                                 app.biometricUnlocked.value = false

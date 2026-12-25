@@ -18,10 +18,15 @@ import com.doorking.gate.core.network.SessionResponse
 import com.doorking.gate.fakes.FakeSessionStorage
 import com.doorking.gate.feature.auth.ParsedConfigureLink
 import com.doorking.gate.feature.auth.ParsedInviteLink
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -2049,6 +2054,47 @@ class SessionBootstrapViewModelTest {
             assertEquals(listOf(1, 2), updatedGate?.openableRelays)
         } finally {
             releaseStale.countDown()
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun probeServerRethrowsCancellationInsteadOfReturningFailure() = runBlocking {
+        val requestStarted = CountDownLatch(1)
+        val releaseRequest = CountDownLatch(1)
+        val server = MockWebServer()
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                requestStarted.countDown()
+                releaseRequest.await(5, TimeUnit.SECONDS)
+                return MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":false}""")
+            }
+        }
+        server.start()
+        try {
+            val baseUrl = server.url("/").toString().trimEnd('/')
+            val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = null)
+            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+            val vm = SessionBootstrapViewModel(storage, api, AuthEventBus(), noopPasskey)
+            val outcome = AtomicReference<Result<SessionResponse>?>()
+            val caught = AtomicReference<Throwable?>()
+            val job = launch(Dispatchers.IO) {
+                try {
+                    outcome.set(vm.probeServer(baseUrl))
+                } catch (t: Throwable) {
+                    caught.set(t)
+                    throw t
+                }
+            }
+            assertTrue(requestStarted.await(5, TimeUnit.SECONDS))
+            job.cancel()
+            job.join()
+            assertNull(outcome.get())
+            assertTrue(caught.get() is CancellationException)
+        } finally {
+            releaseRequest.countDown()
             server.shutdown()
         }
     }

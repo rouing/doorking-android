@@ -112,8 +112,12 @@ internal data class GateConnectionForm(
 
     fun validationError(capabilities: GateCapabilities? = null): String? {
         val code = masterCode.trim()
-        val allowedBauds = capabilities?.serialBauds?.takeIf { it.isNotEmpty() } ?: GateConnTypes.SERIAL_BAUDS
-        val baudError = "Choose a baud rate of ${allowedBauds.joinToString(" or ")}."
+        val allowedBauds = capabilities?.serialBauds.orEmpty()
+        val baudError = if (allowedBauds.isEmpty()) {
+            "No serial baud rate is available for this gate."
+        } else {
+            "Choose a baud rate of ${allowedBauds.joinToString(" or ")}."
+        }
         return when {
             isClient && code.isNotEmpty() -> "Change the master code from a desktop browser connected via Web Serial."
 
@@ -191,14 +195,9 @@ internal data class GateConnectionForm(
 
     companion object {
         fun from(login: GateLoginDto?): GateConnectionForm {
-            val allowedBauds =
-                login?.capabilities?.serialBauds?.takeIf { it.isNotEmpty() } ?: GateConnTypes.SERIAL_BAUDS
-            val rawBaud = login?.serialBaud ?: GateConnTypes.DEFAULT_SERIAL_BAUD
-            val effectiveBaud = if (rawBaud in allowedBauds) {
-                rawBaud
-            } else {
-                allowedBauds.maxOrNull() ?: GateConnTypes.DEFAULT_SERIAL_BAUD
-            }
+            val allowedBauds = login?.capabilities?.serialBauds.orEmpty()
+            val rawBaud = login?.serialBaud ?: 0
+            val effectiveBaud = if (rawBaud in allowedBauds) rawBaud else allowedBauds.maxOrNull() ?: 0
             val normalized = normalizeBoardProfile(
                 boardModel = login?.boardModel,
                 boardRevision = login?.boardRevision,
@@ -309,9 +308,7 @@ internal fun GateLoginSectionContent(
     var checking by remember(gatePhone) { mutableStateOf(false) }
     val effectiveFamily = login?.systemFamily ?: GateSystemFamilies.SERIES30
     val loginCaps = login?.capabilities ?: GateCapabilities.EMPTY_RESTRICTED
-    val allowedBauds = remember(loginCaps.serialBauds) {
-        loginCaps.serialBauds.ifEmpty { GateConnTypes.SERIAL_BAUDS }
-    }
+    val allowedBauds = remember(loginCaps.serialBauds) { loginCaps.serialBauds }
     val availableModels = remember(boardModels, effectiveFamily) {
         boardModels
             .filter { GateSystemFamilies.normalize(it.systemFamily) == GateSystemFamilies.normalize(effectiveFamily) }
@@ -505,14 +502,14 @@ internal fun GateLoginSectionContent(
             }
             CompactDropdown(
                 label = "Baud rate",
-                value = form.serialBaud.toString(),
+                value = if (form.serialBaud in allowedBauds) form.serialBaud.toString() else "",
                 options = allowedBauds.map(Int::toString),
                 onSelect = { selected ->
                     selected.toIntOrNull()?.let { nextBaud ->
                         form = form.copy(serialBaud = nextBaud)
                     }
                 },
-                enabled = !busy && login != null,
+                enabled = !busy && login != null && allowedBauds.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth()
             )
         }

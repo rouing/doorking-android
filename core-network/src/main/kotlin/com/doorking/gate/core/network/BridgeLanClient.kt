@@ -7,16 +7,26 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import javax.net.SocketFactory
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -440,7 +450,7 @@ class BridgeLanClient internal constructor(
         val target = if (connectAddress != null) {
             InetSocketAddress(connectAddress, port)
         } else {
-            InetSocketAddress(resolveLanAddress(host), port)
+            InetSocketAddress(resolveLanAddress(host, timeoutMs), port)
         }
         suspendCancellableCoroutine<HttpReply> { cont ->
             val socket = socketFactory?.createSocket() ?: Socket()
@@ -488,10 +498,36 @@ class BridgeLanClient internal constructor(
         }
     }
 
-    /** Resolves [name] and pins the first private-LAN IPv4 result (never loopback, public, IPv6 or metadata). */
-    private fun resolveLanAddress(name: String): InetAddress {
+    /**
+     * Resolves [name] on a bounded executor with cancellation/timeout support and pins the first
+     * private-LAN IPv4 result (never loopback, public, IPv6 or metadata).
+     */
+    private suspend fun resolveLanAddress(name: String, timeoutMs: Int): InetAddress {
+        val lookupMs = minOf(timeoutMs, TIMEOUT_MS).toLong().coerceAtLeast(1L)
         val all = try {
-            addressResolver?.invoke(name) ?: InetAddress.getAllByName(name)
+            withTimeout(lookupMs) {
+                suspendCancellableCoroutine<Array<InetAddress>> { cont ->
+                    val future = try {
+                        dnsExecutor.submit {
+                            try {
+                                val resolved = addressResolver?.invoke(name) ?: InetAddress.getAllByName(name)
+                                if (cont.isActive) cont.resume(resolved)
+                            } catch (t: Throwable) {
+                                if (cont.isActive) cont.resumeWithException(t)
+                            }
+                        }
+                    } catch (_: RejectedExecutionException) {
+                        cont.resumeWithException(
+                            BridgeLanException("invalid_target", message = "Could not find \"$name\" on your network.")
+                        )
+                        return@suspendCancellableCoroutine
+                    }
+                    cont.invokeOnCancellation { future.cancel(true) }
+                }
+            }
+        } catch (_: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            throw BridgeLanException("invalid_target", message = "Could not find \"$name\" on your network.")
         } catch (_: java.net.UnknownHostException) {
             throw BridgeLanException("invalid_target", message = "Could not find \"$name\" on your network.")
         }
@@ -572,6 +608,18 @@ class BridgeLanClient internal constructor(
     companion object {
         const val DEFAULT_PORT = 80
         private const val TIMEOUT_MS = 5_000
+        private const val DNS_MAX_THREADS = 4
+        private const val DNS_QUEUE_CAPACITY = 16
+        private val dnsExecutor: ExecutorService = ThreadPoolExecutor(
+            DNS_MAX_THREADS,
+            DNS_MAX_THREADS,
+            30L,
+            TimeUnit.SECONDS,
+            LinkedBlockingQueue(DNS_QUEUE_CAPACITY),
+            ThreadFactory { runnable ->
+                Thread(runnable, "dks-bridge-dns").apply { isDaemon = true }
+            }
+        ).apply { allowCoreThreadTimeOut(true) }
         private const val OTA_BEGIN_TIMEOUT_MS = 25_000
         private const val OTA_TRANSFER_TIMEOUT_MS = 120_000
         private const val OTA_CHUNK_BYTES = 4096

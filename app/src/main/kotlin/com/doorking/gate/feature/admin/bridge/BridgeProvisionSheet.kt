@@ -10,6 +10,7 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import android.os.ext.SdkExtensions
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresExtension
@@ -91,6 +92,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -103,6 +105,8 @@ private const val BRIDGE_DISCOVERY_SERVICE_TYPE = "_dks-bridge._tcp"
 private const val ACCESS_LOCAL_NETWORK_MIN_SDK = 37
 private const val NSD_PICKER_T_EXTENSION = 22
 private const val RESOLVE_TIMEOUT_MS = 4_000L
+private const val LAN_DISCOVERY_WORKERS = 4
+private const val LAN_DISCOVERY_TAG = "BridgeDiscovery"
 
 private enum class ProvisionCarrier(val label: String) {
     LAN("LAN"),
@@ -1462,11 +1466,14 @@ private suspend fun resolveLanBridge(context: Context, nsd: NsdManager, info: Ns
 
 private suspend fun discoverLanBridges(context: Context, onFound: (DiscoveredLanBridge) -> Unit) {
     val nsd = context.getSystemService(Context.NSD_SERVICE) as NsdManager
-    val pending = Channel<NsdServiceInfo>(Channel.UNLIMITED)
+    val pending = Channel<NsdServiceInfo>(Channel.BUFFERED)
     val listener = object : NsdManager.DiscoveryListener {
         override fun onDiscoveryStarted(serviceType: String) = Unit
         override fun onServiceFound(serviceInfo: NsdServiceInfo) {
-            pending.trySend(serviceInfo)
+            val sent = pending.trySend(serviceInfo)
+            if (sent.isFailure && !sent.isClosed) {
+                Log.w(LAN_DISCOVERY_TAG, "Dropped LAN bridge service ${serviceInfo.serviceName}: queue full")
+            }
         }
 
         override fun onServiceLost(serviceInfo: NsdServiceInfo) = Unit
@@ -1477,14 +1484,23 @@ private suspend fun discoverLanBridges(context: Context, onFound: (DiscoveredLan
 
         override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
     }
-    nsd.discoverServices(BRIDGE_SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
     try {
-        for (info in pending) {
-            val resolved = runCatchingNonFatal { resolveLanBridge(context, nsd, info) }.getOrNull() ?: continue
-            val host = resolved.hostAddresses
-                .filterIsInstance<Inet4Address>()
-                .firstNotNullOfOrNull { it.hostAddress?.takeIf(::isValidLanTarget) }
-            if (host != null) onFound(DiscoveredLanBridge(resolved.serviceName, host, resolved.network))
+        nsd.discoverServices(BRIDGE_SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+        coroutineScope {
+            repeat(LAN_DISCOVERY_WORKERS) {
+                launch {
+                    for (info in pending) {
+                        val resolved = runCatchingNonFatal { resolveLanBridge(context, nsd, info) }.getOrNull()
+                            ?: continue
+                        val host = resolved.hostAddresses
+                            .filterIsInstance<Inet4Address>()
+                            .firstNotNullOfOrNull { it.hostAddress?.takeIf(::isValidLanTarget) }
+                        if (host != null) {
+                            onFound(DiscoveredLanBridge(resolved.serviceName, host, resolved.network))
+                        }
+                    }
+                }
+            }
         }
     } finally {
         runCatchingNonFatal { nsd.stopServiceDiscovery(listener) }

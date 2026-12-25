@@ -1,5 +1,6 @@
 package com.doorking.gate.wear
 
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.wear.WearSyncProtocol
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
@@ -49,7 +50,7 @@ class WearSyncListenerService : WearableListenerService() {
                             true
                         }
                         if (!applied) return@withContext
-                        runCatching { app.repository.loadGateData() }
+                        runCatchingNonFatal { app.repository.loadGateData() }
                         app.notifySessionUpdated()
                     }
                 }

@@ -235,22 +235,55 @@ class ApiModelsTest {
     }
 
     @Test
-    fun gateSummariesRejectMissingServerCapabilitiesOrRelayAllowlist() {
+    fun gateSummariesNormalizeMissingNullOrPartialCapabilitiesAndRejectMissingIdentityFields() {
         val reply = json.parseToJsonElement(
             """{"phoneNumber":"5550100",${gateWireFields("future-family")},"openableRelays":[1]}"""
         ) as JsonObject
         val gate = json.decodeFromString<GateInfoDto>(reply.toString())
         assertEquals("future-family", gate.systemFamily)
         assertEquals(listOf(1), gate.openableRelays)
-        for (field in listOf("systemFamily", "connType", "capabilities", "openableRelays")) {
+        for (field in listOf("systemFamily", "connType", "openableRelays")) {
             val incomplete = JsonObject(reply - field)
             assertThrows(field, SerializationException::class.java) {
                 json.decodeFromString<GateInfoDto>(incomplete.toString())
             }
         }
-        val withoutCapabilities = JsonObject(reply - "capabilities").toString()
-        assertThrows(SerializationException::class.java) { json.decodeFromString<PortalGateDto>(withoutCapabilities) }
-        assertThrows(SerializationException::class.java) { json.decodeFromString<GateLoginDto>(withoutCapabilities) }
+        val absent = JsonObject(reply - "capabilities").toString()
+        val explicitNull = JsonObject(reply + ("capabilities" to JsonNull)).toString()
+        val partial = JsonObject(
+            reply + (
+                "capabilities" to json.parseToJsonElement(
+                    """{"liveRelays":true,"serialBauds":[9600,"bad"],"writesEnabled":"yes"}"""
+                )
+                )
+        ).toString()
+        val expectedPartial = GateCapabilities.EMPTY_RESTRICTED.copy(
+            liveRelays = true,
+            serialBauds = listOf(9600)
+        )
+        for (raw in listOf(absent, explicitNull)) {
+            assertEquals(GateCapabilities.EMPTY_RESTRICTED, json.decodeFromString<GateInfoDto>(raw).capabilities)
+            assertEquals(GateCapabilities.EMPTY_RESTRICTED, json.decodeFromString<PortalGateDto>(raw).capabilities)
+            assertEquals(GateCapabilities.EMPTY_RESTRICTED, json.decodeFromString<GateLoginDto>(raw).capabilities)
+        }
+        assertEquals(expectedPartial, json.decodeFromString<GateInfoDto>(partial).capabilities)
+        assertEquals(expectedPartial, json.decodeFromString<PortalGateDto>(partial).capabilities)
+        assertEquals(expectedPartial, json.decodeFromString<GateLoginDto>(partial).capabilities)
+
+        assertEquals(
+            GateCapabilities.EMPTY_RESTRICTED,
+            json.decodeFromString<GateCapabilitiesReply>("""{}""").capabilities
+        )
+        assertEquals(
+            GateCapabilities.EMPTY_RESTRICTED,
+            json.decodeFromString<GateCapabilitiesReply>("""{"capabilities":null}""").capabilities
+        )
+        assertEquals(
+            expectedPartial,
+            json.decodeFromString<GateCapabilitiesReply>(
+                """{"capabilities":{"liveRelays":true,"serialBauds":[9600,"bad"],"writesEnabled":"yes"}}"""
+            ).capabilities
+        )
     }
 
     @Test
@@ -531,7 +564,7 @@ class ApiModelsTest {
 
     @Test
     fun missingCapabilitiesOrPortalStatusCannotEnableGateOperations() {
-        assertThrows(SerializationException::class.java) { json.decodeFromString<GateCapabilities>("{}") }
+        assertEquals(GateCapabilities.EMPTY_RESTRICTED, json.decodeFromString<GateCapabilities>("{}"))
         val caps = GateCapabilities.EMPTY_RESTRICTED
         val live = caps.copy(liveRelays = true, serverInitiated = true)
         val liveStatus = PortalStatusReply(liveRelaysSupported = true)
@@ -991,5 +1024,19 @@ class ApiModelsTest {
             """{"error":""}""".toResponseBody("application/json".toMediaType())
         )
         assertEquals("Save failed (HTTP 500)", blankResponse.parseApiError("Save failed"))
+    }
+
+    @Test
+    fun gateCapabilitiesFiltersNonPositiveSerialBaudsAndClampsNegativeCounts() {
+        val mixed = json.decodeFromString<GateCapabilities>(
+            """{"serialBauds":[0,-9600,9600],"maxDirectorySlots":-5}"""
+        )
+        assertEquals(listOf(9600), mixed.serialBauds)
+        assertEquals(0, mixed.maxDirectorySlots)
+
+        val nonePositive = json.decodeFromString<GateCapabilities>(
+            """{"serialBauds":[0,-9600]}"""
+        )
+        assertEquals(emptyList<Int>(), nonePositive.serialBauds)
     }
 }

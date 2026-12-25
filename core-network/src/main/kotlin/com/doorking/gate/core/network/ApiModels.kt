@@ -1,6 +1,8 @@
 package com.doorking.gate.core.network
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.KeepGeneratedSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -8,13 +10,17 @@ import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
 
 // Accepts strings and numbers, but not booleans, arrays, or objects.
 private object ClockTimestampSerializer : KSerializer<String?> {
@@ -244,14 +250,16 @@ data class GateInfoDto(
     val boardRevision: String? = null,
     val memPlus: String? = null,
     val openableRelays: List<Int>,
-    val capabilities: GateCapabilities
+    val capabilities: GateCapabilities = GateCapabilities.EMPTY_RESTRICTED
 ) {
     /** True when the server can initiate pulls, sends, and scheduled gate transfers. */
     val supportsServerInitiated: Boolean
         get() = GateConnTypes.supportsServerInitiated(connType, capabilities)
 }
 
-@Serializable
+@OptIn(ExperimentalSerializationApi::class)
+@KeepGeneratedSerializer
+@Serializable(with = GateCapabilitiesSerializer::class)
 data class GateCapabilities(
     val liveRelays: Boolean,
     val fullImageSync: Boolean,
@@ -365,7 +373,81 @@ data class GateCapabilities(
 }
 
 @Serializable
-data class GateCapabilitiesReply(val capabilities: GateCapabilities, val connType: String? = null)
+data class GateCapabilitiesReply(
+    val capabilities: GateCapabilities = GateCapabilities.EMPTY_RESTRICTED,
+    val connType: String? = null
+)
+
+/**
+ * Normalizes absent, explicit `null`, partial, or wrong-typed JSON capability fields to
+ * [GateCapabilities.EMPTY_RESTRICTED] defaults while keeping round-trip JSON encoding intact.
+ */
+object GateCapabilitiesSerializer : KSerializer<GateCapabilities> {
+    override val descriptor: SerialDescriptor = JsonElement.serializer().descriptor
+
+    override fun deserialize(decoder: Decoder): GateCapabilities {
+        val jsonDecoder = decoder as? JsonDecoder
+            ?: error("GateCapabilitiesSerializer only supports JSON decoding")
+        val obj = jsonDecoder.decodeJsonElement() as? JsonObject ?: return GateCapabilities.EMPTY_RESTRICTED
+        fun bool(key: String): Boolean = (obj[key] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull ?: false
+        fun int(key: String): Int =
+            (obj[key] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull?.coerceAtLeast(0) ?: 0
+        fun str(key: String): String = (obj[key] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: ""
+        fun optStr(key: String): String? = (obj[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        fun strList(key: String): List<String> = (obj[key] as? JsonArray)
+            ?.mapNotNull { item ->
+                (item as? JsonPrimitive)?.takeIf { it.isString }?.content
+            }
+            .orEmpty()
+        fun intList(key: String): List<Int> = (obj[key] as? JsonArray)
+            ?.mapNotNull { item ->
+                (item as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
+            }
+            .orEmpty()
+        return GateCapabilities(
+            liveRelays = bool("liveRelays"),
+            fullImageSync = bool("fullImageSync"),
+            incrementalTransactions = bool("incrementalTransactions"),
+            serverInitiated = bool("serverInitiated"),
+            systemFamily = str("systemFamily"),
+            maxRelays = int("maxRelays"),
+            builtInRelays = int("builtInRelays"),
+            maxDirectorySlots = int("maxDirectorySlots"),
+            imageSizeBytes = int("imageSizeBytes"),
+            writesEnabled = bool("writesEnabled"),
+            supportsTracker = bool("supportsTracker"),
+            supportsElevators = bool("supportsElevators"),
+            supportsApb = bool("supportsApb"),
+            supportsAreaCodes = bool("supportsAreaCodes"),
+            supportsDirDigits = bool("supportsDirDigits"),
+            supportsHiddenDirectory = bool("supportsHiddenDirectory"),
+            supportsCards = bool("supportsCards"),
+            supportsSecurityLevels = bool("supportsSecurityLevels"),
+            supportsFlashCodes = bool("supportsFlashCodes"),
+            supportsCallForward = bool("supportsCallForward"),
+            supportsDnd = bool("supportsDnd"),
+            supportsBoardEmail = bool("supportsBoardEmail"),
+            supportsDeviceTypes = bool("supportsDeviceTypes"),
+            supportsResidentTimeZones = bool("supportsResidentTimeZones"),
+            entryCodeDigits = int("entryCodeDigits"),
+            allowedConnTypes = strList("allowedConnTypes"),
+            areaCodeModes = intList("areaCodeModes"),
+            supportsOutsideLineDigit = bool("supportsOutsideLineDigit"),
+            supportsDownloadStamps = bool("supportsDownloadStamps"),
+            supportsMemPlus = bool("supportsMemPlus"),
+            supportsRelay0 = bool("supportsRelay0"),
+            serialBauds = intList("serialBauds").filter { it > 0 },
+            localRelays = bool("localRelays"),
+            liveRelaysReason = optStr("liveRelaysReason"),
+            liveRelaysMessage = optStr("liveRelaysMessage"),
+            manualRelayRefreshOnly = bool("manualRelayRefreshOnly")
+        )
+    }
+
+    override fun serialize(encoder: Encoder, value: GateCapabilities) {
+        GateCapabilities.generatedSerializer().serialize(encoder, value)
+    }
+}
 
 data class ConnTypeOption(val id: String, val label: String, val description: String)
 
@@ -982,7 +1064,7 @@ data class PortalGateDto(
     val connType: String,
     val systemFamily: String,
     val boardInfo: BoardInfoDto? = null,
-    val capabilities: GateCapabilities
+    val capabilities: GateCapabilities = GateCapabilities.EMPTY_RESTRICTED
 )
 
 @Serializable
@@ -1446,7 +1528,7 @@ data class GateLoginDto(
     val memPlus: String? = null,
     val profileCheck: ProfileCheckDto? = null,
     val relayHolds: List<RelayHoldDto> = emptyList(),
-    val capabilities: GateCapabilities,
+    val capabilities: GateCapabilities = GateCapabilities.EMPTY_RESTRICTED,
     val dksPhone: String? = null,
     val netHost: String? = null,
     val netPort: Int? = null,

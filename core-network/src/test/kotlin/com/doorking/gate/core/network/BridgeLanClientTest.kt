@@ -3,14 +3,18 @@ package com.doorking.gate.core.network
 import java.net.InetAddress
 import java.net.Socket
 import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import javax.net.SocketFactory
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -874,5 +878,50 @@ class BridgeLanClientTest {
         }
         assertEquals("invalid_target", err.code)
         assertEquals("bridge.local", queried)
+    }
+
+    @Test
+    fun cancellingDuringBlockedDnsLookupReturnsPromptlyWithoutConnecting() = runBlocking {
+        val lookupStarted = CountDownLatch(1)
+        val releaseLookup = CountDownLatch(1)
+        val socketsCreated = AtomicInteger(0)
+        val factory = object : SocketFactory() {
+            override fun createSocket(): Socket {
+                socketsCreated.incrementAndGet()
+                return Socket()
+            }
+
+            override fun createSocket(host: String?, port: Int): Socket = throw UnsupportedOperationException()
+            override fun createSocket(host: String?, port: Int, localHost: InetAddress?, localPort: Int): Socket =
+                throw UnsupportedOperationException()
+
+            override fun createSocket(host: InetAddress?, port: Int): Socket = throw UnsupportedOperationException()
+            override fun createSocket(
+                address: InetAddress?,
+                port: Int,
+                localAddress: InetAddress?,
+                localPort: Int
+            ): Socket = throw UnsupportedOperationException()
+        }
+        val c = BridgeLanClient(
+            host = "bridge.local",
+            socketFactory = factory,
+            addressResolver = {
+                lookupStarted.countDown()
+                releaseLookup.await(10, TimeUnit.SECONDS)
+                arrayOf(InetAddress.getByAddress(byteArrayOf(192.toByte(), 168.toByte(), 1, 20)))
+            }
+        )
+        try {
+            val job = launch(Dispatchers.IO) { c.getInfo() }
+            assertTrue(lookupStarted.await(5, TimeUnit.SECONDS))
+            withTimeout(1_000) {
+                job.cancelAndJoin()
+            }
+            assertTrue(job.isCancelled)
+            assertEquals(0, socketsCreated.get())
+        } finally {
+            releaseLookup.countDown()
+        }
     }
 }

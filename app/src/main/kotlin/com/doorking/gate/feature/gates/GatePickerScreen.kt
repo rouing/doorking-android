@@ -225,6 +225,7 @@ fun GatePickerScreen(
                 boardModels = session?.boardModels.orEmpty(),
                 boardRevisions = session?.boardRevisions.orEmpty(),
                 capabilities = state.capabilities,
+                capabilitiesLoaded = state.capabilitiesLoaded,
                 capabilitiesError = state.capabilitiesError,
                 resolvingFamily = state.resolvingFamily,
                 busy = state.addBusy,
@@ -669,6 +670,7 @@ private fun AddGateSheetContent(
     boardModels: List<BoardModelOptionDto>,
     boardRevisions: List<String>,
     capabilities: GateCapabilities,
+    capabilitiesLoaded: Boolean,
     capabilitiesError: String?,
     resolvingFamily: Boolean,
     busy: Boolean,
@@ -709,9 +711,7 @@ private fun AddGateSheetContent(
     val areaCodeOptions = remember(capabilities.areaCodeModes) {
         AREA_CODE_OPTIONS.filter { opt -> areaCodeModeForOption(opt) in capabilities.areaCodeModes }
     }
-    val allowedBauds = remember(capabilities.serialBauds) {
-        capabilities.serialBauds.ifEmpty { GateConnTypes.SERIAL_BAUDS }
-    }
+    val allowedBauds = remember(capabilities.serialBauds) { capabilities.serialBauds }
     val connOptions = remember(transports, connType, capabilities.allowedConnTypes) {
         GateConnTypes.selectableOptions(
             transports = transports,
@@ -729,7 +729,7 @@ private fun AddGateSheetContent(
             areaCodes = areaCodeOptions.first()
         }
         if (serialBaud !in allowedBauds) {
-            serialBaud = allowedBauds.maxOrNull() ?: GateConnTypes.DEFAULT_SERIAL_BAUD
+            serialBaud = allowedBauds.maxOrNull() ?: 0
         }
         if (!capabilities.supportsApb && antiPassBack != "N") {
             antiPassBack = "N"
@@ -1020,7 +1020,8 @@ private fun AddGateSheetContent(
                 Text("Cancel")
             }
             Button(
-                enabled = !busy && !resolvingFamily && form.validationError(capabilities) == null,
+                enabled = !busy && !resolvingFamily &&
+                    form.validationError(capabilities.takeIf { capabilitiesLoaded }) == null,
                 modifier = Modifier.weight(1.4f),
                 onClick = { onSubmit(form) }
             ) {
@@ -1082,7 +1083,7 @@ internal fun SerialTargetFields(
     baud: Int,
     onBaudChange: (Int) -> Unit,
     enabled: Boolean,
-    bauds: List<Int> = GateConnTypes.SERIAL_BAUDS
+    bauds: List<Int> = emptyList()
 ) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         TextField(
@@ -1097,10 +1098,10 @@ internal fun SerialTargetFields(
         )
         CompactDropdown(
             label = "Baud rate",
-            value = baud.toString(),
-            options = bauds.ifEmpty { GateConnTypes.SERIAL_BAUDS }.map(Int::toString),
+            value = if (baud in bauds) baud.toString() else "",
+            options = bauds.map(Int::toString),
             onSelect = { selected -> selected.toIntOrNull()?.let(onBaudChange) },
-            enabled = enabled,
+            enabled = enabled && bauds.isNotEmpty(),
             modifier = Modifier.weight(1f)
         )
     }

@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import com.doorking.gate.DoorkingApp
 import com.doorking.gate.R
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateSystemFamilies
@@ -232,7 +233,7 @@ abstract class BaseGateRelayTileService(private val slotIndex: Int) : TileServic
             val app = applicationContext as? DoorkingApp
             val prewarmJob = if (app != null && app.startupCrash == null) {
                 launch {
-                    runCatching { app.container.sessionStorage.awaitLoaded() }
+                    runCatchingNonFatal { app.container.sessionStorage.awaitLoaded() }
                 }
             } else {
                 null

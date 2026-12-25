@@ -55,6 +55,7 @@ import com.doorking.gate.DoorkingApp
 import com.doorking.gate.core.auth.BiometricUnlockManager
 import com.doorking.gate.core.auth.ThemeMode
 import com.doorking.gate.core.auth.shouldRequireBiometricUnlock
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateInfoDto
@@ -64,7 +65,6 @@ import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
 import com.doorking.gate.core.ui.theme.DoorkingTheme
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -124,10 +124,9 @@ class RelayWidgetConfigActivity : FragmentActivity() {
             LaunchedEffect(appWidgetId) {
                 val expectedProvider = ComponentName(applicationContext, RelaySingleWidgetReceiver::class.java)
                 val actualProvider = withContext(Dispatchers.IO) {
-                    runCatching {
+                    runCatchingNonFatal {
                         AppWidgetManager.getInstance(applicationContext).getAppWidgetInfo(appWidgetId)?.provider
-                    }.onFailure { if (it is CancellationException) throw it }
-                        .getOrNull()
+                    }.getOrNull()
                 }
                 if (actualProvider != expectedProvider) {
                     finish()
@@ -166,11 +165,9 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                     }
                     loading = true
                     error = null
-                    runCatching {
+                    runCatchingNonFatal {
                         val me = app.container.api.getMe()
-                        val gates = runCatching { app.container.api.listGates().gates }
-                            .onFailure { if (it is CancellationException) throw it }
-                            .getOrDefault(emptyList())
+                        val gates = app.container.api.listGates().gates
                         val gateMap = gates.associateBy { it.phoneNumber }
                         val noLiveRelayPhones = gates
                             .filterNot { it.capabilities.liveRelays }
@@ -182,16 +179,12 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                             groups = me.portalRelays
                                 .filterNot { it.phone in noLiveRelayPhones }
                                 .mapNotNull { group ->
-                                    val gate = gateMap[group.phone]
-                                    val validRelays = if (gate != null) {
-                                        val allowed = GateRelayFilter.filter(
-                                            gate.capabilities,
-                                            group.relays.map { it.relay }
-                                        ).toHashSet()
-                                        group.relays.filter { it.relay in allowed }
-                                    } else {
-                                        group.relays
-                                    }
+                                    val gate = gateMap[group.phone] ?: return@mapNotNull null
+                                    val allowed = GateRelayFilter.filter(
+                                        gate.capabilities,
+                                        group.relays.map { it.relay }
+                                    ).toHashSet()
+                                    val validRelays = group.relays.filter { it.relay in allowed }
                                     if (validRelays.isEmpty()) null else group.copy(relays = validRelays)
                                 }
                             linkedUnits = me.linkedUnits.associate { it.gatePhone to it.directoryCode }
@@ -210,7 +203,6 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                             loading = false
                         }
                         .onFailure { err ->
-                            if (err is CancellationException) throw err
                             error = ApiClientFactory.parseErrorMessage(err)
                             loading = false
                         }
@@ -280,12 +272,12 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                                                 BubbleCard(
                                                     onClick = {
                                                         if (saving) return@BubbleCard
+                                                        val gateInfo = gatesByPhone.getValue(group.phone)
                                                         saving = true
                                                         error = null
                                                         scope.launch {
-                                                            runCatching {
+                                                            runCatchingNonFatal {
                                                                 withContext(NonCancellable) {
-                                                                    val gateInfo = gatesByPhone[group.phone]
                                                                     RelaySingleWidget.configureWidget(
                                                                         context = applicationContext,
                                                                         appWidgetId = appWidgetId,
@@ -296,12 +288,11 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                                                                         relay = opt.relay,
                                                                         relayName = label,
                                                                         unitCode = linkedUnits[group.phone],
-                                                                        systemFamily = gateInfo?.systemFamily
-                                                                            ?: group.systemFamily,
-                                                                        connType = gateInfo?.connType ?: group.connType,
+                                                                        systemFamily = gateInfo.systemFamily,
+                                                                        connType = gateInfo.connType,
                                                                         tapToActOnly = gateInfo
-                                                                            ?.capabilities
-                                                                            ?.manualRelayRefreshOnly == true
+                                                                            .capabilities
+                                                                            .manualRelayRefreshOnly
                                                                     )
                                                                 }
                                                             }.onSuccess {
@@ -312,7 +303,6 @@ class RelayWidgetConfigActivity : FragmentActivity() {
                                                                 setResult(Activity.RESULT_OK, result)
                                                                 finish()
                                                             }.onFailure { err ->
-                                                                if (err is CancellationException) throw err
                                                                 error = err.message?.takeIf { it.isNotBlank() }
                                                                     ?: "Could not configure widget."
                                                                 saving = false

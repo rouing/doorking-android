@@ -436,4 +436,52 @@ class Series1812WearTest {
         assertTrue(loaded.snapshot.tapToActOnly)
         assertTrue(loaded.snapshot.relays.isEmpty())
     }
+
+    @Test
+    fun missingCapabilitiesFailClosedOnWearWithoutFetchingRelays() = runBlocking {
+        val relaysCalls = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/gates" -> json(
+                    """
+                    {
+                      "gates": [
+                        {
+                          "phoneNumber": "2145550100",
+                          "siteName": "Restricted Gate",
+                          "connType": "dks_cellular",
+                          "systemFamily": "series1812",
+                          "openableRelays": [0, 1]
+                        }
+                      ]
+                    }
+                    """.trimIndent()
+                )
+
+                "/api/portal/gates/2145550100/me" -> json("""{"error":"not resident"}""", 404)
+
+                "/api/portal/gates/2145550100/activity" -> json("""{"rows":[]}""")
+
+                "/api/gates/2145550100/relays" -> {
+                    relaysCalls.incrementAndGet()
+                    json("""{"relays":[]}""")
+                }
+
+                "/api/gates/2145550100/data" -> json("""{"transactions":{"rows":[]}}""")
+
+                else -> json("""{"error":"not found"}""", 404)
+            }
+        }
+
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = TestWearSessionStorage(baseUrl, "dks_${"8".repeat(64)}", "2145550100")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+        val repo = WearGateRepository(storage, api, TestWearSnapshotCache())
+
+        val loaded = repo.loadGateData() as WearLoadResult.Loaded
+        assertEquals(0, relaysCalls.get())
+        assertFalse(loaded.snapshot.tapToActOnly)
+        assertTrue(loaded.snapshot.relays.isEmpty())
+        assertEquals("Unavailable", loaded.snapshot.statusText)
+    }
 }

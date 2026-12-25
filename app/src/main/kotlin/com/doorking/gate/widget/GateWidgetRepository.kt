@@ -1,6 +1,7 @@
 package com.doorking.gate.widget
 
 import com.doorking.gate.core.auth.SessionStorage
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateConnTypes
@@ -9,7 +10,6 @@ import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.PortalBuzzClient
 import com.doorking.gate.core.network.PortalBuzzResult
 import com.doorking.gate.core.network.ServerNotConfiguredException
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.Serializable
@@ -67,8 +67,7 @@ object GateWidgetRepository {
             return GateWidgetSnapshot()
         }
 
-        val session = runCatching { api.getSession() }.getOrElse { err ->
-            if (err is CancellationException) throw err
+        val session = runCatchingNonFatal { api.getSession() }.getOrElse { err ->
             if (err is ServerNotConfiguredException) return GateWidgetSnapshot()
             return GateWidgetSnapshot(
                 signedIn = true,
@@ -86,9 +85,7 @@ object GateWidgetRepository {
         }
 
         val listedGate = if (session.gate?.phoneNumber.isNullOrBlank() && stored.lastGatePhone.isNullOrBlank()) {
-            runCatching { api.listGates().gates.firstOrNull() }
-                .onFailure { if (it is CancellationException) throw it }
-                .getOrNull()
+            runCatchingNonFatal { api.listGates().gates.firstOrNull() }.getOrNull()
         } else {
             null
         }
@@ -119,23 +116,13 @@ object GateWidgetRepository {
             !canFetchPortal -> null to null
 
             canPrefetchStatus -> coroutineScope {
-                val meDeferred = async {
-                    runCatching { api.getPortalMe(phone) }
-                        .onFailure { if (it is CancellationException) throw it }
-                        .getOrNull()
-                }
-                val statusDeferred = async {
-                    runCatching { api.getPortalStatus(phone) }
-                        .onFailure { if (it is CancellationException) throw it }
-                        .getOrNull()
-                }
+                val meDeferred = async { runCatchingNonFatal { api.getPortalMe(phone) }.getOrNull() }
+                val statusDeferred = async { runCatchingNonFatal { api.getPortalStatus(phone) }.getOrNull() }
                 meDeferred.await() to statusDeferred.await()
             }
 
             else -> {
-                val me = runCatching { api.getPortalMe(phone) }
-                    .onFailure { if (it is CancellationException) throw it }
-                    .getOrNull()
+                val me = runCatchingNonFatal { api.getPortalMe(phone) }.getOrNull()
                 me to null
             }
         }
@@ -144,12 +131,8 @@ object GateWidgetRepository {
         val tapToActOnly = portalMe != null && portalMe.gate.capabilities.manualRelayRefreshOnly
         val status = when {
             portalMe == null || tapToActOnly -> null
-
             canPrefetchStatus -> prefetchedStatus
-
-            else -> runCatching { api.getPortalStatus(phone) }
-                .onFailure { if (it is CancellationException) throw it }
-                .getOrNull()
+            else -> runCatchingNonFatal { api.getPortalStatus(phone) }.getOrNull()
         }
 
         if (

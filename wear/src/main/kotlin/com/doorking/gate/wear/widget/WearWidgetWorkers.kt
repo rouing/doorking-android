@@ -8,6 +8,7 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.wear.WearBuzzResult
 import com.doorking.gate.wear.WearDoorkingApp
 import com.doorking.gate.wear.WearFirebaseHelper
@@ -142,9 +143,7 @@ class WearWidgetCooldownResetWorker(appContext: Context, params: WorkerParameter
         }
         return try {
             val loaded = withContext(Dispatchers.IO) {
-                val res = runCatching { app.repository.loadGateData() }
-                    .onFailure { if (it is CancellationException) throw it }
-                    .getOrNull()
+                val res = runCatchingNonFatal { app.repository.loadGateData() }.getOrNull()
                 if (res !is WearLoadResult.Loaded) {
                     app.repository.clearCooldownIfMatching(gatePhone)
                 }

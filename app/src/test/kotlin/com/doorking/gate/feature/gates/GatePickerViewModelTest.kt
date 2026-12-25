@@ -300,6 +300,14 @@ class GatePickerViewModelTest {
                     jsonResponse(202, """{"ok":true}""")
                 }
 
+                request.path?.startsWith("/api/gate-capabilities") == true -> jsonResponse(
+                    200,
+                    """{"capabilities":${capsJson(
+                        allowedConnTypes = listOf(GateConnTypes.RS232),
+                        serialBauds = GateConnTypes.SERIAL_BAUDS
+                    )}}"""
+                )
+
                 request.path == "/api/gate-add" -> jsonResponse(200, """{"job":null}""")
 
                 else -> jsonResponse(404, """{"error":"not found"}""")
@@ -330,6 +338,9 @@ class GatePickerViewModelTest {
             )
         ) { started.incrementAndGet() }
         withTimeout(5_000) { while (started.get() < 1) delay(10) }
+
+        vm.fetchCapabilities(GateSystemFamilies.SERIES30, GateConnTypes.RS232)
+        withTimeout(5_000) { vm.uiState.first { it.capabilities.serialBauds.isNotEmpty() } }
 
         vm.startAddGate(
             AddGateForm(
@@ -418,12 +429,25 @@ class GatePickerViewModelTest {
         assertNull(tcp.toRequest().dksUser)
         assertNull(tcp.toRequest().dksPassword)
 
+        val serialCaps = GateCapabilities.EMPTY_RESTRICTED.copy(
+            allowedConnTypes = listOf(GateConnTypes.RS232),
+            serialBauds = GateConnTypes.SERIAL_BAUDS
+        )
         val serial = AddGateForm(connType = GateConnTypes.RS232, masterCode = "1234", serialDevice = "COM3")
-        assertNull(serial.validationError())
-        assertEquals(19200, serial.toRequest().serialBaud)
-        assertEquals(9600, serial.copy(serialBaud = 9600).toRequest().serialBaud)
-        assertEquals("Choose a baud rate of 9600 or 19200.", serial.copy(serialBaud = 4800).validationError())
-        assertEquals("Enter the serial device.", serial.copy(serialDevice = " ").validationError())
+        assertNull(serial.validationError(serialCaps))
+        assertEquals(19200, serial.toRequest(serialCaps).serialBaud)
+        assertEquals(9600, serial.copy(serialBaud = 9600).toRequest(serialCaps).serialBaud)
+        assertEquals(
+            "Choose a baud rate of 9600 or 19200.",
+            serial.copy(serialBaud = 4800).validationError(serialCaps)
+        )
+        assertEquals("No serial baud rate is available for this gate.", serial.validationError())
+        assertEquals(
+            "RS-232 Direct is not supported for Series 30 gates.",
+            serial.validationError(GateCapabilities.EMPTY_RESTRICTED)
+        )
+        assertNull(serial.copy(memPlus = "Y").toRequest(capabilities = null).memPlus)
+        assertEquals("Enter the serial device.", serial.copy(serialDevice = " ").validationError(serialCaps))
     }
 
     @Test
@@ -763,6 +787,53 @@ class GatePickerViewModelTest {
         assertTrue(started.await(5, TimeUnit.SECONDS))
         assertEquals(1, addHits.get())
         assertNull(vm.uiState.value.addError)
+    }
+
+    @Test
+    fun loadedEmptyAllowedConnTypesBlocksAddGatePost() = runBlocking {
+        val addHits = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/gates" && request.method == "POST" -> {
+                    addHits.incrementAndGet()
+                    jsonResponse(202, """{"ok":true}""")
+                }
+
+                request.path == "/api/gates" -> jsonResponse(200, """{"gates":[]}""")
+
+                request.path.orEmpty().startsWith("/api/gate-capabilities") ->
+                    jsonResponse(200, """{"capabilities":${capsJson(allowedConnTypes = emptyList())}}""")
+
+                request.path == "/api/gate-add" -> jsonResponse(200, """{"job":null}""")
+
+                else -> jsonResponse(404, """{"error":"not found"}""")
+            }
+        }
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"8".repeat(64)}")
+        val api = ApiClientFactory.createApi(
+            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+            baseUrl = "$baseUrl/"
+        )
+        val vm = newViewModel(api, storage, 20L)
+        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+
+        vm.fetchCapabilities(GateSystemFamilies.SERIES30, GateConnTypes.DKS_CELLULAR)
+        val afterLoad = withTimeout(5_000) { vm.uiState.first { it.capabilitiesLoaded } }
+        assertTrue(afterLoad.capabilities.allowedConnTypes.isEmpty())
+
+        vm.startAddGate(
+            AddGateForm(
+                systemFamily = GateSystemFamilies.SERIES30,
+                connType = GateConnTypes.DKS_CELLULAR,
+                phoneNumber = "5550199",
+                masterCode = "1234",
+                dksUser = "operator",
+                dksPassword = "secret"
+            )
+        )
+        assertEquals("DKS Cellular is not supported for Series 30 gates.", vm.uiState.value.addError)
+        assertEquals(0, addHits.get())
     }
 
     @Test

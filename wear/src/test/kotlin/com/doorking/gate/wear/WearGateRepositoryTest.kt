@@ -841,6 +841,27 @@ class WearGateRepositoryTest {
         assertFalse(reason.contains("Gate login", ignoreCase = true))
     }
 
+    @Test
+    fun returnsNoGatesWithoutCallingPortalWhenGateListIsEmpty() = runTest {
+        val portalCalls = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path?.startsWith("/api/portal/") == true) {
+                    portalCalls.incrementAndGet()
+                }
+                return when (request.path) {
+                    "/api/gates" -> jsonResponse("""{"gates":[]}""")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val (repo, _, _) = newRepo(token = "wear_test_token_${"7".repeat(48)}", lastGatePhone = "2145550100")
+        val result = repo.loadGateData() as WearLoadResult.Loaded
+        assertEquals("No gates assigned", result.snapshot.statusText)
+        assertEquals(0, portalCalls.get())
+    }
+
     private fun createViewModel(
         store: ViewModelStore,
         repo: WearGateRepository,

@@ -2,7 +2,6 @@ package com.doorking.gate.core.network
 
 import com.doorking.gate.core.wear.WearSessionSyncPayload
 import com.doorking.gate.core.wear.WearSyncProtocol
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
@@ -11,7 +10,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -1213,12 +1211,15 @@ class ApiModelsTest {
         assertEquals(GateConnTypes.LOCAL_SERIAL, localWithFlag.connType)
         assertFalse(localWithFlag.supportsServerInitiated)
 
-        // Fail-closed decoding rejects missing required capabilities fields; explicit serverInitiated=true decodes cleanly.
-        assertThrows(SerializationException::class.java) {
-            json.decodeFromString<GateInfoDto>(
-                """{"phoneNumber":"2145550100","connType":"dks_cellular","systemFamily":"series30","openableRelays":[],"capabilities":{"liveRelays":true,"fullImageSync":false,"incrementalTransactions":false}}"""
-            )
-        }
+        // Partial capabilities normalize omitted fields to restricted defaults; explicit serverInitiated=true decodes cleanly.
+        val partialGate = json.decodeFromString<GateInfoDto>(
+            """{"phoneNumber":"2145550100","connType":"dks_cellular","systemFamily":"series30","openableRelays":[],"capabilities":{"liveRelays":true,"fullImageSync":false,"incrementalTransactions":false}}"""
+        )
+        assertTrue(partialGate.capabilities.liveRelays)
+        assertFalse(partialGate.capabilities.serverInitiated)
+        assertFalse(partialGate.supportsServerInitiated)
+        assertFalse(partialGate.capabilities.writesEnabled)
+        assertTrue(partialGate.capabilities.serialBauds.isEmpty())
         val cellular = json.decodeFromString<GateInfoDto>(
             """{"phoneNumber":"2145550100",${capsWireFields(
                 connType = "dks_cellular",

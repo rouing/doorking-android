@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.doorking.gate.core.auth.SessionStorage
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateCapabilities
@@ -210,9 +211,9 @@ class WearGateRepository(
             }
 
             val preferredPhone = stored.lastGatePhone?.takeIf { it.isNotBlank() }
-            val selectedGate = gates.firstOrNull { it.phoneNumber == preferredPhone } ?: gates.firstOrNull()
-            val gatePhone = selectedGate?.phoneNumber ?: preferredPhone
-            if (gatePhone.isNullOrBlank()) {
+            val selectedGate = (gates.firstOrNull { it.phoneNumber == preferredPhone } ?: gates.firstOrNull())
+                ?.takeIf { it.phoneNumber.isNotBlank() }
+            if (selectedGate == null) {
                 val emptySnapshot = WearGateSnapshot(
                     linked = true,
                     gateName = "DoorKing Gate",
@@ -225,19 +226,12 @@ class WearGateRepository(
                 return WearLoadResult.Loaded(snapshot = emptySnapshot, activity = emptyList())
             }
 
-            val fallbackGateName = selectedGate?.siteName?.ifBlank { gatePhone } ?: gatePhone
+            val gatePhone = selectedGate.phoneNumber
+            val fallbackGateName = selectedGate.siteName.ifBlank { gatePhone }
 
             val (portalMe, portalActivity) = coroutineScope {
-                val meDef = async {
-                    runCatching { api.getPortalMe(gatePhone) }
-                        .onFailure { if (it is CancellationException) throw it }
-                        .getOrNull()
-                }
-                val activityDef = async {
-                    runCatching { api.getPortalActivity(gatePhone) }
-                        .onFailure { if (it is CancellationException) throw it }
-                        .getOrNull()
-                }
+                val meDef = async { runCatchingNonFatal { api.getPortalMe(gatePhone) }.getOrNull() }
+                val activityDef = async { runCatchingNonFatal { api.getPortalActivity(gatePhone) }.getOrNull() }
                 meDef.await() to activityDef.await()
             }
 
@@ -248,9 +242,7 @@ class WearGateRepository(
                 val portalStatus = if (tapToActOnly) {
                     null
                 } else {
-                    runCatching { api.getPortalStatus(gatePhone) }
-                        .onFailure { if (it is CancellationException) throw it }
-                        .getOrNull()
+                    runCatchingNonFatal { api.getPortalStatus(gatePhone) }.getOrNull()
                 }
                 val gateName = portalMe.gate.siteName.ifBlank { fallbackGateName }
                 val unitCode = portalMe.unit.directoryCode.ifBlank { null }
@@ -316,21 +308,17 @@ class WearGateRepository(
             }
 
             // Staff-only fallback when the account has gate access without a resident portal unit.
-            val staffFamily = selectedGate?.systemFamily ?: GateSystemFamilies.SERIES30
-            val staffConnType = selectedGate?.connType ?: GateConnTypes.DEFAULT
-            val staffTapToActOnly = selectedGate?.capabilities?.manualRelayRefreshOnly == true
-            val liveRelays = selectedGate?.capabilities?.liveRelays != false
+            val staffFamily = selectedGate.systemFamily
+            val staffConnType = selectedGate.connType
+            val staffTapToActOnly = selectedGate.capabilities.manualRelayRefreshOnly
+            val liveRelays = selectedGate.capabilities.liveRelays
             val (relaysReply, dataReply) = coroutineScope {
                 val relaysDef = async {
                     if (!liveRelays || staffTapToActOnly) return@async null
-                    runCatching { api.getRelays(gatePhone) }
-                        .onFailure { if (it is CancellationException) throw it }
-                        .getOrNull()
+                    runCatchingNonFatal { api.getRelays(gatePhone) }.getOrNull()
                 }
                 val dataDef = async {
-                    runCatching { api.getData(gatePhone) }
-                        .onFailure { if (it is CancellationException) throw it }
-                        .getOrNull()
+                    runCatchingNonFatal { api.getData(gatePhone) }.getOrNull()
                 }
                 relaysDef.await() to dataDef.await()
             }
@@ -365,9 +353,7 @@ class WearGateRepository(
             }
 
             if (staffTapToActOnly) {
-                val prefs = runCatching { api.getPrefs(gatePhone) }
-                    .onFailure { if (it is CancellationException) throw it }
-                    .getOrNull()
+                val prefs = runCatchingNonFatal { api.getPrefs(gatePhone) }.getOrNull()
                 val relayLabels = prefs?.relayLabels.orEmpty()
                 val relayIndices = GateRelayFilter.filter(
                     selectedGate.capabilities,
@@ -410,24 +396,20 @@ class WearGateRepository(
             }
 
             if (relaysReply != null) {
-                val relays = if (selectedGate != null) {
-                    filterWearRelays(
-                        relaysReply.relays.map { r ->
-                            WearRelayItem(
-                                gatePhone = gatePhone,
-                                relay = r.relay,
-                                name = r.name.ifBlank { "Relay ${r.relay}" },
-                                unitCode = null,
-                                isPortal = false,
-                                stateLabel = mapWearRelayStateLabel(state = r.state, code = r.code)
-                            )
-                        },
-                        selectedGate.capabilities,
-                        selectedGate.openableRelays
-                    )
-                } else {
-                    emptyList()
-                }
+                val relays = filterWearRelays(
+                    relaysReply.relays.map { r ->
+                        WearRelayItem(
+                            gatePhone = gatePhone,
+                            relay = r.relay,
+                            name = r.name.ifBlank { "Relay ${r.relay}" },
+                            unitCode = null,
+                            isPortal = false,
+                            stateLabel = mapWearRelayStateLabel(state = r.state, code = r.code)
+                        )
+                    },
+                    selectedGate.capabilities,
+                    selectedGate.openableRelays
+                )
                 val snapshot = WearGateSnapshot(
                     linked = true,
                     gatePhone = gatePhone,
