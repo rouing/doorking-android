@@ -7,6 +7,7 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import javax.net.SocketFactory
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -174,8 +175,19 @@ fun isValidLanTarget(host: String): Boolean = runCatching { validateLanTarget(ho
  * @param connectAddress test seam: socket address to dial instead of [host]; the `Host` header still uses [host].
  * Without it, [host] is resolved and the socket is pinned to a validated private IPv4 address.
  */
-class BridgeLanClient internal constructor(host: String, private val port: Int, private val connectAddress: String?) {
-    constructor(host: String, port: Int = DEFAULT_PORT) : this(host, port, null)
+class BridgeLanClient internal constructor(
+    host: String,
+    private val port: Int,
+    private val connectAddress: String?,
+    private val socketFactory: SocketFactory? = null,
+    private val addressResolver: ((String) -> Array<InetAddress>)? = null
+) {
+    constructor(
+        host: String,
+        port: Int = DEFAULT_PORT,
+        socketFactory: SocketFactory? = null,
+        addressResolver: ((String) -> Array<InetAddress>)? = null
+    ) : this(host, port, null, socketFactory, addressResolver)
 
     val host: String = validateLanTarget(host)
 
@@ -431,7 +443,7 @@ class BridgeLanClient internal constructor(host: String, private val port: Int, 
             InetSocketAddress(resolveLanAddress(host), port)
         }
         suspendCancellableCoroutine<HttpReply> { cont ->
-            val socket = Socket()
+            val socket = socketFactory?.createSocket() ?: Socket()
             // Closing the socket is what unblocks a connect/read stuck on the IO thread when the caller cancels.
             cont.invokeOnCancellation { runCatching { socket.close() } }
             cont.resumeWith(
@@ -479,7 +491,7 @@ class BridgeLanClient internal constructor(host: String, private val port: Int, 
     /** Resolves [name] and pins the first private-LAN IPv4 result (never loopback, public, IPv6 or metadata). */
     private fun resolveLanAddress(name: String): InetAddress {
         val all = try {
-            InetAddress.getAllByName(name)
+            addressResolver?.invoke(name) ?: InetAddress.getAllByName(name)
         } catch (_: java.net.UnknownHostException) {
             throw BridgeLanException("invalid_target", message = "Could not find \"$name\" on your network.")
         }

@@ -7,9 +7,11 @@ import com.doorking.gate.core.network.BridgeLanClient
 import com.doorking.gate.core.network.BridgeLanException
 import com.doorking.gate.core.network.BridgeLanOtaProgress
 import com.doorking.gate.core.network.BridgeProvisionInfo
+import java.net.InetAddress
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import javax.net.SocketFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -28,7 +30,18 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 
+/**
+ * Target bridge for a LAN provisioning connection, optionally bound to the [android.net.Network]
+ * returned by Android NSD discovery or the Android 17 per-service system picker.
+ */
+data class BridgeLanTarget(
+    val host: String,
+    val socketFactory: SocketFactory? = null,
+    val addressResolver: ((String) -> Array<InetAddress>)? = null
+)
+
 data class BridgeProvisionSessionState(
+    val connectedLanHost: String? = null,
     val info: BridgeProvisionInfo? = null,
     val sec2Unlocked: Boolean = false,
     val sec2User: String = "",
@@ -45,7 +58,8 @@ data class BridgeProvisionSessionState(
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is BridgeProvisionSessionState) return false
-        return info == other.info &&
+        return connectedLanHost == other.connectedLanHost &&
+            info == other.info &&
             sec2Unlocked == other.sec2Unlocked &&
             sec2User == other.sec2User &&
             sec2Pass == other.sec2Pass &&
@@ -57,7 +71,8 @@ data class BridgeProvisionSessionState(
     }
 
     override fun hashCode(): Int {
-        var result = info?.hashCode() ?: 0
+        var result = connectedLanHost?.hashCode() ?: 0
+        result = 31 * result + (info?.hashCode() ?: 0)
         result = 31 * result + sec2Unlocked.hashCode()
         result = 31 * result + sec2User.hashCode()
         result = 31 * result + sec2Pass.hashCode()
@@ -81,7 +96,13 @@ data class BridgeProvisionSessionState(
 class BridgeProvisionSessionController(
     initialUsername: String = "",
     initialPassword: String = "",
-    private val lanClientFactory: (String) -> BridgeLanClient = ::BridgeLanClient
+    private val lanClientFactory: (BridgeLanTarget) -> BridgeLanClient = { target ->
+        BridgeLanClient(
+            host = target.host,
+            socketFactory = target.socketFactory,
+            addressResolver = target.addressResolver
+        )
+    }
 ) {
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val opMutex = Mutex()
@@ -149,31 +170,40 @@ class BridgeProvisionSessionController(
 
     // --- LAN operations ---
 
-    suspend fun connectLan(host: String) = runLocked(cancelOta = true) {
+    suspend fun connectLan(host: String) = connectLan(BridgeLanTarget(host))
+
+    suspend fun connectLan(target: BridgeLanTarget) = runLocked(cancelOta = true) {
         val hadSession = lanSession != null || bleSession != null || _state.value.info != null
         logoutAndCloseLanLocked()
         lanClient = null
         if (hadSession) clearCredentialsLocked()
-        _state.update { it.copy(info = null, lastSavedPayloadHash = null, sec2Unlocked = false) }
-        val client = lanClientFactory(host)
+        _state.update {
+            it.copy(
+                connectedLanHost = null,
+                info = null,
+                lastSavedPayloadHash = null,
+                sec2Unlocked = false
+            )
+        }
+        val client = lanClientFactory(target)
         val loaded = client.getInfo()
         lanClient = client
-        _state.update { it.copy(info = loaded) }
+        _state.update { it.copy(connectedLanHost = client.host, info = loaded) }
         null
     }
 
-    suspend fun refreshLanInfo(host: String) = runLocked {
+    suspend fun refreshLanInfo() = runLocked {
         val active = lanSession?.takeIf { it.isOpen }
         val loaded = if (active != null) {
             BridgeLanClient.parseInfo(active.command("""{"op":"info"}"""))
         } else {
-            requireLanClientLocked(host).getInfo()
+            requireConnectedLanClientLocked().getInfo()
         }
         _state.update { it.copy(info = loaded) }
         null
     }
 
-    suspend fun unlockLanSec2(host: String) {
+    suspend fun unlockLanSec2() {
         val user = _state.value.sec2User.trim()
         val pass = _state.value.sec2Pass
         if (user.isBlank() || pass.isEmpty()) return
@@ -183,7 +213,7 @@ class BridgeProvisionSessionController(
         runLocked(cancelOta = true) {
             logoutAndCloseLanLocked()
             try {
-                val opened = requireLanClientLocked(host).openSec2Session(user, pass)
+                val opened = requireConnectedLanClientLocked().openSec2Session(user, pass)
                 lanSession = opened
                 val parsed = BridgeLanClient.parseInfo(opened.command("""{"op":"info"}"""))
                 _state.update { it.copy(info = parsed) }
@@ -195,23 +225,23 @@ class BridgeProvisionSessionController(
         }
     }
 
-    suspend fun blinkLan(host: String) = runLocked {
+    suspend fun blinkLan() = runLocked {
         val cmd = """{"op":"identify"}"""
         if (_state.value.info?.sec2Required == true) {
             requireLanSessionLocked().command(cmd)
         } else {
-            requireLanClientLocked(host).sendCommand(cmd)
+            requireConnectedLanClientLocked().sendCommand(cmd)
         }
         BridgeFeedback(BridgeFeedbackSeverity.SUCCESS, "Identify LED blink sent over LAN.")
     }
 
-    suspend fun configureLan(host: String, payloadJson: String): Boolean = opMutex.withLock {
+    suspend fun configureLan(payloadJson: String): Boolean = opMutex.withLock {
         val sec2Required = _state.value.info?.sec2Required == true
         try {
             val reply = if (sec2Required) {
                 requireLanSessionLocked().command(payloadJson)
             } else {
-                requireLanClientLocked(host).sendCommand(payloadJson)
+                requireConnectedLanClientLocked().sendCommand(payloadJson)
             }
             val hash = sha256Payload(payloadJson)
             _state.update {
@@ -227,19 +257,14 @@ class BridgeProvisionSessionController(
         }
     }
 
-    suspend fun flashLanOta(
-        host: String,
-        bytes: ByteArray,
-        boardVariant: String,
-        onProgress: (BridgeLanOtaProgress) -> Unit
-    ) {
+    suspend fun flashLanOta(bytes: ByteArray, boardVariant: String, onProgress: (BridgeLanOtaProgress) -> Unit) {
         opMutex.withLock {
             val activeInfo = _state.value.info
             try {
                 if (activeInfo?.sec2Required == true) {
                     requireLanSessionLocked().flashOta(bytes, boardVariant, onProgress)
                 } else {
-                    requireLanClientLocked(host).flashLanOta(
+                    requireConnectedLanClientLocked().flashLanOta(
                         bytes = bytes,
                         boardVariant = boardVariant,
                         info = activeInfo,
@@ -382,6 +407,7 @@ class BridgeProvisionSessionController(
         clearCredentialsLocked()
         _state.update {
             it.copy(
+                connectedLanHost = null,
                 info = null,
                 bleConnected = false,
                 bleHasOtaCharacteristic = false,
@@ -441,8 +467,8 @@ class BridgeProvisionSessionController(
         }
     }
 
-    private fun requireLanClientLocked(host: String): BridgeLanClient =
-        lanClient ?: lanClientFactory(host).also { lanClient = it }
+    private fun requireConnectedLanClientLocked(): BridgeLanClient =
+        lanClient ?: throw BridgeLanException("not_connected", message = "Connect to a bridge first.")
 
     private fun JsonObject.restartsBridge(): Boolean = (this["restart"] as? JsonPrimitive)?.booleanOrNull == true ||
         (this["restarting"] as? JsonPrimitive)?.booleanOrNull == true

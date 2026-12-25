@@ -3,12 +3,16 @@ package com.doorking.gate.feature.admin.bridge
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.Network
 import android.net.Uri
+import android.net.nsd.DiscoveryRequest
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
+import android.os.ext.SdkExtensions
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresExtension
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -80,19 +84,24 @@ import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.SwitchRow
 import com.doorking.gate.core.ui.components.rememberExpandedModalSheetState
 import java.net.Inet4Address
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 private const val BRIDGE_SERVICE_TYPE = "_dks-bridge._tcp."
+private const val BRIDGE_DISCOVERY_SERVICE_TYPE = "_dks-bridge._tcp"
 private const val ACCESS_LOCAL_NETWORK_MIN_SDK = 37
+private const val NSD_PICKER_T_EXTENSION = 22
 private const val RESOLVE_TIMEOUT_MS = 4_000L
 
 private enum class ProvisionCarrier(val label: String) {
@@ -106,7 +115,13 @@ private enum class LocalOtaSource(val label: String) {
     LOCAL_FILE("Local .bin")
 }
 
-private data class DiscoveredLanBridge(val name: String, val host: String)
+private data class DiscoveredLanBridge(val name: String, val host: String, val network: Network? = null) {
+    fun toLanTarget(): BridgeLanTarget = BridgeLanTarget(
+        host = host,
+        socketFactory = network?.socketFactory,
+        addressResolver = network?.let { net -> { name -> net.getAllByName(name) } }
+    )
+}
 
 internal data class ProvisionConfigDraft(
     val serverHost: String = "",
@@ -283,9 +298,19 @@ private fun LanProvisionTab(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val found = remember { mutableStateListOf<DiscoveredLanBridge>() }
-    var host by remember(initialHost) { mutableStateOf(initialHost) }
+    var selectedTarget by remember(initialHost) { mutableStateOf(BridgeLanTarget(initialHost)) }
+    val host = selectedTarget.host
+    val pickerAvailable = remember { supportsLanBridgePicker() }
+    var hasLanPermission by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < ACCESS_LOCAL_NETWORK_MIN_SDK ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_LOCAL_NETWORK) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
     var scanning by remember { mutableStateOf(false) }
     var permissionDenied by remember { mutableStateOf(false) }
+    var pickerActive by remember { mutableStateOf(false) }
 
     val controller = remember { BridgeProvisionSessionController(prefillUsername, prefillPassword) }
     val sessionState by controller.state.collectAsStateWithLifecycle()
@@ -293,18 +318,33 @@ private fun LanProvisionTab(
         controller.applyPrefillCredentials(prefillUsername, prefillPassword)
     }
 
+    fun selectTarget(next: BridgeLanTarget) {
+        val prev = selectedTarget
+        if (next.host == prev.host && next.socketFactory == prev.socketFactory) return
+        selectedTarget = next
+        val nextHost = next.host.trim().lowercase()
+        if (sessionState.connectedLanHost != null &&
+            (sessionState.connectedLanHost != nextHost || (next.socketFactory != null && prev.socketFactory == null))
+        ) {
+            scope.launch { controller.disconnect() }
+        }
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) scanning = true else permissionDenied = true
+        hasLanPermission = granted
+        if (granted) {
+            permissionDenied = false
+            scanning = true
+        } else {
+            permissionDenied = true
+        }
     }
 
     LaunchedEffect(Unit) {
-        val needsPerm = Build.VERSION.SDK_INT >= ACCESS_LOCAL_NETWORK_MIN_SDK &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_LOCAL_NETWORK) !=
-            PackageManager.PERMISSION_GRANTED
-        if (needsPerm) {
-            permissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
-        } else {
+        if (hasLanPermission) {
             scanning = true
+        } else if (!pickerAvailable && Build.VERSION.SDK_INT >= ACCESS_LOCAL_NETWORK_MIN_SDK) {
+            permissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
         }
     }
 
@@ -330,15 +370,78 @@ private fun LanProvisionTab(
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
 
+    if (pickerAvailable || !hasLanPermission) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (pickerAvailable) {
+                OutlinedButton(
+                    enabled = !sessionState.busy && !pickerActive,
+                    onClick = {
+                        scope.launch {
+                            pickerActive = true
+                            try {
+                                val picked = pickLanBridgeIfSupported(context)
+                                if (picked != null) {
+                                    val existingIdx = found.indexOfFirst { it.host == picked.host }
+                                    if (existingIdx >= 0) {
+                                        found[existingIdx] = picked
+                                    } else {
+                                        found.add(picked)
+                                    }
+                                    selectTarget(picked.toLanTarget())
+                                }
+                            } catch (t: Throwable) {
+                                if (t is CancellationException) throw t
+                                controller.setFeedback(
+                                    BridgeFeedback(
+                                        BridgeFeedbackSeverity.ERROR,
+                                        t.message ?: "Could not select a bridge from the local network."
+                                    )
+                                )
+                            } finally {
+                                pickerActive = false
+                            }
+                        }
+                    }
+                ) {
+                    Text(if (pickerActive) "Picking bridge…" else "Pick bridge on LAN")
+                }
+            }
+            if (!hasLanPermission && Build.VERSION.SDK_INT >= ACCESS_LOCAL_NETWORK_MIN_SDK) {
+                OutlinedButton(
+                    enabled = !sessionState.busy,
+                    onClick = { permissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) }
+                ) {
+                    Text("Allow LAN scan & manual IP")
+                }
+            }
+        }
+    }
+
     if (permissionDenied) {
         BridgeBanner(
             severity = BridgeFeedbackSeverity.WARNING,
-            text = "Local network access was denied, so bridges cannot be discovered automatically. " +
-                "Enter the bridge's IPv4 or .local address below."
+            text = if (pickerAvailable) {
+                "Local network access was denied, so automatic scanning and manual IP entry are blocked. " +
+                    "Use \"Pick bridge on LAN\" above or allow local network access."
+            } else {
+                "Local network access was denied, so bridges cannot be discovered automatically. " +
+                    "Allow local network access or enter the bridge's IPv4 or .local address below."
+            }
         )
     } else if (found.isEmpty()) {
         Text(
-            text = if (scanning) "Scanning local network for bridges…" else "Scan not started.",
+            text = when {
+                scanning -> "Scanning local network for bridges…"
+
+                pickerAvailable && !hasLanPermission ->
+                    "Use \"Pick bridge on LAN\" to select a bridge without granting broad network access, " +
+                        "or allow LAN scan for manual IP entry."
+
+                else -> "Scan not started."
+            },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -348,7 +451,7 @@ private fun LanProvisionTab(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             found.forEach { b ->
-                OutlinedButton(onClick = { host = b.host }) {
+                OutlinedButton(onClick = { selectTarget(b.toLanTarget()) }) {
                     Text("${b.name} · ${b.host}")
                 }
             }
@@ -357,7 +460,7 @@ private fun LanProvisionTab(
 
     TextField(
         value = host,
-        onValueChange = { host = it.trim() },
+        onValueChange = { selectTarget(BridgeLanTarget(it.trim())) },
         label = { Text("IPv4 or .local address") },
         singleLine = true,
         enabled = !sessionState.busy,
@@ -366,18 +469,19 @@ private fun LanProvisionTab(
         modifier = Modifier.fillMaxWidth()
     )
 
+    val connectedMatchesTarget = sessionState.info != null && sessionState.connectedLanHost == host.trim().lowercase()
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Button(
             enabled = !sessionState.busy && isValidLanTarget(host),
-            onClick = { scope.launch { controller.connectLan(host) } }
+            onClick = { scope.launch { controller.connectLan(selectedTarget) } }
         ) {
             Text(
                 if (sessionState.busy) {
                     "Connecting…"
-                } else if (sessionState.info == null) {
+                } else if (!connectedMatchesTarget) {
                     "Connect"
                 } else {
                     "Reconnect"
@@ -385,17 +489,17 @@ private fun LanProvisionTab(
             )
         }
 
-        if (sessionState.info != null) {
+        if (connectedMatchesTarget) {
             OutlinedButton(
-                enabled = !sessionState.busy && isValidLanTarget(host),
-                onClick = { scope.launch { controller.refreshLanInfo(host) } }
+                enabled = !sessionState.busy,
+                onClick = { scope.launch { controller.refreshLanInfo() } }
             ) { Text("Refresh info") }
 
             if (sessionState.info?.features.orEmpty().contains("identify_led")) {
                 val canBlink = sessionState.info?.sec2Required != true || sessionState.sec2Unlocked
                 OutlinedButton(
                     enabled = !sessionState.busy && canBlink,
-                    onClick = { scope.launch { controller.blinkLan(host) } }
+                    onClick = { scope.launch { controller.blinkLan() } }
                 ) { Text("Blink") }
             }
 
@@ -408,7 +512,7 @@ private fun LanProvisionTab(
 
     sessionState.feedback?.let { BridgeFeedbackBanner(it) }
 
-    val activeInfo = sessionState.info
+    val activeInfo = sessionState.info.takeIf { connectedMatchesTarget }
     if (activeInfo != null) {
         val lanWifiAllowed = activeInfo.boardVariant != BridgeBoardVariants.P4_ETH &&
             "wifi" in activeInfo.features &&
@@ -435,14 +539,14 @@ private fun LanProvisionTab(
             sec2Password = sessionState.sec2Pass,
             onSec2UsernameChange = controller::setSec2User,
             onSec2PasswordChange = controller::setSec2Pass,
-            onUnlockSec2 = { scope.launch { controller.unlockLanSec2(host) } },
+            onUnlockSec2 = { scope.launch { controller.unlockLanSec2() } },
             busy = sessionState.busy,
             runBusy = { block -> controller.runBusy { block() } },
             setFeedback = controller::setFeedback,
             matchesLastSavedPayload = controller::matchesLastSavedPayload,
-            onConfigure = { payloadJson -> controller.configureLan(host, payloadJson) },
+            onConfigure = { payloadJson -> controller.configureLan(payloadJson) },
             onFlashLocalOta = { bytes, variant, onProgress ->
-                controller.flashLanOta(host, bytes, variant, onProgress)
+                controller.flashLanOta(bytes, variant, onProgress)
             },
             onStartOtaJob = { block -> controller.launchOtaJob(scope, block) },
             onAbortLocalOta = controller::abortOta,
@@ -1280,6 +1384,60 @@ private fun LocalOtaSection(
     }
 }
 
+private fun supportsLanBridgePicker(): Boolean =
+    SdkExtensions.getExtensionVersion(Build.VERSION_CODES.TIRAMISU) >= NSD_PICKER_T_EXTENSION
+
+private suspend fun pickLanBridgeIfSupported(context: Context): DiscoveredLanBridge? {
+    if (SdkExtensions.getExtensionVersion(Build.VERSION_CODES.TIRAMISU) >= NSD_PICKER_T_EXTENSION) {
+        return pickLanBridge(context)
+    }
+    return null
+}
+
+@RequiresExtension(extension = Build.VERSION_CODES.TIRAMISU, version = NSD_PICKER_T_EXTENSION)
+private suspend fun pickLanBridge(context: Context): DiscoveredLanBridge? = suspendCancellableCoroutine { cont ->
+    val nsd = context.getSystemService(Context.NSD_SERVICE) as NsdManager
+    val request = DiscoveryRequest.Builder(BRIDGE_DISCOVERY_SERVICE_TYPE)
+        .setFlags(DiscoveryRequest.FLAG_SHOW_PICKER)
+        .build()
+    val callback = object : NsdManager.ServiceInfoCallback {
+        override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) {
+            if (cont.isActive) {
+                cont.resumeWithException(IllegalStateException("Bridge picker failed to start (code $errorCode)."))
+            }
+        }
+
+        override fun onServiceUpdated(serviceInfo: NsdServiceInfo) {
+            if (!cont.isActive) return
+            val host = serviceInfo.hostAddresses
+                .filterIsInstance<Inet4Address>()
+                .firstNotNullOfOrNull { it.hostAddress?.takeIf(::isValidLanTarget) }
+            runCatchingNonFatal { nsd.unregisterServiceInfoCallback(this) }
+            if (host != null) {
+                cont.resume(DiscoveredLanBridge(serviceInfo.serviceName, host, serviceInfo.network))
+            } else {
+                cont.resumeWithException(
+                    IllegalStateException("Selected bridge did not report a usable local IPv4 address.")
+                )
+            }
+        }
+
+        override fun onServiceLost() = Unit
+
+        override fun onServiceInfoCallbackUnregistered() {
+            if (cont.isActive) cont.resume(null)
+        }
+    }
+    cont.invokeOnCancellation {
+        runCatchingNonFatal { nsd.unregisterServiceInfoCallback(callback) }
+    }
+    runCatchingNonFatal {
+        nsd.registerServiceInfoCallback(request, ContextCompat.getMainExecutor(context), callback)
+    }.onFailure { err ->
+        if (cont.isActive) cont.resumeWithException(err)
+    }
+}
+
 private suspend fun resolveLanBridge(context: Context, nsd: NsdManager, info: NsdServiceInfo): NsdServiceInfo? {
     val resolved = CompletableDeferred<NsdServiceInfo?>()
     val callback = object : NsdManager.ServiceInfoCallback {
@@ -1326,7 +1484,7 @@ private suspend fun discoverLanBridges(context: Context, onFound: (DiscoveredLan
             val host = resolved.hostAddresses
                 .filterIsInstance<Inet4Address>()
                 .firstNotNullOfOrNull { it.hostAddress?.takeIf(::isValidLanTarget) }
-            if (host != null) onFound(DiscoveredLanBridge(resolved.serviceName, host))
+            if (host != null) onFound(DiscoveredLanBridge(resolved.serviceName, host, resolved.network))
         }
     } finally {
         runCatchingNonFatal { nsd.stopServiceDiscovery(listener) }

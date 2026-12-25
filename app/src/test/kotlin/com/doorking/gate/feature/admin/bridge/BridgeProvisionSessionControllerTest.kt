@@ -1,6 +1,7 @@
 package com.doorking.gate.feature.admin.bridge
 
 import com.doorking.gate.core.network.BridgeLanClient
+import com.doorking.gate.core.network.BridgeLanException
 import com.doorking.gate.core.network.BridgeProvisionInfo
 import com.doorking.gate.core.network.BridgeProvisionServer
 import com.doorking.gate.core.network.BridgeSec2Client
@@ -12,6 +13,8 @@ import com.doorking.gate.core.network.createTestBridgeLanClient
 import com.doorking.gate.core.network.httpResponse
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import javax.net.SocketFactory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,7 +48,7 @@ class BridgeProvisionSessionControllerTest {
         onLogoutStarted: (() -> Unit)? = null,
         logoutGate: CompletableDeferred<Unit>? = null,
         events: CopyOnWriteArrayList<String> = CopyOnWriteArrayList()
-    ): Pair<FakeBridge, (String) -> BridgeLanClient> {
+    ): Pair<FakeBridge, (BridgeLanTarget) -> BridgeLanClient> {
         val device = Sec2TestDevice("alice", "s3cret", ByteArray(16) { (it + 1).toByte() })
         var deviceProof = ByteArray(0)
         var deviceCipher: Sec2Cipher? = null
@@ -113,7 +116,7 @@ class BridgeProvisionSessionControllerTest {
             }
         }.also(fakes::add)
 
-        return fake to { host -> createTestBridgeLanClient(host, fake.server.localPort, "127.0.0.1") }
+        return fake to { target -> createTestBridgeLanClient(target.host, fake.server.localPort, "127.0.0.1") }
     }
 
     @Test
@@ -180,13 +183,13 @@ class BridgeProvisionSessionControllerTest {
         )
         try {
             controller.connectLan("bridge.local")
-            controller.unlockLanSec2("bridge.local")
+            controller.unlockLanSec2()
             assertTrue(controller.state.value.sec2Unlocked)
 
             events.clear()
             controller.setSec2User("alice")
             controller.setSec2Pass("s3cret")
-            controller.unlockLanSec2("bridge.local")
+            controller.unlockLanSec2()
 
             val logoutDoneIdx = events.indexOf("logout_done")
             val cmd0Idx = events.indexOf("cmd0")
@@ -211,7 +214,7 @@ class BridgeProvisionSessionControllerTest {
         )
         try {
             controller.connectLan("bridge.local")
-            controller.unlockLanSec2("bridge.local")
+            controller.unlockLanSec2()
             assertTrue(controller.state.value.sec2Unlocked)
 
             val disconnectJob = launch { controller.disconnect() }
@@ -239,7 +242,7 @@ class BridgeProvisionSessionControllerTest {
             lanClientFactory = factory
         )
         controller.connectLan("bridge.local")
-        controller.unlockLanSec2("bridge.local")
+        controller.unlockLanSec2()
         controller.setSec2User("leftover")
         controller.setSec2Pass("secret")
         events.clear()
@@ -261,26 +264,61 @@ class BridgeProvisionSessionControllerTest {
         }.also(fakes::add)
         val factoryCalls = AtomicInteger(0)
         val controller = BridgeProvisionSessionController(
-            lanClientFactory = { host ->
+            lanClientFactory = { target ->
                 when (factoryCalls.incrementAndGet()) {
-                    1 -> goodFactory(host)
-                    2 -> createTestBridgeLanClient(host, badFake.server.localPort, "127.0.0.1")
-                    else -> goodFactory(host)
+                    1 -> goodFactory(target)
+                    2 -> createTestBridgeLanClient(target.host, badFake.server.localPort, "127.0.0.1")
+                    else -> goodFactory(target)
                 }
             }
         )
         try {
             controller.connectLan("bridge-a.local")
+            assertEquals("bridge-a.local", controller.state.value.connectedLanHost)
             assertNotNull(controller.state.value.info)
 
             controller.connectLan("bridge-b.local")
+            assertNull("Failed reconnect must clear connected host", controller.state.value.connectedLanHost)
             assertNull("Failed reconnect must clear stale info", controller.state.value.info)
             assertEquals(BridgeFeedbackSeverity.ERROR, controller.state.value.feedback?.severity)
 
-            // Subsequent refresh must not reuse the failed client from call 2.
-            controller.refreshLanInfo("bridge-a.local")
+            // Subsequent refresh without reconnecting must fail closed rather than reusing the failed client.
+            controller.refreshLanInfo()
+            assertEquals(2, factoryCalls.get())
+            assertEquals(BridgeFeedbackSeverity.ERROR, controller.state.value.feedback?.severity)
+
+            controller.connectLan("bridge-a.local")
             assertEquals(3, factoryCalls.get())
+            assertEquals("bridge-a.local", controller.state.value.connectedLanHost)
             assertNotNull(controller.state.value.info)
+        } finally {
+            controller.dispose()
+        }
+    }
+
+    @Test
+    fun lanTargetPropagatesNetworkSocketFactoryAndDisconnectBlocksFurtherOps() = runBlocking {
+        val (_, factory) = sec2Bridge()
+        val seenTarget = AtomicReference<BridgeLanTarget?>(null)
+        val socketFactory = SocketFactory.getDefault()
+        val controller = BridgeProvisionSessionController(
+            lanClientFactory = { target ->
+                seenTarget.set(target)
+                factory(target)
+            }
+        )
+        try {
+            controller.connectLan(BridgeLanTarget("192.168.1.42", socketFactory = socketFactory))
+            assertEquals("192.168.1.42", controller.state.value.connectedLanHost)
+            assertEquals(socketFactory, seenTarget.get()?.socketFactory)
+
+            controller.disconnect()
+            assertNull(controller.state.value.connectedLanHost)
+            assertNull(controller.state.value.info)
+            val err = runCatching {
+                controller.configureLan("""{"op":"configure","hostname":"dks"}""")
+            }.exceptionOrNull()
+            assertTrue(err is BridgeLanException && err.code == "not_connected")
         } finally {
             controller.dispose()
         }
@@ -302,7 +340,7 @@ class BridgeProvisionSessionControllerTest {
         val otaScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
             controller.connectLan("bridge.local")
-            controller.unlockLanSec2("bridge.local")
+            controller.unlockLanSec2()
 
             val otaStarted = CompletableDeferred<Unit>()
             controller.launchOtaJob(otaScope) {

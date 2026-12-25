@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+  <!-- OP-12: HTTPS-only for all OkHttp API clients. LAN bridge traffic uses BridgeLanClient's guarded raw Socket. -->
+  <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

@@ -1,7 +1,11 @@
 package com.doorking.gate.core.network
 
+import java.net.InetAddress
+import java.net.Socket
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import javax.net.SocketFactory
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
@@ -819,5 +823,56 @@ class BridgeLanClientTest {
         val err = BridgeLanException("invalid_server_host")
         assertEquals("invalid_server_host", err.code)
         assertEquals("Invalid server host. Enter a bare hostname like gate.example.com.", err.message)
+    }
+
+    @Test
+    fun customSocketFactoryIsUsedWhenDialing() = runBlocking {
+        val fake = FakeBridge { http(infoJson) }.also(fakes::add)
+        val created = AtomicInteger(0)
+        val factory = object : SocketFactory() {
+            override fun createSocket(): Socket {
+                created.incrementAndGet()
+                return Socket()
+            }
+
+            override fun createSocket(host: String?, port: Int): Socket = throw UnsupportedOperationException()
+            override fun createSocket(host: String?, port: Int, localHost: InetAddress?, localPort: Int): Socket =
+                throw UnsupportedOperationException()
+
+            override fun createSocket(host: InetAddress?, port: Int): Socket = throw UnsupportedOperationException()
+            override fun createSocket(
+                address: InetAddress?,
+                port: Int,
+                localAddress: InetAddress?,
+                localPort: Int
+            ): Socket = throw UnsupportedOperationException()
+        }
+
+        val c = BridgeLanClient(
+            host = "bridge.local",
+            port = fake.server.localPort,
+            connectAddress = "127.0.0.1",
+            socketFactory = factory
+        )
+        val info = c.getInfo()
+        assertEquals("p4-eth", info.boardVariant)
+        assertEquals(1, created.get())
+    }
+
+    @Test
+    fun customAddressResolverEnforcesAllowedLanAddresses() {
+        var queried: String? = null
+        val c = BridgeLanClient(
+            host = "bridge.local",
+            addressResolver = { name ->
+                queried = name
+                arrayOf(InetAddress.getByAddress(byteArrayOf(8, 8, 8, 8)))
+            }
+        )
+        val err = assertThrows(BridgeLanException::class.java) {
+            runBlocking { c.getInfo() }
+        }
+        assertEquals("invalid_target", err.code)
+        assertEquals("bridge.local", queried)
     }
 }
