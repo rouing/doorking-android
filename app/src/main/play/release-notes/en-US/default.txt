@@ -1,6 +1,4 @@
-• Added Series 4E (1803PC/1815/1817/1818) support with board model, revision, and MemPLUS profiles.
-• App, widgets, Android Auto, and Wear OS adapt to gate capabilities and explain unavailable live relays.
-• Manage recorded relay holds with Remove record in Gate Connection.
-• Send protection flags outside board changes with Pull or admin Overwrite options.
-• Wear OS supports independent watch sessions with improved reliability.
-• Updated bridge provisioning to use the server host directly.
+• Improved LAN bridge discovery and setup reliability on Android 17.
+• Faster local network scanning when finding bridges to configure.
+• Safer background sync cancellation handling so interrupted updates clean up cleanly.
+• Stricter gate capability checks keep unavailable actions hidden or blocked.

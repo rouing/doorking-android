@@ -1,4 +1,3 @@
-• Supports Series 4E gates and adapts watch controls to server-published gate capabilities.
-• Explains when live relay controls are unavailable for the selected gate.
-• Supports independent watch sessions with improved reliability and sync.
-• Updated bridge provisioning to use the server host directly.
+• Stricter gate capability checks keep unavailable controls hidden or blocked on your watch.
+• Safer background sync cancellation handling for more reliable watch updates.
+• More reliable communication with your phone and gate server.
