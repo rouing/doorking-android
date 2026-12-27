@@ -654,7 +654,12 @@ class BridgeAdminStateHolderTest {
             assertEquals(0, postedBodies.size)
             assertEquals(BridgeFeedbackSeverity.ERROR, holder.state.value.feedback?.severity)
 
-            holder.updateAtText((1..7).joinToString("\n") { "AT+VER" })
+            holder.updateAtText((1..6).joinToString("\n") { "AT+VER" })
+            holder.runRadioAtCommands()
+            assertEquals(0, postedBodies.size)
+            assertEquals(BridgeFeedbackSeverity.ERROR, holder.state.value.feedback?.severity)
+
+            holder.updateAtText((List(5) { "AT+VER" } + "AT+SF?").joinToString("\n"))
             holder.runRadioAtCommands()
             assertEquals(0, postedBodies.size)
             assertEquals(BridgeFeedbackSeverity.ERROR, holder.state.value.feedback?.severity)

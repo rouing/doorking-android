@@ -277,8 +277,25 @@ class BridgeAdminHelpersTest {
 
         assertTrue(validateRc9AtCommand("at+sf?") is Rc9CommandValidation.Valid)
         assertTrue(validateRc9AtCommand("AT+PWR=22") is Rc9CommandValidation.Valid)
+        assertTrue(validateRc9AtCommand("AT+NETID=255") is Rc9CommandValidation.Valid)
+        assertTrue(validateRc9AtCommand("AT+NETID=256") is Rc9CommandValidation.Invalid)
+        assertTrue(validateRc9AtCommand("AT+TXCH=81") is Rc9CommandValidation.Valid)
+        assertTrue(validateRc9AtCommand("AT+TXCH=82") is Rc9CommandValidation.Invalid)
+        assertTrue(validateRc9AtCommand("AT+RXCH=81") is Rc9CommandValidation.Valid)
+        assertTrue(validateRc9AtCommand("AT+RXCH=82") is Rc9CommandValidation.Invalid)
+        assertTrue(validateRc9AtCommand("AT+KEY=0") is Rc9CommandValidation.Valid)
+        assertTrue(validateRc9AtCommand("AT+KEY=1") is Rc9CommandValidation.Invalid)
+        assertTrue(validateRc9AtCommand("AT+KEY=00") is Rc9CommandValidation.Invalid)
         assertTrue(validateRc9AtCommand("+++") is Rc9CommandValidation.Invalid)
+        assertTrue(validateRc9AtCommand("AT+COMM=\"8N1\"") is Rc9CommandValidation.Valid)
+        assertTrue(validateRc9AtCommand("AT+COMM=8N1") is Rc9CommandValidation.Invalid)
         assertTrue(validateRc9AtCommand("AT+BAUD=9600") is Rc9CommandValidation.Invalid)
+        assertTrue(validateRc9AtCommand("REBOOT") is Rc9CommandValidation.Invalid)
+        assertTrue(validateRc9AtCommand("AT+REBOOT") is Rc9CommandValidation.Invalid)
+        assertTrue(validateRc9AtCommand("AT+REBOOT?") is Rc9CommandValidation.Invalid)
+        assertTrue(validateRc9AtCommand("PORT") is Rc9CommandValidation.Invalid)
+        assertTrue(validateRc9AtCommand("AT+PORT") is Rc9CommandValidation.Invalid)
+        assertTrue(validateRc9AtCommand("AT+PORT=1") is Rc9CommandValidation.Invalid)
     }
 
     @Test
@@ -301,21 +318,35 @@ class BridgeAdminHelpersTest {
     }
 
     @Test
-    fun atBatchRejectsTooManyCommandsAndOnlyAllowsSixSlowCommands() {
+    fun atBatchEnforcesCommandCountAndTwentySecondBudget() {
         assertNotNull(validateRc9AtCommands(listOf("", " ")).listError)
-        val sixSlow = List(3) { listOf(" at+ver ", "at+help") }.flatten()
-        val fits = validateRc9AtCommands(sixSlow + listOf("", "at+sf?", "AT+PWR=22"))
-        assertTrue(fits.valid)
-        assertEquals(
-            listOf("AT+VER", "AT+HELP", "AT+VER", "AT+HELP", "AT+VER", "AT+HELP", "AT+SF?", "AT+PWR=22"),
-            fits.commands
-        )
-        assertNotNull(validateRc9AtCommands(fits.commands + "AT+BW?").listError)
 
-        val invalid = validateRc9AtCommands(sixSlow + listOf("", "AT+HELP", "AT+BAUD=9600"))
-        assertNull(invalid.listError)
-        assertFalse(invalid.valid)
-        assertEquals(setOf(6, 7), invalid.errors.keys)
+        val eightStd = List(8) { "at+sf?" }
+        assertTrue(validateRc9AtCommands(eightStd).valid)
+        assertNotNull(validateRc9AtCommands(eightStd + "AT+BW?").listError)
+
+        val fiveSlow = listOf(" at+ver ", "at+help", "AT+VER", "AT+HELP", "AT+VER")
+        val fiveSlowFits = validateRc9AtCommands(fiveSlow)
+        assertTrue(fiveSlowFits.valid)
+        assertEquals(listOf("AT+VER", "AT+HELP", "AT+VER", "AT+HELP", "AT+VER"), fiveSlowFits.commands)
+
+        val sixSlow = validateRc9AtCommands(fiveSlow + "AT+HELP")
+        assertNull(sixSlow.listError)
+        assertFalse(sixSlow.valid)
+        assertEquals(setOf(5), sixSlow.errors.keys)
+
+        val fiveSlowOneStd = validateRc9AtCommands(fiveSlow + "AT+SF?")
+        assertNull(fiveSlowOneStd.listError)
+        assertFalse(fiveSlowOneStd.valid)
+        assertEquals(setOf(5), fiveSlowOneStd.errors.keys)
+
+        val fourSlowTwoStd = listOf("AT+VER", "AT+HELP", "AT+VER", "AT+HELP", "AT+SF?", "AT+BW?")
+        assertTrue(validateRc9AtCommands(fourSlowTwoStd).valid)
+
+        val fourSlowThreeStd = validateRc9AtCommands(fourSlowTwoStd + "AT+CR?")
+        assertNull(fourSlowThreeStd.listError)
+        assertFalse(fourSlowThreeStd.valid)
+        assertEquals(setOf(6), fourSlowThreeStd.errors.keys)
     }
 
     @Test

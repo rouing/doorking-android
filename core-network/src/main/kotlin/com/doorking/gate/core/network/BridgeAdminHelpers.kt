@@ -437,12 +437,12 @@ val RADIO_FIELD_SPECS: List<RadioFieldSpec> = listOf(
     RadioFieldSpec("bw", "BW", "Bandwidth (BW)", 0, 2),
     RadioFieldSpec("cr", "CR", "Coding rate (CR)", 1, 4),
     RadioFieldSpec("pwr", "PWR", "Power (PWR)", 10, 22),
-    RadioFieldSpec("netId", "NETID", "Network ID (NETID)", 0, 65535),
-    RadioFieldSpec("txCh", "TXCH", "TX channel (TXCH)", 0, 80),
-    RadioFieldSpec("rxCh", "RXCH", "RX channel (RXCH)", 0, 80),
+    RadioFieldSpec("netId", "NETID", "Network ID (NETID)", 0, 255),
+    RadioFieldSpec("txCh", "TXCH", "TX channel (TXCH)", 0, 81),
+    RadioFieldSpec("rxCh", "RXCH", "RX channel (RXCH)", 0, 81),
     RadioFieldSpec("addr", "ADDR", "Address (ADDR)", 0, 65535),
     RadioFieldSpec("lbt", "LBT", "Listen before talk (LBT)", 0, 1),
-    RadioFieldSpec("key", "KEY", "Key (KEY)", 0, 65535)
+    RadioFieldSpec("key", "KEY", "Key (KEY)", 0, 0)
 )
 
 private const val MAX_RADIO_COMMANDS = 8
@@ -479,14 +479,14 @@ private val RC9_SET_RANGES: Map<String, IntRange> = mapOf(
     "BW" to 0..2,
     "CR" to 1..4,
     "PWR" to 10..22,
-    "NETID" to 0..65535,
+    "NETID" to 0..255,
     "LBT" to 0..1,
     "MODE" to 1..1,
-    "TXCH" to 0..80,
-    "RXCH" to 0..80,
+    "TXCH" to 0..81,
+    "RXCH" to 0..81,
     "RSSI" to 0..0,
     "ADDR" to 0..65535,
-    "KEY" to 0..65535
+    "KEY" to 0..0
 )
 
 private val RC9_QUERY_NAMES = setOf(
@@ -495,6 +495,13 @@ private val RC9_QUERY_NAMES = setOf(
 
 private val RC9_BARE_NAMES = setOf("VER", "HELP")
 private val RC9_ALLOWED_CHARS = Regex("^[A-Z0-9+=?\",]+$")
+private val STRICT_DEC_RE = Regex("^(0|[1-9]\\d*)$")
+
+// Matches firmware RCT timing budget (7300 ms base + 1800 ms echo confirm).
+private const val RC9_RCT_BASE_MS = 9_100
+private const val RC9_RCT_LONG_MS = 2_000
+private const val RC9_RCT_STD_MS = 1_000
+private const val RC9_RCT_MAX_MS = 20_000
 
 sealed interface Rc9CommandValidation {
     val normalized: String
@@ -540,6 +547,18 @@ fun validateRc9AtCommand(raw: String): Rc9CommandValidation {
     if (normalized == "AT+BAUD" || normalized.startsWith("AT+BAUD=")) {
         return Rc9CommandValidation.Invalid(normalized, "AT+BAUD cannot be changed; the bridge requires 19200 baud.")
     }
+    if (normalized == "REBOOT" || normalized.startsWith("AT+REBOOT")) {
+        return Rc9CommandValidation.Invalid(
+            normalized,
+            "AT+REBOOT resets the stick and is not allowed; use Recover radio if it stops answering."
+        )
+    }
+    if (normalized == "PORT" || normalized.startsWith("AT+PORT")) {
+        return Rc9CommandValidation.Invalid(
+            normalized,
+            "AT+PORT is not allowed; the bridge manages the stick interface."
+        )
+    }
     if (!normalized.startsWith("AT+")) {
         return Rc9CommandValidation.Invalid(normalized, "Command must use the AT+<NAME> form.")
     }
@@ -563,7 +582,7 @@ fun validateRc9AtCommand(raw: String): Rc9CommandValidation {
     val name = rest.substring(0, eqIdx)
     val value = rest.substring(eqIdx + 1)
     if (name == "COMM") {
-        return if (value == "\"8N1\"" || value == "8N1") {
+        return if (value == "\"8N1\"") {
             Rc9CommandValidation.Valid(normalized)
         } else {
             Rc9CommandValidation.Invalid(normalized, "AT+COMM only allows \"8N1\".")
@@ -571,15 +590,22 @@ fun validateRc9AtCommand(raw: String): Rc9CommandValidation {
     }
     val range = RC9_SET_RANGES[name]
         ?: return Rc9CommandValidation.Invalid(normalized, "AT+$name= is not in the RC-9 allow-list.")
-    if (!PLAIN_DEC_RE.matches(value)) {
-        return Rc9CommandValidation.Invalid(
-            normalized,
-            "AT+$name= requires an integer from ${range.first} to ${range.last}."
-        )
+    val expected = if (range.first == range.last) {
+        "${range.first}"
+    } else {
+        "an integer from ${range.first} to ${range.last}"
+    }
+    if (!STRICT_DEC_RE.matches(value)) {
+        return Rc9CommandValidation.Invalid(normalized, "AT+$name= requires $expected.")
     }
     val num = value.toIntOrNull()
     if (num == null || num !in range) {
-        return Rc9CommandValidation.Invalid(normalized, "$name must be from ${range.first} to ${range.last}.")
+        val boundMsg = if (range.first == range.last) {
+            "$name must be ${range.first}."
+        } else {
+            "$name must be from ${range.first} to ${range.last}."
+        }
+        return Rc9CommandValidation.Invalid(normalized, boundMsg)
     }
     return Rc9CommandValidation.Valid(normalized)
 }
@@ -592,7 +618,7 @@ data class Rc9BatchValidation(val commands: List<String>, val errors: Map<Int, S
 fun validateRc9AtCommands(rawLines: List<String>): Rc9BatchValidation {
     val commands = mutableListOf<String>()
     val errors = linkedMapOf<Int, String>()
-    var slowCount = 0
+    var totalMs = RC9_RCT_BASE_MS
     for (line in rawLines) {
         if (line.isBlank()) continue
         val index = commands.size
@@ -602,8 +628,13 @@ fun validateRc9AtCommands(rawLines: List<String>): Rc9BatchValidation {
             is Rc9CommandValidation.Invalid -> errors[index] = result.reason
 
             is Rc9CommandValidation.Valid -> {
-                if (result.normalized == "AT+VER" || result.normalized == "AT+HELP") {
-                    if (++slowCount > 6) errors[index] = "Send at most 6 AT+VER or AT+HELP commands at a time."
+                totalMs += if (result.normalized == "AT+VER" || result.normalized == "AT+HELP") {
+                    RC9_RCT_LONG_MS
+                } else {
+                    RC9_RCT_STD_MS
+                }
+                if (totalMs > RC9_RCT_MAX_MS) {
+                    errors[index] = "Batch exceeds the 20 s RC-9 command time budget."
                 }
             }
         }

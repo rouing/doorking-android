@@ -439,6 +439,7 @@ private fun WaveshareRadioSection(
                 }
                 val parsed = text.trim().toIntOrNull()
                 val invalid = text.isNotBlank() && (parsed == null || parsed !in spec.min..spec.max)
+                val rangeText = if (spec.min == spec.max) "${spec.min}" else "${spec.min}–${spec.max}"
                 if (invalid) anyModemInvalid = true
                 TextField(
                     value = text,
@@ -461,13 +462,21 @@ private fun WaveshareRadioSection(
                             }
                         }
                     },
-                    label = { Text("${spec.label} (${spec.min}–${spec.max})") },
+                    label = {
+                        Text("${spec.label} ($rangeText)")
+                    },
                     enabled = editable,
                     isError = invalid,
-                    supportingText = if (invalid) {
-                        { Text("Must be ${spec.min}–${spec.max}") }
-                    } else {
-                        null
+                    supportingText = when {
+                        invalid -> {
+                            { Text("Must be $rangeText") }
+                        }
+
+                        spec.key == "key" -> {
+                            { Text("Keep 0 — non-zero enables AES-128-CBC padding") }
+                        }
+
+                        else -> null
                     },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
