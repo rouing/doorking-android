@@ -124,6 +124,7 @@ import com.doorking.gate.feature.auth.launchPinnedCustomTab
 import com.doorking.gate.feature.auth.resolvePrivacyPolicyUrl
 import com.doorking.gate.tile.GateRelayTileConfig
 import com.doorking.gate.tile.GateRelayTileManager
+import com.doorking.gate.wear.WatchSyncResult
 import com.doorking.gate.wear.WearPhoneSyncHelper
 import com.doorking.gate.widget.GateWidgetUpdater
 import com.doorking.gate.widget.RelayWidgetPinHelper
@@ -185,6 +186,7 @@ fun AccountSettingsScreen(
     var fcmBusy by remember { mutableStateOf(false) }
     var watchSyncBusy by remember { mutableStateOf(false) }
     var watchSyncStatus by remember { mutableStateOf<String?>(null) }
+    var watchSyncIsError by remember { mutableStateOf(false) }
     var notificationPermGranted by remember { mutableStateOf(false) }
     var deletePasskeyTarget by remember { mutableStateOf<PasskeyInfoDto?>(null) }
     var showAddPasskeyDialog by remember { mutableStateOf(false) }
@@ -956,40 +958,44 @@ fun AccountSettingsScreen(
                                 watchSyncStatus
                                     ?: "Send your signed-in session to a paired Wear OS watch for 1-tap gate access.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (watchSyncIsError) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
                         )
                         FilledTonalButton(
                             enabled = !watchSyncBusy,
                             onClick = {
                                 watchSyncBusy = true
                                 scope.launch {
-                                    val activeGateName = profile?.portalRelays
-                                        ?.firstOrNull { it.phone == sessionState?.lastGatePhone }
-                                        ?.siteName
-                                        ?: profile?.portalRelays?.firstOrNull()?.siteName.orEmpty()
-                                    val count = WearPhoneSyncHelper.pushSessionToWatches(
-                                        context = context,
-                                        sessionStore = sessionStorage,
-                                        api = api,
-                                        gateName = activeGateName,
-                                        forceRefresh = true
-                                    )
-                                    FirebaseHelper.logProductEvent(
-                                        context = context,
-                                        eventName = "watch_sync",
-                                        params = mapOf(
-                                            "trigger" to "manual",
-                                            "result" to if (count > 0) "ok" else "no_watch"
+                                    try {
+                                        val activeGateName = profile?.portalRelays
+                                            ?.firstOrNull { it.phone == sessionState?.lastGatePhone }
+                                            ?.siteName
+                                            ?: profile?.portalRelays?.firstOrNull()?.siteName.orEmpty()
+                                        val result = WearPhoneSyncHelper.pushSessionToWatches(
+                                            context = context,
+                                            sessionStore = sessionStorage,
+                                            api = api,
+                                            gateName = activeGateName,
+                                            forceRefresh = true
                                         )
-                                    )
-                                    val msg = if (count > 0) {
-                                        "Synced session to $count watch${if (count == 1) "" else "es"}"
-                                    } else {
-                                        "No paired Wear OS watch found"
+                                        FirebaseHelper.logProductEvent(
+                                            context = context,
+                                            eventName = "watch_sync",
+                                            params = mapOf(
+                                                "trigger" to "manual",
+                                                "result" to result.analyticsResult()
+                                            )
+                                        )
+                                        val msg = result.userMessage()
+                                        watchSyncStatus = msg
+                                        watchSyncIsError = result !is WatchSyncResult.Synced
+                                        onMessage(msg)
+                                    } finally {
+                                        watchSyncBusy = false
                                     }
-                                    watchSyncStatus = msg
-                                    watchSyncBusy = false
-                                    onMessage(msg)
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()

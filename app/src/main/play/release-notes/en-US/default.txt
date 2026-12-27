@@ -1,4 +1,5 @@
 • Improved LAN bridge discovery and setup reliability on Android 17.
 • Faster local network scanning when finding bridges to configure.
 • Safer background sync cancellation handling so interrupted updates clean up cleanly.
+• Fixed Wear OS watch sync and added clearer watch connection status messages.
 • Stricter gate capability checks keep unavailable actions hidden or blocked.

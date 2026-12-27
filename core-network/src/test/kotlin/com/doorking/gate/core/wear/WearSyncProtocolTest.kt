@@ -95,4 +95,17 @@ class WearSyncProtocolTest {
             )
         )
     }
+
+    @Test
+    fun encodesAndDecodesSyncErrorWithTrimAndLengthCap() {
+        val encoded = WearSyncProtocol.encodeSyncError("  Could not reach server  ")
+        assertEquals("Could not reach server", WearSyncProtocol.decodeSyncError(encoded))
+
+        assertNull(WearSyncProtocol.decodeSyncError(ByteArray(0)))
+        assertNull(WearSyncProtocol.decodeSyncError("   \n\t  ".toByteArray(Charsets.UTF_8)))
+
+        val longMessage = "x".repeat(250)
+        assertEquals(200, WearSyncProtocol.decodeSyncError(WearSyncProtocol.encodeSyncError(longMessage))?.length)
+        assertEquals(200, WearSyncProtocol.decodeSyncError(longMessage.toByteArray(Charsets.UTF_8))?.length)
+    }
 }

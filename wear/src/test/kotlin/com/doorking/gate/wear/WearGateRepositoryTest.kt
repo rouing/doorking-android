@@ -15,6 +15,7 @@ import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.wear.ui.WearGateViewModel
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -64,6 +65,9 @@ private class FakeWearSessionNotifier : WearSessionNotifier {
     private val _syncEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     override val syncEvents: SharedFlow<Unit> = _syncEvents.asSharedFlow()
 
+    private val _syncErrors = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    override val syncErrors: SharedFlow<String> = _syncErrors.asSharedFlow()
+
     val widgetRefreshCount = AtomicInteger(0)
     val sessionNotifyCount = AtomicInteger(0)
 
@@ -75,6 +79,10 @@ private class FakeWearSessionNotifier : WearSessionNotifier {
         sessionNotifyCount.incrementAndGet()
         _syncEvents.tryEmit(Unit)
         refreshWearWidget()
+    }
+
+    fun emitSyncError(message: String) {
+        _syncErrors.tryEmit(message)
     }
 }
 
@@ -862,19 +870,195 @@ class WearGateRepositoryTest {
         assertEquals(0, portalCalls.get())
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun viewModelReportsPhoneSyncRequestFailureStates(): Unit = runBlocking {
+        val mainDispatcher = UnconfinedTestDispatcher()
+        Dispatchers.setMain(mainDispatcher)
+        val store = ViewModelStore()
+        try {
+            val (repo, _, _) = newRepo(token = null)
+            val notifier = FakeWearSessionNotifier()
+            var nextResult: WearPhoneSyncRequestResult = WearPhoneSyncRequestResult.PhoneNotConnected
+            val vm = createViewModel(
+                store = store,
+                repo = repo,
+                notifier = notifier,
+                ioDispatcher = mainDispatcher,
+                requestPhoneSync = { nextResult }
+            )
+            withTimeout(2_000L) { vm.uiState.first { !it.loading } }
+
+            vm.requestSyncFromPhone()
+            withTimeout(2_000L) { vm.uiState.first { it.syncStatus?.contains("Phone not connected") == true } }
+            assertFalse(vm.uiState.value.syncBusy)
+
+            nextResult = WearPhoneSyncRequestResult.PhoneAppNotInstalled
+            vm.requestSyncFromPhone()
+            withTimeout(2_000L) {
+                vm.uiState.first { it.syncStatus?.contains("phone app not detected") == true }
+            }
+
+            nextResult = WearPhoneSyncRequestResult.SendFailed
+            vm.requestSyncFromPhone()
+            withTimeout(2_000L) { vm.uiState.first { it.syncStatus?.contains("Could not reach phone") == true } }
+            assertFalse(vm.uiState.value.syncBusy)
+        } finally {
+            store.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun viewModelHandlesSyncErrorsAndReplyTimeoutAndCancelsTimeoutOnSyncEvent() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/gates" -> jsonResponse(
+                    """{"gates":[{"phoneNumber":"2145550100","siteName":"Main Gate","role":"resident",${gateWire()}}]}"""
+                )
+
+                "/api/portal/gates/2145550100/me" -> jsonResponse(
+                    """
+                    {
+                      "gate":{"phoneNumber":"2145550100","siteName":"Main Gate",${gateWire(openableRelays = null)}},
+                      "units":[{"directoryCode":"101","name":"Resident"}],
+                      "unit":{"directoryCode":"101","name":"Resident","entryCode":"4829"},
+                      "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"requirePasskeyForBuzz":false},
+                      "reroll":{"usedToday":0,"maxPerDay":1,"remainingToday":1}
+                    }
+                    """.trimIndent()
+                )
+
+                "/api/portal/gates/2145550100/status" -> jsonResponse(
+                    """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}"""
+                )
+
+                "/api/portal/gates/2145550100/activity" -> jsonResponse(
+                    """{"rows":[],"showSnapshots":false}"""
+                )
+
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val mainDispatcher = UnconfinedTestDispatcher()
+        Dispatchers.setMain(mainDispatcher)
+        val store = ViewModelStore()
+        try {
+            val storage = FakeWearSessionStorage(
+                initialServerUrl = server.url("/").toString().trimEnd('/'),
+                initialToken = null
+            )
+            val api = ApiClientFactory.createApi(
+                ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+                server.url("/").toString()
+            )
+            val repo = WearGateRepository(storage, api, InMemoryWearSnapshotCache())
+            val notifier = FakeWearSessionNotifier()
+            val vm = createViewModel(
+                store = store,
+                repo = repo,
+                notifier = notifier,
+                ioDispatcher = Dispatchers.IO,
+                requestPhoneSync = { WearPhoneSyncRequestResult.Sent },
+                syncReplyTimeoutMs = 200L
+            )
+            withTimeout(2_000L) { vm.uiState.first { !it.loading } }
+
+            // Timeout fires when phone never replies.
+            vm.requestSyncFromPhone()
+            withTimeout(2_000L) { vm.uiState.first { it.syncStatus?.contains("Waiting for phone") == true } }
+            mainDispatcher.scheduler.advanceTimeBy(250L)
+            mainDispatcher.scheduler.runCurrent()
+            assertTrue(vm.uiState.value.syncStatus?.contains("No reply from phone") == true)
+
+            // Sync error cancels waiting state immediately.
+            vm.requestSyncFromPhone()
+            withTimeout(2_000L) { vm.uiState.first { it.syncStatus?.contains("Waiting for phone") == true } }
+            notifier.emitSyncError("Could not create a watch session: JSON required")
+            withTimeout(2_000L) {
+                vm.uiState.first { it.syncStatus == "Could not create a watch session: JSON required" }
+            }
+            assertFalse(vm.uiState.value.syncBusy)
+            mainDispatcher.scheduler.advanceTimeBy(250L)
+            mainDispatcher.scheduler.runCurrent()
+            assertEquals("Could not create a watch session: JSON required", vm.uiState.value.syncStatus)
+
+            // Sync event + loaded session clears syncStatus and cancels timeout.
+            vm.requestSyncFromPhone()
+            withTimeout(2_000L) { vm.uiState.first { it.syncStatus?.contains("Waiting for phone") == true } }
+            storage.saveSessionToken("wear_test_token_${"f".repeat(48)}")
+            notifier.notifySessionUpdated()
+            withTimeout(2_000L) { vm.uiState.first { it.linked && !it.loading } }
+            mainDispatcher.scheduler.advanceTimeBy(250L)
+            mainDispatcher.scheduler.runCurrent()
+            assertNull(vm.uiState.value.syncStatus)
+            assertTrue(vm.uiState.value.linked)
+        } finally {
+            store.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun viewModelDoesNotOverwriteFastSyncErrorArrivingDuringRequestPhoneSync(): Unit = runBlocking {
+        val mainDispatcher = UnconfinedTestDispatcher()
+        Dispatchers.setMain(mainDispatcher)
+        val store = ViewModelStore()
+        try {
+            val (repo, _, _) = newRepo(token = null)
+            val notifier = FakeWearSessionNotifier()
+            val allowSendReturn = CompletableDeferred<Unit>()
+            val vm = createViewModel(
+                store = store,
+                repo = repo,
+                notifier = notifier,
+                ioDispatcher = mainDispatcher,
+                requestPhoneSync = {
+                    allowSendReturn.await()
+                    WearPhoneSyncRequestResult.Sent
+                },
+                syncReplyTimeoutMs = 200L
+            )
+            withTimeout(2_000L) { vm.uiState.first { !it.loading } }
+
+            vm.requestSyncFromPhone()
+            assertTrue(vm.uiState.value.syncBusy)
+            notifier.emitSyncError("Sign in on your phone before syncing to a watch.")
+            withTimeout(2_000L) {
+                vm.uiState.first { it.syncStatus == "Sign in on your phone before syncing to a watch." }
+            }
+            assertFalse(vm.uiState.value.syncBusy)
+
+            allowSendReturn.complete(Unit)
+            mainDispatcher.scheduler.advanceTimeBy(250L)
+            mainDispatcher.scheduler.runCurrent()
+            assertEquals("Sign in on your phone before syncing to a watch.", vm.uiState.value.syncStatus)
+            assertFalse(vm.uiState.value.syncBusy)
+        } finally {
+            store.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
     private fun createViewModel(
         store: ViewModelStore,
         repo: WearGateRepository,
         notifier: WearSessionNotifier,
-        ioDispatcher: kotlinx.coroutines.CoroutineDispatcher
+        ioDispatcher: kotlinx.coroutines.CoroutineDispatcher,
+        requestPhoneSync: suspend () -> WearPhoneSyncRequestResult = { WearPhoneSyncRequestResult.SendFailed },
+        syncReplyTimeoutMs: Long = 15_000L
     ): WearGateViewModel {
         val factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = WearGateViewModel(
                 repository = repo,
                 notifier = notifier,
-                requestPhoneSync = { false },
-                ioDispatcher = ioDispatcher
+                requestPhoneSync = requestPhoneSync,
+                ioDispatcher = ioDispatcher,
+                syncReplyTimeoutMs = syncReplyTimeoutMs
             ) as T
         }
         return ViewModelProvider(store, factory)[WearGateViewModel::class.java]

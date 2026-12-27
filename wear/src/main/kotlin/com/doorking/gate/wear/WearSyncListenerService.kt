@@ -69,6 +69,11 @@ class WearSyncListenerService : WearableListenerService() {
                     }
                 }
             }
+
+            WearSyncProtocol.PATH_SYNC_ERROR -> {
+                val message = WearSyncProtocol.decodeSyncError(messageEvent.data) ?: return
+                app.notifySyncError(message)
+            }
         }
     }
 

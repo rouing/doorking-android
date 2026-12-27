@@ -4,6 +4,11 @@ import com.doorking.gate.core.auth.TokenCipher
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthEventBus
 import com.doorking.gate.fakes.FakeSessionStorage
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
+import com.google.android.gms.common.api.Status
+import com.google.android.gms.wearable.WearableStatusCodes
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -62,12 +67,17 @@ class WearPhoneSyncTest {
     private fun makeCoordinator(
         backing: WatchStateBacking,
         nodes: () -> List<String>,
-        sendSession: suspend (String, ByteArray) -> Boolean = { _, _ -> true },
+        discoverNodes: (suspend () -> WatchDiscoveryResult)? = null,
+        sendSession: suspend (String, ByteArray) -> String? = { _, _ -> null },
         sendSignOut: suspend (String) -> Boolean = { true },
         revokeToken: suspend (String, String) -> Boolean,
         clockMs: () -> Long = { Instant.parse("2026-12-22T12:00:00Z").toEpochMilli() }
     ) = WatchSessionCoordinator(
         store = EncryptedWatchStateStore(backing, ReversingTokenCipher()),
+        discoverTargetNodes = discoverNodes ?: {
+            val found = nodes()
+            if (found.isEmpty()) WatchDiscoveryResult.NoConnectedWatch else WatchDiscoveryResult.Ready(found)
+        },
         listConnectedNodes = { nodes() },
         sendSessionMessage = { id, payload -> sendSession(id, payload) },
         sendSignOutMessage = { id -> sendSignOut(id) },
@@ -76,6 +86,15 @@ class WearPhoneSyncTest {
         clockMs = clockMs,
         onWarn = { _, _ -> }
     )
+
+    private fun fastifyWatchTokenResponse(request: RecordedRequest, body: String): MockResponse {
+        val contentType = request.getHeader("Content-Type")
+        val rawBody = request.body.readUtf8()
+        if (request.method != "POST" || contentType?.startsWith("application/json") != true || rawBody.isBlank()) {
+            return json(415, """{"error":"JSON required"}""")
+        }
+        return json(200, body)
+    }
 
     private fun newApiAndStorage(baseUrl: String, phoneToken: String = "dks_${"p".repeat(64)}") =
         FakeSessionStorage(initialServerUrl = baseUrl, initialToken = phoneToken).let { storage ->
@@ -89,7 +108,10 @@ class WearPhoneSyncTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/api/session/watch-token" -> {
                     mintCalls.incrementAndGet()
-                    json(200, """{"token":"dks_watch_1","sessionId":"s1","expiresAt":"2027-03-22T12:00:00Z"}""")
+                    fastifyWatchTokenResponse(
+                        request,
+                        """{"token":"dks_watch_1","sessionId":"s1","expiresAt":"2027-03-22T12:00:00Z"}"""
+                    )
                 }
 
                 else -> json(404, """{"error":"not found"}""")
@@ -115,7 +137,10 @@ class WearPhoneSyncTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/api/session/watch-token" -> {
                     val n = mintCalls.incrementAndGet()
-                    json(200, """{"token":"dks_watch_$n","sessionId":"s$n","expiresAt":"2027-03-22T12:00:00Z"}""")
+                    fastifyWatchTokenResponse(
+                        request,
+                        """{"token":"dks_watch_$n","sessionId":"s$n","expiresAt":"2027-03-22T12:00:00Z"}"""
+                    )
                 }
 
                 else -> json(404, """{"error":"not found"}""")
@@ -159,7 +184,10 @@ class WearPhoneSyncTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/api/session/watch-token" -> {
                     val n = mintCalls.incrementAndGet()
-                    json(200, """{"token":"dks_watch_$n","sessionId":"s$n","expiresAt":"2027-03-22T12:00:00Z"}""")
+                    fastifyWatchTokenResponse(
+                        request,
+                        """{"token":"dks_watch_$n","sessionId":"s$n","expiresAt":"2027-03-22T12:00:00Z"}"""
+                    )
                 }
 
                 else -> json(404, """{"error":"not found"}""")
@@ -203,7 +231,10 @@ class WearPhoneSyncTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/api/session/watch-token" -> {
                     val n = mintCalls.incrementAndGet()
-                    json(200, """{"token":"dks_watch_$n","sessionId":"s$n","expiresAt":"2027-03-22T12:00:00Z"}""")
+                    fastifyWatchTokenResponse(
+                        request,
+                        """{"token":"dks_watch_$n","sessionId":"s$n","expiresAt":"2027-03-22T12:00:00Z"}"""
+                    )
                 }
 
                 else -> json(404, """{"error":"not found"}""")
@@ -246,7 +277,10 @@ class WearPhoneSyncTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path == "/api/session/watch-token" -> {
                     val n = mintCalls.incrementAndGet()
-                    json(200, """{"token":"dks_watch_$n","sessionId":"s$n","expiresAt":"2027-03-22T12:00:00Z"}""")
+                    fastifyWatchTokenResponse(
+                        request,
+                        """{"token":"dks_watch_$n","sessionId":"s$n","expiresAt":"2027-03-22T12:00:00Z"}"""
+                    )
                 }
 
                 else -> json(404, """{"error":"not found"}""")
@@ -261,7 +295,7 @@ class WearPhoneSyncTest {
         val coordinator = makeCoordinator(
             backing = backing,
             nodes = { listOf("watch-a") },
-            sendSession = { _, _ -> allowDelivery.get() },
+            sendSession = { _, _ -> if (allowDelivery.get()) null else "Bluetooth disconnected" },
             revokeToken = { _, token ->
                 revokedAttempts += token
                 allowRevoke.get()
@@ -325,7 +359,10 @@ class WearPhoneSyncTest {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                 "/api/session/watch-token" -> {
                     val n = mintSeq.incrementAndGet()
-                    json(200, """{"token":"dks_watch_$n","sessionId":"ws-$n","expiresAt":"2027-06-01T00:00:00Z"}""")
+                    fastifyWatchTokenResponse(
+                        request,
+                        """{"token":"dks_watch_$n","sessionId":"ws-$n","expiresAt":"2027-06-01T00:00:00Z"}"""
+                    )
                 }
 
                 else -> json(404, """{"error":"not found"}""")
@@ -347,7 +384,7 @@ class WearPhoneSyncTest {
                     allowFirstDelivery.await()
                 }
                 delivered += token
-                true
+                null
             },
             revokeToken = { _, token ->
                 revoked += token
@@ -379,7 +416,10 @@ class WearPhoneSyncTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                 "/api/session/watch-token" ->
-                    json(200, """{"token":"dks_watch_new","sessionId":"ws-new","expiresAt":"2027-06-01T00:00:00Z"}""")
+                    fastifyWatchTokenResponse(
+                        request,
+                        """{"token":"dks_watch_new","sessionId":"ws-new","expiresAt":"2027-06-01T00:00:00Z"}"""
+                    )
 
                 else -> json(404, """{"error":"not found"}""")
             }
@@ -410,7 +450,7 @@ class WearPhoneSyncTest {
             sendSession = { _, _ ->
                 deliveryStarted.complete(Unit)
                 finishDelivery.await()
-                true
+                null
             },
             sendSignOut = { node ->
                 events += "signout:$node"
@@ -464,5 +504,145 @@ class WearPhoneSyncTest {
         assertEquals(1, coordinator.drainPendingRevocations())
         assertEquals(listOf("tok-active"), revoked)
         assertTrue(EncryptedWatchStateStore(backing, ReversingTokenCipher()).load().pendingRevocations.isEmpty())
+    }
+
+    @Test
+    fun pushToWatchesResultMapsDiscoveryAndAuthStates() = runBlocking {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val (storage, api) = newApiAndStorage(baseUrl)
+        val (signedOutStorage, signedOutApi) = newApiAndStorage(baseUrl, phoneToken = "")
+
+        val noWatch = makeCoordinator(
+            backing = InMemoryWatchStateBacking(),
+            nodes = { emptyList() },
+            discoverNodes = { WatchDiscoveryResult.NoConnectedWatch },
+            revokeToken = { _, _ -> true }
+        )
+        assertEquals(WatchSyncResult.NoPairedWatch, noWatch.pushToWatchesResult(storage, api))
+
+        val missingApp = makeCoordinator(
+            backing = InMemoryWatchStateBacking(),
+            nodes = { listOf("watch-a") },
+            discoverNodes = { WatchDiscoveryResult.WatchAppNotInstalled },
+            revokeToken = { _, _ -> true }
+        )
+        assertEquals(WatchSyncResult.WatchAppNotInstalled, missingApp.pushToWatchesResult(storage, api))
+
+        val unavailable = makeCoordinator(
+            backing = InMemoryWatchStateBacking(),
+            nodes = { emptyList() },
+            discoverNodes = { WatchDiscoveryResult.WearableUnavailable },
+            revokeToken = { _, _ -> true }
+        )
+        assertEquals(WatchSyncResult.WearableUnavailable, unavailable.pushToWatchesResult(storage, api))
+
+        val signedOut = makeCoordinator(
+            backing = InMemoryWatchStateBacking(),
+            nodes = { listOf("watch-a") },
+            revokeToken = { _, _ -> true }
+        )
+        assertEquals(WatchSyncResult.NotSignedIn, signedOut.pushToWatchesResult(signedOutStorage, signedOutApi))
+    }
+
+    @Test
+    fun pushToWatchesResultParsesHttpMintErrorsAndHandlesDeliveryAndPartialFailures() = runBlocking {
+        val mintMode = AtomicReference("415")
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/session/watch-token" -> when (mintMode.get()) {
+                    "415" -> json(415, """{"error":"JSON required"}""")
+
+                    "403" -> json(403, """{"error":"Watch tokens disabled"}""")
+
+                    else -> fastifyWatchTokenResponse(
+                        request,
+                        """{"token":"dks_watch_ok","sessionId":"s-ok","expiresAt":"2027-06-01T00:00:00Z"}"""
+                    )
+                }
+
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val (storage, api) = newApiAndStorage(baseUrl)
+
+        val mintFailCoordinator = makeCoordinator(
+            backing = InMemoryWatchStateBacking(),
+            nodes = { listOf("watch-a") },
+            revokeToken = { _, _ -> true }
+        )
+        assertEquals(
+            WatchSyncResult.TokenMintFailed("JSON required"),
+            mintFailCoordinator.pushToWatchesResult(storage, api)
+        )
+
+        mintMode.set("403")
+        assertEquals(
+            WatchSyncResult.TokenMintFailed("Watch tokens disabled"),
+            mintFailCoordinator.pushToWatchesResult(storage, api)
+        )
+
+        mintMode.set("ok")
+        val deliveryFailCoordinator = makeCoordinator(
+            backing = InMemoryWatchStateBacking(),
+            nodes = { listOf("watch-a") },
+            sendSession = { _, _ -> "Watch out of range" },
+            revokeToken = { _, _ -> true }
+        )
+        assertEquals(
+            WatchSyncResult.DeliveryFailed("Watch out of range"),
+            deliveryFailCoordinator.pushToWatchesResult(storage, api)
+        )
+
+        val partialCoordinator = makeCoordinator(
+            backing = InMemoryWatchStateBacking(),
+            nodes = { listOf("watch-a", "watch-b") },
+            sendSession = { id, _ -> if (id == "watch-a") null else "Timeout" },
+            revokeToken = { _, _ -> true }
+        )
+        assertEquals(
+            WatchSyncResult.PartialSync(syncedCount = 1, failedCount = 1, reason = "Timeout"),
+            partialCoordinator.pushToWatchesResult(storage, api)
+        )
+    }
+
+    @Test
+    fun formatWearableErrorMapsGmsCodesAndDeliveryFallbackDoesNotRepeatPrefix() {
+        assertEquals(
+            "Watch is not connected.",
+            formatWearableError(
+                ApiException(Status(WearableStatusCodes.TARGET_NODE_NOT_CONNECTED)),
+                "Watch is unreachable."
+            )
+        )
+        assertEquals(
+            "Timed out reaching watch.",
+            formatWearableError(
+                ApiException(Status(CommonStatusCodes.TIMEOUT)),
+                "Watch is unreachable."
+            )
+        )
+        assertEquals(
+            "Google Play Services Wear OS sync is unavailable on this phone.",
+            formatWearableError(
+                ApiException(Status(ConnectionResult.API_UNAVAILABLE)),
+                "Watch is unreachable."
+            )
+        )
+        assertEquals(
+            "Watch is unreachable.",
+            formatWearableError(
+                ApiException(Status(CommonStatusCodes.INTERNAL_ERROR)),
+                "Watch is unreachable."
+            )
+        )
+        assertEquals(
+            "Watch is unreachable.",
+            formatWearableError(IllegalStateException("4000: TARGET_NODE_NOT_CONNECTED"), "Watch is unreachable.")
+        )
+        assertEquals(
+            "Could not deliver session to watch: Watch is unreachable.",
+            WatchSyncResult.DeliveryFailed("Watch is unreachable.").userMessage()
+        )
     }
 }

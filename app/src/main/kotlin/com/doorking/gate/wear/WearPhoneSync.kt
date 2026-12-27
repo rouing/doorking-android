@@ -9,16 +9,22 @@ import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.auth.TokenCipher
 import com.doorking.gate.core.auth.serverOriginOf
 import com.doorking.gate.core.auth.stripDefaultPort
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.errorBodyText
 import com.doorking.gate.core.wear.WearSessionSyncPayload
 import com.doorking.gate.core.wear.WearSyncProtocol
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
+import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
+import com.google.android.gms.wearable.WearableStatusCodes
+import java.io.IOException
 import java.security.MessageDigest
 import java.time.Instant
 import java.util.concurrent.TimeUnit
@@ -36,6 +42,72 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import retrofit2.HttpException
+
+internal fun formatWearableError(err: Throwable, fallback: String): String = when (err) {
+    is ApiException -> when (err.statusCode) {
+        WearableStatusCodes.TARGET_NODE_NOT_CONNECTED -> "Watch is not connected."
+        CommonStatusCodes.TIMEOUT -> "Timed out reaching watch."
+        ConnectionResult.API_UNAVAILABLE -> "Google Play Services Wear OS sync is unavailable on this phone."
+        else -> fallback
+    }
+
+    else -> fallback
+}
+
+internal sealed interface WatchDiscoveryResult {
+    data class Ready(val nodeIds: List<String>) : WatchDiscoveryResult
+    data object NoConnectedWatch : WatchDiscoveryResult
+    data object WatchAppNotInstalled : WatchDiscoveryResult
+    data object WearableUnavailable : WatchDiscoveryResult
+    data class Error(val reason: String) : WatchDiscoveryResult
+}
+
+sealed interface WatchSyncResult {
+    data class Synced(val count: Int) : WatchSyncResult
+    data class PartialSync(val syncedCount: Int, val failedCount: Int, val reason: String) : WatchSyncResult
+    data object NotSignedIn : WatchSyncResult
+    data object WearableUnavailable : WatchSyncResult
+    data object NoPairedWatch : WatchSyncResult
+    data object WatchAppNotInstalled : WatchSyncResult
+    data class DiscoveryFailed(val reason: String) : WatchSyncResult
+    data class TokenMintFailed(val reason: String) : WatchSyncResult
+    data class DeliveryFailed(val reason: String) : WatchSyncResult
+
+    fun userMessage(): String = when (this) {
+        is Synced -> "Synced session to $count watch${if (count == 1) "" else "es"}."
+
+        is PartialSync ->
+            "Synced $syncedCount watch${if (syncedCount == 1) "" else "es"}; $failedCount failed: $reason"
+
+        NotSignedIn -> "Sign in on your phone before syncing to a watch."
+
+        WearableUnavailable -> "Wear OS services aren't available on this phone."
+
+        NoPairedWatch -> "No paired Wear OS watch connected. Check Bluetooth or Wi-Fi."
+
+        WatchAppNotInstalled ->
+            "DoorKing Gate watch app not detected. Make sure both phone and watch apps are from the same source."
+
+        is DiscoveryFailed -> "Could not check connected watches: $reason"
+
+        is TokenMintFailed -> "Could not create a watch session: $reason"
+
+        is DeliveryFailed -> "Could not deliver session to watch: $reason"
+    }
+
+    fun analyticsResult(): String = when (this) {
+        is Synced -> "ok"
+        is PartialSync -> "partial"
+        NotSignedIn -> "not_signed_in"
+        WearableUnavailable -> "wearable_unavailable"
+        NoPairedWatch -> "no_watch"
+        WatchAppNotInstalled -> "app_not_installed"
+        is DiscoveryFailed -> "discovery_failed"
+        is TokenMintFailed -> "token_mint_failed"
+        is DeliveryFailed -> "delivery_failed"
+    }
+}
 
 @Serializable
 internal data class WatchSessionRecord(
@@ -129,8 +201,9 @@ internal class EncryptedWatchStateStore(private val backing: WatchStateBacking, 
 
 internal class WatchSessionCoordinator(
     private val store: EncryptedWatchStateStore,
+    private val discoverTargetNodes: suspend () -> WatchDiscoveryResult,
     private val listConnectedNodes: suspend () -> List<String>,
-    private val sendSessionMessage: suspend (nodeId: String, payload: ByteArray) -> Boolean,
+    private val sendSessionMessage: suspend (nodeId: String, payload: ByteArray) -> String?,
     private val sendSignOutMessage: suspend (nodeId: String) -> Boolean,
     private val syncDiagnosticsOptIn: suspend (optIn: Boolean) -> Boolean,
     private val revokeToken: suspend (serverOrigin: String, token: String) -> Boolean,
@@ -180,12 +253,41 @@ internal class WatchSessionCoordinator(
         gateName: String = "",
         forceRefresh: Boolean = false,
         explicitNodeIds: List<String>? = null
-    ): Int = pushMutex.withLock {
+    ): Int = when (
+        val result = pushToWatchesResult(
+            sessionStore = sessionStore,
+            api = api,
+            gateName = gateName,
+            forceRefresh = forceRefresh,
+            explicitNodeIds = explicitNodeIds
+        )
+    ) {
+        is WatchSyncResult.Synced -> result.count
+        is WatchSyncResult.PartialSync -> result.syncedCount
+        else -> 0
+    }
+
+    suspend fun pushToWatchesResult(
+        sessionStore: SessionStorage,
+        api: DoorkingApi,
+        gateName: String = "",
+        forceRefresh: Boolean = false,
+        explicitNodeIds: List<String>? = null
+    ): WatchSyncResult = pushMutex.withLock {
         drainPendingRevocations()
 
-        val targetNodes = explicitNodeIds?.filter { it.isNotBlank() }?.distinct()
-            ?: listConnectedNodes()
-        if (targetNodes.isEmpty()) return@withLock 0
+        val targetNodes = if (explicitNodeIds != null) {
+            explicitNodeIds.filter { it.isNotBlank() }.distinct()
+        } else {
+            when (val discovery = discoverTargetNodes()) {
+                is WatchDiscoveryResult.Ready -> discovery.nodeIds.filter { it.isNotBlank() }.distinct()
+                WatchDiscoveryResult.NoConnectedWatch -> return@withLock WatchSyncResult.NoPairedWatch
+                WatchDiscoveryResult.WatchAppNotInstalled -> return@withLock WatchSyncResult.WatchAppNotInstalled
+                WatchDiscoveryResult.WearableUnavailable -> return@withLock WatchSyncResult.WearableUnavailable
+                is WatchDiscoveryResult.Error -> return@withLock WatchSyncResult.DiscoveryFailed(discovery.reason)
+            }
+        }
+        if (targetNodes.isEmpty()) return@withLock WatchSyncResult.NoPairedWatch
 
         val current = sessionStore.currentState().let { st ->
             if (st.loaded) st else sessionStore.awaitLoaded()
@@ -193,7 +295,7 @@ internal class WatchSessionCoordinator(
         val serverUrl = current.serverUrl.trim()
         val phoneToken = current.sessionToken?.takeIf { it.isNotBlank() }
         if (serverUrl.isBlank() || phoneToken == null) {
-            return@withLock 0
+            return@withLock WatchSyncResult.NotSignedIn
         }
         val serverOrigin = WearPhoneSyncHelper.canonicalOrigin(serverUrl)
         val accountKey = WearPhoneSyncHelper.sha256Hex(phoneToken)
@@ -201,6 +303,10 @@ internal class WatchSessionCoordinator(
         syncDiagnosticsOptIn(current.crashlyticsEnabled)
 
         var syncedCount = 0
+        var failedCount = 0
+        var lastMintError: String? = null
+        var lastDeliveryError: String? = null
+        var lastError: String? = null
         for (nodeId in targetNodes) {
             val existing = mutex.withLock { store.load().sessions[nodeId] }
             val canReuse = !forceRefresh && existing != null &&
@@ -214,8 +320,13 @@ internal class WatchSessionCoordinator(
                     gateName = gateName,
                     diagnosticsOptIn = current.crashlyticsEnabled
                 )
-                if (sendSessionMessage(nodeId, payload)) {
+                val sendError = sendSessionMessage(nodeId, payload)
+                if (sendError == null) {
                     syncedCount++
+                } else {
+                    failedCount++
+                    lastDeliveryError = sendError
+                    lastError = sendError
                 }
                 continue
             }
@@ -226,10 +337,20 @@ internal class WatchSessionCoordinator(
                 throw ce
             } catch (err: Throwable) {
                 onWarn("mintWatchToken failed", err)
+                val reason = formatMintError(err)
+                failedCount++
+                lastMintError = reason
+                lastError = reason
                 continue
             }
             val watchToken = minted.token.trim()
-            if (watchToken.isBlank()) continue
+            if (watchToken.isBlank()) {
+                val reason = "Server returned an empty watch token."
+                failedCount++
+                lastMintError = reason
+                lastError = reason
+                continue
+            }
 
             val newRecord = WatchSessionRecord(
                 nodeId = nodeId,
@@ -248,8 +369,11 @@ internal class WatchSessionCoordinator(
             )
 
             // Deliver first so a failed transfer never revokes the watch's active session.
-            val delivered = sendSessionMessage(nodeId, payload)
-            if (!delivered) {
+            val sendError = sendSessionMessage(nodeId, payload)
+            if (sendError != null) {
+                failedCount++
+                lastDeliveryError = sendError
+                lastError = sendError
                 revokeOrEnqueue(newRecord.serverOrigin, newRecord.token, newRecord.sessionId, newRecord.expiresAt)
                 continue
             }
@@ -271,14 +395,23 @@ internal class WatchSessionCoordinator(
             if (signedOutDuringDelivery) {
                 sendSignOutMessage(nodeId)
                 revokeOrEnqueue(newRecord.serverOrigin, newRecord.token, newRecord.sessionId, newRecord.expiresAt)
-                continue
+                return@withLock WatchSyncResult.NotSignedIn
             }
             if (replaced != null && replaced.token != newRecord.token) {
                 revokeOrEnqueue(replaced.serverOrigin, replaced.token, replaced.sessionId, replaced.expiresAt)
             }
             syncedCount++
         }
-        syncedCount
+        when {
+            syncedCount > 0 && failedCount == 0 -> WatchSyncResult.Synced(syncedCount)
+
+            syncedCount > 0 && failedCount > 0 ->
+                WatchSyncResult.PartialSync(syncedCount, failedCount, lastError ?: "Unknown error")
+
+            lastMintError != null -> WatchSyncResult.TokenMintFailed(lastMintError)
+
+            else -> WatchSyncResult.DeliveryFailed(lastDeliveryError ?: "Watch is unreachable.")
+        }
     }
 
     suspend fun clearAll() {
@@ -369,6 +502,18 @@ internal class WatchSessionCoordinator(
         )
     )
 
+    private fun formatMintError(err: Throwable): String = when (err) {
+        is HttpException -> ApiClientFactory.parseApiError(
+            raw = err.errorBodyText(),
+            code = err.code(),
+            fallback = "Server error"
+        )
+
+        is IOException -> err.message?.takeIf { it.isNotBlank() }?.let { "Network error: $it" } ?: "Network error"
+
+        else -> err.message?.takeIf { it.isNotBlank() } ?: "Unknown error"
+    }
+
     private companion object {
         const val TAG = "WearPhoneSync"
     }
@@ -401,10 +546,53 @@ object WearPhoneSyncHelper {
     @Volatile
     private var cachedCoordinator: WatchSessionCoordinator? = null
 
+    private fun isWearableUnavailable(err: Throwable): Boolean =
+        err is ApiException && err.statusCode == ConnectionResult.API_UNAVAILABLE
+
     private fun logIfUnexpected(action: String, err: Throwable) {
-        val unavailable = err is ApiException && err.statusCode == ConnectionResult.API_UNAVAILABLE
-        if (!unavailable) {
+        if (!isWearableUnavailable(err)) {
             Log.w(TAG, "$action failed", err)
+        }
+    }
+
+    private suspend fun discoverTargetNodes(appContext: Context): WatchDiscoveryResult {
+        val capabilityNodes = try {
+            Wearable.getCapabilityClient(appContext)
+                .getCapability(WearSyncProtocol.CAPABILITY_WEAR_APP, CapabilityClient.FILTER_REACHABLE)
+                .await()
+                .nodes
+                .map { it.id }
+                .filter { it.isNotBlank() }
+                .distinct()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (err: Throwable) {
+            if (isWearableUnavailable(err)) return WatchDiscoveryResult.WearableUnavailable
+            logIfUnexpected("getCapability(${WearSyncProtocol.CAPABILITY_WEAR_APP})", err)
+            null
+        }
+        if (!capabilityNodes.isNullOrEmpty()) return WatchDiscoveryResult.Ready(capabilityNodes)
+
+        val connectedNodes = try {
+            Wearable.getNodeClient(appContext)
+                .connectedNodes
+                .await()
+                .map { it.id }
+                .filter { it.isNotBlank() }
+                .distinct()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (err: Throwable) {
+            if (isWearableUnavailable(err)) return WatchDiscoveryResult.WearableUnavailable
+            logIfUnexpected("connectedNodes", err)
+            return WatchDiscoveryResult.Error(formatWearableError(err, "Wearable sync error"))
+        }
+
+        if (connectedNodes.isEmpty()) return WatchDiscoveryResult.NoConnectedWatch
+        return if (capabilityNodes == null) {
+            WatchDiscoveryResult.Ready(connectedNodes)
+        } else {
+            WatchDiscoveryResult.WatchAppNotInstalled
         }
     }
 
@@ -446,6 +634,7 @@ object WearPhoneSyncHelper {
             )
             WatchSessionCoordinator(
                 store = store,
+                discoverTargetNodes = { discoverTargetNodes(appContext) },
                 listConnectedNodes = {
                     try {
                         Wearable.getNodeClient(appContext).connectedNodes.await().map { it.id }
@@ -463,12 +652,12 @@ object WearPhoneSyncHelper {
                             WearSyncProtocol.PATH_SESSION_SYNC,
                             payload
                         ).await()
-                        true
+                        null
                     } catch (ce: CancellationException) {
                         throw ce
                     } catch (err: Throwable) {
                         logIfUnexpected("sendMessage($nodeId)", err)
-                        false
+                        formatWearableError(err, "Watch is unreachable.")
                     }
                 },
                 sendSignOutMessage = { nodeId ->
@@ -512,22 +701,22 @@ object WearPhoneSyncHelper {
         coordinatorFor(context).drainPendingRevocations()
     }
 
-    suspend fun pushSessionToNode(
+    suspend fun pushSessionToNodeResult(
         context: Context,
         sessionStore: SessionStorage,
         api: DoorkingApi,
         nodeId: String,
         gateName: String = "",
         forceRefresh: Boolean = true
-    ): Boolean = withContext(Dispatchers.IO) {
-        if (nodeId.isBlank()) return@withContext false
-        coordinatorFor(context).pushToWatches(
+    ): WatchSyncResult = withContext(Dispatchers.IO) {
+        if (nodeId.isBlank()) return@withContext WatchSyncResult.NoPairedWatch
+        coordinatorFor(context).pushToWatchesResult(
             sessionStore = sessionStore,
             api = api,
             gateName = gateName,
             forceRefresh = forceRefresh,
             explicitNodeIds = listOf(nodeId)
-        ) > 0
+        )
     }
 
     suspend fun pushSessionToWatches(
@@ -536,13 +725,26 @@ object WearPhoneSyncHelper {
         api: DoorkingApi,
         gateName: String = "",
         forceRefresh: Boolean = false
-    ): Int = withContext(Dispatchers.IO) {
-        coordinatorFor(context).pushToWatches(
+    ): WatchSyncResult = withContext(Dispatchers.IO) {
+        coordinatorFor(context).pushToWatchesResult(
             sessionStore = sessionStore,
             api = api,
             gateName = gateName,
             forceRefresh = forceRefresh
         )
+    }
+
+    internal suspend fun sendSyncError(context: Context, nodeId: String, message: String) {
+        if (nodeId.isBlank()) return
+        runCatchingNonFatal {
+            Wearable.getMessageClient(context.applicationContext).sendMessage(
+                nodeId,
+                WearSyncProtocol.PATH_SYNC_ERROR,
+                WearSyncProtocol.encodeSyncError(message)
+            ).await()
+        }.onFailure { err ->
+            logIfUnexpected("sendSyncError($nodeId)", err)
+        }
     }
 
     suspend fun clearWatchSessions(context: Context) = withContext(Dispatchers.IO) {
@@ -562,18 +764,38 @@ class WearSessionSyncService : WearableListenerService() {
         val sourceNodeId = messageEvent.sourceNodeId
         if (sourceNodeId.isBlank()) return
         val app = application as? DoorkingApp ?: return
-        if (app.startupCrash != null) return
-        val sessionStorage = runCatching { app.container.sessionStorage }.getOrNull() ?: return
-        val api = runCatching { app.container.api }.getOrNull() ?: return
         app.appScope.launch(Dispatchers.IO) {
             withContext(NonCancellable) {
-                WearPhoneSyncHelper.pushSessionToNode(
+                if (app.startupCrash != null) {
+                    WearPhoneSyncHelper.sendSyncError(
+                        applicationContext,
+                        sourceNodeId,
+                        "Open DoorKing Gate on your phone to finish setup."
+                    )
+                    return@withContext
+                }
+                val sessionStorage = runCatching { app.container.sessionStorage }.getOrNull()
+                val api = runCatching { app.container.api }.getOrNull()
+                if (sessionStorage == null || api == null) {
+                    WearPhoneSyncHelper.sendSyncError(
+                        applicationContext,
+                        sourceNodeId,
+                        "Open DoorKing Gate on your phone and try again."
+                    )
+                    return@withContext
+                }
+                val result = WearPhoneSyncHelper.pushSessionToNodeResult(
                     context = applicationContext,
                     sessionStore = sessionStorage,
                     api = api,
                     nodeId = sourceNodeId,
                     forceRefresh = true
                 )
+                val delivered = result is WatchSyncResult.Synced ||
+                    (result is WatchSyncResult.PartialSync && result.syncedCount > 0)
+                if (!delivered) {
+                    WearPhoneSyncHelper.sendSyncError(applicationContext, sourceNodeId, result.userMessage())
+                }
             }
         }
     }

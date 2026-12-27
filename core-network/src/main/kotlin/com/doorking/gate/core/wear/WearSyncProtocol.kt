@@ -21,8 +21,10 @@ object WearSyncProtocol {
     const val PATH_SESSION_SYNC = "/doorking/session_sync"
     const val PATH_REQUEST_SYNC = "/doorking/request_sync"
     const val PATH_SIGN_OUT = "/doorking/sign_out"
+    const val PATH_SYNC_ERROR = "/doorking/sync_error"
     const val PATH_DIAGNOSTICS_OPT_IN = "/doorking/diagnostics_opt_in"
     const val KEY_DIAGNOSTICS_OPT_IN = "diagnosticsOptIn"
+    private const val MAX_SYNC_ERROR_CHARS = 200
 
     private val json: Json = Json {
         ignoreUnknownKeys = true
@@ -56,5 +58,15 @@ object WearSyncProtocol {
             }
             if (trimmedUrl == parsed.serverUrl) parsed else parsed.copy(serverUrl = trimmedUrl)
         }.getOrNull()
+    }
+
+    fun encodeSyncError(message: String): ByteArray =
+        message.trim().take(MAX_SYNC_ERROR_CHARS).toByteArray(Charsets.UTF_8)
+
+    fun decodeSyncError(bytes: ByteArray): String? {
+        if (bytes.isEmpty()) return null
+        val text = bytes.toString(Charsets.UTF_8).trim()
+        if (text.isEmpty()) return null
+        return text.take(MAX_SYNC_ERROR_CHARS)
     }
 }

@@ -9,6 +9,7 @@ import com.doorking.gate.wear.WearDoorkingApp
 import com.doorking.gate.wear.WearGateRepository
 import com.doorking.gate.wear.WearGateSnapshot
 import com.doorking.gate.wear.WearLoadResult
+import com.doorking.gate.wear.WearPhoneSyncRequestResult
 import com.doorking.gate.wear.WearRelayItem
 import com.doorking.gate.wear.WearSessionNotifier
 import com.doorking.gate.wear.WearSyncClient
@@ -46,8 +47,9 @@ data class WearUiState(
 class WearGateViewModel(
     private val repository: WearGateRepository,
     private val notifier: WearSessionNotifier,
-    private val requestPhoneSync: suspend () -> Boolean,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val requestPhoneSync: suspend () -> WearPhoneSyncRequestResult,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val syncReplyTimeoutMs: Long = DEFAULT_SYNC_REPLY_TIMEOUT_MS
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(WearUiState(loading = true))
@@ -58,6 +60,9 @@ class WearGateViewModel(
 
     private var refreshJob: Job? = null
     private var cooldownJob: Job? = null
+    private var syncTimeoutJob: Job? = null
+    private var syncAttemptId = 0L
+    private var activeSyncAttemptId = 0L
 
     init {
         viewModelScope.launch {
@@ -76,7 +81,20 @@ class WearGateViewModel(
         }
         viewModelScope.launch {
             notifier.syncEvents.collect {
+                activeSyncAttemptId = 0L
+                syncTimeoutJob?.cancel()
+                _uiState.value = _uiState.value.copy(syncStatus = null)
                 refresh()
+            }
+        }
+        viewModelScope.launch {
+            notifier.syncErrors.collect { message ->
+                activeSyncAttemptId = 0L
+                syncTimeoutJob?.cancel()
+                _uiState.value = _uiState.value.copy(
+                    syncBusy = false,
+                    syncStatus = message
+                )
             }
         }
     }
@@ -99,6 +117,7 @@ class WearGateViewModel(
                 }
 
                 is WearLoadResult.Loaded -> {
+                    syncTimeoutJob?.cancel()
                     _cooldownState.value = WearCooldownState(
                         cooldownSeconds = result.snapshot.cooldownSeconds,
                         statusText = result.snapshot.statusText
@@ -135,17 +154,50 @@ class WearGateViewModel(
     }
 
     fun requestSyncFromPhone() {
+        if (_uiState.value.syncBusy) return
+        val attemptId = ++syncAttemptId
+        activeSyncAttemptId = attemptId
+        syncTimeoutJob?.cancel()
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(syncBusy = true, syncStatus = null, error = null)
-            val sent = requestPhoneSync()
-            _uiState.value = _uiState.value.copy(
-                syncBusy = false,
-                syncStatus = if (sent) {
-                    "Sync requested. Waiting for phone…"
-                } else {
-                    "Phone not connected. Open DoorKing Gate on your phone."
+            val result = requestPhoneSync()
+            if (activeSyncAttemptId != attemptId) {
+                _uiState.value = _uiState.value.copy(syncBusy = false)
+                return@launch
+            }
+            if (result == WearPhoneSyncRequestResult.Sent) {
+                _uiState.value = _uiState.value.copy(
+                    syncBusy = false,
+                    syncStatus = "Sync requested. Waiting for phone…"
+                )
+                syncTimeoutJob?.cancel()
+                syncTimeoutJob = viewModelScope.launch {
+                    delay(syncReplyTimeoutMs)
+                    if (!_uiState.value.linked) {
+                        _uiState.value = _uiState.value.copy(
+                            syncStatus = "No reply from phone. Open DoorKing Gate on your phone and tap Sync to Watch."
+                        )
+                    }
                 }
-            )
+            } else {
+                val message = when (result) {
+                    WearPhoneSyncRequestResult.PhoneNotConnected ->
+                        "Phone not connected. Check Bluetooth or Wi-Fi and open DoorKing Gate on your phone."
+
+                    WearPhoneSyncRequestResult.PhoneAppNotInstalled ->
+                        "DoorKing Gate phone app not detected. Make sure both phone and watch apps are from the " +
+                            "same source."
+
+                    WearPhoneSyncRequestResult.SendFailed ->
+                        "Could not reach phone. Try again or tap Sync to Watch on your phone."
+
+                    WearPhoneSyncRequestResult.Sent -> ""
+                }
+                _uiState.value = _uiState.value.copy(
+                    syncBusy = false,
+                    syncStatus = message
+                )
+            }
         }
     }
 
@@ -236,6 +288,8 @@ class WearGateViewModel(
     }
 
     companion object {
+        private const val DEFAULT_SYNC_REPLY_TIMEOUT_MS = 15_000L
+
         fun factory(app: WearDoorkingApp): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = WearGateViewModel(

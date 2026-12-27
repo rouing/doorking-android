@@ -21,6 +21,7 @@ import okhttp3.OkHttpClient
 
 interface WearSessionNotifier {
     val syncEvents: SharedFlow<Unit>
+    val syncErrors: SharedFlow<String>
     fun refreshWearWidget()
     fun notifySessionUpdated()
 }
@@ -37,6 +38,9 @@ class WearDoorkingApp :
 
     private val _syncEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     override val syncEvents: SharedFlow<Unit> = _syncEvents.asSharedFlow()
+
+    private val _syncErrors = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    override val syncErrors: SharedFlow<String> = _syncErrors.asSharedFlow()
 
     lateinit var snapshotCache: WearSnapshotCache
         private set
@@ -113,5 +117,9 @@ class WearDoorkingApp :
     override fun notifySessionUpdated() {
         _syncEvents.tryEmit(Unit)
         refreshWearWidget()
+    }
+
+    fun notifySyncError(message: String) {
+        _syncErrors.tryEmit(message)
     }
 }

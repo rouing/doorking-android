@@ -1,3 +1,4 @@
 • Stricter gate capability checks keep unavailable controls hidden or blocked on your watch.
 • Safer background sync cancellation handling for more reliable watch updates.
+• Fixed phone-to-watch sync and added clearer connection errors and sync timeout handling.
 • More reliable communication with your phone and gate server.

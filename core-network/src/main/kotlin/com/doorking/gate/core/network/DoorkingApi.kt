@@ -43,7 +43,7 @@ interface DoorkingApi {
     suspend fun signOut(@Body body: LogoutRequest = LogoutRequest()): OkResponse
 
     @POST("api/session/watch-token")
-    suspend fun mintWatchToken(): WatchTokenReply
+    suspend fun mintWatchToken(@Body body: JsonObject = JsonObject(emptyMap())): WatchTokenReply
 
     @GET("api/version")
     suspend fun getVersion(): VersionReply
@@ -456,7 +456,11 @@ interface DoorkingApi {
     suspend fun clearGateUserMfa(@Path("phone") phone: String, @Path("username") username: String): ClearUserMfaReply
 
     @POST("api/gates/{phone}/users/{username}/invite")
-    suspend fun resendGateUserInvite(@Path("phone") phone: String, @Path("username") username: String): GateUsersReply
+    suspend fun resendGateUserInvite(
+        @Path("phone") phone: String,
+        @Path("username") username: String,
+        @Body body: JsonObject = JsonObject(emptyMap())
+    ): GateUsersReply
 
     @GET("api/gates/{phone}/sso")
     suspend fun getGateSsoProviders(@Path("phone") phone: String): GateSsoListReply
@@ -701,10 +705,18 @@ interface DoorkingApi {
     suspend fun getBridgeStatus(@Path("phone") phone: String, @Path("id") id: String): BridgeAdminStatus
 
     @POST("api/gates/{phone}/bridges/{id}/radio/recover")
-    suspend fun recoverBridgeRadio(@Path("phone") phone: String, @Path("id") id: String): BridgeAtResult
+    suspend fun recoverBridgeRadio(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+        @Body body: JsonObject = JsonObject(emptyMap())
+    ): BridgeAtResult
 
     @POST("api/gates/{phone}/bridges/{id}/restart")
-    suspend fun restartBridge(@Path("phone") phone: String, @Path("id") id: String): JsonObject
+    suspend fun restartBridge(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+        @Body body: JsonObject = JsonObject(emptyMap())
+    ): JsonObject
 
     @POST("api/gates/{phone}/bridges/{id}/local-auth-grant")
     suspend fun createBridgeLocalAuthGrant(
@@ -714,7 +726,11 @@ interface DoorkingApi {
     ): BridgeLocalAuthGrant
 
     @POST("api/gates/{phone}/bridges/{id}/local-user/reveal")
-    suspend fun revealBridgeLocalUser(@Path("phone") phone: String, @Path("id") id: String): BridgeLocalUserReveal
+    suspend fun revealBridgeLocalUser(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+        @Body body: JsonObject = JsonObject(emptyMap())
+    ): BridgeLocalUserReveal
 
     @GET("api/gates/{phone}/bridges/{id}/ota/status")
     suspend fun getBridgeOtaStatus(@Path("phone") phone: String, @Path("id") id: String): BridgeOtaStatusReply
@@ -727,7 +743,11 @@ interface DoorkingApi {
     ): BridgeOtaStartReply
 
     @POST("api/gates/{phone}/bridges/{id}/ota/abort")
-    suspend fun abortBridgeOta(@Path("phone") phone: String, @Path("id") id: String): JsonObject
+    suspend fun abortBridgeOta(
+        @Path("phone") phone: String,
+        @Path("id") id: String,
+        @Body body: JsonObject = JsonObject(emptyMap())
+    ): JsonObject
 
     @GET("api/admin/bridge-ota/releases")
     suspend fun listBridgeOtaReleases(@Query("boardVariant") boardVariant: String? = null): BridgeOtaListReply
