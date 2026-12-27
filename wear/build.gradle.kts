@@ -35,8 +35,8 @@ android {
     applicationId = "com.doorking.gate"
     minSdk = 34
     targetSdk = 37
-    versionCode = 100053
-    versionName = "1.0.66"
+    versionCode = 100054
+    versionName = "1.0.67"
   }
 
   signingConfigs {
