@@ -1899,6 +1899,7 @@ data class AiClientGateRelaysDto(
 data class AiClientSessionDto(
     val id: String,
     val clientName: String = "",
+    val clientType: String = "mcp",
     val scopes: List<String> = emptyList(),
     val allowActivity: Boolean = false,
     val createdAt: String = "",

@@ -873,7 +873,7 @@ fun AccountSettingsScreen(
                     SectionCard(title = "Account security locked", tonal = true) {
                         Text(
                             text = if (hasHiddenStaffGates) {
-                                "You signed in with a Resident Portal social account. Email, password, passkeys, fingerprint step-up keys, staff SSO, push devices, alert preferences, and connected AI clients require a full sign-in with your password, passkey, or staff SSO."
+                                "You signed in with a Resident Portal social account. Email, password, passkeys, fingerprint step-up keys, staff SSO, push devices, alert preferences, and connected AI and voice clients require a full sign-in with your password, passkey, or staff SSO."
                             } else {
                                 "You signed in with a Resident Portal social account. Changing your email, password, passkeys, or fingerprint step-up keys requires signing in with your password or passkey."
                             },
@@ -1717,7 +1717,7 @@ fun AccountSettingsScreen(
             if (!hasHiddenStaffGates) {
                 item(key = "ai_clients", contentType = "ai_clients") {
                     SectionCard(
-                        title = "Connected AI Clients",
+                        title = "Connected AI & Voice Clients",
                         tonal = true,
                         trailing = if (aiClients.isNotEmpty()) {
                             { StatusPill("${aiClients.size}", tone = PillTone.PRIMARY) }
@@ -1726,19 +1726,24 @@ fun AccountSettingsScreen(
                         }
                     ) {
                         Text(
-                            text = "AI assistants (such as Gemini or Claude) authorized via MCP OAuth. " +
+                            text = "AI assistants (such as Gemini or Claude) authorized via MCP OAuth, " +
+                                "and voice assistants (such as Amazon Alexa). " +
                                 "Revoking immediately ends that client's access.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         if (aiClients.isEmpty()) {
                             Text(
-                                text = "No connected AI clients.",
+                                text = "No connected AI or voice clients.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         } else {
                             aiClients.forEach { client ->
+                                val isAlexa = client.clientType.equals("alexa", ignoreCase = true)
+                                val displayName = client.clientName.ifBlank {
+                                    if (isAlexa) "Amazon Alexa" else "AI Client"
+                                }
                                 BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -1750,15 +1755,16 @@ fun AccountSettingsScreen(
                                             verticalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
                                             Text(
-                                                client.clientName.ifBlank {
-                                                    "AI Client"
-                                                },
+                                                displayName,
                                                 style = MaterialTheme.typography.titleSmall
                                             )
                                             FlowRow(
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                                             ) {
+                                                if (isAlexa) {
+                                                    StatusPill("Voice · Alexa", tone = PillTone.PRIMARY)
+                                                }
                                                 client.relaySummary.forEach { g ->
                                                     g.relays.forEach { r ->
                                                         val lbl = if (client.relaySummary.size >
@@ -1808,7 +1814,7 @@ fun AccountSettingsScreen(
                                                         val res = api.revokeAiClient(client.id)
                                                         if (!res.isSuccessful) {
                                                             error(
-                                                                res.parseApiError("Could not revoke AI client")
+                                                                res.parseApiError("Could not revoke connected client")
                                                             )
                                                         }
                                                         res.body()
@@ -1816,18 +1822,18 @@ fun AccountSettingsScreen(
                                                         .onSuccess { reply ->
                                                             aiBusyId = null
                                                             if (reply != null) aiClients = reply.clients
-                                                            onMessage("Revoked ${client.clientName}.")
+                                                            onMessage("Revoked $displayName.")
                                                         }
                                                         .onFailure { err ->
                                                             aiBusyId = null
-                                                            error = err.message ?: "Could not revoke AI client"
+                                                            error = err.message ?: "Could not revoke connected client"
                                                         }
                                                 }
                                             }
                                         ) {
                                             Icon(
                                                 Icons.Rounded.Delete,
-                                                contentDescription = "Revoke ${client.clientName}",
+                                                contentDescription = "Revoke $displayName",
                                                 tint = MaterialTheme.colorScheme.error
                                             )
                                         }

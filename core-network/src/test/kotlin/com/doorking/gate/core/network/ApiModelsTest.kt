@@ -1039,4 +1039,17 @@ class ApiModelsTest {
         )
         assertEquals(emptyList<Int>(), nonePositive.serialBauds)
     }
+
+    @Test
+    fun aiClientSessionDtoParsesClientTypeAndDefaultsToMcp() {
+        val alexa = json.decodeFromString<AiClientSessionDto>(
+            """{"id":"c1","clientName":"Amazon Alexa","clientType":"alexa"}"""
+        )
+        assertEquals("alexa", alexa.clientType)
+
+        val omitted = json.decodeFromString<AiClientSessionDto>(
+            """{"id":"c2","clientName":"Claude"}"""
+        )
+        assertEquals("mcp", omitted.clientType)
+    }
 }
