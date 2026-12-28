@@ -1,5 +1,2 @@
-• Improved LAN bridge discovery and setup reliability on Android 17.
-• Faster local network scanning when finding bridges to configure.
-• Safer background sync cancellation handling so interrupted updates clean up cleanly.
-• Fixed Wear OS watch sync and added clearer watch connection status messages.
-• Stricter gate capability checks keep unavailable actions hidden or blocked.
+• View and revoke linked Amazon Alexa voice clients alongside AI assistants under Connected AI & Voice Clients, marked with a Voice · Alexa badge.
+• Stricter Waveshare RC-9 serial bridge radio profile bounds, exact 20-second command budget, and clearer KEY settings validation.
