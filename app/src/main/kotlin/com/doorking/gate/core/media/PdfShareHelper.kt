@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ResidentRowDto
 import com.doorking.gate.core.network.TransactionRowDto
 import java.io.File

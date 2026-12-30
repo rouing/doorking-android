@@ -1,6 +1,7 @@
 package com.doorking.gate.core.push
 
 import android.content.Context
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.telemetry.TelemetrySanitizer
 import com.google.firebase.perf.metrics.HttpMetric
 import okhttp3.Interceptor

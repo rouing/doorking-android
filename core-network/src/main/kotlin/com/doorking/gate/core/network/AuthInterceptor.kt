@@ -4,6 +4,7 @@ import android.net.TrafficStats
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.auth.originOf
 import com.doorking.gate.core.auth.serverOriginOf
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException

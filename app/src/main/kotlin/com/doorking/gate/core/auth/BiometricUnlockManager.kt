@@ -8,6 +8,7 @@ import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import java.security.Signature
 
 const val BIOMETRIC_RELOCK_GRACE_MS = 5_000L

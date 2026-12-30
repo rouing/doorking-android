@@ -2,6 +2,7 @@ package com.doorking.gate.core.network
 
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.auth.UNCONFIGURED_BASE_URL
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.json.Json

@@ -1,6 +1,7 @@
 package com.doorking.gate.wear
 
 import android.content.Context
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.telemetry.TelemetrySanitizer
 import okhttp3.Interceptor
 import okhttp3.Response

@@ -761,4 +761,3 @@ internal fun formatByteSize(bytes: Long): String = when {
     bytes < 1024L * 1024L -> "${"%.1f".format(bytes / 1024.0)} KiB"
     else -> "${"%.2f".format(bytes / (1024.0 * 1024.0))} MiB"
 }
-

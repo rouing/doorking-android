@@ -42,6 +42,7 @@ import com.doorking.gate.core.auth.BiometricKeyManager
 import com.doorking.gate.core.auth.BiometricUnlockManager
 import com.doorking.gate.core.auth.PendingStepUp
 import com.doorking.gate.core.auth.ThemeMode
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.SessionResponse
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.PasswordOutlinedField

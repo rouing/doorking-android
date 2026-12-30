@@ -128,6 +128,7 @@ import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.SectionCard
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.SwitchRow
+import com.doorking.gate.core.ui.copySensitiveText
 import com.doorking.gate.core.ui.theme.LocalDoorkingColors
 import com.doorking.gate.feature.admin.AccountSettingsScreen
 import kotlinx.coroutines.delay

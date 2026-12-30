@@ -106,6 +106,7 @@ import com.doorking.gate.core.ui.components.SectionCard
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.SwitchRow
 import com.doorking.gate.core.ui.components.rememberExpandedModalSheetState
+import com.doorking.gate.core.ui.copySensitiveText
 import com.doorking.gate.core.ui.isAsciiDigit
 import com.doorking.gate.feature.gates.formatUsPhone
 import kotlinx.coroutines.launch

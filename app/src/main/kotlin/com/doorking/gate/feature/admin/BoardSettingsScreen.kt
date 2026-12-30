@@ -243,8 +243,19 @@ fun BoardSettingsScreen(
                 replySystemFamily = reply.systemFamily
                 val loadedPrefs = prefsResult.getOrNull()
                 if (loadedPrefs != null) {
-                    deviceStates.clear()
-                    deviceStates.addAll(nonEmptyDeviceRanges(loadedPrefs.deviceAssociation))
+                    loadedPrefs.features?.elevators?.let { showElevators = it }
+                    val incoming = nonEmptyDeviceRanges(loadedPrefs.deviceAssociation)
+                    if (deviceStates.toList() == loadedDeviceBaseline) {
+                        deviceStates.clear()
+                        deviceStates.addAll(incoming)
+                    }
+                    loadedDeviceBaseline = incoming
+                } else {
+                    val prefsErr = prefsResult.exceptionOrNull()
+                    if (prefsErr != null) {
+                        loadError =
+                            "Loaded settings, but preferences failed: ${ApiClientFactory.parseErrorMessage(prefsErr)}"
+                    }
                 }
                 if (!displayModeInitialized) {
                     displayMode = detectInitialDisplayLayout(reply.fields)
@@ -880,7 +891,9 @@ fun BoardSettingsScreen(
                                         }
                                         TextField(
                                             value = timeVal,
-                                            onValueChange = { edit(timeField, it.filter(Char::isDigit).take(3)) },
+                                            onValueChange = {
+                                                edit(timeField, it.filter { ch -> ch in '0'..'9' }.take(3))
+                                            },
                                             label = { Text("Strike time (seconds)") },
                                             singleLine = true,
                                             enabled = controlsEnabled,
@@ -1088,7 +1101,9 @@ fun BoardSettingsScreen(
                                         )
                                         TextField(
                                             value = cur,
-                                            onValueChange = { edit(setting, it.filter(Char::isDigit).take(3)) },
+                                            onValueChange = {
+                                                edit(setting, it.filter { ch -> ch in '0'..'9' }.take(3))
+                                            },
                                             singleLine = true,
                                             enabled = !readOnly,
                                             placeholder = { Text("—") },
@@ -1621,7 +1636,9 @@ fun BoardSettingsScreen(
                                     "apbCounterReset" -> {
                                         TextField(
                                             value = cur,
-                                            onValueChange = { edit(setting, it.filter(Char::isDigit).take(5)) },
+                                            onValueChange = {
+                                                edit(setting, it.filter { ch -> ch in '0'..'9' }.take(5))
+                                            },
                                             placeholder = { Text("0–65535") },
                                             singleLine = true,
                                             enabled = !readOnly,
@@ -2031,7 +2048,9 @@ fun BoardSettingsScreen(
                                     when (setting.key) {
                                         "outsideLineDigit" -> TextField(
                                             value = cur,
-                                            onValueChange = { edit(setting, it.filter(Char::isDigit).take(1)) },
+                                            onValueChange = {
+                                                edit(setting, it.filter { ch -> ch in '0'..'9' }.take(1))
+                                            },
                                             placeholder = { Text("0–9 (or blank)") },
                                             singleLine = true,
                                             enabled = !readOnly,

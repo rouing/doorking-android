@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.doorking.gate.BuildConfig
 import com.doorking.gate.core.auth.normalizeServerUrl
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthLookupResponse
 import com.doorking.gate.core.network.PublicSocialProviderInfo

@@ -737,14 +737,17 @@ internal fun GateUserShareForm(
                         busy = true
                         onError(null)
                         scope.launch {
-                            runCatchingNonFatal {
-                                val res = api.shareGate(gatePhone, ShareGateRequest(shareUser.trim(), shareRole))
-                                if (!res.isSuccessful) error(res.parseApiError("Share failed"))
-                            }
-                                .onSuccess {
-                                    shareUser = ""
-                                    onMessage("Gate shared.")
-                                    onShared()
+                            try {
+                                runCatchingNonFatal {
+                                    val res = api.shareGate(gatePhone, ShareGateRequest(shareUser.trim(), shareRole))
+                                    if (!res.isSuccessful) {
+                                        error(
+                                            formatGateUserError(res.errorBody()?.string(), res.code(), "Share failed")
+                                        )
+                                    }
+                                    val body = res.body()
+                                    val invited = res.code() == 202 || body?.invited == true
+                                    Pair(invited, body?.users.orEmpty())
                                 }
                                     .onSuccess { (invited, updatedUsers) ->
                                         shareUser = ""

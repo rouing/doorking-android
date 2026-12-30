@@ -54,6 +54,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import com.doorking.gate.MainActivity
 import com.doorking.gate.R
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateSystemFamilies

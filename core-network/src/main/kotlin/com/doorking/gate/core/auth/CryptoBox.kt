@@ -4,6 +4,7 @@ import android.os.Trace
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import java.security.KeyStore
 import java.security.UnrecoverableKeyException
 import java.util.Base64

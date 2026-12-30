@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.doorking.gate.DoorkingApp
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.tile.GateRelayTileManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

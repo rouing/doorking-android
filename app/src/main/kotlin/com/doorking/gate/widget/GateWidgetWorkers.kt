@@ -26,6 +26,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.doorking.gate.BuildConfig
 import com.doorking.gate.DoorkingApp
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.GateActionDecision
 import com.doorking.gate.core.network.GateActionUseCase

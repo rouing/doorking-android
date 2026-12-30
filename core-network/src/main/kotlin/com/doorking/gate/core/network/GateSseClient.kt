@@ -1,6 +1,7 @@
 package com.doorking.gate.core.network
 
 import com.doorking.gate.core.auth.UNCONFIGURED_BASE_URL
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
