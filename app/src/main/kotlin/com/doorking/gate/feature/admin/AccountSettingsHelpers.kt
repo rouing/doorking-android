@@ -1,5 +1,6 @@
 package com.doorking.gate.feature.admin
 
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.AiClientSessionDto
 import com.doorking.gate.core.network.BiometricKeyInfoDto
 import com.doorking.gate.core.network.FcmTokensReply
@@ -10,7 +11,6 @@ import com.doorking.gate.core.network.SessionResponse
 import com.doorking.gate.core.network.SocialAccountsResponse
 import com.doorking.gate.core.network.SsoIdentityDto
 import com.doorking.gate.core.network.WebPushSubDto
-import kotlinx.coroutines.CancellationException
 
 internal data class DeviceCapabilities(val canPinWidget: Boolean = false, val biometricAvailable: Boolean = false)
 
@@ -23,16 +23,11 @@ internal data class AccountLoadBundle(
     val aiClients: List<AiClientSessionDto>,
     val ssoIdentities: List<SsoIdentityDto>,
     val socialAccounts: SocialAccountsResponse?,
-    val gatesByPhone: Map<String, GateInfoDto> = emptyMap()
+    val gatesByPhone: Map<String, GateInfoDto> = emptyMap(),
+    val failedSections: List<String> = emptyList()
 )
 
-internal suspend inline fun <T> safeAccountCall(block: () -> T): T? = try {
-    block()
-} catch (e: CancellationException) {
-    throw e
-} catch (_: Exception) {
-    null
-}
+internal suspend inline fun <T> safeAccountCall(block: () -> T): T? = runCatchingNonFatal { block() }.getOrNull()
 
 internal fun requiresPasswordForSocialLink(session: SessionResponse?): Boolean {
     if (session == null) return false

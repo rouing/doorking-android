@@ -108,6 +108,7 @@ import com.doorking.gate.core.ui.components.BrandSurface
 import com.doorking.gate.core.ui.components.FullScreenLoading
 import com.doorking.gate.core.ui.components.GateBrandTitle
 import com.doorking.gate.core.ui.components.GateBrandingState
+import com.doorking.gate.core.ui.components.PartialLoadBanner
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.rememberExpandedModalSheetState
@@ -200,6 +201,7 @@ fun StaffGateShell(
     onSwitchGate: () -> Unit,
     onOpenResidentPortal: (() -> Unit)?,
     onSignOut: () -> Unit,
+    onAccountDeleted: () -> Unit = onSignOut,
     onGateBrandingChanged: (GateBrandingState) -> Unit = {},
     onGateConnTypeChanged: (
         connType: String,
@@ -839,8 +841,6 @@ fun StaffGateShell(
                                         relayLabels = state.prefs.relayLabels,
                                         tracker = state.prefs.tracker,
                                         prefs = state.prefs,
-                                        serverUrl = vm.serverUrl(),
-                                        okHttpClient = container.okHttpClient,
                                         systemFamily = sessionGate?.systemFamily ?: state.capabilities.systemFamily,
                                         capabilities = sessionGate?.capabilities ?: state.capabilities,
                                         openableRelays = sessionGate?.openableRelays ?: state.openableRelays,
@@ -856,6 +856,7 @@ fun StaffGateShell(
                                         cameraTestApi = container.cameraTestApi,
                                         isAdmin = isAdmin,
                                         meUsername = session?.user.orEmpty(),
+                                        isServerAdmin = session?.isServerAdmin == true,
                                         siteName = gateTitle,
                                         serverUrl = vm.serverUrl(),
                                         initialBranding = GateBrandingState(
@@ -904,7 +905,8 @@ fun StaffGateShell(
                                         sessionStorage = container.sessionStorage,
                                         socialLinkEvents = container.socialLinkEvents,
                                         onMessage = ::showMessage,
-                                        onSignOut = onSignOut
+                                        onSignOut = onSignOut,
+                                        onAccountDeleted = onAccountDeleted
                                     )
                                 }
                             }
@@ -924,98 +926,115 @@ fun StaffGateShell(
                                 modifier = Modifier.fillMaxSize(),
                                 contentAlignment = Alignment.TopCenter
                             ) {
-                                Box(
+                                Column(
                                     modifier = Modifier
                                         .widthIn(max = 600.dp)
                                         .fillMaxSize()
                                 ) {
-                                    when (tab) {
-                                        StaffTab.RESIDENTS, StaffTab.VENDORS -> DirectoryTab(
-                                            state = state,
-                                            isVendor = tab == StaffTab.VENDORS,
-                                            canEdit = canEdit,
-                                            editingTarget = editingResident,
-                                            showAddSheet = showAddResident,
-                                            preFilteredRows = rowsForTab,
-                                            serverUrl = vm.serverUrl(),
-                                            gatePhone = gatePhone,
-                                            okHttpClient = container.mediaOkHttpClient,
-                                            hardwareVideoDecoding = hardwareVideoDecoding,
-                                            onRequestSnapshot = vm::requestSnapshot,
-                                            onSuggestEntryCode = vm::suggestEntryCode,
-                                            onRequestEdit = { editingResidentCode = it?.directoryCode },
-                                            onDismissAdd = { showAddResident = false },
-                                            onSaveDetailed = { input, onDone ->
-                                                vm.saveResident(
-                                                    existing = input.existing,
-                                                    isVendor = tab == StaffTab.VENDORS,
-                                                    directoryCode = input.directoryCode,
-                                                    name = input.name,
-                                                    areaCode = input.areaCode,
-                                                    phone = input.phone,
-                                                    entryCode = input.entryCode,
-                                                    note = input.note,
-                                                    securityLevel = input.securityLevel,
-                                                    hidden = input.hidden,
-                                                    cards = input.cards,
-                                                    portalEnabled = input.portalEnabled,
-                                                    portalEmail = input.portalEmail,
-                                                    deviceOnly = input.deviceOnly,
-                                                    devType = input.devType,
-                                                    deviceNumber = input.deviceNumber,
-                                                    timeZones = input.timeZones,
-                                                    relayMode = input.relayMode,
-                                                    onSaved = onDone
-                                                )
-                                            },
-                                            onBulkAction = vm::bulkResidents,
-                                            onDelete = { code ->
-                                                if (editingResidentCode == code) editingResidentCode = null
-                                                vm.deleteResident(code)
-                                            },
-                                            onShareWelcomePdf = { row ->
-                                                scope.launch {
-                                                    vm.downloadWelcomePdf(row)
-                                                        .onSuccess { (filename, bytes) ->
-                                                            PdfShareHelper.sharePdfBytes(context, filename, bytes)
-                                                                .onFailure {
-                                                                    snackbar.showSnackbar(it.message ?: "Share failed")
-                                                                }
-                                                        }
-                                                        .onFailure { snackbar.showSnackbar(it.message ?: "PDF failed") }
-                                                }
-                                            },
-                                            onDecideConflict = vm::decideConflict
+                                    if (state.partialLoad.isPartial) {
+                                        PartialLoadBanner(
+                                            state = state.partialLoad,
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                            onRetry = { vm.loadAll(initial = false) }
                                         )
-
-                                        StaffTab.TRANSACTIONS -> TransactionsTab(
-                                            state = state,
-                                            serverUrl = vm.serverUrl(),
-                                            gatePhone = gatePhone,
-                                            okHttpClient = container.mediaOkHttpClient,
-                                            hardwareVideoDecoding = hardwareVideoDecoding,
-                                            onLoadOlder = vm::loadOlderTransactions,
-                                            onRequestSnapshot = vm::requestSnapshot,
-                                            onStopSnapshots = vm::stopSnapshots
-                                        )
-
-                                        StaffTab.MORE -> {
-                                            StaffMoreTab(
-                                                session = session,
-                                                liveRelaysAvailable = state.supportsLiveRelays,
-                                                isSeries1812 = state.isSeries1812,
-                                                connType = state.connType,
-                                                capabilities = state.capabilities,
-                                                boardRevision = state.boardRevision,
-                                                onNavigate = { target -> navigateTo(StaffTab.MORE, target) },
-                                                onOpenLiveRelays = openLiveRelays,
-                                                onSwitchGate = onSwitchGate,
-                                                onOpenResidentPortal = if (hasOwnPortalUnit) {
-                                                    onOpenResidentPortal
-                                                } else {
-                                                    null
-                                                }
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth()
+                                    ) {
+                                        when (tab) {
+                                            StaffTab.RESIDENTS, StaffTab.VENDORS -> DirectoryTab(
+                                                state = state,
+                                                isVendor = tab == StaffTab.VENDORS,
+                                                canEdit = canEdit,
+                                                editingTarget = editingResident,
+                                                showAddSheet = showAddResident,
+                                                preFilteredRows = rowsForTab,
+                                                serverUrl = vm.serverUrl(),
+                                                gatePhone = gatePhone,
+                                                okHttpClient = container.mediaOkHttpClient,
+                                                hardwareVideoDecoding = hardwareVideoDecoding,
+                                                onRequestSnapshot = vm::requestSnapshot,
+                                                onSuggestEntryCode = vm::suggestEntryCode,
+                                                onRequestEdit = { editingResidentCode = it?.directoryCode },
+                                                onDismissAdd = { showAddResident = false },
+                                                onSaveDetailed = { input, onDone ->
+                                                    vm.saveResident(
+                                                        existing = input.existing,
+                                                        isVendor = tab == StaffTab.VENDORS,
+                                                        directoryCode = input.directoryCode,
+                                                        name = input.name,
+                                                        areaCode = input.areaCode,
+                                                        phone = input.phone,
+                                                        entryCode = input.entryCode,
+                                                        note = input.note,
+                                                        securityLevel = input.securityLevel,
+                                                        hidden = input.hidden,
+                                                        cards = input.cards,
+                                                        portalEnabled = input.portalEnabled,
+                                                        portalEmail = input.portalEmail,
+                                                        deviceOnly = input.deviceOnly,
+                                                        devType = input.devType,
+                                                        deviceNumber = input.deviceNumber,
+                                                        timeZones = input.timeZones,
+                                                        relayMode = input.relayMode,
+                                                        onSaved = onDone
+                                                    )
+                                                },
+                                                onBulkAction = vm::bulkResidents,
+                                                onDelete = { code ->
+                                                    if (editingResidentCode == code) editingResidentCode = null
+                                                    vm.deleteResident(code)
+                                                },
+                                                onShareWelcomePdf = { row ->
+                                                    scope.launch {
+                                                        vm.downloadWelcomePdf(row)
+                                                            .onSuccess { (filename, bytes) ->
+                                                                PdfShareHelper.sharePdfBytes(context, filename, bytes)
+                                                                    .onFailure {
+                                                                        snackbar.showSnackbar(
+                                                                            it.message ?: "Share failed"
+                                                                        )
+                                                                    }
+                                                            }
+                                                            .onFailure {
+                                                                snackbar.showSnackbar(it.message ?: "PDF failed")
+                                                            }
+                                                    }
+                                                },
+                                                onDecideConflict = vm::decideConflict
                                             )
+
+                                            StaffTab.TRANSACTIONS -> TransactionsTab(
+                                                state = state,
+                                                serverUrl = vm.serverUrl(),
+                                                gatePhone = gatePhone,
+                                                okHttpClient = container.mediaOkHttpClient,
+                                                hardwareVideoDecoding = hardwareVideoDecoding,
+                                                onLoadOlder = vm::loadOlderTransactions,
+                                                onRequestSnapshot = vm::requestSnapshot,
+                                                onStopSnapshots = vm::stopSnapshots
+                                            )
+
+                                            StaffTab.MORE -> {
+                                                StaffMoreTab(
+                                                    session = session,
+                                                    liveRelaysAvailable = state.supportsLiveRelays,
+                                                    isSeries1812 = state.isSeries1812,
+                                                    connType = state.connType,
+                                                    capabilities = state.capabilities,
+                                                    boardRevision = state.boardRevision,
+                                                    onNavigate = { target -> navigateTo(StaffTab.MORE, target) },
+                                                    onOpenLiveRelays = openLiveRelays,
+                                                    onSwitchGate = onSwitchGate,
+                                                    onOpenResidentPortal = if (hasOwnPortalUnit) {
+                                                        onOpenResidentPortal
+                                                    } else {
+                                                        null
+                                                    }
+                                                )
+                                            }
                                         }
                                     }
                                 }

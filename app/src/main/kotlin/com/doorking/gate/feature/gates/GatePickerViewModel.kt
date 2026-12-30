@@ -23,6 +23,7 @@ import com.doorking.gate.core.network.normalizeBridgeDeviceId
 import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.push.FirebaseHelper
 import com.doorking.gate.core.push.PerfTraceHandle
+import com.doorking.gate.core.ui.isAsciiDigit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -93,7 +94,7 @@ data class AddGateForm(
                     connType
                 )} is not supported for ${GateSystemFamilies.shortLabelFor(systemFamily)} gates."
 
-            code.length != 4 || !code.all(Char::isDigit) -> "Enter the 4-digit master code."
+            code.length != 4 || !code.all(Char::isAsciiDigit) -> "Enter the 4-digit master code."
 
             phoneRequired && phoneNumber.isBlank() -> "Enter the gate phone number."
 
@@ -462,10 +463,7 @@ class GatePickerViewModel(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(addBusy = true, addError = null)
             try {
-                val res = api.addGate(form.toRequest(caps))
-                if (!res.isSuccessful) {
-                    error(res.parseApiError("Add gate failed"))
-                }
+                api.addGate(form.toRequest(caps))
                 _uiState.value = _uiState.value.copy(addBusy = false, addError = null)
                 onStarted()
                 startPollingAddJob()
@@ -474,7 +472,7 @@ class GatePickerViewModel(
             } catch (err: Throwable) {
                 _uiState.value = _uiState.value.copy(
                     addBusy = false,
-                    addError = err.message ?: "Could not start gate pull"
+                    addError = ApiClientFactory.parseErrorMessage(err, "Could not start gate pull")
                 )
             }
         }

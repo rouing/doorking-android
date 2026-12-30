@@ -1,5 +1,9 @@
 package com.doorking.gate.feature.admin.bridge
 
+import android.net.Uri
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,6 +22,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,20 +33,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.BridgeOtaRelease
+import com.doorking.gate.core.network.MAX_BRIDGE_FIRMWARE_BYTES
 import com.doorking.gate.core.network.formatBoardVariant
 import com.doorking.gate.core.network.isNewerSemver
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -220,9 +233,31 @@ internal fun BridgeOtaTabContent(
     onPullGithub: () -> Unit,
     onSelectRelease: (String) -> Unit,
     onStartOta: (BridgeOtaRelease) -> Unit,
-    onAbortOta: () -> Unit
+    onAbortOta: () -> Unit,
+    onCustomVersionChange: (String) -> Unit = {},
+    onCustomNotesChange: (String) -> Unit = {},
+    onCustomFileChange: (uri: String?, fileName: String) -> Unit = { _, _ -> },
+    onCustomGlobalChange: (Boolean) -> Unit = {},
+    onCustomError: (String?) -> Unit = {},
+    onUploadCustomOta: (version: String, binaryBase64: String, notes: String?, global: Boolean) -> Unit =
+        { _, _, _, _ -> }
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var confirmRelease by remember { mutableStateOf<BridgeOtaRelease?>(null) }
+    var readingCustomFile by remember { mutableStateOf(false) }
+    val customVersion = state.customOtaVersion
+    val customNotes = state.customOtaNotes
+    val customUri = state.customOtaUri?.let(Uri::parse)
+    val customFileName = state.customOtaFileName
+    val customGlobal = state.isServerAdmin && state.customOtaGlobal
+    val customError = state.customOtaError
+
+    val customFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            onCustomFileChange(uri.toString(), uri.lastPathSegment?.substringAfterLast('/') ?: "firmware.bin")
+        }
+    }
 
     state.otaStatus?.takeIf { it.state != "idle" && it.state != "none" }?.let { ota ->
         BubbleCard {
@@ -341,18 +376,31 @@ internal fun BridgeOtaTabContent(
     } else {
         val releases = state.otaReleases
         val selected = releases.firstOrNull { it.id == state.selectedReleaseId } ?: releases.first()
+        val scopeLabel = if (selected.gatePhone.isNullOrBlank()) "Global" else "This gate"
         BridgeDropdownField(
             label = "Firmware release",
-            selectedLabel = "v${normalizeFirmwareVersion(selected.version)} (${formatByteSize(selected.sizeBytes)})",
+            selectedLabel =
+                "v${normalizeFirmwareVersion(selected.version)} · $scopeLabel (${formatByteSize(selected.sizeBytes)})",
             options = releases,
             optionLabel = { rel ->
+                val relScope = if (rel.gatePhone.isNullOrBlank()) "Global" else "This gate"
                 "v${normalizeFirmwareVersion(
                     rel.version
-                )} · ${formatBoardVariant(rel.boardVariant)} · ${formatByteSize(rel.sizeBytes)}"
+                )} · $relScope · ${formatBoardVariant(rel.boardVariant)} · ${formatByteSize(rel.sizeBytes)}"
             },
             enabled = !state.otaBusy && !state.otaActive,
             onSelect = { rel -> onSelectRelease(rel.id) }
         )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            StatusPill(
+                text = scopeLabel,
+                tone = if (selected.gatePhone.isNullOrBlank()) PillTone.PRIMARY else PillTone.WARNING
+            )
+            StatusPill(text = formatBoardVariant(selected.boardVariant), tone = PillTone.NEUTRAL)
+        }
         selected.notes?.takeIf { it.isNotBlank() }?.let { notes ->
             Text(
                 text = notes,
@@ -371,6 +419,102 @@ internal fun BridgeOtaTabContent(
                 text = "This bridge firmware does not advertise the ota feature.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+
+    // Custom firmware upload (gate-scoped for gate admins; optional global scope for server admins)
+    BubbleCard {
+        Text(
+            text = if (customGlobal) "Upload custom firmware (all gates)" else "Upload custom firmware (this gate)",
+            style = MaterialTheme.typography.titleSmall
+        )
+        Text(
+            text = if (customGlobal) {
+                "Uploads a global .bin image available to all gates on this server."
+            } else {
+                "Uploads a custom .bin image scoped strictly to this gate."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (state.isServerAdmin) {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                listOf(false to "This gate", true to "All gates").forEachIndexed { idx, (isGlobal, label) ->
+                    SegmentedButton(
+                        selected = customGlobal == isGlobal,
+                        enabled = !state.customOtaBusy && !readingCustomFile,
+                        onClick = { onCustomGlobalChange(isGlobal) },
+                        shape = SegmentedButtonDefaults.itemShape(index = idx, count = 2),
+                        label = { Text(label, maxLines = 1) }
+                    )
+                }
+            }
+        }
+        customError?.let { ErrorBanner(it) }
+        TextField(
+            value = customVersion,
+            onValueChange = onCustomVersionChange,
+            enabled = !state.customOtaBusy && !readingCustomFile,
+            label = { Text("Firmware version (e.g. 1.21.0)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        TextField(
+            value = customNotes,
+            onValueChange = onCustomNotesChange,
+            enabled = !state.customOtaBusy && !readingCustomFile,
+            label = { Text("Release notes (optional)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                enabled = !state.customOtaBusy && !readingCustomFile,
+                onClick = { customFilePicker.launch(arrayOf("application/octet-stream", "*/*")) }
+            ) { Text(if (customUri == null) "Choose .bin file" else "Change .bin file") }
+            if (customFileName.isNotEmpty()) {
+                StatusPill(customFileName, tone = PillTone.NEUTRAL)
+            }
+        }
+        Button(
+            enabled = !state.customOtaBusy && !readingCustomFile &&
+                customUri != null && customVersion.isNotBlank() && !state.bridge.boardVariant.isNullOrBlank(),
+            onClick = {
+                val uri = customUri ?: return@Button
+                readingCustomFile = true
+                onCustomError(null)
+                scope.launch {
+                    try {
+                        val b64 = withContext(Dispatchers.IO) {
+                            context.contentResolver.openInputStream(uri)?.use { input ->
+                                val bytes = input.readNBytes(MAX_BRIDGE_FIRMWARE_BYTES + 1)
+                                if (bytes.size > MAX_BRIDGE_FIRMWARE_BYTES) {
+                                    error("Firmware file exceeds the 4 MiB limit.")
+                                }
+                                if (bytes.isEmpty()) error("Firmware file was empty.")
+                                Base64.encodeToString(bytes, Base64.NO_WRAP)
+                            } ?: error("Could not read firmware file.")
+                        }
+                        onUploadCustomOta(customVersion, b64, customNotes, customGlobal)
+                    } catch (t: Throwable) {
+                        if (t is kotlinx.coroutines.CancellationException) throw t
+                        onCustomError(t.message ?: "Could not read firmware file.")
+                    } finally {
+                        readingCustomFile = false
+                    }
+                }
+            }
+        ) {
+            Text(
+                when {
+                    state.customOtaBusy || readingCustomFile -> "Uploading…"
+                    customGlobal -> "Upload for all gates"
+                    else -> "Upload for this gate"
+                }
             )
         }
     }

@@ -99,9 +99,7 @@ class WearWidgetBuzzWorker(appContext: Context, params: WorkerParameters) : Coro
                     surface = "wear_widget"
                 )
             }
-            runCatching {
-                DoorkingWearWidget().triggerUpdateAll(applicationContext)
-            }
+            updateWearWidgetSerialized(applicationContext)
             if (buzzResult is WearBuzzResult.Opened) {
                 val cooldown = buzzResult.cooldownSeconds
                 if (cooldown > 0) {
@@ -136,9 +134,7 @@ class WearWidgetCooldownResetWorker(appContext: Context, params: WorkerParameter
             withContext(Dispatchers.IO) {
                 app.repository.clearCooldownIfMatching(gatePhone)
             }
-            runCatching {
-                DoorkingWearWidget().triggerUpdateAll(applicationContext)
-            }
+            updateWearWidgetSerialized(applicationContext)
             return Result.success()
         }
         return try {
@@ -149,9 +145,7 @@ class WearWidgetCooldownResetWorker(appContext: Context, params: WorkerParameter
                 }
                 res
             }
-            runCatching {
-                DoorkingWearWidget().triggerUpdateAll(applicationContext)
-            }
+            updateWearWidgetSerialized(applicationContext)
             if (loaded is WearLoadResult.Loaded &&
                 !loaded.snapshot.tapToActOnly &&
                 loaded.snapshot.cooldownSeconds > 0

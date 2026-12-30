@@ -54,6 +54,7 @@ import com.doorking.gate.core.ui.components.BoardProfileFields
 import com.doorking.gate.core.ui.components.ConnTypeDropdown
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.formatLocalDateTime
+import com.doorking.gate.core.ui.isAsciiDigit
 import com.doorking.gate.feature.gates.CompactDropdown
 import com.doorking.gate.feature.gates.DksSystemPhoneField
 import com.doorking.gate.feature.gates.NetworkTargetFields
@@ -123,7 +124,8 @@ internal data class GateConnectionForm(
 
             isClient && serialBaud !in allowedBauds -> baudError
 
-            code.isNotEmpty() && (code.length != 4 || !code.all(Char::isDigit)) -> "The master code must be 4 digits."
+            code.isNotEmpty() && (code.length != 4 || !code.all(Char::isAsciiDigit)) ->
+                "The master code must be 4 digits."
 
             connType == GateConnTypes.NETWORK_TCP && netHost.isBlank() -> "Enter the gate's network host or IP address."
 
@@ -687,7 +689,7 @@ internal fun GateLoginSectionContent(
                     } catch (ce: CancellationException) {
                         throw ce
                     } catch (t: Throwable) {
-                        onError(t.message ?: "Save failed")
+                        onError(ApiClientFactory.parseErrorMessage(t, "Save failed"))
                     } finally {
                         checking = false
                         busy = false

@@ -26,7 +26,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -89,7 +91,8 @@ private class FakeWearSessionNotifier : WearSessionNotifier {
 private class FakeWearSessionStorage(
     initialServerUrl: String,
     initialToken: String? = null,
-    initialLastGate: String? = null
+    initialLastGate: String? = null,
+    var onSessionCleared: suspend () -> Unit = {}
 ) : SessionStorage {
     private val _state = MutableStateFlow(
         StoredAuthState(
@@ -106,12 +109,15 @@ private class FakeWearSessionStorage(
     override fun currentSessionToken(): String? = _state.value.sessionToken
     override suspend fun awaitLoaded(): StoredAuthState = _state.value
 
-    override suspend fun saveSessionToken(token: String) {
+    override suspend fun saveSessionToken(token: String, expectedServerOrigin: String): Boolean {
+        val origin = serverOriginOf(_state.value.serverUrl)
+        if (origin == null || origin != expectedServerOrigin) return false
         _state.value = _state.value.copy(
             sessionToken = token,
-            tokenServerOrigin = serverOriginOf(_state.value.serverUrl),
+            tokenServerOrigin = origin,
             loaded = true
         )
+        return true
     }
 
     override suspend fun clearSessionToken() {
@@ -121,6 +127,7 @@ private class FakeWearSessionStorage(
             lastGatePhone = null,
             loaded = true
         )
+        onSessionCleared()
     }
 
     override suspend fun setServerUrl(url: String) {
@@ -392,7 +399,9 @@ class WearGateRepositoryTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 if (request.path == "/api/gates") {
-                    runBlocking { storage.saveSessionToken(rotatedToken) }
+                    runBlocking {
+                        storage.saveSessionToken(rotatedToken, serverOriginOf(storage.currentServerUrl()).orEmpty())
+                    }
                     return MockResponse()
                         .setResponseCode(401)
                         .addHeader("Content-Type", "application/json")
@@ -433,6 +442,34 @@ class WearGateRepositoryTest {
     }
 
     @Test
+    fun loadGateData401AfterInterceptorClearDoesNotClearTwice() = runTest {
+        val cache = InMemoryWearSnapshotCache()
+        cache.write(WearGateSnapshot(linked = true, gatePhone = "2145550100", gateName = "Main Gate"))
+        val (repo, storage, _) = newRepo(
+            token = "dks_${"a".repeat(64)}",
+            lastGatePhone = "2145550100",
+            cache = cache
+        )
+        val clearCount = AtomicInteger(0)
+        storage.onSessionCleared = { clearCount.incrementAndGet() }
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                runBlocking { storage.clearSessionToken() }
+                return MockResponse()
+                    .setResponseCode(401)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"error":"Session expired"}""")
+            }
+        }
+
+        val result = repo.loadGateData()
+
+        assertEquals(WearLoadResult.Unlinked, result)
+        assertFalse(cache.read().linked)
+        assertEquals(1, clearCount.get())
+    }
+
+    @Test
     fun handleSignOutClearsTokenAndCachedSnapshot() = runTest {
         val cache = InMemoryWearSnapshotCache()
         cache.write(WearGateSnapshot(linked = true, gatePhone = "2145550100", gateName = "Main Gate"))
@@ -442,12 +479,62 @@ class WearGateRepositoryTest {
             cache = cache
         )
 
-        repo.handleSignOut()
+        repo.sessionMutex.withLock { repo.handleSignOutLocked() }
 
         assertNull(storage.currentSessionToken())
         assertNull(storage.state.value.lastGatePhone)
         assertFalse(cache.read().linked)
         assertTrue(cache.read().relays.isEmpty())
+    }
+
+    @Test
+    fun staffBuzzRelay401ClearsSessionCacheEntryCodeAndNotifiesUi() = runBlocking {
+        val cache = InMemoryWearSnapshotCache()
+        cache.write(
+            WearGateSnapshot(
+                linked = true,
+                gatePhone = "2145550100",
+                gateName = "Main Gate",
+                entryCode = "4829",
+                statusText = "Ready"
+            )
+        )
+        val notifier = FakeWearSessionNotifier()
+        val (repo, storage, _) = newRepo(
+            token = "dks_${"f".repeat(64)}",
+            lastGatePhone = "2145550100",
+            cache = cache
+        )
+        val scope = this
+        storage.onSessionCleared = {
+            scope.launch(Dispatchers.Default) {
+                handleWearSessionCleared(repo, notifier::notifySessionUpdated)
+            }
+        }
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .addHeader("Content-Type", "application/json")
+                .setBody("""{"error":"Session expired"}""")
+        )
+
+        val result = repo.buzzRelay(
+            gatePhone = "2145550100",
+            relay = 0,
+            isPortal = false,
+            relayLabel = "Main Gate"
+        )
+        assertTrue(result is WearBuzzResult.Failed)
+        withTimeout(5_000L) {
+            while (storage.currentSessionToken() != null || notifier.sessionNotifyCount.get() < 1) {
+                delay(10L)
+            }
+        }
+        assertNull(storage.currentSessionToken())
+        assertFalse(cache.read().linked)
+        assertEquals("", cache.read().entryCode)
+        assertEquals(1, notifier.sessionNotifyCount.get())
+        assertEquals(1, notifier.widgetRefreshCount.get())
     }
 
     @Test
@@ -988,7 +1075,10 @@ class WearGateRepositoryTest {
             // Sync event + loaded session clears syncStatus and cancels timeout.
             vm.requestSyncFromPhone()
             withTimeout(2_000L) { vm.uiState.first { it.syncStatus?.contains("Waiting for phone") == true } }
-            storage.saveSessionToken("wear_test_token_${"f".repeat(48)}")
+            storage.saveSessionToken(
+                "wear_test_token_${"f".repeat(48)}",
+                serverOriginOf(storage.currentServerUrl()).orEmpty()
+            )
             notifier.notifySessionUpdated()
             withTimeout(2_000L) { vm.uiState.first { it.linked && !it.loading } }
             mainDispatcher.scheduler.advanceTimeBy(250L)
@@ -1037,6 +1127,212 @@ class WearGateRepositoryTest {
             mainDispatcher.scheduler.runCurrent()
             assertEquals("Sign in on your phone before syncing to a watch.", vm.uiState.value.syncStatus)
             assertFalse(vm.uiState.value.syncBusy)
+        } finally {
+            store.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun biometricLockBlocksPortalAndStaffBuzzAndHidesEntryCode() = runTest {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeWearSessionStorage(
+            initialServerUrl = baseUrl,
+            initialToken = "dks_${"a".repeat(64)}",
+            initialLastGate = "2145550100"
+        )
+        storage.setBiometricLockEnabled(true)
+        var networkCalls = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                networkCalls++
+                return when (request.path) {
+                    "/api/gates" -> jsonResponse(
+                        """{"gates":[{"phoneNumber":"2145550100","siteName":"Main Gate","connType":"dks_cellular","systemFamily":"series30",${gateWire()}}]}"""
+                    )
+
+                    "/api/portal/gates/2145550100/me" -> jsonResponse(
+                        """{"gate":{"phoneNumber":"2145550100","siteName":"Main Gate",${gateWire(
+                            openableRelays = null
+                        )}},"unit":{"directoryCode":"101","name":"Resident","entryCode":"4829"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Entry"}]},"reroll":{"remainingToday":1}}"""
+                    )
+
+                    "/api/portal/gates/2145550100/status" -> jsonResponse(
+                        """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}"""
+                    )
+
+                    "/api/portal/gates/2145550100/activity" -> jsonResponse("""{"rows":[]}""")
+
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+        val cache = InMemoryWearSnapshotCache()
+        val repo = WearGateRepository(storage, api, cache)
+
+        val loaded = repo.loadGateData() as WearLoadResult.Loaded
+        assertEquals("", loaded.snapshot.entryCode)
+        assertEquals("", cache.read().entryCode)
+
+        val callsBeforeBuzz = networkCalls
+        val portalRes = repo.buzzRelay(gatePhone = "2145550100", relay = 0, unitCode = "101", isPortal = true)
+        val staffRes = repo.buzzRelay(gatePhone = "2145550100", relay = 0, isPortal = false)
+        assertEquals(WearBuzzResult.RequiresPhoneUnlock, portalRes)
+        assertEquals(WearBuzzResult.RequiresPhoneUnlock, staffRes)
+        assertEquals(callsBeforeBuzz, networkCalls)
+    }
+
+    @Test
+    fun signOutDuringLoadGateDataLeavesCacheEmpty() = runTest {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeWearSessionStorage(
+            initialServerUrl = baseUrl,
+            initialToken = "dks_${"c".repeat(64)}",
+            initialLastGate = "2145550100"
+        )
+        val cache = InMemoryWearSnapshotCache()
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+        val repo = WearGateRepository(storage, api, cache)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/gates" -> jsonResponse(
+                    """{"gates":[{"phoneNumber":"2145550100","siteName":"Main Gate","connType":"dks_cellular","systemFamily":"series30",${gateWire()}}]}"""
+                )
+
+                "/api/portal/gates/2145550100/me" -> jsonResponse(
+                    """{"gate":{"phoneNumber":"2145550100","siteName":"Main Gate",${gateWire(
+                        openableRelays = null
+                    )}},"unit":{"directoryCode":"101","name":"Resident","entryCode":"4829"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Entry"}]},"reroll":{"remainingToday":1}}"""
+                )
+
+                "/api/portal/gates/2145550100/status" -> {
+                    runBlocking { repo.sessionMutex.withLock { repo.handleSignOutLocked() } }
+                    jsonResponse("""{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
+                }
+
+                "/api/portal/gates/2145550100/activity" -> jsonResponse("""{"rows":[]}""")
+
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val res = repo.loadGateData()
+        assertEquals(WearLoadResult.Unlinked, res)
+        assertFalse(cache.read().linked)
+        assertNull(storage.currentSessionToken())
+    }
+
+    @Test
+    fun legacySnapshotWithEntryCodeIsRewrittenOnDiskWhileOffline() {
+        val backing = mutableMapOf<String, Any?>(
+            "gate_snapshot_v1" to """{"linked":true,"gatePhone":"2145550100","entryCode":"4829"}"""
+        )
+        val prefs = java.lang.reflect.Proxy.newProxyInstance(
+            android.content.SharedPreferences::class.java.classLoader,
+            arrayOf(android.content.SharedPreferences::class.java)
+        ) { _, method, args ->
+            when (method.name) {
+                "getString" -> backing[args[0] as String] as? String ?: args[1] as? String
+
+                "edit" -> {
+                    val staged = mutableMapOf<String, String?>()
+                    java.lang.reflect.Proxy.newProxyInstance(
+                        android.content.SharedPreferences.Editor::class.java.classLoader,
+                        arrayOf(android.content.SharedPreferences.Editor::class.java)
+                    ) { editorProxy, eMethod, eArgs ->
+                        when (eMethod.name) {
+                            "putString" -> {
+                                staged[eArgs[0] as String] = eArgs[1] as? String
+                                editorProxy
+                            }
+
+                            "remove" -> {
+                                staged[eArgs[0] as String] = null
+                                editorProxy
+                            }
+
+                            "apply", "commit" -> {
+                                for ((k, v) in staged) {
+                                    if (v == null) backing.remove(k) else backing[k] = v
+                                }
+                                true
+                            }
+
+                            else -> editorProxy
+                        }
+                    }
+                }
+
+                else -> null
+            }
+        } as android.content.SharedPreferences
+
+        val diskCache = SharedPreferencesWearSnapshotCache { prefs }
+        val snap = diskCache.read()
+        assertTrue(snap.linked)
+        assertEquals("", snap.entryCode)
+        val rewritten = backing["gate_snapshot_v1"] as String
+        assertFalse(rewritten.contains("entryCode"))
+        assertFalse(rewritten.contains("4829"))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun tapToActCooldownExpiryShowsUnknownInViewModel(): Unit = runBlocking {
+        val mainDispatcher = UnconfinedTestDispatcher()
+        Dispatchers.setMain(mainDispatcher)
+        val store = ViewModelStore()
+        try {
+            val baseUrl = server.url("/").toString().trimEnd('/')
+            val storage = FakeWearSessionStorage(
+                initialServerUrl = baseUrl,
+                initialToken = "dks_${"e".repeat(64)}",
+                initialLastGate = "2145550100"
+            )
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                    "/api/gates" -> jsonResponse(
+                        """{"gates":[{"phoneNumber":"2145550100","siteName":"North 1812","connType":"network_tcp","systemFamily":"series1812","openableRelays":[0],"capabilities":{"systemFamily":"series1812","liveRelays":true,"maxRelays":8,"supportsRelay0":true,"manualRelayRefreshOnly":true}}]}"""
+                    )
+
+                    "/api/portal/gates/2145550100/me" -> jsonResponse(
+                        """{"gate":{"phoneNumber":"2145550100","siteName":"North 1812","connType":"network_tcp","systemFamily":"series1812","capabilities":{"systemFamily":"series1812","liveRelays":true,"maxRelays":8,"supportsRelay0":true,"manualRelayRefreshOnly":true}},"unit":{"directoryCode":"101","name":"Resident"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"buzzRelayLabels":[{"relay":0,"name":"Entry"}]},"reroll":{"remainingToday":1}}"""
+                    )
+
+                    "/api/portal/gates/2145550100/activity" -> jsonResponse("""{"rows":[]}""")
+
+                    "/api/portal/gates/2145550100/buzz" -> jsonResponse(
+                        """{"ok":true,"alreadyOpen":false,"cooldownSeconds":2}"""
+                    )
+
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+            val cache = InMemoryWearSnapshotCache()
+            val repo = WearGateRepository(storage, api, cache)
+            val vm = createViewModel(
+                store = store,
+                repo = repo,
+                notifier = FakeWearSessionNotifier(),
+                ioDispatcher = Dispatchers.IO
+            )
+            withTimeout(2_000L) { vm.uiState.first { it.linked && !it.loading } }
+            val relay = vm.uiState.value.snapshot.relays.single()
+            vm.buzz(relay)
+            withTimeout(2_000L) { vm.uiState.first { it.buzzingRelay == null && it.confirmation?.success == true } }
+            assertEquals(2, vm.cooldownState.value.cooldownSeconds)
+            mainDispatcher.scheduler.advanceTimeBy(3_000L)
+            mainDispatcher.scheduler.runCurrent()
+            withTimeout(2_000L) {
+                while (cache.read().cooldownSeconds > 0) {
+                    kotlinx.coroutines.delay(10L)
+                }
+            }
+            assertEquals(0, vm.cooldownState.value.cooldownSeconds)
+            assertEquals("Unknown", vm.cooldownState.value.statusText)
+            assertEquals("Unknown", cache.read().statusText)
         } finally {
             store.clear()
             Dispatchers.resetMain()

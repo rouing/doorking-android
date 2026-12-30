@@ -104,6 +104,7 @@ fun GateBridgesSectionContent(
     gatePhone: String,
     api: DoorkingApi,
     serverUrl: String,
+    isServerAdmin: Boolean = false,
     bridgeHost: String? = null,
     gateConnType: String? = null,
     onMessage: (String) -> Unit,
@@ -421,6 +422,7 @@ fun GateBridgesSectionContent(
             api = api,
             serverHost = lanServerHost,
             lockRegistry = resolvedLocks,
+            isServerAdmin = isServerAdmin,
             initialTab = target.initialTab,
             initialOtaTargetVersion = target.otaTargetVersion,
             onDismiss = {

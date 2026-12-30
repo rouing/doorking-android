@@ -1,0 +1,11 @@
+id: kotlin-viewmodel-no-raw-error-message
+valid:
+  - |
+    fun handle(err: Throwable): String = ApiClientFactory.parseErrorMessage(err, "Could not start pull")
+  - |
+    fun handle(err: Throwable): String = ApiClientFactory.parseErrorMessage(err)
+invalid:
+  - |
+    fun handle(err: Throwable): String = err.message ?: "Could not start pull"
+  - |
+    fun handle(it: Throwable): String = it.message ?: "Save failed"

@@ -74,7 +74,7 @@ class PlayInAppUpdateController(
 
     fun onStart() {
         if (!listenerRegistered) {
-            runCatching {
+            runCatchingNonFatal {
                 appUpdateManager.registerListener(installStateListener)
                 listenerRegistered = true
             }.onFailure {
@@ -91,14 +91,14 @@ class PlayInAppUpdateController(
 
     fun onStop() {
         if (listenerRegistered) {
-            runCatching { appUpdateManager.unregisterListener(installStateListener) }
+            runCatchingNonFatal { appUpdateManager.unregisterListener(installStateListener) }
             listenerRegistered = false
         }
     }
 
     fun completeUpdate() {
         _updateReadyToInstall.value = false
-        runCatching { appUpdateManager.completeUpdate() }
+        runCatchingNonFatal { appUpdateManager.completeUpdate() }
             .onFailure { Log.w(TAG, "completeUpdate failed: ${it.message}") }
     }
 
@@ -107,7 +107,7 @@ class PlayInAppUpdateController(
     }
 
     private fun checkForUpdate(allowStartFlow: Boolean) {
-        runCatching {
+        runCatchingNonFatal {
             appUpdateManager.appUpdateInfo
                 .addOnSuccessListener { info -> handleUpdateInfo(info, allowStartFlow) }
                 .addOnFailureListener { err ->
@@ -134,7 +134,7 @@ class PlayInAppUpdateController(
 
             InAppUpdateAction.START_FLEXIBLE_FLOW -> {
                 promptedThisSession = true
-                runCatching {
+                runCatchingNonFatal {
                     appUpdateManager.startUpdateFlowForResult(
                         info,
                         launcher,

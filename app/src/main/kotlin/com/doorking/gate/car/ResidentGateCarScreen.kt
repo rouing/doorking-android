@@ -17,6 +17,8 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.doorking.gate.DoorkingApp
 import com.doorking.gate.R
+import com.doorking.gate.core.network.GateActionDecision
+import com.doorking.gate.core.network.GateActionUseCase
 import com.doorking.gate.core.push.FirebaseHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -366,6 +368,26 @@ class ResidentGateCarScreen(carContext: CarContext) : Screen(carContext) {
         }
 
         val app = carContext.applicationContext as? DoorkingApp ?: return
+        val gateDecision = GateActionUseCase(app.container.sessionStorage).evaluate(
+            requirePasskey = tile.requirePasskey,
+            isUnlocked = false
+        )
+        if (gateDecision == GateActionDecision.REQUIRES_UNLOCK) {
+            CarToast.makeText(
+                carContext,
+                "Unlock Doorking Gate on your phone first",
+                CarToast.LENGTH_LONG
+            ).show()
+            return
+        }
+        if (gateDecision == GateActionDecision.REQUIRES_PASSKEY) {
+            CarToast.makeText(
+                carContext,
+                "Passkey required — open from your phone",
+                CarToast.LENGTH_LONG
+            ).show()
+            return
+        }
         uiState = current.copy(buzzingKey = tile.key)
         invalidate()
 

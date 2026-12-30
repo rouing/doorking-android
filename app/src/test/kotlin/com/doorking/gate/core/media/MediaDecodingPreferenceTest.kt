@@ -35,7 +35,8 @@ class MediaDecodingPreferenceTest {
         storage.clearSessionToken()
         assertFalse(storage.state.value.hardwareVideoDecoding)
 
-        storage.saveSessionToken("dks_test_2")
+        storage.setServerUrl("https://gate.example.com")
+        storage.saveSessionToken("dks_test_2", "https://gate.example.com")
         storage.setHardwareVideoDecoding(true)
         storage.clearSessionToken()
         assertTrue(storage.state.value.hardwareVideoDecoding)

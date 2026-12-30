@@ -1,4 +1,4 @@
-• Stricter gate capability checks keep unavailable controls hidden or blocked on your watch.
-• Safer background sync cancellation handling for more reliable watch updates.
-• Fixed phone-to-watch sync and added clearer connection errors and sync timeout handling.
-• More reliable communication with your phone and gate server.
+• Stronger phone-lock enforcement before opening gates from your watch.
+• Instant unlinking and local cache clearing when you sign out or lose access.
+• More reliable phone-to-watch policy and diagnostics preference sync.
+• Clearer cooldown status on manual-refresh gates.

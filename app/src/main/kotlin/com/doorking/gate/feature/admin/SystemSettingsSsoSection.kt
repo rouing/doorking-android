@@ -65,7 +65,6 @@ import com.doorking.gate.core.network.GateSsoRoleMapDto
 import com.doorking.gate.core.network.GateSsoTestReply
 import com.doorking.gate.core.network.GateSsoWriteRequest
 import com.doorking.gate.core.network.GateUserDto
-import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.NO_BORDER
@@ -74,8 +73,17 @@ import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.SwitchRow
 import com.doorking.gate.core.ui.formatLocalDate
+import com.doorking.gate.core.ui.isAsciiDigit
 import java.net.URI
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+internal fun isAllowedSsoIssuerUrl(raw: String): Boolean {
+    val parsed = raw.trim().toHttpUrlOrNull() ?: return false
+    val host = parsed.host.lowercase()
+    return parsed.scheme == "https" ||
+        (parsed.scheme == "http" && (host == "localhost" || host == "127.0.0.1" || host == "::1"))
+}
 
 private val SSO_ROLE_OPTIONS = listOf("readonly" to "Read only", "editor" to "Editor", "admin" to "Admin")
 
@@ -131,7 +139,7 @@ internal fun inferGateSsoPreset(issuer: String): GateSsoPreset {
 internal fun extractIssuerHost(issuer: String): String {
     val trimmed = issuer.trim()
     if (trimmed.isEmpty()) return ""
-    return runCatching { URI(trimmed).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: trimmed
+    return runCatchingNonFatal { URI(trimmed).host }.getOrNull()?.takeIf { it.isNotBlank() } ?: trimmed
 }
 
 internal fun parseCommaSeparatedList(raw: String, lowercase: Boolean = false, stripAt: Boolean = false): List<String> =
@@ -413,10 +421,7 @@ internal fun GateSsoSectionContent(
                         onError(null)
                         scope.launch {
                             runCatchingNonFatal {
-                                val res = api.deleteGateSsoProvider(gatePhone, pendingDelete.id)
-                                if (!res.isSuccessful) {
-                                    error(res.parseApiError("Delete failed"))
-                                }
+                                api.deleteGateSsoProvider(gatePhone, pendingDelete.id)
                             }
                                 .onSuccess {
                                     deleteTarget = null
@@ -426,7 +431,7 @@ internal fun GateSsoSectionContent(
                                     onRefreshUsers()
                                 }
                                 .onFailure { err ->
-                                    onError(err.message ?: ApiClientFactory.parseErrorMessage(err))
+                                    onError(ApiClientFactory.parseErrorMessage(err))
                                 }
                             deleting = false
                         }
@@ -622,7 +627,7 @@ internal fun GateSsoSectionContent(
                                         } else {
                                             val rawErr = res.errorBody()?.string()
                                             val parsedReply = rawErr?.let {
-                                                runCatching {
+                                                runCatchingNonFatal {
                                                     ApiClientFactory.json.decodeFromString<GateSsoTestReply>(it)
                                                 }.getOrNull()
                                             }
@@ -642,7 +647,7 @@ internal fun GateSsoSectionContent(
                                     }.getOrElse { err ->
                                         GateSsoTestReply(
                                             ok = false,
-                                            error = err.message ?: ApiClientFactory.parseErrorMessage(err)
+                                            error = ApiClientFactory.parseErrorMessage(err)
                                         )
                                     }
                                     testResults = testResults + (provider.id to result)
@@ -746,15 +751,11 @@ private fun ApplyAllGateSsoDialog(
                     dialogError = null
                     scope.launch {
                         runCatchingNonFatal {
-                            val res = api.applyAllGateSso(
+                            api.applyAllGateSso(
                                 phone = gatePhone,
                                 id = provider.id,
                                 body = GateSsoApplyAllRequest(ssoMode = selectedMode)
                             )
-                            if (!res.isSuccessful) {
-                                error(res.parseApiError("Apply failed"))
-                            }
-                            res.body() ?: error("Empty response from server")
                         }
                             .onSuccess { reply ->
                                 busy = false
@@ -762,7 +763,7 @@ private fun ApplyAllGateSsoDialog(
                             }
                             .onFailure { err ->
                                 busy = false
-                                dialogError = err.message ?: ApiClientFactory.parseErrorMessage(err)
+                                dialogError = ApiClientFactory.parseErrorMessage(err)
                             }
                     }
                 }
@@ -1059,7 +1060,7 @@ private fun GateSsoProviderDialog(
 
                 TextField(
                     value = maxAgeText,
-                    onValueChange = { raw -> maxAgeText = raw.filter(Char::isDigit).take(3) },
+                    onValueChange = { raw -> maxAgeText = raw.filter(Char::isAsciiDigit).take(3) },
                     enabled = !saving,
                     label = { Text("Max age hours (0–720)") },
                     isError = !maxAgeValid,
@@ -1135,11 +1136,8 @@ private fun GateSsoProviderDialog(
                 enabled = !saving && name.isNotBlank() && issuer.isNotBlank() && clientId.isNotBlank() && maxAgeValid,
                 onClick = {
                     val trimmedIssuer = issuer.trim()
-                    if (!trimmedIssuer.startsWith("https://", ignoreCase = true) &&
-                        !trimmedIssuer.startsWith("http://localhost", ignoreCase = true) &&
-                        !trimmedIssuer.startsWith("http://127.0.0.1", ignoreCase = true)
-                    ) {
-                        dialogError = "Issuer URL must start with https://."
+                    if (!isAllowedSsoIssuerUrl(trimmedIssuer)) {
+                        dialogError = "Issuer URL must start with https:// (or http://localhost / 127.0.0.1)."
                         return@Button
                     }
                     if (autoCreate && parsedDomains.isEmpty()) {
@@ -1170,15 +1168,11 @@ private fun GateSsoProviderDialog(
                     dialogError = null
                     scope.launch {
                         runCatchingNonFatal {
-                            val res = if (existing == null) {
-                                api.createGateSsoProvider(gatePhone, payload)
+                            if (existing == null) {
+                                api.createGateSsoProvider(gatePhone, payload).provider
                             } else {
-                                api.updateGateSsoProvider(gatePhone, existing.id, payload)
+                                api.updateGateSsoProvider(gatePhone, existing.id, payload).provider
                             }
-                            if (!res.isSuccessful) {
-                                error(res.parseApiError("Save failed"))
-                            }
-                            res.body()?.provider ?: error("Empty provider response from server")
                         }
                             .onSuccess { saved ->
                                 saving = false
@@ -1186,7 +1180,7 @@ private fun GateSsoProviderDialog(
                             }
                             .onFailure { err ->
                                 saving = false
-                                dialogError = err.message ?: ApiClientFactory.parseErrorMessage(err)
+                                dialogError = ApiClientFactory.parseErrorMessage(err)
                             }
                     }
                 }

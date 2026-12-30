@@ -36,9 +36,6 @@
         android:theme="@android:style/Theme.DeviceDefault"
         android:usesCleartextTraffic="false">
 
-        <profileable
-            android:shell="true" />
-
         <meta-data
             android:name="com.google.android.wearable.standalone"
             android:value="false" />
@@ -68,6 +65,9 @@
             android:value="false" />
         <meta-data
             android:name="google_analytics_default_allow_analytics_storage"
+            android:value="false" />
+        <meta-data
+            android:name="google_analytics_automatic_screen_reporting_enabled"
             android:value="false" />
 
         <provider

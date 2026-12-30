@@ -943,7 +943,7 @@ fun LiveRelaysSheetContent(
                                         editingRelay = relayNum
                                         editingName = state.prefs.relayLabels[relayNum.toString()].orEmpty()
                                     },
-                                    modifier = Modifier.size(32.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Edit,
@@ -970,6 +970,34 @@ fun LiveRelaysSheetContent(
                         }
                     }
                     if (isAdmin) {
+                        var confirmIndefiniteHold by remember(relayNum) { mutableStateOf(false) }
+                        if (confirmIndefiniteHold) {
+                            AlertDialog(
+                                onDismissRequest = { confirmIndefiniteHold = false },
+                                title = { Text("Hold $label open indefinitely?") },
+                                text = {
+                                    Text(
+                                        "This gate relay will remain unlocked until someone manually releases it."
+                                    )
+                                },
+                                confirmButton = {
+                                    Button(
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = semantic.warning,
+                                            contentColor = semantic.onWarning
+                                        ),
+                                        onClick = {
+                                            confirmIndefiniteHold = false
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            onToggleRelay(relayNum, true, 0)
+                                        }
+                                    ) { Text("Hold open") }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { confirmIndefiniteHold = false }) { Text("Cancel") }
+                                }
+                            )
+                        }
                         Button(
                             enabled = !state.relaysBusy && relay != null && !(is1812 && isUnknownRelay(relay.code)),
                             colors = ButtonDefaults.buttonColors(
@@ -977,8 +1005,12 @@ fun LiveRelaysSheetContent(
                                 contentColor = if (isOpen) MaterialTheme.colorScheme.onPrimary else semantic.onWarning
                             ),
                             onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onToggleRelay(relayNum, !isOpen, holdMinutes)
+                                if (!isOpen && holdMinutes == 0) {
+                                    confirmIndefiniteHold = true
+                                } else {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onToggleRelay(relayNum, !isOpen, holdMinutes)
+                                }
                             }
                         ) {
                             Icon(

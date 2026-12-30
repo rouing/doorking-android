@@ -50,6 +50,7 @@ import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.SwitchRow
+import com.doorking.gate.core.ui.isAsciiDigit
 import com.doorking.gate.feature.admin.deviceNumberMax1812
 import kotlinx.coroutines.launch
 
@@ -272,7 +273,7 @@ fun Resident1812EditorSheet(
             TextField(
                 value = deviceNumber,
                 onValueChange = {
-                    deviceNumber = it.filter(Char::isDigit)
+                    deviceNumber = it.filter(Char::isAsciiDigit)
                     validationError = null
                 },
                 enabled = devType.isNotBlank(),

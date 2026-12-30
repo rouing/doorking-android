@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import com.doorking.gate.DoorkingApp
 import com.doorking.gate.tile.GateRelayTileManager
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -19,21 +18,21 @@ class AppUpdatedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (!isPackageReplacedAction(intent?.action)) return
         val appCtx = context.applicationContext
-        runCatching { GateWidgetUpdater.enqueueSync(appCtx) }
+        runCatchingNonFatal { GateWidgetUpdater.enqueueSync(appCtx) }
         val appScope = (appCtx as? DoorkingApp)?.appScope ?: return
         val pendingResult = goAsync()
         appScope.launch(Dispatchers.IO) {
             try {
                 withTimeoutOrNull(RECONCILE_TIMEOUT_MS) {
-                    runCatching {
+                    runCatchingNonFatal {
                         GateWidgetUpdater.resetStuckBusyAndRefreshAll(
                             context = appCtx,
                             forceClearBusy = true
                         )
-                    }.onFailure { if (it is CancellationException) throw it }
-                    runCatching {
+                    }
+                    runCatchingNonFatal {
                         GateRelayTileManager.reconcileSavedSlots(appCtx)
-                    }.onFailure { if (it is CancellationException) throw it }
+                    }
                 }
             } finally {
                 pendingResult?.finish()

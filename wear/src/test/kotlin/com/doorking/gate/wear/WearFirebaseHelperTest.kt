@@ -24,35 +24,36 @@ class WearFirebaseHelperTest {
     @Test
     fun sanitizeUrl_scrubsGatePhoneResidentCodeSnapshotResourceIdAndQuery() {
         assertEquals(
-            "https://gate.example.com/api/gates/:phone/residents/:code",
+            "https://api.doorking.example/api/gates/:phone/residents/:code",
             WearFirebaseHelper.sanitizeUrl(
                 "https://gate.example.com/api/gates/5551234567/residents/101?foo=bar"
             )
         )
         assertEquals(
-            "https://gate.example.com/api/portal/gates/:phone/snapshots/:minute/:file",
+            "https://api.doorking.example/api/portal/gates/:phone/snapshots/:minute/:file",
             WearFirebaseHelper.sanitizeUrl(
                 "https://gate.example.com/api/portal/gates/5551234567/snapshots/20261129-2210/ch1.mp4?code=101"
             )
         )
         assertEquals(
-            "https://gate.example.com/api/me/biometric-keys/:id",
+            "https://api.doorking.example/api/me/biometric-keys/:id",
             WearFirebaseHelper.sanitizeUrl(
                 "https://gate.example.com/api/me/biometric-keys/key-abc-123#frag"
             )
         )
         assertEquals(
-            "https://gate.example.com/api/portal/gates/:phone/buzz",
+            "https://api.doorking.example/api/portal/gates/:phone/buzz",
             WearFirebaseHelper.sanitizeUrl(
                 "https://gate.example.com/api/portal/gates/5551234567/buzz"
             )
         )
         assertEquals(
-            "https://gate.example.com/api/gates/:phone/relays",
+            "https://api.doorking.example/api/gates/:phone/relays",
             WearFirebaseHelper.sanitizeUrl(
                 "https://gate.example.com/api/gates/5551234567/relays?refresh=1"
             )
         )
+        assertNull(WearFirebaseHelper.sanitizeUrl("https://cdn.example.com/logo.png"))
     }
 
     @Test
@@ -97,24 +98,21 @@ class WearFirebaseHelperTest {
     }
 
     @Test
-    fun sanitizeErrorText_andScrubThrowable_stripUrlsTokensEmailsAndPhones() {
-        val raw = "Failed GET https://gate.example.com/api/gates/2145550100/residents/101?code=4829 " +
-            "Bearer abcdef0123456789abcdef0123456789 for alice@example.com phone 214-555-0199 entryCode=9876"
-        val cleaned = WearFirebaseHelper.sanitizeErrorText(raw)
-        assertFalse(cleaned.contains("2145550100"))
-        assertFalse(cleaned.contains("214-555-0199"))
-        assertFalse(cleaned.contains("alice@example.com"))
-        assertFalse(cleaned.contains("abcdef0123456789"))
-        assertFalse(cleaned.contains("4829"))
-        assertFalse(cleaned.contains("9876"))
-        assertTrue(cleaned.contains("/api/gates/:phone/residents/:code"))
-
+    fun scrubThrowable_stripsUrlsTokensEmailsAndPhones() {
         val rootCause = IllegalArgumentException("token=deadbeef0123456789deadbeef01234567")
-        val outer = IllegalStateException("Call to 2145550100 failed for bob@example.com", rootCause)
+        val outer = IllegalStateException(
+            "Failed GET https://gate.example.com/api/gates/2145550100/residents/101?code=4829 " +
+                "for bob@example.com phone 214-555-0199 entryCode=9876",
+            rootCause
+        )
         val scrubbed = WearFirebaseHelper.scrubThrowable(outer)
-        assertTrue(scrubbed.message.orEmpty().startsWith("IllegalStateException:"))
+        assertTrue(scrubbed.message.orEmpty().startsWith("java.lang.IllegalStateException:"))
         assertFalse(scrubbed.message.orEmpty().contains("2145550100"))
+        assertFalse(scrubbed.message.orEmpty().contains("214-555-0199"))
         assertFalse(scrubbed.message.orEmpty().contains("bob@example.com"))
+        assertFalse(scrubbed.message.orEmpty().contains("4829"))
+        assertFalse(scrubbed.message.orEmpty().contains("9876"))
+        assertTrue(scrubbed.message.orEmpty().contains("/api/gates/:phone/residents/:code"))
         assertNotNull(scrubbed.cause)
         assertFalse(scrubbed.cause?.message.orEmpty().contains("deadbeef"))
         assertEquals(outer.stackTrace.size, scrubbed.stackTrace.size)

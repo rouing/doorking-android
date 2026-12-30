@@ -6,14 +6,18 @@ import com.doorking.gate.SocialLinkEvent
 import com.doorking.gate.core.auth.GoogleSignInResult
 import com.doorking.gate.core.auth.PasskeyAuthenticator
 import com.doorking.gate.core.auth.PasskeyResult
+import com.doorking.gate.core.auth.SessionTerminator
 import com.doorking.gate.core.auth.serverOriginOf
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthEvent
 import com.doorking.gate.core.network.AuthEventBus
+import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateInfoDto
 import com.doorking.gate.core.network.GateSystemFamilies
+import com.doorking.gate.core.network.LogoutRequest
 import com.doorking.gate.core.network.SessionResponse
 import com.doorking.gate.fakes.FakeSessionStorage
 import com.doorking.gate.feature.auth.ParsedConfigureLink
@@ -22,8 +26,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -50,6 +56,20 @@ class SessionBootstrapViewModelTest {
         override suspend fun authenticate(activityContext: Context, requestJson: String): PasskeyResult =
             PasskeyResult.Cancelled
     }
+
+    private fun testTerminator(
+        storage: FakeSessionStorage,
+        api: DoorkingApi,
+        onBeforeSignOut: suspend () -> Unit = {}
+    ): SessionTerminator = SessionTerminator(
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        sessionStorage = storage,
+        remoteSignOut = { snapshot ->
+            runCatchingNonFatal { onBeforeSignOut() }
+            val bioKeyId = snapshot.biometricKeyId?.takeIf { it.isNotBlank() }
+            runCatchingNonFatal { api.signOut(LogoutRequest(bioKeyId)) }
+        }
+    )
 
     private val defaultGateCapsJson = ApiClientFactory.json.encodeToString(
         GateCapabilities.serializer(),
@@ -188,7 +208,7 @@ class SessionBootstrapViewModelTest {
                     .setBody("""{"username":"bob","isResident":true,"email":"bob@example.com"}""")
             )
 
-            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey, testTerminator(storage, api))
             advanceUntilIdle()
 
             val res = vm.checkInvite(inviteUrl, "t".repeat(32))
@@ -235,7 +255,7 @@ class SessionBootstrapViewModelTest {
                 val newToken = "dks_${"9".repeat(64)}"
                 val storage = FakeSessionStorage(initialServerUrl = primaryUrl, initialToken = oldToken)
                 val events = AuthEventBus()
-                val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$primaryUrl/")
+                val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events))
 
                 primaryServer.enqueue(
                     MockResponse().setResponseCode(200)
@@ -266,6 +286,7 @@ class SessionBootstrapViewModelTest {
                     api = api,
                     authEvents = events,
                     passkeyAuthenticator = noopPasskey,
+                    sessionTerminator = testTerminator(storage, api),
                     onWidgetSync = { widgetSynced++ }
                 )
                 val bootstrapBeforeInvite = awaitBootstrap(vm) { it is BootstrapState.Ready }
@@ -326,6 +347,7 @@ class SessionBootstrapViewModelTest {
                 api = api,
                 authEvents = events,
                 passkeyAuthenticator = noopPasskey,
+                sessionTerminator = testTerminator(storage, api),
                 onWidgetSync = { widgetSynced++ }
             )
             val initial = awaitBootstrap(vm) { it is BootstrapState.Ready }
@@ -386,7 +408,7 @@ class SessionBootstrapViewModelTest {
                     .setBody("""{"passkeys":[{"id":"pk-1","name":"Google Pixel 9"}]}""")
             )
 
-            val vm = SessionBootstrapViewModel(storage, api, events, fakePasskey)
+            val vm = SessionBootstrapViewModel(storage, api, events, fakePasskey, testTerminator(storage, api))
             advanceUntilIdle()
             server.takeRequest() // consume initial /api/session
 
@@ -433,7 +455,7 @@ class SessionBootstrapViewModelTest {
                     .addHeader("Content-Type", "application/json")
                     .setBody("""{"loggedIn":true,"user":"bob"}""")
             )
-            val vm = SessionBootstrapViewModel(storage, api, events, fakePasskey)
+            val vm = SessionBootstrapViewModel(storage, api, events, fakePasskey, testTerminator(storage, api))
             advanceUntilIdle()
             server.takeRequest() // consume initial /api/session
 
@@ -491,7 +513,7 @@ class SessionBootstrapViewModelTest {
                     .setBody("""{"loggedIn":false}""")
             )
 
-            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey, testTerminator(storage, api))
             advanceUntilIdle()
             server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
             advanceUntilIdle()
@@ -537,7 +559,7 @@ class SessionBootstrapViewModelTest {
                     .setBody("""{"loggedIn":false}""")
             )
 
-            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey, testTerminator(storage, api))
             awaitBootstrap(vm) { it is BootstrapState.Ready }
             server.takeRequest() // initial /api/session
 
@@ -597,7 +619,7 @@ class SessionBootstrapViewModelTest {
                     .setBody("""{"loggedIn":false}""")
             )
 
-            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey, testTerminator(storage, api))
             awaitBootstrap(vm) { it is BootstrapState.Ready }
             server.takeRequest() // initial /api/session
 
@@ -674,7 +696,7 @@ class SessionBootstrapViewModelTest {
                     .setBody("""{"loggedIn":true,"user":"alice"}""")
             )
 
-            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey, testTerminator(storage, api))
             // Initial bootstrap is still Loading while /api/session is in flight.
             assertEquals(BootstrapState.Loading, vm.bootstrap.value)
 
@@ -688,7 +710,9 @@ class SessionBootstrapViewModelTest {
             } as BootstrapState.Ready
             inviteJob.join()
 
-            assertEquals(AppRoute.AcceptInvite("https://invite.example.com", inviteToken), settled.startRoute)
+            assertEquals(AppRoute.AcceptInvite, settled.startRoute)
+            assertEquals("https://invite.example.com", vm.pendingInvite.value?.serverUrl)
+            assertEquals(inviteToken, vm.pendingInvite.value?.token)
             assertEquals(true, settled.session?.loggedIn)
             assertEquals("alice", settled.session?.user)
         } finally {
@@ -717,6 +741,7 @@ class SessionBootstrapViewModelTest {
                 api = api,
                 authEvents = events,
                 passkeyAuthenticator = noopPasskey,
+                sessionTerminator = testTerminator(storage, api),
                 onWidgetSync = { widgetSynced++ }
             )
             advanceUntilIdle()
@@ -770,6 +795,7 @@ class SessionBootstrapViewModelTest {
                 api = api,
                 authEvents = events,
                 passkeyAuthenticator = fakeAuth,
+                sessionTerminator = testTerminator(storage, api),
                 onWidgetSync = { widgetSynced++ }
             )
             awaitBootstrap(vm) { it is BootstrapState.Ready }
@@ -860,6 +886,7 @@ class SessionBootstrapViewModelTest {
                 api = api,
                 authEvents = events,
                 passkeyAuthenticator = fakeAuth,
+                sessionTerminator = testTerminator(storage, api),
                 onWidgetSync = { widgetSynced++ }
             )
             awaitBootstrap(vm) { it is BootstrapState.Ready }
@@ -914,7 +941,7 @@ class SessionBootstrapViewModelTest {
                     .addHeader("Content-Type", "application/json")
                     .setBody("""{"loggedIn":false}""")
             )
-            val vm = SessionBootstrapViewModel(storage, api, events, fakeAuth)
+            val vm = SessionBootstrapViewModel(storage, api, events, fakeAuth, testTerminator(storage, api))
             awaitBootstrap(vm) { it is BootstrapState.Ready }
             server.takeRequest() // initial /api/session
 
@@ -981,6 +1008,7 @@ class SessionBootstrapViewModelTest {
                 api = api,
                 authEvents = events,
                 passkeyAuthenticator = noopPasskey,
+                sessionTerminator = testTerminator(storage, api),
                 clockMs = { nowMs }
             )
             awaitBootstrap(vm) { it is BootstrapState.Ready }
@@ -1016,7 +1044,7 @@ class SessionBootstrapViewModelTest {
             val urlB = serverB.url("/").toString().trimEnd('/')
             val storage = FakeSessionStorage(initialServerUrl = urlA)
             val events = AuthEventBus()
-            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$urlA/")
+            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events))
 
             serverA.enqueue(
                 MockResponse().setResponseCode(200)
@@ -1024,7 +1052,7 @@ class SessionBootstrapViewModelTest {
                     .setBody("""{"loggedIn":false}""")
             )
 
-            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey, testTerminator(storage, api))
             awaitBootstrap(vm) { it is BootstrapState.Ready }
             serverA.takeRequest() // initial /api/session
 
@@ -1087,7 +1115,7 @@ class SessionBootstrapViewModelTest {
                     .setBody("""{"loggedIn":true,"user":"alice"}""")
             )
 
-            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey, testTerminator(storage, api))
             awaitBootstrap(vm) { it is BootstrapState.Ready }
             server.takeRequest() // initial /api/session
 
@@ -1124,7 +1152,7 @@ class SessionBootstrapViewModelTest {
                     .addHeader("Content-Type", "application/json")
                     .setBody("""{"loggedIn":false}""")
             )
-            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey, testTerminator(storage, api))
             awaitBootstrap(vm) { it is BootstrapState.Ready }
             server.takeRequest() // initial /api/session
 
@@ -1184,14 +1212,9 @@ class SessionBootstrapViewModelTest {
             vm.handleSsoCallbackParams(code = "stale_code_4444", errParam = null)
             assertEquals(countAfterGoogle, server.requestCount)
 
-            // 5. Cleared by signOut().
+            // 5. Cleared by signOut() (no session token -> skips DELETE, refreshes GET /api/session).
             armSso("v-clear-signout")
             val countBeforeSignOut = server.requestCount
-            server.enqueue(
-                MockResponse().setResponseCode(200)
-                    .addHeader("Content-Type", "application/json")
-                    .setBody("""{"ok":true}""")
-            )
             server.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
@@ -1199,14 +1222,11 @@ class SessionBootstrapViewModelTest {
             )
             vm.signOut()
             val signOutDeadline = System.currentTimeMillis() + 5_000L
-            while (server.requestCount < countBeforeSignOut + 2 && System.currentTimeMillis() < signOutDeadline) {
+            while (server.requestCount < countBeforeSignOut + 1 && System.currentTimeMillis() < signOutDeadline) {
                 advanceUntilIdle()
                 Thread.sleep(10)
             }
-            val signOutReq = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
             val sessionAfterSignOutReq = server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
-            assertEquals("DELETE", signOutReq?.method)
-            assertEquals("/api/session", signOutReq?.path)
             assertEquals("GET", sessionAfterSignOutReq?.method)
             assertEquals("/api/session", sessionAfterSignOutReq?.path)
             advanceUntilIdle()
@@ -1240,7 +1260,7 @@ class SessionBootstrapViewModelTest {
             val events = AuthEventBus()
             val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "")
 
-            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey, testTerminator(storage, api))
             val settled = awaitBootstrap(vm) { it is BootstrapState.Ready } as BootstrapState.Ready
             assertEquals(AppRoute.SignIn, settled.startRoute)
             assertNull(settled.session)
@@ -1261,14 +1281,14 @@ class SessionBootstrapViewModelTest {
             val urlB = serverB.url("/").toString().trimEnd('/')
             val storage = FakeSessionStorage(initialServerUrl = urlA)
             val events = AuthEventBus()
-            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$urlA/")
+            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events))
 
             serverA.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
                     .setBody("""{"loggedIn":false}""")
             )
-            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey, testTerminator(storage, api))
             awaitBootstrap(vm) { it is BootstrapState.Ready }
             serverA.takeRequest()
 
@@ -1285,14 +1305,29 @@ class SessionBootstrapViewModelTest {
             assertEquals(urlA, storage.currentServerUrl())
             assertEquals(0, serverB.requestCount)
 
-            // 2. Once SSO is cleared, signed-out configure link switches server and probes /api/session.
+            // 2. Once SSO is cleared, signed-out configure link to a different origin requires confirmation (H-14).
             vm.clearPendingSso()
+            vm.handleParsedConfigureLink(ParsedConfigureLink(urlB, "main-gate"))
+            assertEquals(urlA, storage.currentServerUrl())
+            assertEquals(0, serverB.requestCount)
+            val pending = checkNotNull(vm.pendingServerSwitch.value) {
+                "Expected pending server switch when signed out"
+            }
+            assertEquals(urlA, pending.currentServerUrl)
+            assertEquals(urlB, pending.targetLink.serverUrl)
+
+            // 3. Confirming the switch signs out of server A, updates serverUrl, and probes /api/session on server B.
+            serverA.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"ok":true}""")
+            )
             serverB.enqueue(
                 MockResponse().setResponseCode(200)
                     .addHeader("Content-Type", "application/json")
                     .setBody("""{"loggedIn":false,"emailEnabled":true}""")
             )
-            vm.handleParsedConfigureLink(ParsedConfigureLink(urlB, "main-gate"))
+            vm.executeConfirmedServerSwitch(pending.targetLink)
             assertEquals(urlB, storage.currentServerUrl())
             val probed = serverB.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)
             assertEquals("/api/session?gate=main-gate", probed?.path)
@@ -1300,7 +1335,7 @@ class SessionBootstrapViewModelTest {
             assertEquals(AppRoute.SignIn, ready.startRoute)
             assertEquals(true, ready.session?.emailEnabled)
             assertNull(vm.pendingServerSwitch.value)
-            assertTrue(vm.configureNotice.value.orEmpty().contains("Server set to"))
+            assertTrue(vm.configureNotice.value.orEmpty().contains("Switched server to"))
         } finally {
             serverA.shutdown()
             serverB.shutdown()
@@ -1320,7 +1355,7 @@ class SessionBootstrapViewModelTest {
                 val tokenA = "dks_${"c".repeat(64)}"
                 val storage = FakeSessionStorage(initialServerUrl = urlA, initialToken = tokenA)
                 val events = AuthEventBus()
-                val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$urlA/")
+                val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events))
 
                 serverA.enqueue(
                     MockResponse().setResponseCode(200)
@@ -1329,16 +1364,14 @@ class SessionBootstrapViewModelTest {
                 )
 
                 var beforeSignOutCalls = 0
-                var watchSignOutCalls = 0
                 var widgetSyncCalls = 0
                 val vm = SessionBootstrapViewModel(
                     sessionStorage = storage,
                     api = api,
                     authEvents = events,
                     passkeyAuthenticator = noopPasskey,
-                    onWidgetSync = { widgetSyncCalls++ },
-                    onWatchSignOut = { watchSignOutCalls++ },
-                    onBeforeSignOut = { beforeSignOutCalls++ }
+                    sessionTerminator = testTerminator(storage, api) { beforeSignOutCalls++ },
+                    onWidgetSync = { widgetSyncCalls++ }
                 )
                 awaitBootstrap(vm) { it is BootstrapState.Ready }
                 serverA.takeRequest()
@@ -1358,7 +1391,6 @@ class SessionBootstrapViewModelTest {
                 assertEquals(tokenA, storage.currentSessionToken())
                 assertEquals(urlA, storage.currentServerUrl())
                 assertEquals(0, beforeSignOutCalls)
-                assertEquals(0, watchSignOutCalls)
 
                 // 3. Upon confirmation -> revokes old session, clears push/widgets/Wear, switches server, navigates to SignIn.
                 serverA.enqueue(
@@ -1386,7 +1418,6 @@ class SessionBootstrapViewModelTest {
                 assertNull(storage.currentSessionToken())
                 assertEquals(urlB, storage.currentServerUrl())
                 assertEquals(1, beforeSignOutCalls)
-                assertEquals(1, watchSignOutCalls)
                 assertEquals(1, widgetSyncCalls)
                 assertNull(vm.pendingServerSwitch.value)
                 val ready = vm.bootstrap.value as BootstrapState.Ready
@@ -1408,7 +1439,7 @@ class SessionBootstrapViewModelTest {
             val events = AuthEventBus()
             val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$baseUrl/")
 
-            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey, testTerminator(storage, api))
             awaitBootstrap(vm) { it is BootstrapState.Ready }
 
             val logoPath = "/api/branding/0123456789abcdef0123456789abcdef"
@@ -1471,7 +1502,7 @@ class SessionBootstrapViewModelTest {
                     .addHeader("Content-Type", "application/json")
                     .setBody("""{"loggedIn":false}""")
             )
-            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey, testTerminator(storage, api))
             awaitBootstrap(vm) { it is BootstrapState.Ready }
             server.takeRequest()
 
@@ -1527,7 +1558,7 @@ class SessionBootstrapViewModelTest {
                     .addHeader("Content-Type", "application/json")
                     .setBody("""{"loggedIn":false}""")
             )
-            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey, testTerminator(storage, api))
             awaitBootstrap(vm) { it is BootstrapState.Ready }
             server.takeRequest()
 
@@ -1620,6 +1651,7 @@ class SessionBootstrapViewModelTest {
                 api = api,
                 authEvents = events,
                 passkeyAuthenticator = noopPasskey,
+                sessionTerminator = testTerminator(storage, api),
                 onWidgetSync = { widgetSynced++ }
             )
             awaitBootstrap(vm) { it is BootstrapState.Ready }
@@ -1719,7 +1751,7 @@ class SessionBootstrapViewModelTest {
                     )
             )
 
-            val vm = SessionBootstrapViewModel(storage, api, events, fakeGoogleAuth)
+            val vm = SessionBootstrapViewModel(storage, api, events, fakeGoogleAuth, testTerminator(storage, api))
             awaitBootstrap(vm) { it is BootstrapState.Ready }
             server.takeRequest()
 
@@ -1789,7 +1821,7 @@ class SessionBootstrapViewModelTest {
                     .setBody("""{"nonce":"n1","provider":"google","clientId":"cid-1"}""")
             )
 
-            val vm = SessionBootstrapViewModel(storage, api, events, failingGoogleAuth)
+            val vm = SessionBootstrapViewModel(storage, api, events, failingGoogleAuth, testTerminator(storage, api))
             awaitBootstrap(vm) { it is BootstrapState.Ready }
             server.takeRequest()
 
@@ -1828,6 +1860,7 @@ class SessionBootstrapViewModelTest {
                 api = api,
                 authEvents = events,
                 passkeyAuthenticator = noopPasskey,
+                sessionTerminator = testTerminator(storage, api),
                 socialLinkEvents = socialLinkEvents
             )
             awaitBootstrap(vm) { it is BootstrapState.Ready }
@@ -1902,8 +1935,8 @@ class SessionBootstrapViewModelTest {
                         .setBody(sessionReply.get())
             }
 
-            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
-            awaitBootstrap(vm) { it is BootstrapState.Ready && (it as BootstrapState.Ready).session?.gate != null }
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey, testTerminator(storage, api))
+            awaitBootstrap(vm) { it is BootstrapState.Ready && it.session?.gate != null }
             assertEquals(
                 listOf(1, 2),
                 (vm.bootstrap.value as BootstrapState.Ready).session?.gate?.openableRelays
@@ -2007,8 +2040,8 @@ class SessionBootstrapViewModelTest {
                     }
             }
 
-            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey)
-            awaitBootstrap(vm) { it is BootstrapState.Ready && (it as BootstrapState.Ready).session?.gate != null }
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey, testTerminator(storage, api))
+            awaitBootstrap(vm) { it is BootstrapState.Ready && it.session?.gate != null }
             val caps = GateCapabilities.EMPTY_RESTRICTED.copy(serverInitiated = true, liveRelays = true)
 
             // First update's refresh blocks; second update supersedes it.
@@ -2077,7 +2110,7 @@ class SessionBootstrapViewModelTest {
             val baseUrl = server.url("/").toString().trimEnd('/')
             val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = null)
             val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
-            val vm = SessionBootstrapViewModel(storage, api, AuthEventBus(), noopPasskey)
+            val vm = SessionBootstrapViewModel(storage, api, AuthEventBus(), noopPasskey, testTerminator(storage, api))
             val outcome = AtomicReference<Result<SessionResponse>?>()
             val caught = AtomicReference<Throwable?>()
             val job = launch(Dispatchers.IO) {
@@ -2098,4 +2131,342 @@ class SessionBootstrapViewModelTest {
             server.shutdown()
         }
     }
+
+    @Test
+    fun delayedSignInRejectsTokenWhenServerSwitchedInFlight() = runTest(testDispatcher) {
+        val signInStarted = CountDownLatch(1)
+        val releaseSignIn = CountDownLatch(1)
+        val serverA = MockWebServer()
+        val serverB = MockWebServer()
+        serverA.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse = when {
+                request.method == "GET" && request.path == "/api/session" -> MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":false}""")
+
+                request.method == "POST" && request.path == "/api/session" -> {
+                    signInStarted.countDown()
+                    releaseSignIn.await(5, TimeUnit.SECONDS)
+                    MockResponse().setResponseCode(200)
+                        .addHeader("Content-Type", "application/json")
+                        .setBody("""{"ok":true,"sessionToken":"dks_stale_a"}""")
+                }
+
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        serverA.start()
+        serverB.start()
+        try {
+            val urlA = serverA.url("/").toString().trimEnd('/')
+            val urlB = serverB.url("/").toString().trimEnd('/')
+            val storage = FakeSessionStorage(initialServerUrl = urlA, initialToken = null)
+            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$urlA/")
+            var widgetSyncs = 0
+            var watchSyncs = 0
+            val vm = SessionBootstrapViewModel(
+                sessionStorage = storage,
+                api = api,
+                authEvents = AuthEventBus(),
+                passkeyAuthenticator = noopPasskey,
+                sessionTerminator = testTerminator(storage, api),
+                onWidgetSync = { widgetSyncs++ },
+                onWatchSync = { watchSyncs++ }
+            )
+            awaitBootstrap(vm) { it is BootstrapState.Ready }
+            serverA.takeRequest()
+
+            val signInJob = launch(Dispatchers.IO) {
+                val result = vm.signInPassword(urlA, "alice", "secret")
+                assertTrue(result.isFailure)
+            }
+            assertTrue(signInStarted.await(5, TimeUnit.SECONDS))
+            storage.setServerUrl(urlB)
+            releaseSignIn.countDown()
+            signInJob.join()
+
+            assertNull(storage.currentSessionToken())
+            assertEquals(urlB, storage.currentServerUrl())
+            assertEquals(0, widgetSyncs)
+            assertEquals(0, watchSyncs)
+            // Initial bootstrap GET + delayed POST only (no follow-up GET /api/session after rejection).
+            assertEquals(2, serverA.requestCount)
+        } finally {
+            releaseSignIn.countDown()
+            serverA.shutdown()
+            serverB.shutdown()
+        }
+    }
+
+    @Test
+    fun signedOutSameOriginConfigureLinkLoadsGateBranding() = runTest(testDispatcher) {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val baseUrl = server.url("/").toString().trimEnd('/')
+            val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = null)
+            val events = AuthEventBus()
+            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$baseUrl/")
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":false}""")
+            )
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey, testTerminator(storage, api))
+            awaitBootstrap(vm) { it is BootstrapState.Ready }
+            server.takeRequest()
+
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":false,"siteName":"North Gate"}""")
+            )
+            vm.handleParsedConfigureLink(ParsedConfigureLink(baseUrl, "north"))
+
+            val req = server.takeRequest(5, TimeUnit.SECONDS)
+            assertEquals("/api/session?gate=north", req?.path)
+            assertEquals("north", vm.pendingGateSlug.value)
+            assertNull(vm.pendingServerSwitch.value)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun onAccountDeletedClearsSessionWithoutCallingServerLogout() = runTest(testDispatcher) {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val baseUrl = server.url("/").toString().trimEnd('/')
+            val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_del_${"a".repeat(56)}")
+            val events = AuthEventBus()
+            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$baseUrl/")
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody("""{"loggedIn":true,"user":"alice"}""")
+            )
+            val syncDone = CountDownLatch(1)
+            val vm = SessionBootstrapViewModel(
+                sessionStorage = storage,
+                api = api,
+                authEvents = events,
+                passkeyAuthenticator = noopPasskey,
+                sessionTerminator = testTerminator(storage, api),
+                onWidgetSync = { syncDone.countDown() }
+            )
+            awaitBootstrap(vm) { it is BootstrapState.Ready }
+            server.takeRequest()
+            val countBeforeDelete = server.requestCount
+
+            vm.onAccountDeleted()
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (syncDone.count > 0 && System.nanoTime() < deadline) {
+                testScheduler.advanceUntilIdle()
+                syncDone.await(10, TimeUnit.MILLISECONDS)
+            }
+            assertEquals(0L, syncDone.count)
+
+            assertNull(storage.currentSessionToken())
+            assertEquals(countBeforeDelete, server.requestCount)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    private fun jsonOk(body: String): MockResponse = MockResponse()
+        .setResponseCode(200)
+        .addHeader("Content-Type", "application/json")
+        .setBody(body)
+
+    @Test
+    fun signedInInviteFlowsPreservePendingInviteAndRouteWithoutSessionExpired() = runTest(testDispatcher) {
+        val oldServer = MockWebServer()
+        val inviteServer = MockWebServer()
+        oldServer.start()
+        inviteServer.start()
+        try {
+            val oldUrl = oldServer.url("/").toString().trimEnd('/')
+            val inviteUrl = inviteServer.url("/").toString().trimEnd('/')
+            val oldToken = "dks_${"1".repeat(64)}"
+            val newToken = "dks_${"2".repeat(64)}"
+            val invite = ParsedInviteLink(inviteUrl, "k".repeat(32))
+
+            // 1. Password invite acceptance
+            run {
+                val storage = FakeSessionStorage(initialServerUrl = oldUrl, initialToken = oldToken)
+                val events = AuthEventBus()
+                val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events))
+                oldServer.enqueue(jsonOk("""{"loggedIn":true,"user":"alice"}"""))
+                oldServer.enqueue(jsonOk("""{"ok":true}"""))
+                inviteServer.enqueue(jsonOk("""{"ok":true,"sessionToken":"$newToken"}"""))
+                inviteServer.enqueue(jsonOk("""{"loggedIn":true,"user":"bob","isResidentOnly":true}"""))
+
+                val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey, testTerminator(storage, api))
+                awaitBootstrap(vm) { it is BootstrapState.Ready }
+                vm.handleParsedInvite(invite)
+                advanceUntilIdle()
+                assertTrue(vm.acceptInvite(inviteUrl, invite.token, "pw-12345678").isSuccess)
+                advanceUntilIdle()
+                assertEquals(invite, vm.pendingInvite.value)
+                assertEquals(AppRoute.AcceptInvite, (vm.bootstrap.value as BootstrapState.Ready).startRoute)
+            }
+
+            // 2. Browser-social invite start
+            run {
+                val storage = FakeSessionStorage(initialServerUrl = oldUrl, initialToken = oldToken)
+                val events = AuthEventBus()
+                val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events))
+                oldServer.enqueue(jsonOk("""{"loggedIn":true,"user":"alice"}"""))
+                oldServer.enqueue(jsonOk("""{"ok":true}"""))
+                inviteServer.enqueue(
+                    jsonOk("""{"url":"https://idp.example.com/auth","nativeVerifier":"v-soc-inv"}""")
+                )
+
+                val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey, testTerminator(storage, api))
+                awaitBootstrap(vm) { it is BootstrapState.Ready }
+                vm.handleParsedInvite(invite)
+                advanceUntilIdle()
+                assertTrue(vm.startSocial(inviteUrl, "google", invite = invite.token).isSuccess)
+                advanceUntilIdle()
+                assertEquals(invite, vm.pendingInvite.value)
+                assertEquals(AppRoute.AcceptInvite, (vm.bootstrap.value as BootstrapState.Ready).startRoute)
+            }
+
+            // 3. Native Google invite sign-in
+            run {
+                val storage = FakeSessionStorage(initialServerUrl = oldUrl, initialToken = oldToken)
+                val events = AuthEventBus()
+                val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events))
+                val googleAuth = object : PasskeyAuthenticator {
+                    override suspend fun authenticate(activityContext: Context, requestJson: String): PasskeyResult =
+                        PasskeyResult.Cancelled
+
+                    override suspend fun signInWithGoogle(
+                        activityContext: Context,
+                        serverClientId: String,
+                        nonce: String,
+                        hostedDomain: String?
+                    ): GoogleSignInResult = GoogleSignInResult.Success("id-tok-1")
+                }
+                oldServer.enqueue(jsonOk("""{"loggedIn":true,"user":"alice"}"""))
+                oldServer.enqueue(jsonOk("""{"ok":true}"""))
+                inviteServer.enqueue(jsonOk("""{"nonce":"n-1","clientId":"cid-1"}"""))
+                inviteServer.enqueue(jsonOk("""{"ok":true,"sessionToken":"$newToken"}"""))
+                inviteServer.enqueue(jsonOk("""{"loggedIn":true,"user":"bob","isResidentOnly":true}"""))
+
+                val vm = SessionBootstrapViewModel(storage, api, events, googleAuth, testTerminator(storage, api))
+                awaitBootstrap(vm) { it is BootstrapState.Ready }
+                vm.handleParsedInvite(invite)
+                advanceUntilIdle()
+                val res = vm.signInWithSocialGoogleNative(
+                    serverUrl = inviteUrl,
+                    providerId = "google",
+                    activityContext = ContextWrapper(null),
+                    invite = invite.token
+                )
+                advanceUntilIdle()
+                assertTrue(res.isSuccess)
+                assertEquals(invite, vm.pendingInvite.value)
+            }
+        } finally {
+            oldServer.shutdown()
+            inviteServer.shutdown()
+        }
+    }
+
+    @Test
+    fun serverSwitchPreservesTargetGateSlugAndBranding() = runTest(testDispatcher) {
+        val serverA = MockWebServer()
+        val serverB = MockWebServer()
+        serverA.start()
+        serverB.start()
+        try {
+            val urlA = serverA.url("/").toString().trimEnd('/')
+            val urlB = serverB.url("/").toString().trimEnd('/')
+            val storage = FakeSessionStorage(initialServerUrl = urlA, initialToken = "dks_${"3".repeat(64)}")
+            val events = AuthEventBus()
+            val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events))
+            serverA.enqueue(jsonOk("""{"loggedIn":true,"user":"alice"}"""))
+            serverA.enqueue(jsonOk("""{"ok":true}"""))
+            serverB.enqueue(jsonOk("""{"loggedIn":false,"branding":{"siteName":"West Gate HOA","slug":"west"}}"""))
+
+            val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey, testTerminator(storage, api))
+            awaitBootstrap(vm) { it is BootstrapState.Ready }
+            vm.executeConfirmedServerSwitch(ParsedConfigureLink(urlB, "west"))
+            advanceUntilIdle()
+
+            assertEquals("west", vm.pendingGateSlug.value)
+            val ready = vm.bootstrap.value as BootstrapState.Ready
+            assertEquals(AppRoute.SignIn, ready.startRoute)
+            assertEquals("West Gate HOA", ready.session?.branding?.siteName)
+        } finally {
+            serverA.shutdown()
+            serverB.shutdown()
+        }
+    }
+
+    @Test
+    fun sessionExpiredOutsideInviteRoutesToSignInAndInsideInvitePreservesInviteAndSocialState() =
+        runTest(testDispatcher) {
+            val server = MockWebServer()
+            server.start()
+            try {
+                val baseUrl = server.url("/").toString().trimEnd('/')
+                val invite = ParsedInviteLink(baseUrl, "m".repeat(32))
+
+                // 1. Outside invite -> SignIn
+                run {
+                    val storage = FakeSessionStorage(
+                        initialServerUrl = baseUrl,
+                        initialToken = "dks_${"4".repeat(64)}"
+                    )
+                    val events = AuthEventBus()
+                    val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$baseUrl/")
+                    server.enqueue(jsonOk("""{"loggedIn":true,"user":"alice"}"""))
+                    val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey, testTerminator(storage, api))
+                    awaitBootstrap(vm) { it is BootstrapState.Ready }
+
+                    events.emit(AuthEvent.SessionExpired)
+                    advanceUntilIdle()
+                    val ready = vm.bootstrap.value as BootstrapState.Ready
+                    assertEquals(AppRoute.SignIn, ready.startRoute)
+                    assertNull(ready.session)
+                }
+
+                // 2. On AcceptInvite with pending invite and in-flight social state -> preserved, session cleared
+                run {
+                    val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = null)
+                    val events = AuthEventBus()
+                    val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$baseUrl/")
+                    server.enqueue(jsonOk("""{"loggedIn":false}"""))
+                    server.enqueue(
+                        jsonOk("""{"url":"https://idp.example.com/auth","nativeVerifier":"v-keep-social"}""")
+                    )
+                    server.enqueue(jsonOk("""{"ok":true,"sessionToken":"dks_${"5".repeat(64)}"}"""))
+                    server.enqueue(jsonOk("""{"loggedIn":true,"user":"bob","isResidentOnly":true}"""))
+
+                    val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey, testTerminator(storage, api))
+                    awaitBootstrap(vm) { it is BootstrapState.Ready }
+                    vm.handleParsedInvite(invite)
+                    advanceUntilIdle()
+                    assertTrue(vm.startSocial(baseUrl, "google", invite = invite.token).isSuccess)
+
+                    events.emit(AuthEvent.SessionExpired)
+                    advanceUntilIdle()
+
+                    assertEquals(invite, vm.pendingInvite.value)
+                    val afterExpire = vm.bootstrap.value as BootstrapState.Ready
+                    assertEquals(AppRoute.AcceptInvite, afterExpire.startRoute)
+                    assertNull(afterExpire.session)
+
+                    // Pending social verifier survived 401 and completes exchange.
+                    vm.handleSocialCallbackParams(code = "valid_code_1234", errParam = null)
+                    advanceUntilIdle()
+                    assertEquals("bob", (vm.bootstrap.value as BootstrapState.Ready).session?.user)
+                }
+            } finally {
+                server.shutdown()
+            }
+        }
 }

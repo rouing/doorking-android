@@ -4,8 +4,7 @@ severity: error
 message: Avoid bare runCatching around suspending/API calls in ViewModels/UI because it swallows CancellationException; use runCatchingNonFatal or rethrow CancellationException.
 note: Import `com.doorking.gate.core.coroutines.runCatchingNonFatal` and replace `runCatching { ... }` with `runCatchingNonFatal { ... }` for suspending/network work.
 files:
-  - "app/src/main/kotlin/com/doorking/gate/feature/**/*.kt"
-  - "wear/src/main/kotlin/com/doorking/gate/wear/ui/**/*.kt"
+  - "**/src/main/**/*.kt"
 rule:
   pattern: runCatching { $$$ }
   all:

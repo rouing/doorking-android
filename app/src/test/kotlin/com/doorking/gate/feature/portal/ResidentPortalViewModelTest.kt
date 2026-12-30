@@ -13,7 +13,9 @@ import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -469,7 +471,7 @@ class ResidentPortalViewModelTest {
     }
 
     @Test
-    fun sseStopsImmediatelyOn404AndCapsFastDisconnects() = runBlocking {
+    fun sseStopsImmediatelyOn404AndRetriesAfterMoreThanFiveErrors() = runBlocking {
         val statusCalls = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
@@ -540,30 +542,30 @@ class ResidentPortalViewModelTest {
         assertEquals(1, sse404Attempts.get())
         vm404.setStatusPollingEnabled(false)
 
-        // Fast disconnects (< 3s lifetime) cap at MAX_SSE_ERRORS = 5.
+        // Transient errors (> 5) keep retrying at capped backoff and recover once a healthy event arrives.
         val fastAttempts = AtomicInteger(0)
-        val fastClosingSse = object : GateEventStream {
+        val recoveredSse = object : GateEventStream {
             override fun streamGateEvents(phone: String): Flow<GateStreamEvent> = emptyFlow()
             override fun streamPortalEvents(phone: String): Flow<PortalStatusReply> = flow {
-                fastAttempts.incrementAndGet()
+                val attempt = fastAttempts.incrementAndGet()
+                if (attempt <= 6) throw IOException("transient disconnect #$attempt")
+                emit(PortalStatusReply(available = true, cooldownSeconds = 7, liveRelaysSupported = true))
             }
         }
-        val vmFast = ResidentPortalViewModel(
+        val vmRetry = ResidentPortalViewModel(
             gatePhone = "2145550100",
             api = api,
-            sseClient = fastClosingSse,
+            sseClient = recoveredSse,
             pollIntervalMs = 20L,
             sseReconnectBaseMs = 5L,
             clockMs = { 1_000L }
         ).also { activeViewModels += it }
-        withTimeout(5_000) { vmFast.uiState.first { !it.loading } }
-        vmFast.setStatusPollingEnabled(true)
-        withTimeout(5_000) {
-            while (fastAttempts.get() < 5) delay(10L)
-        }
-        delay(120L)
-        assertEquals(5, fastAttempts.get())
-        vmFast.setStatusPollingEnabled(false)
+        withTimeout(5_000) { vmRetry.uiState.first { !it.loading } }
+        vmRetry.setStatusPollingEnabled(true)
+        val afterRecovery = withTimeout(5_000) { vmRetry.status.first { it.cooldownSeconds == 7 } }
+        assertTrue(afterRecovery.available)
+        assertTrue(fastAttempts.get() >= 7)
+        vmRetry.setStatusPollingEnabled(false)
     }
 
     @Test
@@ -670,5 +672,487 @@ class ResidentPortalViewModelTest {
             vm.uiState.first { !it.refreshing }
         }
         assertEquals(3, meCalls.get())
+    }
+
+    @Test
+    fun manual1812TcpPortalKeepsBuzzAvailableWithoutStatusOrSseAndPreservesCooldown() = runBlocking {
+        val statusCalls = AtomicInteger(0)
+        val sseCalls = AtomicInteger(0)
+        val caps1812Tcp = ApiClientFactory.json.encodeToString(
+            GateCapabilities.serializer(),
+            GateCapabilities.EMPTY_RESTRICTED.copy(
+                systemFamily = "series1812",
+                liveRelays = true,
+                manualRelayRefreshOnly = true
+            )
+        )
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> json(
+                    200,
+                    """
+                    {
+                      "gate":{"phoneNumber":"2145550100","siteName":"1812 TCP Gate","adminPhone":"2145550199","grantAccessDigit":"9","connType":"network_tcp","systemFamily":"series1812","capabilities":$caps1812Tcp},
+                      "units":[{"directoryCode":"101","name":"Smith"}],
+                      "unit":{"directoryCode":"101","name":"Smith","phone":"2145550177","entryCode":"4821","hidden":false,"cards":[],"email":"smith@unit.test"},
+                      "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"pulseSeconds":2,"maxRerollsPerDay":1,"allowRequests":true,"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},
+                      "reroll":{"usedToday":0,"maxPerDay":1,"remainingToday":1,"pendingSend":false,"nextScheduledSend":null}
+                    }
+                    """.trimIndent()
+                )
+
+                request.path == "/api/portal/gates/2145550100/status" -> {
+                    statusCalls.incrementAndGet()
+                    json(200, """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
+                }
+
+                request.path?.startsWith(
+                    "/api/portal/gates/2145550100/activity"
+                ) == true -> json(200, """{"rows":[],"showSnapshots":false}""")
+
+                request.path == "/api/portal/gates/2145550100/requests" -> json(200, """{"requests":[]}""")
+
+                request.path == "/api/portal/gates/2145550100/buzz" && request.method == "POST" -> json(
+                    200,
+                    """{"ok":true,"cooldownSeconds":15}"""
+                )
+
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+        val sseClient = object : GateEventStream {
+            override fun streamGateEvents(phone: String): Flow<GateStreamEvent> = emptyFlow()
+            override fun streamPortalEvents(phone: String): Flow<PortalStatusReply> = flow {
+                sseCalls.incrementAndGet()
+            }
+        }
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"d".repeat(64)}")
+        val api = ApiClientFactory.createApi(
+            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+            baseUrl = "$baseUrl/"
+        )
+        val vm = ResidentPortalViewModel(
+            gatePhone = "2145550100",
+            api = api,
+            sseClient = sseClient,
+            pollIntervalMs = 20L,
+            cooldownTickMs = 60_000L
+        ).also { activeViewModels += it }
+
+        val loaded = withTimeout(5_000) { vm.uiState.first { !it.loading } }
+        assertTrue(loaded.status.liveRelaysSupported)
+        vm.setStatusPollingEnabled(true)
+        vm.buzz(0, "Main Gate")
+        withTimeout(5_000) { vm.status.first { it.cooldownSeconds == 15 } }
+        withTimeout(5_000) { vm.uiState.first { it.buzzingRelay == null && !it.refreshing } }
+
+        vm.loadAll(initial = false)
+        withTimeout(5_000) { vm.uiState.first { !it.refreshing } }
+        vm.setStatusPollingEnabled(true)
+        delay(80L)
+
+        assertTrue(vm.status.value.liveRelaysSupported)
+        assertEquals(15, vm.status.value.cooldownSeconds)
+        assertEquals(0, statusCalls.get())
+        assertEquals(0, sseCalls.get())
+    }
+
+    @Test
+    fun delayedOrFailedFirstLoadStartsZeroSseConnections() = runBlocking {
+        val gateRelease = CompletableDeferred<Unit>()
+        val failFirst = AtomicBoolean(true)
+        val sseCalls = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> {
+                    if (failFirst.get()) {
+                        runBlocking { gateRelease.await() }
+                        json(500, """{"error":"temporary failure"}""")
+                    } else {
+                        json(404, """{"error":"missing"}""")
+                    }
+                }
+
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+        val sseClient = object : GateEventStream {
+            override fun streamGateEvents(phone: String): Flow<GateStreamEvent> = emptyFlow()
+            override fun streamPortalEvents(phone: String): Flow<PortalStatusReply> = flow {
+                sseCalls.incrementAndGet()
+            }
+        }
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"e".repeat(64)}")
+        val api = ApiClientFactory.createApi(
+            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+            baseUrl = "$baseUrl/"
+        )
+        val vm = ResidentPortalViewModel(
+            gatePhone = "2145550100",
+            api = api,
+            sseClient = sseClient,
+            pollIntervalMs = 20L
+        ).also { activeViewModels += it }
+
+        // While initial me load is delayed, enabling polling starts zero SSE streams.
+        vm.setStatusPollingEnabled(true)
+        delay(60L)
+        assertTrue(vm.uiState.value.me == null)
+        assertEquals(0, sseCalls.get())
+
+        // After initial me load fails, polling still starts zero SSE streams.
+        gateRelease.complete(Unit)
+        withTimeout(5_000) { vm.uiState.first { !it.loading && it.error != null } }
+        vm.setStatusPollingEnabled(true)
+        delay(60L)
+        assertTrue(vm.uiState.value.me == null)
+        assertEquals(0, sseCalls.get())
+    }
+
+    @Test
+    fun partialLoadKeepsPreviousDataAndReportsFailedSections() = runBlocking {
+        val failSubRequests = AtomicBoolean(false)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> json(
+                    200,
+                    """
+                    {
+                      "gate":{"phoneNumber":"2145550100","siteName":"Oakridge Estates","adminPhone":"2145550199","grantAccessDigit":"9",$portalGateWireFields},
+                      "units":[{"directoryCode":"101","name":"Smith"}],
+                      "unit":{"directoryCode":"101","name":"Smith","phone":"2145550177","entryCode":"4821","hidden":false,"cards":[],"email":"smith@unit.test"},
+                      "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"pulseSeconds":2,"maxRerollsPerDay":1,"allowRequests":true,"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},
+                      "reroll":{"usedToday":0,"maxPerDay":1,"remainingToday":1,"pendingSend":false,"nextScheduledSend":null}
+                    }
+                    """.trimIndent()
+                )
+
+                request.path == "/api/portal/gates/2145550100/status" ->
+                    if (failSubRequests.get()) {
+                        json(500, """{"error":"status down"}""")
+                    } else {
+                        json(200, """{"available":true,"cooldownSeconds":12,"liveRelaysSupported":true}""")
+                    }
+
+                request.path?.startsWith("/api/portal/gates/2145550100/activity") == true ->
+                    if (failSubRequests.get()) {
+                        json(500, """{"error":"activity down"}""")
+                    } else {
+                        json(
+                            200,
+                            """{"rows":[{"ts":1700000000000,"date":"11/22","time":"12:00","eventType":"Entry Code","access":"Admit","name":"Smith","directoryCode":"101"}],"showSnapshots":true}"""
+                        )
+                    }
+
+                request.path == "/api/portal/gates/2145550100/requests" ->
+                    json(200, """{"requests":[]}""")
+
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"f".repeat(64)}")
+        val api = ApiClientFactory.createApi(
+            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+            baseUrl = "$baseUrl/"
+        )
+        val vm = ResidentPortalViewModel(
+            gatePhone = "2145550100",
+            api = api,
+            pollIntervalMs = 60_000L
+        ).also { activeViewModels += it }
+
+        val initial = withTimeout(5_000) { vm.uiState.first { !it.loading } }
+        assertEquals(1, initial.activity.size)
+        assertTrue(initial.showSnapshots)
+        assertEquals(12, initial.status.cooldownSeconds)
+        assertFalse(initial.partialLoad.isPartial)
+
+        failSubRequests.set(true)
+        vm.loadAll(initial = false)
+        val refreshed = withTimeout(5_000) {
+            vm.uiState.first { !it.refreshing && it.partialLoad.isPartial }
+        }
+        assertEquals(1, refreshed.activity.size)
+        assertTrue(refreshed.showSnapshots)
+        assertEquals(12, refreshed.status.cooldownSeconds)
+        assertEquals(listOf("status", "activity"), refreshed.partialLoad.failedSections)
+    }
+
+    private fun manualOnlyCapsJson() = ApiClientFactory.json.encodeToString(
+        GateCapabilities.serializer(),
+        GateCapabilities.EMPTY_RESTRICTED.copy(
+            systemFamily = "series1812",
+            liveRelays = true,
+            manualRelayRefreshOnly = true
+        )
+    )
+
+    private fun manualOnlyMeJson() = """
+        {
+          "gate":{"phoneNumber":"2145550100","siteName":"Oakridge Estates","adminPhone":"2145550199","grantAccessDigit":"9","connType":"network_tcp","systemFamily":"series1812","capabilities":${manualOnlyCapsJson()}},
+          "units":[{"directoryCode":"101","name":"Smith"}],
+          "unit":{"directoryCode":"101","name":"Smith","phone":"2145550177","entryCode":"4821","hidden":false,"cards":[],"email":"smith@unit.test"},
+          "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"pulseSeconds":2,"maxRerollsPerDay":1,"allowRequests":true,"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},
+          "reroll":{"usedToday":0,"maxPerDay":1,"remainingToday":1,"pendingSend":false,"nextScheduledSend":null}
+        }
+    """.trimIndent()
+
+    @Test
+    fun manualOnlyBuzzTicksDownAfterPauseResumeWithoutStatusOrSseCalls() = runBlocking {
+        val statusCalls = AtomicInteger(0)
+        val sseCalls = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> json(200, manualOnlyMeJson())
+
+                request.path == "/api/portal/gates/2145550100/status" -> {
+                    statusCalls.incrementAndGet()
+                    json(200, """{"available":true,"cooldownSeconds":99,"liveRelaysSupported":true}""")
+                }
+
+                request.path?.startsWith("/api/portal/gates/2145550100/activity") == true ->
+                    json(200, """{"rows":[],"showSnapshots":false}""")
+
+                request.path == "/api/portal/gates/2145550100/requests" -> json(200, """{"requests":[]}""")
+
+                request.path == "/api/portal/gates/2145550100/buzz" ->
+                    json(200, """{"ok":true,"alreadyOpen":false,"cooldownSeconds":3}""")
+
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+        val fakeSse = object : GateEventStream {
+            override fun streamGateEvents(phone: String): Flow<GateStreamEvent> = emptyFlow()
+            override fun streamPortalEvents(phone: String): Flow<PortalStatusReply> = flow {
+                sseCalls.incrementAndGet()
+            }
+        }
+        val clock = AtomicLong(1_000L)
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"1".repeat(64)}")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+        val vm = ResidentPortalViewModel(
+            gatePhone = "2145550100",
+            api = api,
+            sseClient = fakeSse,
+            cooldownTickMs = 25L,
+            clockMs = { clock.get() }
+        ).also { activeViewModels += it }
+
+        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+        vm.setStatusPollingEnabled(true)
+        vm.buzz(0, "Main Gate")
+        withTimeout(5_000) { vm.status.first { it.cooldownSeconds > 0 } }
+        vm.setStatusPollingEnabled(false)
+        vm.setStatusPollingEnabled(true)
+
+        val ready = withTimeout(5_000) { vm.status.first { it.cooldownSeconds == 0 } }
+        assertEquals(0, ready.cooldownSeconds)
+        assertEquals(0, statusCalls.get())
+        assertEquals(0, sseCalls.get())
+    }
+
+    @Test
+    fun manualOnlyCooldownExpiringWhilePausedImmediatelyEnablesBuzz() = runBlocking {
+        val statusCalls = AtomicInteger(0)
+        val sseCalls = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> json(200, manualOnlyMeJson())
+
+                request.path == "/api/portal/gates/2145550100/status" -> {
+                    statusCalls.incrementAndGet()
+                    json(200, """{"available":true,"cooldownSeconds":99,"liveRelaysSupported":true}""")
+                }
+
+                request.path?.startsWith("/api/portal/gates/2145550100/activity") == true ->
+                    json(200, """{"rows":[],"showSnapshots":false}""")
+
+                request.path == "/api/portal/gates/2145550100/requests" -> json(200, """{"requests":[]}""")
+
+                request.path == "/api/portal/gates/2145550100/buzz" ->
+                    json(200, """{"ok":true,"alreadyOpen":false,"cooldownSeconds":5}""")
+
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+        val fakeSse = object : GateEventStream {
+            override fun streamGateEvents(phone: String): Flow<GateStreamEvent> = emptyFlow()
+            override fun streamPortalEvents(phone: String): Flow<PortalStatusReply> = flow {
+                sseCalls.incrementAndGet()
+            }
+        }
+        val clock = AtomicLong(1_000L)
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"2".repeat(64)}")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+        val vm = ResidentPortalViewModel(
+            gatePhone = "2145550100",
+            api = api,
+            sseClient = fakeSse,
+            cooldownTickMs = 5_000L,
+            clockMs = { clock.get() }
+        ).also { activeViewModels += it }
+
+        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+        vm.setStatusPollingEnabled(true)
+        vm.buzz(0, "Main Gate")
+        withTimeout(5_000) { vm.status.first { it.cooldownSeconds == 5 } }
+        vm.setStatusPollingEnabled(false)
+
+        clock.set(7_000L)
+        vm.setStatusPollingEnabled(true)
+        assertEquals(0, vm.status.value.cooldownSeconds)
+        assertEquals(0, statusCalls.get())
+        assertEquals(0, sseCalls.get())
+    }
+
+    @Test
+    fun manualOnlySlowLoadAllDoesNotJumpCooldownBackwards() = runBlocking {
+        val statusCalls = AtomicInteger(0)
+        val sseCalls = AtomicInteger(0)
+        val activityGate = AtomicBoolean(false)
+        val actCalls = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> json(200, manualOnlyMeJson())
+
+                request.path == "/api/portal/gates/2145550100/status" -> {
+                    statusCalls.incrementAndGet()
+                    json(200, """{"available":true,"cooldownSeconds":99,"liveRelaysSupported":true}""")
+                }
+
+                request.path?.startsWith("/api/portal/gates/2145550100/activity") == true -> {
+                    if (actCalls.incrementAndGet() >= 2) {
+                        val deadline = System.currentTimeMillis() + 3_000L
+                        while (!activityGate.get() && System.currentTimeMillis() < deadline) {
+                            Thread.sleep(5L)
+                        }
+                    }
+                    json(200, """{"rows":[],"showSnapshots":false}""")
+                }
+
+                request.path == "/api/portal/gates/2145550100/requests" -> json(200, """{"requests":[]}""")
+
+                request.path == "/api/portal/gates/2145550100/buzz" ->
+                    json(200, """{"ok":true,"alreadyOpen":false,"cooldownSeconds":4}""")
+
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+        val fakeSse = object : GateEventStream {
+            override fun streamGateEvents(phone: String): Flow<GateStreamEvent> = emptyFlow()
+            override fun streamPortalEvents(phone: String): Flow<PortalStatusReply> = flow {
+                sseCalls.incrementAndGet()
+            }
+        }
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"4".repeat(64)}")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+        val vm = ResidentPortalViewModel(
+            gatePhone = "2145550100",
+            api = api,
+            sseClient = fakeSse,
+            cooldownTickMs = 20L
+        ).also { activeViewModels += it }
+
+        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+        vm.setStatusPollingEnabled(true)
+        vm.buzz(0, "Main Gate")
+        withTimeout(5_000) { vm.uiState.first { it.refreshing } }
+        val tickedDown = withTimeout(5_000) { vm.status.first { it.cooldownSeconds in 1..2 } }.cooldownSeconds
+        activityGate.set(true)
+        withTimeout(5_000) { vm.uiState.first { !it.refreshing && it.bannerMessage?.contains("opened") == true } }
+        assertTrue(vm.status.value.cooldownSeconds <= tickedDown)
+        assertEquals(0, statusCalls.get())
+        assertEquals(0, sseCalls.get())
+    }
+
+    @Test
+    fun rerollCodeHttp429ShowsServerJsonErrorMessage() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> json(200, manualOnlyMeJson())
+
+                request.path?.startsWith("/api/portal/gates/2145550100/activity") == true ->
+                    json(200, """{"rows":[],"showSnapshots":false}""")
+
+                request.path == "/api/portal/gates/2145550100/requests" -> json(200, """{"requests":[]}""")
+
+                request.path == "/api/portal/gates/2145550100/reroll-code" ->
+                    json(429, """{"error":"Daily code change limit reached."}""")
+
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"5".repeat(64)}")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+        val vm = ResidentPortalViewModel(gatePhone = "2145550100", api = api).also { activeViewModels += it }
+        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+
+        vm.rerollCode()
+        val failed = withTimeout(5_000) { vm.uiState.first { !it.rerollBusy && it.error != null } }
+        assertEquals("Daily code change limit reached.", failed.error)
+    }
+
+    @Test
+    fun switchingUnitsClearsStaleActivityRowsWhenNextUnitActivityFails() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> {
+                    val code = if (request.path?.contains("code=102") == true) "102" else "101"
+                    json(
+                        200,
+                        """
+                        {
+                          "gate":{"phoneNumber":"2145550100","siteName":"Oakridge Estates","adminPhone":"2145550199","grantAccessDigit":"9",$portalGateWireFields},
+                          "units":[{"directoryCode":"101","name":"Smith"},{"directoryCode":"102","name":"Jones"}],
+                          "unit":{"directoryCode":"$code","name":"Unit $code","phone":"2145550177","entryCode":"4821","hidden":false,"cards":[],"email":"u@unit.test"},
+                          "portal":{"enabled":true,"buzzEnabled":true,"buzzRelays":[0],"pulseSeconds":2,"maxRerollsPerDay":1,"allowRequests":true,"buzzRelayLabels":[{"relay":0,"name":"Main Gate"}]},
+                          "reroll":{"usedToday":0,"maxPerDay":1,"remainingToday":1,"pendingSend":false,"nextScheduledSend":null}
+                        }
+                        """.trimIndent()
+                    )
+                }
+
+                request.path == "/api/portal/gates/2145550100/status" ->
+                    json(200, """{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
+
+                request.path?.startsWith("/api/portal/gates/2145550100/activity") == true -> {
+                    if (request.path?.contains("code=102") == true) {
+                        json(500, """{"error":"activity down"}""")
+                    } else {
+                        json(
+                            200,
+                            """{"rows":[{"ts":1700000000000,"date":"11/22","time":"12:00","eventType":"Portal Open","access":"Admit","source":"portal","txKey":"unitA:1"}],"showSnapshots":true}"""
+                        )
+                    }
+                }
+
+                request.path == "/api/portal/gates/2145550100/requests" -> json(200, """{"requests":[]}""")
+
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"9".repeat(64)}")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+        val vm = ResidentPortalViewModel(gatePhone = "2145550100", api = api).also { activeViewModels += it }
+
+        val unitA = withTimeout(5_000) { vm.uiState.first { !it.loading } }
+        assertEquals(1, unitA.activity.size)
+        assertTrue(unitA.showSnapshots)
+
+        vm.selectUnit("102")
+        val unitB = withTimeout(5_000) {
+            vm.uiState.first { !it.refreshing && it.selectedUnitCode == "102" && it.me?.unit?.directoryCode == "102" }
+        }
+        assertTrue(unitB.activity.isEmpty())
+        assertFalse(unitB.showSnapshots)
+        assertTrue(unitB.partialLoad.isPartial)
     }
 }

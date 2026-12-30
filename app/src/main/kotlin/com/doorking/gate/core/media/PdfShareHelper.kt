@@ -27,7 +27,7 @@ object PdfShareHelper {
      * Deletes all cached PDF and CSV exports safely (e.g. on sign-out).
      */
     fun clearExports(context: Context) {
-        runCatching {
+        runCatchingNonFatal {
             File(context.cacheDir, EXPORTS_DIR_NAME).deleteRecursively()
         }
     }
@@ -37,7 +37,7 @@ object PdfShareHelper {
         val cutoff = System.currentTimeMillis() - STALE_EXPORT_MAX_AGE_MS
         root.listFiles()?.forEach { entry ->
             if (entry.isFile || entry.lastModified() < cutoff) {
-                runCatching { entry.deleteRecursively() }
+                runCatchingNonFatal { entry.deleteRecursively() }
             }
         }
         val subdir = File(root, UUID.randomUUID().toString()).apply { mkdirs() }

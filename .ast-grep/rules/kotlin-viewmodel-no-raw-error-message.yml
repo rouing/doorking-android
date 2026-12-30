@@ -1,0 +1,9 @@
+id: kotlin-viewmodel-no-raw-error-message
+language: kotlin
+severity: error
+message: "Avoid raw `$E.message ?: fallback` in ViewModels because HTTP exceptions expose generic status text instead of the server's JSON error body; use `ApiClientFactory.parseErrorMessage(err, fallback)`."
+note: "Replace `$E.message ?: fallback` with `ApiClientFactory.parseErrorMessage(err, fallback)`."
+files:
+  - "**/src/main/**/*ViewModel.kt"
+rule:
+  pattern: "$E.message ?: $F"

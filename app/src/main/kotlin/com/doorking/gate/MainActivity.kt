@@ -72,7 +72,6 @@ import com.doorking.gate.core.auth.shouldRequireBiometricUnlock
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.AuthEvent
 import com.doorking.gate.core.network.GateInfoDto
-import com.doorking.gate.core.network.LogoutRequest
 import com.doorking.gate.core.network.PendingPasskeyApprovalDto
 import com.doorking.gate.core.network.RespondPasskeyApprovalRequest
 import com.doorking.gate.core.network.normalizeConsoleAuthCode
@@ -88,7 +87,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class MainActivity : FragmentActivity() {
     private val inAppUpdateLauncher = registerForActivityResult(
@@ -134,6 +132,10 @@ class MainActivity : FragmentActivity() {
 
                     // Check for unsent Crashlytics reports off the main thread and defer Play Core
                     // in-app update controller creation & Binder IPC until session state has loaded.
+                    LaunchedEffect(authState.biometricLockEnabled) {
+                        setRecentsScreenshotEnabled(!authState.biometricLockEnabled)
+                    }
+
                     LaunchedEffect(Unit) {
                         val loaded = container.sessionStorage.awaitLoaded()
                         launch {
@@ -142,11 +144,7 @@ class MainActivity : FragmentActivity() {
                                 val hasUnsent = FirebaseHelper.hasUnsentCrashlyticsReports(this@MainActivity)
                                 if (hasUnsent && !isFinishing && !isDestroyed) {
                                     showCrashReportDialog = true
-                                } else {
-                                    withContext(Dispatchers.IO) { CrashStore.clear(this@MainActivity) }
                                 }
-                            } else {
-                                withContext(Dispatchers.IO) { CrashStore.clear(this@MainActivity) }
                             }
                         }
                         val controller = playUpdateController
@@ -347,22 +345,10 @@ class MainActivity : FragmentActivity() {
                                         activity = this@MainActivity,
                                         onUnlocked = { app.biometricUnlocked.value = true },
                                         onSignOut = {
-                                            scope.launch {
-                                                runCatchingNonFatal {
-                                                    FirebaseHelper.unregisterCurrentDevice(
-                                                        this@MainActivity,
-                                                        container.api,
-                                                        container.sessionStorage
-                                                    )
+                                            container.sessionTerminator.endSession(notifyServer = true)
+                                                .invokeOnCompletion {
+                                                    container.authEvents.emit(AuthEvent.SessionExpired)
                                                 }
-                                                val bioKeyId = container.sessionStorage.state.value
-                                                    .biometricKeyId?.takeIf { it.isNotBlank() }
-                                                runCatchingNonFatal { container.api.signOut(LogoutRequest(bioKeyId)) }
-                                                container.sessionStorage.clearSessionToken()
-                                                container.authEvents.emit(AuthEvent.SessionExpired)
-                                                app.biometricUnlocked.value = false
-                                                app.backgroundedAtMs = 0L
-                                            }
                                         }
                                     )
                                 } else {
@@ -421,7 +407,6 @@ class MainActivity : FragmentActivity() {
                                                 showCrashReportDialog = false
                                                 scope.launch(Dispatchers.IO) {
                                                     FirebaseHelper.deleteUnsentCrashlyticsReports(this@MainActivity)
-                                                    CrashStore.clear(this@MainActivity)
                                                 }
                                             },
                                             title = { Text("Send crash report?") },
@@ -438,7 +423,6 @@ class MainActivity : FragmentActivity() {
                                                             FirebaseHelper.deleteUnsentCrashlyticsReports(
                                                                 this@MainActivity
                                                             )
-                                                            CrashStore.clear(this@MainActivity)
                                                         }
                                                     }
                                                 ) {
@@ -453,7 +437,6 @@ class MainActivity : FragmentActivity() {
                                                             FirebaseHelper.sendUnsentCrashlyticsReports(
                                                                 this@MainActivity
                                                             )
-                                                            CrashStore.clear(this@MainActivity)
                                                         }
                                                         approvalToast = "Crash report sent. Thank you!"
                                                     }
@@ -469,7 +452,7 @@ class MainActivity : FragmentActivity() {
                     }
                 }
             } catch (t: Throwable) {
-                val trace = CrashStore.record(this, Thread.currentThread().name, t)
+                val trace = CrashStore.format(Thread.currentThread().name, t)
                 CrashStore.showInlineCrashView(this, trace) { recreate() }
             }
         }
@@ -532,11 +515,11 @@ class MainActivity : FragmentActivity() {
         if (app.startupCrash != null || intent == null) return
         if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
 
-        val approvalReqId = runCatching {
+        val approvalReqId = runCatchingNonFatal {
             intent.getStringExtra(DoorkingFirebaseMessagingService.EXTRA_PASSKEY_APPROVAL_REQUEST_ID)
         }.getOrNull()
         if (!approvalReqId.isNullOrBlank()) {
-            runCatching {
+            runCatchingNonFatal {
                 intent.removeExtra(DoorkingFirebaseMessagingService.EXTRA_PASSKEY_APPROVAL_REQUEST_ID)
             }
             if (APPROVAL_REQUEST_ID_RE.matches(approvalReqId)) {
@@ -556,24 +539,24 @@ class MainActivity : FragmentActivity() {
             }
         }
         if (intent.action != Intent.ACTION_VIEW) return
-        val uri = runCatching { intent.data }.getOrNull() ?: return
+        val uri = runCatchingNonFatal { intent.data }.getOrNull() ?: return
         if (uri.scheme == "doorking" && uri.host == "sso" && uri.path == "/callback") {
-            runCatching { intent.data = null }
+            runCatchingNonFatal { intent.data = null }
             val current = app.container.sessionStorage.currentState()
             if (!current.loaded || current.sessionToken.isNullOrBlank()) {
                 app.container.ssoCallbacks.tryEmit(uri)
             }
         } else if (uri.scheme == "doorking" && uri.host == "social" && uri.path == "/callback") {
-            runCatching { intent.data = null }
+            runCatchingNonFatal { intent.data = null }
             app.container.socialCallbacks.tryEmit(uri)
         } else if (uri.scheme == "doorking" && uri.host == "invite") {
-            runCatching { intent.data = null }
+            runCatchingNonFatal { intent.data = null }
             val path = uri.path.orEmpty()
             if (path.isEmpty() || path == "/") {
                 app.container.inviteLinks.tryEmit(uri)
             }
         } else if (uri.scheme == "doorking" && (uri.host == "configure" || uri.host == "signin")) {
-            runCatching { intent.data = null }
+            runCatchingNonFatal { intent.data = null }
             val path = uri.path.orEmpty()
             if (path.isEmpty() || path == "/") {
                 app.container.configureLinks.tryEmit(uri)
@@ -582,12 +565,12 @@ class MainActivity : FragmentActivity() {
             val rawCode = uri.getQueryParameter("code")?.takeIf { it.isNotBlank() }
                 ?: uri.path?.trimStart('/')?.takeIf { it.isNotBlank() }
             if (rawCode == null) {
-                runCatching { intent.data = null }
+                runCatchingNonFatal { intent.data = null }
                 app.container.consoleApproveLinks.tryEmit("")
             } else {
                 val normalized = normalizeConsoleAuthCode(rawCode)
                 if (normalized != null) {
-                    runCatching { intent.data = null }
+                    runCatchingNonFatal { intent.data = null }
                     app.container.consoleApproveLinks.tryEmit(normalized)
                 }
             }
@@ -636,7 +619,7 @@ private fun PasskeyApprovalDialog(
                 subtitle = "Confirm $pickedNumber for ${request.deviceLabel.ifBlank { "other device" }}",
                 onSuccess = { unlockedSig ->
                     scope.launch {
-                        runCatching {
+                        runCatchingNonFatal {
                             val sigB64 = BiometricKeyManager.signChallenge(unlockedSig, request.challenge)
                             onRespond(
                                 RespondPasskeyApprovalRequest(
@@ -668,7 +651,7 @@ private fun PasskeyApprovalDialog(
         busy = true
         error = null
         scope.launch {
-            runCatching {
+            runCatchingNonFatal {
                 onRespond(RespondPasskeyApprovalRequest(decision = "deny"))
             }.onFailure { err ->
                 error = err.message ?: "Could not deny request"

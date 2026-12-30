@@ -21,10 +21,6 @@ android {
     targetCompatibility = JavaVersion.VERSION_21
   }
 
-  testOptions {
-    unitTests.isReturnDefaultValues = true
-  }
-
   testFixtures {
     enable = true
   }
@@ -47,9 +43,8 @@ dependencies {
   api(libs.androidx.datastore.preferences)
   api(libs.kotlinx.coroutines.android)
 
-  implementation(libs.androidx.core.ktx)
-
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.okhttp.mockwebserver)
+  testImplementation(libs.turbine)
 }

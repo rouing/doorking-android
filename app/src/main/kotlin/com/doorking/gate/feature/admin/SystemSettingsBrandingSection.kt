@@ -267,7 +267,7 @@ internal fun GateBrandingSectionContent(
                     val encoded = withContext(Dispatchers.IO) {
                         encodeGateLogoPngBase64(context, uri, slot).getOrThrow()
                     }
-                    val res = api.uploadGateLogo(
+                    api.uploadGateLogo(
                         gatePhone,
                         LogoUploadRequest(
                             data = encoded.base64Data,
@@ -277,10 +277,6 @@ internal fun GateBrandingSectionContent(
                             slug = if (!directCtx.hideHubSlug && slugValid) trimmedSlug else null
                         )
                     )
-                    if (!res.isSuccessful) {
-                        error(res.parseApiError("${slot.label} upload failed"))
-                    }
-                    res.body() ?: error("Empty response from branding upload")
                 }
                     .onSuccess { body ->
                         onBrandingUpdated(
@@ -299,7 +295,7 @@ internal fun GateBrandingSectionContent(
                         onMessage("${slot.label} updated.")
                     }
                     .onFailure { err ->
-                        onError(err.message ?: ApiClientFactory.parseErrorMessage(err))
+                        onError(ApiClientFactory.parseErrorMessage(err))
                     }
             } finally {
                 uploadingSlot = null
@@ -368,11 +364,7 @@ internal fun GateBrandingSectionContent(
                             onError(null)
                             try {
                                 runCatchingNonFatal {
-                                    val res = api.deleteGateLogo(gatePhone, slot = targetSlot.apiValue)
-                                    if (!res.isSuccessful) {
-                                        error(res.parseApiError("Failed to remove ${targetSlot.label.lowercase()}"))
-                                    }
-                                    res.body()
+                                    api.deleteGateLogo(gatePhone, slot = targetSlot.apiValue)
                                 }
                                     .onSuccess { body ->
                                         val nextBranding = if (body != null) {
@@ -406,7 +398,7 @@ internal fun GateBrandingSectionContent(
                                         onMessage("${targetSlot.label} removed.")
                                     }
                                     .onFailure { err ->
-                                        onError(err.message ?: ApiClientFactory.parseErrorMessage(err))
+                                        onError(ApiClientFactory.parseErrorMessage(err))
                                     }
                             } finally {
                                 removingSlot = null
@@ -717,17 +709,13 @@ internal fun GateBrandingSectionContent(
                     onError(null)
                     try {
                         runCatchingNonFatal {
-                            val res = api.updateGateLogoSettings(
+                            api.updateGateLogoSettings(
                                 gatePhone,
                                 LogoSettingsRequest(
                                     logoMode = draftMode,
                                     slug = if (directCtx.hideHubSlug) null else trimmedSlug
                                 )
                             )
-                            if (!res.isSuccessful) {
-                                error(res.parseApiError("Save branding settings failed"))
-                            }
-                            res.body() ?: error("Empty response saving branding settings")
                         }
                             .onSuccess { body ->
                                 onBrandingUpdated(
@@ -743,7 +731,7 @@ internal fun GateBrandingSectionContent(
                                 onMessage("Branding settings saved.")
                             }
                             .onFailure { err ->
-                                onError(err.message ?: ApiClientFactory.parseErrorMessage(err))
+                                onError(ApiClientFactory.parseErrorMessage(err))
                             }
                     } finally {
                         savingSettings = false

@@ -1,7 +1,6 @@
 package com.doorking.gate.core.network
 
 import com.doorking.gate.core.auth.UNCONFIGURED_BASE_URL
-import java.io.BufferedReader
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
@@ -17,6 +16,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okio.BufferedSource
 
 class SseHttpException(val code: Int, message: String) : IOException(message)
 
@@ -67,7 +67,7 @@ class GateSseClient(
             streamRaw("api/gates/$encoded/events").collect { ev ->
                 when (ev.event) {
                     "job" -> {
-                        val payload = runCatching {
+                        val payload = runCatchingNonFatal {
                             json.decodeFromString<JobEventPayload>(ev.data)
                         }.getOrNull()
                         val job = payload?.job
@@ -77,7 +77,7 @@ class GateSseClient(
                     }
 
                     "status" -> {
-                        val status = runCatching {
+                        val status = runCatchingNonFatal {
                             json.decodeFromString<PortalStatusReply>(ev.data)
                         }.getOrNull()
                         if (status != null) {
@@ -94,7 +94,7 @@ class GateSseClient(
         return flow {
             streamRaw("api/portal/gates/$encoded/events").collect { ev ->
                 if (ev.event == "status") {
-                    val status = runCatching {
+                    val status = runCatchingNonFatal {
                         json.decodeFromString<PortalStatusReply>(ev.data)
                     }.getOrNull()
                     if (status != null) {
@@ -128,7 +128,7 @@ class GateSseClient(
                         close(IOException("SSE empty response body"))
                         return@launch
                     }
-                    parseSseStream(body.charStream().buffered()) { event ->
+                    parseSseStream(body.source()) { event ->
                         send(event)
                     }
                 }
@@ -151,14 +151,59 @@ class GateSseClient(
     }
 }
 
+const val MAX_SSE_LINE_BYTES = 64 * 1024
 const val MAX_SSE_EVENT_BYTES = 256 * 1024
 
-suspend fun parseSseStream(reader: BufferedReader, onEvent: suspend (SseEvent) -> Unit) {
+private fun readBoundedSseLine(source: BufferedSource, maxLineBytes: Int): String? {
+    if (source.exhausted()) return null
+    val buf = okio.Buffer()
+    var lineBytes = 0
+    while (true) {
+        if (!source.request(1)) {
+            return if (lineBytes == 0) null else buf.readUtf8()
+        }
+        val inner = source.buffer
+        val lfIndex = inner.indexOf('\n'.code.toByte())
+        val crIndex = inner.indexOf('\r'.code.toByte())
+        val eolIndex = when {
+            lfIndex >= 0 && crIndex >= 0 -> minOf(lfIndex, crIndex)
+            lfIndex >= 0 -> lfIndex
+            crIndex >= 0 -> crIndex
+            else -> -1L
+        }
+        if (eolIndex >= 0L) {
+            if (lineBytes + eolIndex > maxLineBytes) {
+                throw IOException("SSE line exceeded maximum size of $maxLineBytes bytes")
+            }
+            if (eolIndex > 0L) {
+                buf.write(inner, eolIndex)
+            }
+            val terminator = inner.readByte()
+            if (terminator == '\r'.code.toByte() && source.request(1) && inner.get(0) == '\n'.code.toByte()) {
+                inner.readByte()
+            }
+            return buf.readUtf8()
+        }
+        val available = inner.size
+        if (lineBytes + available > maxLineBytes) {
+            throw IOException("SSE line exceeded maximum size of $maxLineBytes bytes")
+        }
+        buf.write(inner, available)
+        lineBytes += available.toInt()
+    }
+}
+
+suspend fun parseSseStream(
+    source: BufferedSource,
+    maxLineBytes: Int = MAX_SSE_LINE_BYTES,
+    maxEventBytes: Int = MAX_SSE_EVENT_BYTES,
+    onEvent: suspend (SseEvent) -> Unit
+) {
     var eventName = ""
     val dataLines = ArrayList<String>(4)
     var dataBytes = 0
     while (true) {
-        val line = reader.readLine() ?: break
+        val line = readBoundedSseLine(source, maxLineBytes) ?: break
         if (line.isEmpty()) {
             if (dataLines.isNotEmpty()) {
                 val event = SseEvent(
@@ -193,8 +238,8 @@ suspend fun parseSseStream(reader: BufferedReader, onEvent: suspend (SseEvent) -
             "data" -> {
                 val lineBytes = value.toByteArray(Charsets.UTF_8).size + if (dataLines.isNotEmpty()) 1 else 0
                 dataBytes += lineBytes
-                if (dataBytes > MAX_SSE_EVENT_BYTES) {
-                    throw IOException("SSE event exceeded maximum size of $MAX_SSE_EVENT_BYTES bytes")
+                if (dataBytes > maxEventBytes) {
+                    throw IOException("SSE event exceeded maximum size of $maxEventBytes bytes")
                 }
                 dataLines.add(value)
             }

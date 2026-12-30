@@ -79,6 +79,8 @@ import com.doorking.gate.core.network.isValidLanTarget
 import com.doorking.gate.core.network.normalizeBridgeHost
 import com.doorking.gate.core.network.requireFirmwareSize
 import com.doorking.gate.core.ui.components.BubbleCard
+import com.doorking.gate.core.ui.components.PartialLoadBanner
+import com.doorking.gate.core.ui.components.PartialLoadState
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
@@ -1177,6 +1179,7 @@ private fun LocalOtaSection(
         )
     }
     var serverReleases by remember(info.boardVariant) { mutableStateOf<List<BridgeOtaRelease>>(emptyList()) }
+    var releasesPartialLoad by remember(info.boardVariant) { mutableStateOf(PartialLoadState()) }
     var selectedReleaseId by remember(info.boardVariant) { mutableStateOf("") }
     var localUri by remember { mutableStateOf<Uri?>(null) }
     var localName by remember { mutableStateOf("") }
@@ -1191,15 +1194,21 @@ private fun LocalOtaSection(
         }
     }
 
-    LaunchedEffect(source, info.boardVariant) {
+    LaunchedEffect(source, info.boardVariant, gatePhone) {
         if (source == LocalOtaSource.SERVER && serverReleases.isEmpty()) {
-            val loaded = runCatchingNonFatal {
-                api.listBridgeOtaReleases(info.boardVariant).releases
-            }.getOrNull().orEmpty()
-            serverReleases = loaded
-            if (selectedReleaseId.isEmpty() && loaded.isNotEmpty()) {
-                selectedReleaseId = loaded.first().id
+            runCatchingNonFatal {
+                api.listBridgeOtaReleases(boardVariant = info.boardVariant, gatePhone = gatePhone).releases
             }
+                .onSuccess { loaded ->
+                    serverReleases = loaded
+                    releasesPartialLoad = PartialLoadState()
+                    if (selectedReleaseId.isEmpty() && loaded.isNotEmpty()) {
+                        selectedReleaseId = loaded.first().id
+                    }
+                }
+                .onFailure {
+                    releasesPartialLoad = PartialLoadState(listOf("firmware releases"))
+                }
         }
     }
 
@@ -1240,6 +1249,9 @@ private fun LocalOtaSection(
             }
 
             LocalOtaSource.SERVER -> {
+                if (releasesPartialLoad.isPartial) {
+                    PartialLoadBanner(releasesPartialLoad)
+                }
                 if (serverReleases.isEmpty()) {
                     Text(
                         "No server firmware releases found for ${formatBoardVariant(info.boardVariant)}.",
@@ -1248,13 +1260,17 @@ private fun LocalOtaSection(
                     )
                 } else {
                     val selected = serverReleases.firstOrNull { it.id == selectedReleaseId } ?: serverReleases.first()
+                    val selectedScope = if (selected.gatePhone.isNullOrBlank()) "Global" else "This gate"
                     BridgeDropdownField(
                         label = "Server release",
                         selectedLabel = "v${normalizeFirmwareVersion(
                             selected.version
-                        )} (${formatByteSize(selected.sizeBytes)})",
+                        )} · $selectedScope (${formatByteSize(selected.sizeBytes)})",
                         options = serverReleases,
-                        optionLabel = { "v${normalizeFirmwareVersion(it.version)} · ${formatByteSize(it.sizeBytes)}" },
+                        optionLabel = {
+                            val relScope = if (it.gatePhone.isNullOrBlank()) "Global" else "This gate"
+                            "v${normalizeFirmwareVersion(it.version)} · $relScope · ${formatByteSize(it.sizeBytes)}"
+                        },
                         enabled = !otaBusy && !busy,
                         onSelect = { selectedReleaseId = it.id }
                     )

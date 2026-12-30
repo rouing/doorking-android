@@ -71,6 +71,7 @@ class WearPhoneSyncTest {
         sendSession: suspend (String, ByteArray) -> String? = { _, _ -> null },
         sendSignOut: suspend (String) -> Boolean = { true },
         revokeToken: suspend (String, String) -> Boolean,
+        isPhoneUnlocked: () -> Boolean = { true },
         clockMs: () -> Long = { Instant.parse("2026-12-22T12:00:00Z").toEpochMilli() }
     ) = WatchSessionCoordinator(
         store = EncryptedWatchStateStore(backing, ReversingTokenCipher()),
@@ -80,10 +81,11 @@ class WearPhoneSyncTest {
         },
         listConnectedNodes = { nodes() },
         sendSessionMessage = { id, payload -> sendSession(id, payload) },
-        sendSignOutMessage = { id -> sendSignOut(id) },
-        syncDiagnosticsOptIn = { true },
+        sendSignOutMessage = { id, _ -> sendSignOut(id) },
         revokeToken = { origin, token -> revokeToken(origin, token) },
+        isPhoneUnlocked = isPhoneUnlocked,
         clockMs = clockMs,
+        nextSyncStampMs = { WearPhoneSyncHelper.nextSyncStampMs(clockMs()) },
         onWarn = { _, _ -> }
     )
 
@@ -644,5 +646,184 @@ class WearPhoneSyncTest {
             "Could not deliver session to watch: Watch is unreachable.",
             WatchSyncResult.DeliveryFailed("Watch is unreachable.").userMessage()
         )
+    }
+
+    @Test
+    fun lockedPhoneRefusesToMintOrReuseWatchToken() = runBlocking {
+        val mintCalls = AtomicInteger(0)
+        val sentMessages = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/session/watch-token" -> {
+                    mintCalls.incrementAndGet()
+                    fastifyWatchTokenResponse(
+                        request,
+                        """{"token":"dks_watch_1","sessionId":"s1","expiresAt":"2027-03-22T12:00:00Z"}"""
+                    )
+                }
+
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(
+            initialServerUrl = baseUrl,
+            initialToken = "dks_${"p".repeat(64)}",
+            initialBiometricLockEnabled = true
+        )
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+        val backing = InMemoryWatchStateBacking()
+        val unlocked = java.util.concurrent.atomic.AtomicBoolean(false)
+        val coordinator = makeCoordinator(
+            backing = backing,
+            nodes = { listOf("watch-a") },
+            sendSession = { _, _ ->
+                sentMessages.incrementAndGet()
+                null
+            },
+            revokeToken = { _, _ -> true },
+            isPhoneUnlocked = { unlocked.get() }
+        )
+
+        // Locked: refuses to mint.
+        assertEquals(WatchSyncResult.PhoneLocked, coordinator.pushToWatchesResult(storage, api))
+        assertEquals(0, mintCalls.get())
+        assertEquals(0, sentMessages.get())
+
+        // Unlocked: mints and stores token.
+        unlocked.set(true)
+        assertEquals(WatchSyncResult.Synced(1), coordinator.pushToWatchesResult(storage, api))
+        assertEquals(1, mintCalls.get())
+        assertEquals(1, sentMessages.get())
+
+        // Re-locked: refuses to reuse cached token too.
+        unlocked.set(false)
+        assertEquals(WatchSyncResult.PhoneLocked, coordinator.pushToWatchesResult(storage, api))
+        assertEquals(1, mintCalls.get())
+        assertEquals(1, sentMessages.get())
+    }
+
+    @Test
+    fun accountChangeDuringMintDeliversNothingAndRevokesMintedToken() = runBlocking {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val (storage, api) = newApiAndStorage(baseUrl, phoneToken = "dks_${"a".repeat(64)}")
+        val delivered = mutableListOf<ByteArray>()
+        val revoked = mutableListOf<String>()
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/session/watch-token" -> {
+                    runBlocking {
+                        storage.saveSessionToken(
+                            "dks_${"b".repeat(64)}",
+                            WearPhoneSyncHelper.canonicalOrigin(baseUrl)
+                        )
+                    }
+                    fastifyWatchTokenResponse(
+                        request,
+                        """{"token":"dks_watch_aborted","sessionId":"s1","expiresAt":"2027-03-22T12:00:00Z"}"""
+                    )
+                }
+
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+        val coordinator = makeCoordinator(
+            backing = InMemoryWatchStateBacking(),
+            nodes = { listOf("watch-a") },
+            sendSession = { _, payload ->
+                delivered += payload
+                null
+            },
+            revokeToken = { _, token ->
+                revoked += token
+                true
+            }
+        )
+
+        assertEquals(WatchSyncResult.NotSignedIn, coordinator.pushToWatchesResult(storage, api))
+        assertTrue(delivered.isEmpty())
+        assertEquals(listOf("dks_watch_aborted"), revoked)
+    }
+
+    @Test
+    fun phoneLockDuringMintDeliversNothingAndRevokesMintedToken() = runBlocking {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val (storage, api) = newApiAndStorage(baseUrl)
+        val unlocked = java.util.concurrent.atomic.AtomicBoolean(true)
+        val delivered = mutableListOf<ByteArray>()
+        val revoked = mutableListOf<String>()
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/session/watch-token" -> {
+                    runBlocking { storage.setBiometricLockEnabled(true) }
+                    unlocked.set(false)
+                    fastifyWatchTokenResponse(
+                        request,
+                        """{"token":"dks_watch_locked","sessionId":"s2","expiresAt":"2027-03-22T12:00:00Z"}"""
+                    )
+                }
+
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+        val coordinator = makeCoordinator(
+            backing = InMemoryWatchStateBacking(),
+            nodes = { listOf("watch-a") },
+            sendSession = { _, payload ->
+                delivered += payload
+                null
+            },
+            revokeToken = { _, token ->
+                revoked += token
+                true
+            },
+            isPhoneUnlocked = { unlocked.get() }
+        )
+
+        assertEquals(WatchSyncResult.PhoneLocked, coordinator.pushToWatchesResult(storage, api))
+        assertTrue(delivered.isEmpty())
+        assertEquals(listOf("dks_watch_locked"), revoked)
+    }
+
+    @Test
+    fun syncPayloadUsesFreshPolicyAndStrictlyIncreasingStamps() = runBlocking {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val (storage, api) = newApiAndStorage(baseUrl)
+        val payloads = mutableListOf<com.doorking.gate.core.wear.WearSessionSyncPayload>()
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/session/watch-token" -> {
+                    runBlocking { storage.setCrashlyticsEnabled(true) }
+                    fastifyWatchTokenResponse(
+                        request,
+                        """{"token":"dks_watch_fresh","sessionId":"s3","expiresAt":"2027-03-22T12:00:00Z"}"""
+                    )
+                }
+
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+        val coordinator = makeCoordinator(
+            backing = InMemoryWatchStateBacking(),
+            nodes = { listOf("watch-a") },
+            sendSession = { _, bytes ->
+                payloads += ApiClientFactory.json.decodeFromString(
+                    com.doorking.gate.core.wear.WearSessionSyncPayload.serializer(),
+                    bytes.toString(Charsets.UTF_8)
+                )
+                null
+            },
+            revokeToken = { _, _ -> true },
+            clockMs = { 1_000_000L }
+        )
+
+        assertEquals(WatchSyncResult.Synced(1), coordinator.pushToWatchesResult(storage, api))
+        assertEquals(WatchSyncResult.Synced(1), coordinator.pushToWatchesResult(storage, api))
+        assertEquals(2, payloads.size)
+        assertTrue(payloads[0].diagnosticsOptIn)
+        assertTrue(payloads[1].syncedAtMs > payloads[0].syncedAtMs)
     }
 }

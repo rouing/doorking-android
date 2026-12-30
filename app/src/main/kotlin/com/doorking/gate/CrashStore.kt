@@ -1,9 +1,6 @@
 package com.doorking.gate
 
 import android.app.Activity
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.graphics.Typeface
 import android.os.Build
 import android.widget.Button
@@ -11,33 +8,16 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import java.io.File
+import com.doorking.gate.core.telemetry.TelemetrySanitizer
+import com.doorking.gate.core.ui.copySensitiveText
 import java.io.PrintWriter
 import java.io.StringWriter
-import kotlin.concurrent.thread
 
 /**
- * Local file-backed crash store that survives Android 14–16 Background Activity Launch restrictions
- * and scrubs sensitive tokens/URLs/PII from stack traces for local inspection and copy.
+ * Formats scrubbed stack traces via [TelemetrySanitizer] for the inline startup crash fallback UI.
  */
 object CrashStore {
-    private const val FILE_NAME = "last_crash.txt"
-
-    private val BEARER_RE = Regex("(?i)Bearer\\s+[A-Za-z0-9._~+/=-]+")
-    private val DKS_TOKEN_RE = Regex("\\bdks_[A-Za-z0-9_-]{8,}\\b")
-    private val URL_RE = Regex("https?://[^\\s\"'<>)]+")
-    private val EMAIL_RE = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
-    private val FORMATTED_PHONE_RE =
-        Regex("(?<!\\d)(?:\\+?1[-.\\s])?(?:\\(\\d{3}\\)|\\d{3})[-.\\s]\\d{3}[-.\\s]\\d{4}(?!\\d)")
-    private val TEN_DIGIT_PHONE_RE = Regex("(?<![\\dA-Fa-f])\\d{10}(?![\\dA-Fa-f])")
-
-    fun scrub(raw: String): String = raw
-        .replace(BEARER_RE, "Bearer [REDACTED]")
-        .replace(DKS_TOKEN_RE, "[REDACTED_TOKEN]")
-        .replace(URL_RE, "[REDACTED_URL]")
-        .replace(EMAIL_RE, "[REDACTED_EMAIL]")
-        .replace(FORMATTED_PHONE_RE, "[REDACTED_PHONE]")
-        .replace(TEN_DIGIT_PHONE_RE, "[REDACTED_PHONE]")
+    fun scrub(raw: String): String = TelemetrySanitizer.scrubText(raw)
 
     fun format(threadName: String, throwable: Throwable): String {
         val sw = StringWriter()
@@ -48,31 +28,6 @@ object CrashStore {
         sw.append("Thread: $threadName\n\n")
         throwable.printStackTrace(PrintWriter(sw))
         return scrub(sw.toString())
-    }
-
-    fun record(context: Context, threadName: String, throwable: Throwable): String {
-        val text = format(threadName, throwable)
-        runCatching {
-            File(context.filesDir, FILE_NAME).writeText(text)
-        }
-        return text
-    }
-
-    fun read(context: Context): String? = runCatching {
-        val f = File(context.filesDir, FILE_NAME)
-        if (f.exists()) f.readText().takeIf { it.isNotBlank() } else null
-    }.getOrNull()
-
-    fun clear(context: Context) {
-        runCatching { File(context.filesDir, FILE_NAME).delete() }
-    }
-
-    fun installHandler(app: Context) {
-        val previous = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            record(app, thread.name, throwable)
-            previous?.uncaughtException(thread, throwable)
-        }
     }
 
     fun showInlineCrashView(activity: Activity, trace: String, onRetry: () -> Unit) {
@@ -104,8 +59,7 @@ object CrashStore {
         val copyBtn = Button(activity).apply {
             text = activity.getString(R.string.crash_report_copy)
             setOnClickListener {
-                val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("Doorking Crash", trace))
+                copySensitiveText(activity, "Doorking Crash", trace)
                 Toast.makeText(activity, "Crash report copied", Toast.LENGTH_SHORT).show()
             }
         }
@@ -114,13 +68,8 @@ object CrashStore {
             text = activity.getString(R.string.crash_report_retry)
             setOnClickListener { btn ->
                 btn.isEnabled = false
-                thread(name = "doorking-crash-clear", isDaemon = true) {
-                    clear(activity)
-                    activity.runOnUiThread {
-                        if (!activity.isFinishing && !activity.isDestroyed) {
-                            onRetry()
-                        }
-                    }
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    onRetry()
                 }
             }
         }

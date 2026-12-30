@@ -1,5 +1,6 @@
 package com.doorking.gate.feature.portal
 
+import android.os.SystemClock
 import android.os.Trace
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -17,7 +18,6 @@ import com.doorking.gate.core.network.PortalCodeRequest
 import com.doorking.gate.core.network.PortalMeReply
 import com.doorking.gate.core.network.PortalReportRequest
 import com.doorking.gate.core.network.PortalStatusReply
-import com.doorking.gate.core.network.PortalVisibilityReply
 import com.doorking.gate.core.network.PortalVisibilityRequest
 import com.doorking.gate.core.network.ResidentRequestDto
 import com.doorking.gate.core.network.ServerNotConfiguredException
@@ -26,6 +26,7 @@ import com.doorking.gate.core.network.TransactionRowDto
 import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.push.FirebaseHelper
 import com.doorking.gate.core.push.PerfTraceHandle
+import com.doorking.gate.core.ui.components.PartialLoadState
 import com.doorking.gate.core.ui.formatLocalDateTime
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
@@ -56,6 +57,8 @@ data class ResidentPortalUiState(
     val visibilityBusy: Boolean = false,
     val pdfBusy: Boolean = false,
     val requestBusy: Boolean = false,
+    val reportBusy: Boolean = false,
+    val partialLoad: PartialLoadState = PartialLoadState(),
     val bannerMessage: String? = null,
     val error: String? = null
 )
@@ -69,7 +72,8 @@ class ResidentPortalViewModel(
     private val cooldownResyncIntervalMs: Long = 15_000L,
     private val sseReconnectBaseMs: Long = 2_000L,
     private val clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
-    private val traceStarter: (String) -> PerfTraceHandle? = { null }
+    private val traceStarter: (String) -> PerfTraceHandle? = { null },
+    private val eventLogger: (String, Map<String, String>) -> Unit = { _, _ -> }
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ResidentPortalUiState())
@@ -86,21 +90,51 @@ class ResidentPortalViewModel(
     private var sseDisabled: Boolean = false
     private var sseFallbackPollingAllowed: Boolean = (sseClient == null)
     private var hasLoadedOnce: Boolean = false
+    private var cooldownDeadlineMs: Long? = null
 
     init {
         loadAll(initial = true)
     }
 
+    private fun isLivePollingAllowed(): Boolean = _uiState.value.me?.gate?.capabilities?.manualRelayRefreshOnly == false
+
+    private fun recordCooldownDeadline(status: PortalStatusReply) {
+        cooldownDeadlineMs = if (status.cooldownSeconds > 0) {
+            clockMs() + status.cooldownSeconds * 1_000L
+        } else {
+            null
+        }
+    }
+
+    private fun syncStatusFromDeadline() {
+        val deadline = cooldownDeadlineMs ?: return
+        val current = _status.value
+        val remainingMs = deadline - clockMs()
+        val remaining = if (remainingMs <= 0L) 0 else ((remainingMs + 999L) / 1_000L).toInt()
+        if (remaining <= 0) {
+            cooldownDeadlineMs = null
+        }
+        if (remaining < current.cooldownSeconds) {
+            _status.value = current.copy(cooldownSeconds = remaining)
+        }
+    }
+
     fun setStatusPollingEnabled(enabled: Boolean) {
         val wasEnabled = statusPollingEnabled
         statusPollingEnabled = enabled
-        if (!enabled) {
+        if (enabled) {
+            syncStatusFromDeadline()
+            syncCooldownTicker(_status.value)
+        }
+        if (!enabled || !isLivePollingAllowed()) {
             statusSseJob?.cancel()
             statusSseJob = null
             statusPollJob?.cancel()
             statusPollJob = null
-            cooldownTickJob?.cancel()
-            cooldownTickJob = null
+            if (!enabled) {
+                cooldownTickJob?.cancel()
+                cooldownTickJob = null
+            }
             return
         }
         if (sseClient != null && !sseDisabled) {
@@ -126,7 +160,12 @@ class ResidentPortalViewModel(
 
     fun selectUnit(directoryCode: String) {
         if (directoryCode == _uiState.value.selectedUnitCode) return
-        _uiState.value = _uiState.value.copy(selectedUnitCode = directoryCode, bannerMessage = null)
+        _uiState.value = _uiState.value.copy(
+            selectedUnitCode = directoryCode,
+            activity = emptyList(),
+            showSnapshots = false,
+            bannerMessage = null
+        )
         loadAll(initial = false, codeOverride = directoryCode)
     }
 
@@ -134,7 +173,7 @@ class ResidentPortalViewModel(
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             val traceCookie = TRACE_COOKIE.incrementAndGet()
-            runCatching { Trace.beginAsyncSection("Doorking:PortalLoadAll", traceCookie) }
+            runCatchingNonFatal { Trace.beginAsyncSection("Doorking:PortalLoadAll", traceCookie) }
             val perfTrace = traceStarter("screen_refresh")?.apply {
                 putAttribute("screen", "portal")
             }
@@ -147,47 +186,81 @@ class ResidentPortalViewModel(
                 )
                 runCatchingNonFatal {
                     val me = api.getPortalMe(gatePhone, codeOverride)
+                    val manualOnly = me.gate.capabilities.manualRelayRefreshOnly
                     val activeCode = codeOverride ?: me.unit.directoryCode
                     coroutineScope {
                         val statusDeferred = async {
-                            runCatchingNonFatal { api.getPortalStatus(gatePhone) }.getOrDefault(PortalStatusReply())
+                            if (manualOnly) {
+                                null
+                            } else {
+                                runCatchingNonFatal { api.getPortalStatus(gatePhone) }
+                            }
                         }
                         val actDeferred = async {
-                            runCatchingNonFatal { api.getPortalActivity(gatePhone, activeCode) }.getOrNull()
+                            runCatchingNonFatal { api.getPortalActivity(gatePhone, activeCode) }
                         }
                         val reqsDeferred = async {
-                            runCatchingNonFatal { api.getPortalRequests(gatePhone).requests }.getOrDefault(emptyList())
+                            runCatchingNonFatal { api.getPortalRequests(gatePhone).requests }
                         }
                         Triple(me, statusDeferred.await(), Pair(actDeferred.await(), reqsDeferred.await()))
                     }
                 }
-                    .onSuccess { (me, status, extra) ->
-                        val (act, reqs) = extra
-                        val activityRows = act?.rows.orEmpty()
+                    .onSuccess { (me, statusRes, extra) ->
+                        val (actRes, reqsRes) = extra
+                        val manualOnly = me.gate.capabilities.manualRelayRefreshOnly
+                        val prev = _uiState.value
+                        val failedSections = buildList {
+                            if (!manualOnly && statusRes?.isFailure == true) add("status")
+                            if (actRes.isFailure) add("activity")
+                            if (reqsRes.isFailure) add("requests")
+                        }
+                        val freshStatus = if (!manualOnly) statusRes?.getOrNull() else null
+                        val nextStatus = if (manualOnly) {
+                            _status.value.copy(liveRelaysSupported = me.gate.capabilities.liveRelays)
+                        } else {
+                            freshStatus ?: _status.value
+                        }
+                        if (freshStatus != null) {
+                            recordCooldownDeadline(freshStatus)
+                        }
+                        val sameUnit = prev.me?.unit?.directoryCode == me.unit.directoryCode
+                        val act = actRes.getOrNull()
+                        val activityRows = act?.rows ?: if (sameUnit) prev.activity else emptyList()
+                        val showSnapshots = act?.showSnapshots ?: if (sameUnit) prev.showSnapshots else false
+                        val reqs = reqsRes.getOrNull() ?: prev.requests
                         outcome = "ok"
                         perfTrace?.putMetric("items", activityRows.size.toLong())
                         hasLoadedOnce = true
-                        _status.value = status
-                        _uiState.value = _uiState.value.copy(
+                        _status.value = nextStatus
+                        _uiState.value = prev.copy(
                             loading = false,
                             refreshing = false,
                             selectedUnitCode = me.unit.directoryCode,
                             me = me,
-                            status = status,
+                            status = nextStatus,
                             activity = activityRows,
-                            showSnapshots = act?.showSnapshots == true,
+                            showSnapshots = showSnapshots,
                             requests = reqs,
+                            partialLoad = PartialLoadState(failedSections),
                             error = null
                         )
-                        syncCooldownTicker(status)
-                        if (statusPollingEnabled && sseClient != null && !sseDisabled) {
-                            startStatusSse()
-                        }
-                        if (statusPollingEnabled && sseFallbackPollingAllowed && needsStatusPolling(status)) {
-                            startStatusPolling(immediateRefresh = false)
-                        } else {
+                        if (manualOnly) {
+                            statusSseJob?.cancel()
+                            statusSseJob = null
                             statusPollJob?.cancel()
                             statusPollJob = null
+                            syncCooldownTicker(nextStatus)
+                        } else {
+                            syncCooldownTicker(nextStatus)
+                            if (statusPollingEnabled && sseClient != null && !sseDisabled) {
+                                startStatusSse()
+                            }
+                            if (statusPollingEnabled && sseFallbackPollingAllowed && needsStatusPolling(nextStatus)) {
+                                startStatusPolling(immediateRefresh = false)
+                            } else {
+                                statusPollJob?.cancel()
+                                statusPollJob = null
+                            }
                         }
                     }
                     .onFailure { err ->
@@ -201,7 +274,7 @@ class ResidentPortalViewModel(
             } finally {
                 perfTrace?.putAttribute("outcome", outcome)
                 perfTrace?.stop()
-                runCatching { Trace.endAsyncSection("Doorking:PortalLoadAll", traceCookie) }
+                runCatchingNonFatal { Trace.endAsyncSection("Doorking:PortalLoadAll", traceCookie) }
             }
         }
     }
@@ -236,6 +309,7 @@ class ResidentPortalViewModel(
                             available = true,
                             cooldownSeconds = result.cooldownSeconds.coerceAtLeast(0)
                         )
+                        recordCooldownDeadline(nextStatus)
                         _status.value = nextStatus
                         _uiState.value = _uiState.value.copy(
                             buzzingRelay = null,
@@ -271,6 +345,7 @@ class ResidentPortalViewModel(
                     }
                 }
             } finally {
+                eventLogger("gate_buzz", mapOf("surface" to "portal", "result" to outcome))
                 perfTrace?.putAttribute("outcome", outcome)
                 perfTrace?.stop()
             }
@@ -283,9 +358,7 @@ class ResidentPortalViewModel(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(rerollBusy = true, error = null, bannerMessage = null)
             runCatchingNonFatal {
-                val res = api.portalRerollCode(gatePhone, PortalCodeRequest(code = unitCode))
-                if (!res.isSuccessful) error(res.parseApiError("Could not change code"))
-                res.body() ?: error("Empty response from server")
+                api.portalRerollCode(gatePhone, PortalCodeRequest(code = unitCode))
             }
                 .onSuccess { reply ->
                     val eta =
@@ -313,7 +386,7 @@ class ResidentPortalViewModel(
                 .onFailure { err ->
                     _uiState.value = _uiState.value.copy(
                         rerollBusy = false,
-                        error = err.message ?: "Could not change entry code"
+                        error = ApiClientFactory.parseErrorMessage(err, "Could not change entry code")
                     )
                 }
         }
@@ -325,14 +398,10 @@ class ResidentPortalViewModel(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(visibilityBusy = true, error = null, bannerMessage = null)
             runCatchingNonFatal {
-                val res = api.setPortalVisibility(
+                api.setPortalVisibility(
                     gatePhone,
                     PortalVisibilityRequest(hidden = hidden, code = unitCode)
                 )
-                if (!res.isSuccessful) {
-                    error(res.parseApiError("Could not update directory visibility"))
-                }
-                res.body() ?: PortalVisibilityReply(ok = true, hidden = hidden)
             }
                 .onSuccess { reply ->
                     val stateLabel = if (reply.hidden) "Hidden from directory" else "Visible in directory"
@@ -360,19 +429,20 @@ class ResidentPortalViewModel(
                 .onFailure { err ->
                     _uiState.value = _uiState.value.copy(
                         visibilityBusy = false,
-                        error = err.message ?: "Could not update directory visibility"
+                        error = ApiClientFactory.parseErrorMessage(err, "Could not update directory visibility")
                     )
                 }
         }
     }
 
-    fun reportSuspicious(row: TransactionRowDto, note: String) {
+    fun reportSuspicious(row: TransactionRowDto, note: String, onDone: () -> Unit = {}) {
+        if (_uiState.value.reportBusy) return
         val txKey = row.txKey ?: return
         val unitCode = _uiState.value.selectedUnitCode
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(error = null, bannerMessage = null)
+            _uiState.value = _uiState.value.copy(reportBusy = true, error = null, bannerMessage = null)
             runCatchingNonFatal {
-                val res = api.reportSuspiciousActivity(
+                api.reportSuspiciousActivity(
                     gatePhone,
                     PortalReportRequest(
                         txSource = row.source ?: "gate",
@@ -381,7 +451,6 @@ class ResidentPortalViewModel(
                         code = unitCode
                     )
                 )
-                if (!res.isSuccessful) error(res.parseApiError("Could not report activity"))
             }
                 .onSuccess {
                     val updated = _uiState.value.activity.map { item ->
@@ -392,17 +461,23 @@ class ResidentPortalViewModel(
                         }
                     }
                     _uiState.value = _uiState.value.copy(
+                        reportBusy = false,
                         activity = updated,
                         bannerMessage = "Reported to management."
                     )
+                    onDone()
                 }
                 .onFailure { err ->
-                    _uiState.value = _uiState.value.copy(error = err.message ?: "Could not submit report")
+                    _uiState.value = _uiState.value.copy(
+                        reportBusy = false,
+                        error = ApiClientFactory.parseErrorMessage(err)
+                    )
                 }
         }
     }
 
     fun submitRequest(kind: String, phone: String, note: String, onDone: () -> Unit) {
+        if (_uiState.value.requestBusy) return
         val unitCode = _uiState.value.selectedUnitCode
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(requestBusy = true, error = null, bannerMessage = null)
@@ -412,11 +487,10 @@ class ResidentPortalViewModel(
                 emptyMap()
             }
             runCatchingNonFatal {
-                val res = api.createPortalRequest(
+                api.createPortalRequest(
                     gatePhone,
                     CreateResidentRequestBody(kind = kind, payload = payload, note = note.trim(), code = unitCode)
                 )
-                if (!res.isSuccessful) error(res.parseApiError("Could not submit request"))
             }
                 .onSuccess {
                     _uiState.value =
@@ -427,7 +501,7 @@ class ResidentPortalViewModel(
                 .onFailure { err ->
                     _uiState.value = _uiState.value.copy(
                         requestBusy = false,
-                        error = err.message ?: "Could not submit request"
+                        error = ApiClientFactory.parseErrorMessage(err, "Could not submit request")
                     )
                 }
         }
@@ -476,8 +550,9 @@ class ResidentPortalViewModel(
                 val next = (current.cooldownSeconds - 1).coerceAtLeast(0)
                 _status.value = current.copy(cooldownSeconds = next)
                 if (next == 0) {
+                    cooldownDeadlineMs = null
                     cooldownTickJob = null
-                    if (statusPollingEnabled && sseFallbackPollingAllowed) {
+                    if (statusPollingEnabled && isLivePollingAllowed() && sseFallbackPollingAllowed) {
                         startStatusPolling(immediateRefresh = true)
                     }
                     break
@@ -488,7 +563,7 @@ class ResidentPortalViewModel(
 
     private fun startStatusSse() {
         val client = sseClient ?: return
-        if (!statusPollingEnabled) return
+        if (!statusPollingEnabled || !isLivePollingAllowed()) return
         if (sseDisabled) {
             sseFallbackPollingAllowed = true
             return
@@ -497,7 +572,6 @@ class ResidentPortalViewModel(
         sseFallbackPollingAllowed = false
         statusSseJob = viewModelScope.launch {
             var attempt = 0
-            var consecutiveErrors = 0
             var reconnects = 0L
             while (isActive && statusPollingEnabled) {
                 val startedAtMs = clockMs()
@@ -515,13 +589,13 @@ class ResidentPortalViewModel(
                         }
                         if (clockMs() - startedAtMs >= MIN_SSE_HEALTHY_MS) {
                             attempt = 0
-                            consecutiveErrors = 0
                         }
                         if (sseFallbackPollingAllowed) {
                             sseFallbackPollingAllowed = false
                             statusPollJob?.cancel()
                             statusPollJob = null
                         }
+                        recordCooldownDeadline(status)
                         _status.value = status
                         syncCooldownTicker(status)
                     }
@@ -572,18 +646,12 @@ class ResidentPortalViewModel(
                 }
                 if (!isActive || !statusPollingEnabled) break
                 val lifetimeMs = clockMs() - startedAtMs
-                if (failed || lifetimeMs < MIN_SSE_HEALTHY_MS) {
-                    consecutiveErrors += 1
-                } else {
-                    consecutiveErrors = 0
+                if (!failed && lifetimeMs >= MIN_SSE_HEALTHY_MS) {
                     attempt = 0
                 }
                 sseFallbackPollingAllowed = true
                 if (needsStatusPolling(_status.value) && statusPollJob?.isActive != true) {
                     startStatusPolling(immediateRefresh = false)
-                }
-                if (consecutiveErrors >= MAX_SSE_ERRORS) {
-                    break
                 }
                 val backoffMs = (sseReconnectBaseMs * (1L shl attempt.coerceAtMost(4)))
                     .coerceAtMost(MAX_POLL_BACKOFF_MS)
@@ -595,7 +663,7 @@ class ResidentPortalViewModel(
     }
 
     private fun startStatusPolling(immediateRefresh: Boolean = false) {
-        if (!statusPollingEnabled) return
+        if (!statusPollingEnabled || !isLivePollingAllowed()) return
         statusPollJob?.cancel()
         statusPollJob = viewModelScope.launch {
             var consecutiveErrors = 0
@@ -606,15 +674,10 @@ class ResidentPortalViewModel(
                     if (consecutiveErrors == 0 && !needsStatusPolling(_status.value)) break
                 }
                 if (!statusPollingEnabled) break
-                val fetched = try {
-                    api.getPortalStatus(gatePhone)
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (_: Throwable) {
-                    null
-                }
+                val fetched = runCatchingNonFatal { api.getPortalStatus(gatePhone) }.getOrNull()
                 if (fetched != null) {
                     consecutiveErrors = 0
+                    recordCooldownDeadline(fetched)
                     _status.value = fetched
                     syncCooldownTicker(fetched)
                     if (!needsStatusPolling(fetched)) break
@@ -631,7 +694,6 @@ class ResidentPortalViewModel(
 
     companion object {
         private const val MAX_POLL_ERRORS = 5
-        private const val MAX_SSE_ERRORS = 5
         private const val MIN_SSE_HEALTHY_MS = 3_000L
         private const val MAX_POLL_BACKOFF_MS = 30_000L
         private val SSE_STOP_HTTP_CODES = setOf(404, 405, 401, 403)
@@ -644,7 +706,9 @@ class ResidentPortalViewModel(
                     gatePhone = gatePhone,
                     api = container.api,
                     sseClient = container.gateSseClient,
-                    traceStarter = { name -> FirebaseHelper.startTrace(container.appContext, name) }
+                    clockMs = SystemClock::elapsedRealtime,
+                    traceStarter = { name -> FirebaseHelper.startTrace(container.appContext, name) },
+                    eventLogger = { name, params -> FirebaseHelper.logProductEvent(container.appContext, name, params) }
                 ) as T
             }
     }

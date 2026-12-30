@@ -3,12 +3,19 @@ package com.doorking.gate.feature.admin
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
+import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.DeviceRangeDto
+import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateSettingRowDto
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.Month
 import java.time.temporal.TemporalAdjusters
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 
 /** Draft callbacks surfaced into the bottom-bar Gate sheet (Green Save / Red Discard). */
 data class SettingsDraftActions(
@@ -136,6 +143,128 @@ internal fun nonEmptyDeviceRanges(ranges: List<DeviceRangeDto>): List<DeviceRang
     .filter { it.name.isNotBlank() || it.from.isNotBlank() || it.to.isNotBlank() }
     .take(MAX_DEVICE_ASSOCIATIONS)
     .map { DeviceRangeFormState(name = it.name, from = it.from, to = it.to) }
+
+internal fun cleanDeviceRanges(ranges: List<DeviceRangeFormState>): List<DeviceRangeFormState> = ranges
+    .map { d -> DeviceRangeFormState(name = d.name.trim(), from = d.from.trim(), to = d.to.trim()) }
+    .filter { it.name.isNotEmpty() || it.from.isNotEmpty() || it.to.isNotEmpty() }
+    .take(MAX_DEVICE_ASSOCIATIONS)
+
+/**
+ * Builds a single `/prefs` PATCH body combining dirty relay labels and optional device associations.
+ * Omits `relayLabels` for Series 1812 (server returns 409; 1812 relay names travel in settings `edits`).
+ */
+internal fun buildBoardPrefsPatch(
+    dirtyRelayNames: Map<Int, String>,
+    devices: List<DeviceRangeFormState>?,
+    isSeries1812: Boolean = false
+): JsonObject? {
+    val includeRelays = !isSeries1812 && dirtyRelayNames.isNotEmpty()
+    val includeDevices = devices != null
+    if (!includeRelays && !includeDevices) return null
+    return buildJsonObject {
+        if (includeRelays) {
+            put(
+                "relayLabels",
+                buildJsonObject {
+                    dirtyRelayNames.forEach { (relay, rawName) ->
+                        val normalized = rawName.trim().ifBlank { "Relay $relay" }
+                        put(relay.toString(), JsonPrimitive(normalized))
+                    }
+                }
+            )
+        }
+        if (includeDevices) {
+            put(
+                "deviceAssociation",
+                JsonArray(
+                    cleanDeviceRanges(devices).map { d ->
+                        buildJsonObject {
+                            put("name", JsonPrimitive(d.name))
+                            put("from", JsonPrimitive(d.from))
+                            put("to", JsonPrimitive(d.to))
+                        }
+                    }
+                )
+            )
+        }
+    }
+}
+
+internal fun pruneSavedRelayDrafts(
+    relayNameDrafts: MutableMap<Int, String>,
+    loadedRelayLabels: Map<String, String>,
+    submittedRelayDrafts: Map<Int, String>
+): Map<String, String> {
+    var updatedLoaded = loadedRelayLabels
+    submittedRelayDrafts.forEach { (relay, submittedRaw) ->
+        val normalized = submittedRaw.trim().ifBlank { "Relay $relay" }
+        updatedLoaded = updatedLoaded + (relay.toString() to normalized)
+        if (relayNameDrafts[relay] == submittedRaw) {
+            relayNameDrafts[relay] = normalized
+        }
+    }
+    return updatedLoaded
+}
+
+internal fun shouldApplySavedDevices(
+    currentDevices: List<DeviceRangeFormState>,
+    submittedDevicesSnapshot: List<DeviceRangeFormState>
+): Boolean = currentDevices == submittedDevicesSnapshot
+
+internal data class BoardDraftSaveResult(
+    val settingsSaved: Boolean = false,
+    val prefsSaved: Boolean = false,
+    val changedBlocks: List<Int> = emptyList(),
+    val settingsError: String? = null,
+    val prefsError: String? = null
+) {
+    val anySaved: Boolean get() = settingsSaved || prefsSaved
+
+    val errorMessage: String?
+        get() = when {
+            settingsError != null && prefsError != null ->
+                "Settings failed: $settingsError. Relay labels/devices failed: $prefsError"
+
+            settingsError != null -> "Settings failed: $settingsError"
+
+            prefsError != null -> "Relay labels/devices failed: $prefsError"
+
+            else -> null
+        }
+}
+
+internal suspend fun saveBoardDraft(
+    api: DoorkingApi,
+    gatePhone: String,
+    settingsPayload: Map<String, String>,
+    prefsPatch: JsonObject?
+): BoardDraftSaveResult {
+    var settingsSaved = false
+    var changedBlocks: List<Int> = emptyList()
+    var settingsError: String? = null
+    if (settingsPayload.isNotEmpty()) {
+        runCatchingNonFatal { saveBoardSettingsChecked(api, gatePhone, settingsPayload) }
+            .onSuccess { reply ->
+                settingsSaved = true
+                changedBlocks = reply.changedBlocks
+            }
+            .onFailure { err -> settingsError = ApiClientFactory.parseErrorMessage(err) }
+    }
+    var prefsSaved = false
+    var prefsError: String? = null
+    if (prefsPatch != null) {
+        runCatchingNonFatal { api.updatePrefs(gatePhone, prefsPatch) }
+            .onSuccess { prefsSaved = true }
+            .onFailure { err -> prefsError = ApiClientFactory.parseErrorMessage(err) }
+    }
+    return BoardDraftSaveResult(
+        settingsSaved = settingsSaved,
+        prefsSaved = prefsSaved,
+        changedBlocks = changedBlocks,
+        settingsError = settingsError,
+        prefsError = prefsError
+    )
+}
 
 private fun isCustomizedDisplayField(field: GateSettingRowDto): Boolean {
     val norm = field.value.trim().lowercase().replace(WHITESPACE_REGEX, " ")

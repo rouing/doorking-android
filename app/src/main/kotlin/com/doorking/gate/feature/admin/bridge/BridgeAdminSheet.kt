@@ -1,10 +1,5 @@
 package com.doorking.gate.feature.admin.bridge
 
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ClipboardManager
-import android.content.Context
-import android.os.PersistableBundle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,6 +65,7 @@ import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.rememberExpandedModalSheetState
+import com.doorking.gate.core.ui.copySensitiveText
 import com.doorking.gate.core.ui.theme.LocalDoorkingColors
 import kotlinx.coroutines.launch
 
@@ -84,6 +80,7 @@ internal fun BridgeAdminSheet(
     api: DoorkingApi,
     serverHost: String,
     lockRegistry: BridgeAdminLockRegistry,
+    isServerAdmin: Boolean = false,
     initialTab: BridgeAdminTab = BridgeAdminTab.STATUS,
     initialOtaTargetVersion: String? = null,
     onDismiss: () -> Unit,
@@ -98,7 +95,7 @@ internal fun BridgeAdminSheet(
     val currentOnMessage by rememberUpdatedState(onMessage)
     val currentOnStatusSynced by rememberUpdatedState(onStatusSynced)
     val currentOnGateBridgesRefresh by rememberUpdatedState(onGateBridgesRefresh)
-    val holder = remember(gatePhone, bridge.id, initialTab, initialOtaTargetVersion) {
+    val holder = remember(gatePhone, bridge.id, isServerAdmin, initialTab, initialOtaTargetVersion) {
         BridgeAdminStateHolder(
             gatePhone = gatePhone,
             initialBridge = bridge,
@@ -109,7 +106,8 @@ internal fun BridgeAdminSheet(
             initialOtaTargetVersion = initialOtaTargetVersion,
             onMessage = { currentOnMessage(it) },
             onStatusSynced = { serialReady, firmware -> currentOnStatusSynced(serialReady, firmware) },
-            onGateBridgesRefreshRequested = { currentOnGateBridgesRefresh() }
+            onGateBridgesRefreshRequested = { currentOnGateBridgesRefresh() },
+            initialIsServerAdmin = isServerAdmin
         )
     }
 
@@ -308,7 +306,15 @@ internal fun BridgeAdminSheet(
                         onPullGithub = { scope.launch { holder.importGithubLatest() } },
                         onSelectRelease = holder::selectReleaseId,
                         onStartOta = { rel -> scope.launch { holder.startOta(rel) } },
-                        onAbortOta = { scope.launch { holder.abortOta() } }
+                        onAbortOta = { scope.launch { holder.abortOta() } },
+                        onCustomVersionChange = holder::updateCustomOtaVersion,
+                        onCustomNotesChange = holder::updateCustomOtaNotes,
+                        onCustomFileChange = holder::updateCustomOtaFile,
+                        onCustomGlobalChange = holder::updateCustomOtaGlobal,
+                        onCustomError = holder::setCustomOtaError,
+                        onUploadCustomOta = { ver, b64, notes, global ->
+                            scope.launch { holder.uploadGateCustomOta(ver, b64, notes, global) }
+                        }
                     )
 
                     BridgeAdminTab.AUDIT -> BridgeAuditTabContent(
@@ -562,10 +568,10 @@ private fun BridgeStatusTabContent(
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = {
-                    copyTextToClipboard(context, "Bridge username", g.username)
+                    copySensitiveText(context, "Bridge username", g.username)
                 }) { Text("Copy user") }
                 TextButton(onClick = {
-                    copyTextToClipboard(context, "Bridge password", g.password)
+                    copySensitiveText(context, "Bridge password", g.password)
                 }) { Text("Copy password") }
                 TextButton(onClick = onHideCredentials) { Text("Hide") }
             }
@@ -588,10 +594,10 @@ private fun BridgeStatusTabContent(
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = {
-                    copyTextToClipboard(context, "Break-glass username", r.username)
+                    copySensitiveText(context, "Break-glass username", r.username)
                 }) { Text("Copy user") }
                 TextButton(onClick = {
-                    copyTextToClipboard(context, "Break-glass password", r.password)
+                    copySensitiveText(context, "Break-glass password", r.password)
                 }) { Text("Copy password") }
                 TextButton(onClick = onHideCredentials) { Text("Hide") }
             }
@@ -756,10 +762,3 @@ internal fun formatByteSize(bytes: Long): String = when {
     else -> "${"%.2f".format(bytes / (1024.0 * 1024.0))} MiB"
 }
 
-// Copies a bridge credential; flagged sensitive so Android keeps it out of the clipboard preview.
-internal fun copyTextToClipboard(context: Context, label: String, text: String) {
-    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    val clip = ClipData.newPlainText(label, text)
-    clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
-    cm.setPrimaryClip(clip)
-}

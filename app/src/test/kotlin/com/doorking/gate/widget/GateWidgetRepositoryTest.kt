@@ -1009,38 +1009,83 @@ class GateWidgetRepositoryTest {
 
         val (cooldownName, cooldownPolicy) = GateWidgetUpdater.resolveSyncQueue(
             delaySeconds = 15L,
-            policy = ExistingWorkPolicy.KEEP
+            policy = ExistingWorkPolicy.KEEP,
+            gatePhone = "2145550100"
         )
-        assertEquals("doorking_widget_cooldown_sync", cooldownName)
+        assertEquals("doorking_widget_cooldown_sync_2145550100", cooldownName)
         assertEquals(ExistingWorkPolicy.REPLACE, cooldownPolicy)
         assertNotEquals(immediateKeepName, cooldownName)
 
         val (followupName, followupPolicy) = GateWidgetUpdater.resolveSyncQueue(
             delaySeconds = 5L,
-            policy = ExistingWorkPolicy.APPEND_OR_REPLACE
+            policy = ExistingWorkPolicy.APPEND_OR_REPLACE,
+            gatePhone = "2145550100"
         )
-        assertEquals("doorking_widget_cooldown_sync", followupName)
+        assertEquals("doorking_widget_cooldown_sync_2145550100", followupName)
         assertEquals(ExistingWorkPolicy.APPEND_OR_REPLACE, followupPolicy)
+
+        assertNotEquals(
+            GateWidgetUpdater.buzzWorkName("2145550100"),
+            GateWidgetUpdater.buzzWorkName("2145550199")
+        )
+        assertNotEquals(
+            GateWidgetUpdater.cooldownSyncWorkName("2145550100"),
+            GateWidgetUpdater.cooldownSyncWorkName("2145550199")
+        )
     }
 
     @Test
-    fun buzzInFlightDefersConcurrentSyncAndConsumesDeferredFlagOnce() {
-        GateWidgetUpdater.buzzInFlight.set(false)
+    fun resolveSyncedCooldownSecondsPreservesActiveDeadline() {
+        assertEquals(
+            12,
+            GateWidgetUpdater.resolveSyncedCooldownSeconds(
+                incomingCooldownSeconds = 0,
+                recordedDeadlineMs = 111_500L,
+                nowMs = 100_000L
+            )
+        )
+        assertEquals(
+            20,
+            GateWidgetUpdater.resolveSyncedCooldownSeconds(
+                incomingCooldownSeconds = 20,
+                recordedDeadlineMs = 111_500L,
+                nowMs = 100_000L
+            )
+        )
+        assertEquals(
+            0,
+            GateWidgetUpdater.resolveSyncedCooldownSeconds(
+                incomingCooldownSeconds = 0,
+                recordedDeadlineMs = 100_000L,
+                nowMs = 100_000L
+            )
+        )
+    }
+
+    @Test
+    fun buzzInFlightDefersConcurrentSyncUntilAllOverlappingBuzzesFinish() {
+        GateWidgetUpdater.buzzInFlight.set(0)
         GateWidgetUpdater.consumeDeferredSync()
         try {
             assertFalse(GateWidgetUpdater.shouldDeferSyncForBuzz())
             assertFalse(GateWidgetUpdater.consumeDeferredSync())
 
-            GateWidgetUpdater.buzzInFlight.set(true)
-            assertTrue(GateWidgetUpdater.shouldDeferSyncForBuzz())
+            GateWidgetUpdater.buzzInFlight.incrementAndGet()
+            GateWidgetUpdater.buzzInFlight.incrementAndGet()
             assertTrue(GateWidgetUpdater.shouldDeferSyncForBuzz())
 
-            GateWidgetUpdater.buzzInFlight.set(false)
+            assertEquals(1, GateWidgetUpdater.buzzInFlight.decrementAndGet())
+            assertTrue(GateWidgetUpdater.shouldDeferSyncForBuzz())
+
+            assertEquals(0, GateWidgetUpdater.buzzInFlight.decrementAndGet())
             assertFalse(GateWidgetUpdater.shouldDeferSyncForBuzz())
-            assertTrue("Deferred sync must be consumed after buzz finishes", GateWidgetUpdater.consumeDeferredSync())
+            assertTrue(
+                "Deferred sync must be consumed after all buzzes finish",
+                GateWidgetUpdater.consumeDeferredSync()
+            )
             assertFalse("Deferred sync flag must clear once consumed", GateWidgetUpdater.consumeDeferredSync())
         } finally {
-            GateWidgetUpdater.buzzInFlight.set(false)
+            GateWidgetUpdater.buzzInFlight.set(0)
             GateWidgetUpdater.consumeDeferredSync()
         }
     }
@@ -1127,23 +1172,6 @@ class GateWidgetRepositoryTest {
                 )
             )
         )
-    }
-
-    @Test
-    fun computeCooldownStepDelayMsCoarsensWhenInteractiveAndSleepsFullRemainingWhenScreenOff() {
-        assertEquals(0L, GateWidgetUpdater.computeCooldownStepDelayMs(0L, isInteractive = true))
-        assertEquals(0L, GateWidgetUpdater.computeCooldownStepDelayMs(-500L, isInteractive = false))
-
-        // Screen OFF: sleep straight until cooldown expires
-        assertEquals(18_500L, GateWidgetUpdater.computeCooldownStepDelayMs(18_500L, isInteractive = false))
-        assertEquals(3_500L, GateWidgetUpdater.computeCooldownStepDelayMs(3_500L, isInteractive = false))
-
-        // Screen ON: 3s ticks above 6s, 2s ticks at or below 6s, clamped to remaining
-        assertEquals(3_000L, GateWidgetUpdater.computeCooldownStepDelayMs(18_500L, isInteractive = true))
-        assertEquals(3_000L, GateWidgetUpdater.computeCooldownStepDelayMs(6_001L, isInteractive = true))
-        assertEquals(2_000L, GateWidgetUpdater.computeCooldownStepDelayMs(6_000L, isInteractive = true))
-        assertEquals(2_000L, GateWidgetUpdater.computeCooldownStepDelayMs(2_500L, isInteractive = true))
-        assertEquals(1_200L, GateWidgetUpdater.computeCooldownStepDelayMs(1_200L, isInteractive = true))
     }
 
     @Test
@@ -1342,5 +1370,171 @@ class GateWidgetRepositoryTest {
         )
         assertEquals(1, localResets)
         assertEquals(1, syncEnqueues)
+    }
+
+    @Test
+    fun buildSyncWorkDataPairsIncludesPhoneOnlyWhenSupplied() {
+        val withPhone = GateWidgetUpdater.buildSyncWorkDataPairs(delaySeconds = 12L, gatePhone = "2145550100")
+        assertEquals(
+            listOf(
+                GateWidgetUpdater.DATA_COOLDOWN_FOLLOWUP to true,
+                GateWidgetUpdater.DATA_PHONE to "2145550100"
+            ),
+            withPhone.toList()
+        )
+
+        val blankPhone = GateWidgetUpdater.buildSyncWorkDataPairs(delaySeconds = 0L, gatePhone = "")
+        assertEquals(listOf(GateWidgetUpdater.DATA_COOLDOWN_FOLLOWUP to false), blankPhone.toList())
+    }
+
+    @Test
+    fun cooldownFollowupGateHandlesTwoGatesIndependently() = runBlocking {
+        val nowMs = 100_000L
+        val deadlines = mutableMapOf(
+            "2145550100" to 90_000L, // Gate A expired
+            "2145550199" to 112_500L // Gate B still cooling down
+        )
+        val cleared = mutableListOf<String>()
+        val rescheduled = mutableListOf<Pair<String, Long>>()
+
+        val gateAAction = GateWidgetUpdater.handleCooldownFollowupGate(
+            recordedDeadlineMs = deadlines.getValue("2145550100"),
+            nowMs = nowMs,
+            onReschedule = { rescheduled += "2145550100" to it },
+            onClearCooldown = { cleared += "2145550100" }
+        )
+        assertEquals(GateWidgetUpdater.CooldownFollowupAction.CLEAR_AND_SYNC, gateAAction)
+        assertEquals(listOf("2145550100"), cleared)
+        assertTrue(rescheduled.isEmpty())
+
+        val gateBAction = GateWidgetUpdater.handleCooldownFollowupGate(
+            recordedDeadlineMs = deadlines.getValue("2145550199"),
+            nowMs = nowMs,
+            onReschedule = { rescheduled += "2145550199" to it },
+            onClearCooldown = { cleared += "2145550199" }
+        )
+        assertEquals(GateWidgetUpdater.CooldownFollowupAction.RESCHEDULE, gateBAction)
+        assertEquals(listOf("2145550100"), cleared)
+        assertEquals(listOf("2145550199" to 13L), rescheduled)
+    }
+
+    @Test
+    fun resolveCooldownFollowupScheduleUsesRecordedDeadlineAndRespectsTapToAct() {
+        val nowMs = 100_000L
+        val activeDeadlineMs = 108_500L
+
+        // Active recorded deadline still schedules follow-up even when API snapshot had 0 cooldown or was offline.
+        assertEquals(
+            GateWidgetUpdater.CooldownFollowupSchedule.Enqueue(
+                delaySeconds = 9L,
+                policy = ExistingWorkPolicy.REPLACE
+            ),
+            GateWidgetUpdater.resolveCooldownFollowupSchedule(
+                tapToActOnly = false,
+                recordedDeadlineMs = activeDeadlineMs,
+                publishStartedAtMs = nowMs,
+                isCooldownFollowup = false
+            )
+        )
+        assertEquals(
+            GateWidgetUpdater.CooldownFollowupSchedule.Enqueue(
+                delaySeconds = 9L,
+                policy = ExistingWorkPolicy.APPEND_OR_REPLACE
+            ),
+            GateWidgetUpdater.resolveCooldownFollowupSchedule(
+                tapToActOnly = false,
+                recordedDeadlineMs = activeDeadlineMs,
+                publishStartedAtMs = nowMs,
+                isCooldownFollowup = true
+            )
+        )
+
+        // Expired deadline cancels pending follow-up on regular sync, leaves running follow-up alone.
+        assertEquals(
+            GateWidgetUpdater.CooldownFollowupSchedule.Cancel,
+            GateWidgetUpdater.resolveCooldownFollowupSchedule(
+                tapToActOnly = false,
+                recordedDeadlineMs = 99_000L,
+                publishStartedAtMs = nowMs,
+                isCooldownFollowup = false
+            )
+        )
+        assertEquals(
+            GateWidgetUpdater.CooldownFollowupSchedule.None,
+            GateWidgetUpdater.resolveCooldownFollowupSchedule(
+                tapToActOnly = false,
+                recordedDeadlineMs = 99_000L,
+                publishStartedAtMs = nowMs,
+                isCooldownFollowup = true
+            )
+        )
+
+        // Tap-to-act always cancels follow-up even if a deadline is recorded.
+        assertEquals(
+            GateWidgetUpdater.CooldownFollowupSchedule.Cancel,
+            GateWidgetUpdater.resolveCooldownFollowupSchedule(
+                tapToActOnly = true,
+                recordedDeadlineMs = activeDeadlineMs,
+                publishStartedAtMs = nowMs,
+                isCooldownFollowup = false
+            )
+        )
+    }
+
+    @Test
+    fun cooldownExpiringDuringPublishStillSchedulesReset() = runBlocking {
+        var nowMs = 100_000L
+        assertEquals(
+            GateWidgetUpdater.CooldownFollowupSchedule.Enqueue(
+                delaySeconds = 1L,
+                policy = ExistingWorkPolicy.REPLACE
+            ),
+            GateWidgetUpdater.publishThenResolveFollowup(
+                tapToActOnly = false,
+                isCooldownFollowup = false,
+                clockMs = { nowMs },
+                publish = { nowMs = 101_000L },
+                recordedDeadlineMs = { 100_400L }
+            )
+        )
+
+        nowMs = 100_000L
+        assertEquals(
+            GateWidgetUpdater.CooldownFollowupSchedule.Enqueue(
+                delaySeconds = 1L,
+                policy = ExistingWorkPolicy.APPEND_OR_REPLACE
+            ),
+            GateWidgetUpdater.publishThenResolveFollowup(
+                tapToActOnly = false,
+                isCooldownFollowup = true,
+                clockMs = { nowMs },
+                publish = { nowMs = 101_000L },
+                recordedDeadlineMs = { 100_400L }
+            )
+        )
+
+        nowMs = 100_000L
+        assertEquals(
+            GateWidgetUpdater.CooldownFollowupSchedule.Cancel,
+            GateWidgetUpdater.publishThenResolveFollowup(
+                tapToActOnly = false,
+                isCooldownFollowup = false,
+                clockMs = { nowMs },
+                publish = { nowMs = 101_000L },
+                recordedDeadlineMs = { 99_000L }
+            )
+        )
+
+        nowMs = 100_000L
+        assertEquals(
+            GateWidgetUpdater.CooldownFollowupSchedule.None,
+            GateWidgetUpdater.publishThenResolveFollowup(
+                tapToActOnly = false,
+                isCooldownFollowup = true,
+                clockMs = { nowMs },
+                publish = { nowMs = 101_000L },
+                recordedDeadlineMs = { 99_000L }
+            )
+        )
     }
 }

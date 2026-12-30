@@ -60,6 +60,7 @@ internal fun StandaloneUserSettingsScreen(
     onSelectTheme: (ThemeMode) -> Unit,
     onBack: () -> Unit,
     onSignOut: () -> Unit,
+    onAccountDeleted: () -> Unit = onSignOut,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
 ) {
     val snackbar = snackbarHostState
@@ -101,7 +102,8 @@ internal fun StandaloneUserSettingsScreen(
                 socialLinkEvents = container.socialLinkEvents,
                 onSwitchToStaff = null,
                 onMessage = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
-                onSignOut = onSignOut
+                onSignOut = onSignOut,
+                onAccountDeleted = onAccountDeleted
             )
         }
     }
@@ -189,7 +191,7 @@ internal fun StepUpConfirmationDialog(
                         subtitle = "Scan your fingerprint to sign this verification",
                         onSuccess = { unlockedSig ->
                             scope.launch {
-                                runCatching { BiometricKeyManager.signChallenge(unlockedSig, challenge) }
+                                runCatchingNonFatal { BiometricKeyManager.signChallenge(unlockedSig, challenge) }
                                     .onFailure { err ->
                                         error = err.message ?: "Hardware signing failed"
                                         busy = false

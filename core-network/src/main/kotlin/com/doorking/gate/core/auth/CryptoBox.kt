@@ -2,9 +2,11 @@ package com.doorking.gate.core.auth
 
 import android.os.Trace
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
-import android.util.Base64
 import java.security.KeyStore
+import java.security.UnrecoverableKeyException
+import java.util.Base64
 import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -20,33 +22,54 @@ interface TokenCipher {
     fun decrypt(ciphertext: String): String?
 }
 
-class KeystoreTokenCipher(private val keyAlias: String = "doorking_session_aes_gcm") : TokenCipher {
+class KeystoreTokenCipher internal constructor(
+    private val keyAlias: String = "doorking_session_aes_gcm",
+    private val keyProvider: KeyProvider
+) : TokenCipher {
+
+    constructor(keyAlias: String = "doorking_session_aes_gcm") : this(
+        keyAlias = keyAlias,
+        keyProvider = AndroidKeyStoreProvider(keyAlias)
+    )
+
+    internal interface KeyProvider {
+        fun getOrCreateKey(): SecretKey
+        fun regenerateKey(): SecretKey
+    }
 
     @Volatile
     private var cachedKey: SecretKey? = null
 
     override fun encrypt(plaintext: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
+        val key = try {
+            getOrCreateKey()
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            regenerateKey()
+        } catch (_: UnrecoverableKeyException) {
+            regenerateKey()
+        }
         try {
-            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
-        } catch (_: Throwable) {
-            cachedKey = null
-            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            cipher.init(Cipher.ENCRYPT_MODE, regenerateKey())
+        } catch (_: UnrecoverableKeyException) {
+            cipher.init(Cipher.ENCRYPT_MODE, regenerateKey())
         }
         val iv = cipher.iv
         val encrypted = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
         val combined = ByteArray(iv.size + encrypted.size)
         System.arraycopy(iv, 0, combined, 0, iv.size)
         System.arraycopy(encrypted, 0, combined, iv.size, encrypted.size)
-        return Base64.encodeToString(combined, Base64.NO_WRAP)
+        return Base64.getEncoder().encodeToString(combined)
     }
 
     override fun decrypt(ciphertext: String): String? {
         val traceCookie = decryptTraceCookie.getAndIncrement()
-        runCatching { Trace.beginAsyncSection("Doorking:KeystoreTokenCipher.decrypt", traceCookie) }
+        runCatchingNonFatal { Trace.beginAsyncSection("Doorking:KeystoreTokenCipher.decrypt", traceCookie) }
         return try {
-            runCatching {
-                val combined = Base64.decode(ciphertext, Base64.NO_WRAP)
+            runCatchingNonFatal {
+                val combined = Base64.getDecoder().decode(ciphertext)
                 if (combined.size <= IV_BYTES) return null
                 val iv = combined.copyOfRange(0, IV_BYTES)
                 val body = combined.copyOfRange(IV_BYTES, combined.size)
@@ -57,7 +80,7 @@ class KeystoreTokenCipher(private val keyAlias: String = "doorking_session_aes_g
                 cachedKey = null
             }.getOrNull()
         } finally {
-            runCatching { Trace.endAsyncSection("Doorking:KeystoreTokenCipher.decrypt", traceCookie) }
+            runCatchingNonFatal { Trace.endAsyncSection("Doorking:KeystoreTokenCipher.decrypt", traceCookie) }
         }
     }
 
@@ -65,25 +88,42 @@ class KeystoreTokenCipher(private val keyAlias: String = "doorking_session_aes_g
         cachedKey?.let { return it }
         synchronized(this) {
             cachedKey?.let { return it }
+            return keyProvider.getOrCreateKey().also { cachedKey = it }
+        }
+    }
+
+    private fun regenerateKey(): SecretKey = synchronized(this) {
+        cachedKey = null
+        keyProvider.regenerateKey().also { cachedKey = it }
+    }
+
+    private class AndroidKeyStoreProvider(private val keyAlias: String) : KeyProvider {
+        override fun getOrCreateKey(): SecretKey {
             val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
             val existing = ks.getKey(keyAlias, null) as? SecretKey
-            val resolved = if (existing != null) {
-                existing
-            } else {
-                val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
-                val spec = KeyGenParameterSpec.Builder(
-                    keyAlias,
-                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-                )
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .setKeySize(256)
-                    .build()
-                generator.init(spec)
-                generator.generateKey()
+            return existing ?: generateKey()
+        }
+
+        override fun regenerateKey(): SecretKey {
+            val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+            if (ks.containsAlias(keyAlias)) {
+                ks.deleteEntry(keyAlias)
             }
-            cachedKey = resolved
-            return resolved
+            return generateKey()
+        }
+
+        private fun generateKey(): SecretKey {
+            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
+            val spec = KeyGenParameterSpec.Builder(
+                keyAlias,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+            generator.init(spec)
+            return generator.generateKey()
         }
     }
 

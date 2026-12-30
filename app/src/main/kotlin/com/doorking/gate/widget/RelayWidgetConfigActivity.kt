@@ -96,7 +96,7 @@ class RelayWidgetConfigActivity : FragmentActivity() {
             return
         }
 
-        val appWidgetId = runCatching {
+        val appWidgetId = runCatchingNonFatal {
             intent?.extras?.getInt(
                 AppWidgetManager.EXTRA_APPWIDGET_ID,
                 AppWidgetManager.INVALID_APPWIDGET_ID
@@ -143,6 +143,9 @@ class RelayWidgetConfigActivity : FragmentActivity() {
             val hasSession = !authState.sessionToken.isNullOrBlank()
 
             LaunchedEffect(authState.loaded, hasSession, authState.biometricLockEnabled) {
+                if (authState.loaded) {
+                    setRecentsScreenshotEnabled(!authState.biometricLockEnabled)
+                }
                 if (authState.loaded && (!hasSession || !authState.biometricLockEnabled) && !biometricUnlocked.value) {
                     biometricUnlocked.value = true
                 }

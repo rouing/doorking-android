@@ -2,6 +2,7 @@ package com.doorking.gate.core.network
 
 import app.cash.turbine.test
 import com.doorking.gate.core.auth.DEFAULT_SERVER_URL
+import com.doorking.gate.core.auth.UNCONFIGURED_BASE_URL
 import com.doorking.gate.core.auth.normalizeServerUrl
 import com.doorking.gate.core.auth.serverOriginOf
 import com.doorking.gate.core.auth.stripDefaultPort
@@ -52,8 +53,8 @@ class AuthInterceptorTest {
         val storage = FakeSessionStorage(initialServerUrl = baseUrl)
         val events = AuthEventBus()
         val client = ApiClientFactory.createOkHttp(storage, events)
-        // Deliberately use a different placeholder base URL to verify dynamic URL rewriting.
-        val api = ApiClientFactory.createApi(client, baseUrl = "https://placeholder.invalid/")
+        // Deliberately use the unconfigured placeholder base URL to verify dynamic URL rewriting.
+        val api = ApiClientFactory.createApi(client, baseUrl = UNCONFIGURED_BASE_URL)
 
         val token = "dks_${"a".repeat(64)}"
         server.enqueue(
@@ -64,8 +65,7 @@ class AuthInterceptorTest {
         )
 
         val response = api.signIn(LoginRequest(user = "alice", password = "secret-password"))
-        assertTrue(response.isSuccessful)
-        assertEquals(token, response.body()?.sessionToken)
+        assertEquals(token, response.sessionToken)
 
         val recorded = server.takeRequest()
         assertEquals("/api/session", recorded.path)
@@ -174,7 +174,7 @@ class AuthInterceptorTest {
             val storage = FakeSessionStorage(initialServerUrl = primaryUrl, initialToken = token)
             val events = AuthEventBus()
             val client = ApiClientFactory.createOkHttp(storage, events)
-            val api = ApiClientFactory.createApi(client, baseUrl = "$primaryUrl/")
+            val api = ApiClientFactory.createApi(client, baseUrl = UNCONFIGURED_BASE_URL)
 
             otherServer.enqueue(
                 MockResponse()
@@ -184,8 +184,7 @@ class AuthInterceptorTest {
             )
 
             val res = api.checkInviteAtUrl("$otherUrl/api/invite/check", InviteCheckRequest(token = "x".repeat(32)))
-            assertTrue(res.isSuccessful)
-            assertEquals("bob", res.body()?.username)
+            assertEquals("bob", res.username)
 
             // Hit otherServer (not rewritten to primaryUrl), without Authorization or internal header.
             assertEquals(0, server.requestCount)
@@ -336,7 +335,7 @@ class AuthInterceptorTest {
                 .setBody("""{"challenge":"abc","rpId":"gate.example.com"}""")
         )
         val optRes = api.getPasskeySignInOptions()
-        assertTrue(optRes.isSuccessful)
+        assertTrue(optRes.containsKey("challenge"))
         val optReq = server.takeRequest()
         assertTrue(optReq.getHeader("Content-Type").orEmpty().startsWith("application/json"))
 
@@ -348,8 +347,7 @@ class AuthInterceptorTest {
                 .setBody("""{"ok":true,"sessionToken":"$token"}""")
         )
         val ssoRes = api.exchangeNativeSso(NativeSsoExchangeRequest(code = "c1", verifier = "v1"))
-        assertTrue(ssoRes.isSuccessful)
-        assertEquals(token, ssoRes.body()?.sessionToken)
+        assertEquals(token, ssoRes.sessionToken)
         val ssoReq = server.takeRequest()
         assertEquals("bearer", ssoReq.getHeader("X-Client-Auth"))
     }
@@ -392,8 +390,7 @@ class AuthInterceptorTest {
         val tokenRes = api.signInWithGoogleIdToken(
             GoogleIdTokenRequest(provider = "google", idToken = "jwt-token", nonce = "n-1")
         )
-        assertTrue(tokenRes.isSuccessful)
-        assertEquals(issuedToken, tokenRes.body()?.sessionToken)
+        assertEquals(issuedToken, tokenRes.sessionToken)
 
         val tokenReq = server.takeRequest()
         assertEquals("/api/sso/google-id-token", tokenReq.path)
@@ -430,38 +427,6 @@ class AuthInterceptorTest {
         val res = mediaApi.portalBuzz("2145550100", BuzzRequest(relay = 0))
         assertEquals(403, res.code())
         assertEquals(0, stepUpPrompted)
-    }
-
-    @Test
-    fun on401InvokesOnSessionClearedCallback() = runTest {
-        val baseUrl = server.url("/").toString().trimEnd('/')
-        val token = "dks_${"7".repeat(64)}"
-        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = token, initialPushOptIn = true)
-        val events = AuthEventBus()
-        var clearedCallbacks = 0
-        val interceptor = DoorkingAuthInterceptor(
-            sessionStorage = storage,
-            authEvents = events,
-            json = ApiClientFactory.json,
-            onSessionCleared = { clearedCallbacks++ }
-        )
-        val client = ApiClientFactory.createOkHttp(storage, events, authInterceptor = interceptor)
-        val api = ApiClientFactory.createApi(client, baseUrl = "$baseUrl/")
-
-        server.enqueue(
-            MockResponse()
-                .setResponseCode(401)
-                .addHeader("Content-Type", "application/json")
-                .setBody("""{"error":"Session expired"}""")
-        )
-
-        events.events.test {
-            assertTrue(runCatching { api.listGates() }.isFailure)
-            assertEquals(AuthEvent.SessionExpired, awaitItem())
-            cancelAndIgnoreRemainingEvents()
-        }
-        assertEquals(1, clearedCallbacks)
-        assertNull(storage.currentSessionToken())
     }
 
     @Test
@@ -541,7 +506,7 @@ class AuthInterceptorTest {
         assertEquals("Pixel 9", reply.keys[0].label)
 
         val delRes = api.deleteBiometricKey("bk-1")
-        assertTrue(delRes.isSuccessful)
+        assertTrue(delRes.ok)
         assertEquals("/api/me/biometric-keys", server.takeRequest().path)
         val delReq = server.takeRequest()
         assertEquals("DELETE", delReq.method)
@@ -697,8 +662,7 @@ class AuthInterceptorTest {
         )
 
         val lookupRes = api.lookupAuth(AuthLookupRequest(identifier = "alice@example.com"))
-        assertTrue(lookupRes.isSuccessful)
-        assertEquals("Oak Ridge", lookupRes.body()?.branding?.siteName)
+        assertEquals("Oak Ridge", lookupRes.branding?.siteName)
 
         val brandingRes = client.newCall(
             Request.Builder()

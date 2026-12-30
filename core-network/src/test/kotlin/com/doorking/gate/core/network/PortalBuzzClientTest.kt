@@ -108,7 +108,7 @@ class PortalBuzzClientTest {
                 override fun currentServerUrl(): String = flow.value.serverUrl
                 override fun currentSessionToken(): String? = flow.value.sessionToken
                 override suspend fun awaitLoaded(): StoredAuthState = flow.value
-                override suspend fun saveSessionToken(token: String) = Unit
+                override suspend fun saveSessionToken(token: String, expectedServerOrigin: String): Boolean = true
                 override suspend fun clearSessionToken() = Unit
                 override suspend fun setServerUrl(url: String) = Unit
                 override suspend fun setLastGatePhone(phone: String?) = Unit

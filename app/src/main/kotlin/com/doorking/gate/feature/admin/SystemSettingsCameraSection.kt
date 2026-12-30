@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
+import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.CameraSettingsDto
 import com.doorking.gate.core.network.CameraTestChannelDto
 import com.doorking.gate.core.network.DoorkingApi
@@ -53,6 +54,7 @@ import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.SwitchRow
+import com.doorking.gate.core.ui.isAsciiDigit
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -215,8 +217,7 @@ internal fun CameraSettingsSection(
         val payload = buildCameraSettingsPayload(form)
         scope.launch {
             runCatchingNonFatal {
-                val res = api.saveCameras(gatePhone, payload)
-                if (!res.isSuccessful) error(res.parseApiError("Save failed"))
+                api.saveCameras(gatePhone, payload)
             }
                 .onSuccess {
                     saving = false
@@ -227,7 +228,7 @@ internal fun CameraSettingsSection(
                 }
                 .onFailure {
                     saving = false
-                    errorMessage = it.message ?: "Save failed"
+                    errorMessage = ApiClientFactory.parseErrorMessage(it, "Save failed")
                 }
         }
     }
@@ -278,8 +279,7 @@ internal fun CameraSettingsSection(
                         deleting = true
                         scope.launch {
                             runCatchingNonFatal {
-                                val res = api.deleteCameras(gatePhone)
-                                if (!res.isSuccessful) error(res.parseApiError("Remove failed"))
+                                api.deleteCameras(gatePhone)
                             }
                                 .onSuccess {
                                     deleting = false
@@ -290,7 +290,7 @@ internal fun CameraSettingsSection(
                                 }
                                 .onFailure {
                                     deleting = false
-                                    errorMessage = it.message ?: "Remove failed"
+                                    errorMessage = ApiClientFactory.parseErrorMessage(it, "Remove failed")
                                 }
                         }
                     }
@@ -322,9 +322,7 @@ internal fun CameraSettingsSection(
                         deleting = true
                         scope.launch {
                             runCatchingNonFatal {
-                                val res = api.deleteAllSnapshots(gatePhone)
-                                if (!res.isSuccessful) error(res.parseApiError("Delete failed"))
-                                res.body()
+                                api.deleteAllSnapshots(gatePhone)
                             }
                                 .onSuccess { reply ->
                                     deleting = false
@@ -338,7 +336,7 @@ internal fun CameraSettingsSection(
                                 }
                                 .onFailure {
                                     deleting = false
-                                    errorMessage = it.message ?: "Delete failed"
+                                    errorMessage = ApiClientFactory.parseErrorMessage(it, "Delete failed")
                                 }
                         }
                     }
@@ -382,7 +380,7 @@ internal fun CameraSettingsSection(
     TextField(
         value = form.clockOffset,
         onValueChange = { raw ->
-            val filtered = raw.filterIndexed { idx, ch -> ch.isDigit() || (ch == '-' && idx == 0) }.take(6)
+            val filtered = raw.filterIndexed { idx, ch -> ch in '0'..'9' || (ch == '-' && idx == 0) }.take(6)
             form = form.copy(clockOffset = filtered)
         },
         label = { Text("Clock offset (seconds)") },
@@ -523,7 +521,7 @@ internal fun CameraSettingsSection(
     TextField(
         value = form.backfillHours,
         onValueChange = { raw ->
-            form = form.copy(backfillHours = raw.filter(Char::isDigit).take(3))
+            form = form.copy(backfillHours = raw.filter(Char::isAsciiDigit).take(3))
         },
         label = { Text("Backfill window (hours)") },
         supportingText = { Text("0–720 hours to look back when pulling transactions.") },
@@ -549,7 +547,7 @@ internal fun CameraSettingsSection(
                         value = row.channel,
                         onValueChange = { raw ->
                             val updated = form.channels.toMutableList()
-                            updated[idx] = row.copy(channel = raw.filter(Char::isDigit).take(2))
+                            updated[idx] = row.copy(channel = raw.filter(Char::isAsciiDigit).take(2))
                             form = form.copy(channels = updated)
                         },
                         label = { Text("Ch #") },
@@ -664,9 +662,7 @@ internal fun CameraSettingsSection(
             testing = true
             scope.launch {
                 runCatchingNonFatal {
-                    val res = cameraTestApi.testCameras(gatePhone)
-                    if (!res.isSuccessful) error(res.parseApiError("Test failed"))
-                    res.body()?.channels.orEmpty()
+                    cameraTestApi.testCameras(gatePhone).channels
                 }
                     .onSuccess { results ->
                         testing = false
@@ -677,7 +673,7 @@ internal fun CameraSettingsSection(
                     .onFailure {
                         testing = false
                         statusMessage = null
-                        errorMessage = "Test failed: ${it.message ?: "Unable to connect"}"
+                        errorMessage = "Test failed: ${ApiClientFactory.parseErrorMessage(it, "Unable to connect")}"
                     }
             }
         },

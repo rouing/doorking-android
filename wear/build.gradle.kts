@@ -55,6 +55,9 @@ android {
       optimization {
         enable = true
       }
+      ndk {
+        debugSymbolLevel = "SYMBOL_TABLE"
+      }
       signingConfigs.findByName("release")?.let { signingConfig = it }
     }
     debug {
@@ -174,4 +177,5 @@ dependencies {
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.okhttp.mockwebserver)
+  testImplementation(libs.turbine)
 }

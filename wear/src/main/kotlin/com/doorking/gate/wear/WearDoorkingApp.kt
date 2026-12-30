@@ -9,9 +9,12 @@ import com.doorking.gate.core.network.AuthEventBus
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.DoorkingAuthInterceptor
 import com.doorking.gate.core.network.StepUpCoordinator
-import com.doorking.gate.wear.widget.DoorkingWearWidget
+import com.doorking.gate.core.telemetry.ScrubbingUncaughtExceptionHandler
+import com.doorking.gate.core.telemetry.diagnosticsConsentChanges
+import com.doorking.gate.wear.widget.updateWearWidgetSerialized
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -24,6 +27,11 @@ interface WearSessionNotifier {
     val syncErrors: SharedFlow<String>
     fun refreshWearWidget()
     fun notifySessionUpdated()
+}
+
+internal suspend fun handleWearSessionCleared(repository: WearGateRepository, notifier: () -> Unit) {
+    repository.clearCacheIfSignedOut()
+    notifier()
 }
 
 class WearDoorkingApp :
@@ -55,17 +63,18 @@ class WearDoorkingApp :
             sessionStorage = sessionStorage,
             authEvents = authEvents,
             json = ApiClientFactory.json,
-            onSessionCleared = {
-                snapshotCache.clear()
-                notifySessionUpdated()
-            },
             stepUpCoordinator = StepUpCoordinator { false }
         )
         ApiClientFactory.createOkHttp(
             sessionStorage = sessionStorage,
             authEvents = authEvents,
             authInterceptor = interceptor,
-            extraInterceptors = listOf(WearPerfInterceptor(this))
+            extraInterceptors = listOf(
+                WearPerfInterceptor(
+                    appContext = this,
+                    allowedApiOriginProvider = { sessionStorage.currentServerUrl().takeIf { it.isNotBlank() } }
+                )
+            )
         )
     }
 
@@ -85,18 +94,28 @@ class WearDoorkingApp :
 
     override fun onCreate() {
         super.onCreate()
+        ScrubbingUncaughtExceptionHandler.install()
+        WearFirebaseHelper.primeOptInFromSdk(this)
         snapshotCache = SharedPreferencesWearSnapshotCache(this)
         sessionStorage = EncryptedSessionStore(
             context = this,
             defaultServerUrl = "",
             onSessionCleared = {
-                snapshotCache.clear()
+                appScope.launch(NonCancellable) {
+                    handleWearSessionCleared(repository, ::notifySessionUpdated)
+                }
             }
         )
         appScope.launch(Dispatchers.IO) {
-            WearFirebaseHelper.primeOptInFromSdk(this@WearDoorkingApp)
-            val stored = sessionStorage.awaitLoaded()
-            WearFirebaseHelper.setDiagnosticsOptIn(this@WearDoorkingApp, stored.crashlyticsEnabled)
+            sessionStorage.state
+                .diagnosticsConsentChanges()
+                .collect { change ->
+                    WearFirebaseHelper.setDiagnosticsOptIn(
+                        context = this@WearDoorkingApp,
+                        enabled = change.enabled,
+                        clearDataWhenDisabled = change.clearData
+                    )
+                }
         }
     }
 
@@ -106,7 +125,7 @@ class WearDoorkingApp :
      */
     override fun refreshWearWidget() {
         appScope.launch {
-            runCatching { DoorkingWearWidget().triggerUpdateAll(this@WearDoorkingApp) }
+            updateWearWidgetSerialized(this@WearDoorkingApp)
         }
     }
 

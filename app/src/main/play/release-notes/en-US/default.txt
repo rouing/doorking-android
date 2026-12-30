@@ -1,2 +1,5 @@
-• View and revoke linked Amazon Alexa voice clients alongside AI assistants under Connected AI & Voice Clients, marked with a Voice · Alexa badge.
-• Stricter Waveshare RC-9 serial bridge radio profile bounds, exact 20-second command budget, and clearer KEY settings validation.
+• Delete your account directly in Account Settings.
+• Review, accept, or decline pending gate share invitations in Account Settings.
+• Removed portrait lock for full rotation on tablets, foldables, and landscape screens.
+• Stronger phone-to-watch lock, session security, and diagnostics controls.
+• Clearer server error messages and more reliable widget cooldown handling.

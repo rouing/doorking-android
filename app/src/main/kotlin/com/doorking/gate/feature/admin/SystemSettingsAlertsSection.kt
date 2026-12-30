@@ -62,6 +62,7 @@ import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.SwitchRow
+import com.doorking.gate.core.ui.isAsciiDigit
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.jsonObject
 
@@ -108,7 +109,13 @@ internal fun GateAlertsSectionContent(
     val thresholdValid = parsedThreshold != null && parsedThreshold in 2..20
     val windowValid = parsedWindow != null && parsedWindow in 1..120
 
-    fun saveAlerts(patch: GateAlertSettingsPatchDto, successMessage: String) {
+    fun saveAlerts(
+        patch: GateAlertSettingsPatchDto,
+        successMessage: String,
+        onSavedSuccess: () -> Unit = {},
+        onSavedFailure: (String) -> Unit = {}
+    ) {
+        if (saving) return
         saving = true
         onError(null)
         scope.launch {
@@ -117,30 +124,26 @@ internal fun GateAlertsSectionContent(
                     GatePrefsPatchDto.serializer(),
                     GatePrefsPatchDto(alerts = patch)
                 ).jsonObject
-                val res = api.updatePrefs(gatePhone, body)
-                if (!res.isSuccessful) {
-                    error(res.parseApiError("Save failed"))
-                }
-                res.body()
+                api.updatePrefs(gatePhone, body)
             }
                 .onSuccess { updated ->
                     saving = false
-                    if (updated != null) {
-                        onPrefsUpdated(updated)
-                    } else {
-                        onSaved()
-                    }
+                    onPrefsUpdated(updated)
+                    onSavedSuccess()
                     onMessage(successMessage)
                 }
                 .onFailure { err ->
                     saving = false
-                    onError(err.message ?: ApiClientFactory.parseErrorMessage(err))
+                    val msg = ApiClientFactory.parseErrorMessage(err)
+                    onError(msg)
+                    onSavedFailure(msg)
                 }
         }
     }
 
     recipientDialogIndex?.let { editingIdx ->
         val existing = recipients.getOrNull(editingIdx)
+        var dialogError by remember(editingIdx) { mutableStateOf<String?>(null) }
         AlertRecipientDialog(
             initial = existing,
             existingEmails = recipients
@@ -148,8 +151,10 @@ internal fun GateAlertsSectionContent(
                 .map { it.email.lowercase() }
                 .toSet(),
             saving = saving,
+            dialogError = dialogError,
             onDismiss = { if (!saving) recipientDialogIndex = null },
             onSave = { savedRecipient ->
+                dialogError = null
                 val nextRecipients = recipients.toMutableList().apply {
                     if (editingIdx in indices) {
                         set(editingIdx, savedRecipient)
@@ -157,10 +162,11 @@ internal fun GateAlertsSectionContent(
                         add(savedRecipient)
                     }
                 }
-                recipientDialogIndex = null
                 saveAlerts(
                     patch = GateAlertSettingsPatchDto(extraRecipients = nextRecipients),
-                    successMessage = if (existing == null) "Recipient added." else "Recipient updated."
+                    successMessage = if (existing == null) "Recipient added." else "Recipient updated.",
+                    onSavedSuccess = { recipientDialogIndex = null },
+                    onSavedFailure = { dialogError = it }
                 )
             }
         )
@@ -213,7 +219,7 @@ internal fun GateAlertsSectionContent(
     ) {
         TextField(
             value = thresholdText,
-            onValueChange = { raw -> thresholdText = raw.filter(Char::isDigit).take(2) },
+            onValueChange = { raw -> thresholdText = raw.filter(Char::isAsciiDigit).take(2) },
             label = { Text("Threshold (2–20)") },
             singleLine = true,
             enabled = !saving,
@@ -223,7 +229,7 @@ internal fun GateAlertsSectionContent(
         )
         TextField(
             value = windowText,
-            onValueChange = { raw -> windowText = raw.filter(Char::isDigit).take(3) },
+            onValueChange = { raw -> windowText = raw.filter(Char::isAsciiDigit).take(3) },
             label = { Text("Window min (1–120)") },
             singleLine = true,
             enabled = !saving,
@@ -418,6 +424,7 @@ private fun AlertRecipientDialog(
     initial: AlertExtraRecipient?,
     existingEmails: Set<String>,
     saving: Boolean,
+    dialogError: String? = null,
     onDismiss: () -> Unit,
     onSave: (AlertExtraRecipient) -> Unit
 ) {
@@ -497,6 +504,13 @@ private fun AlertRecipientDialog(
                         color = MaterialTheme.colorScheme.error
                     )
                 }
+                dialogError?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         },
         confirmButton = {
@@ -512,7 +526,7 @@ private fun AlertRecipientDialog(
                         )
                     )
                 }
-            ) { Text("Save") }
+            ) { Text(if (saving) "Saving…" else "Save") }
         },
         dismissButton = {
             TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancel") }

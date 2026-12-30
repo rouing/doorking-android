@@ -112,7 +112,7 @@ fun LiveCameraDialog(
     val appContext = LocalContext.current.applicationContext
     val streamingClient = remember(okHttpClient) {
         okHttpClient.newBuilder()
-            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
             .build()
     }
     val base = serverUrl.trimEnd('/')

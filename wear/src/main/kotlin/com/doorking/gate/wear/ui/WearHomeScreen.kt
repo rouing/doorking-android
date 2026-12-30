@@ -272,7 +272,7 @@ fun WearHomeScreen(
                     }
                 }
 
-                if (snap.entryCode.isNotBlank()) {
+                if (!state.phoneLocked && snap.entryCode.isNotBlank()) {
                     item(key = "nav_entry_code", contentType = "nav_button") {
                         FilledTonalButton(
                             onClick = onOpenEntryCode,

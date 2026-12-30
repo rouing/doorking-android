@@ -672,7 +672,7 @@ class StaffGateViewModelTest {
     }
 
     @Test
-    fun sseStopsImmediatelyOn404AndCapsFastDisconnects() = runBlocking {
+    fun sseStopsImmediatelyOn404AndRetriesAfterMoreThanFiveErrors() = runBlocking {
         val jobCalls = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
@@ -738,11 +738,12 @@ class StaffGateViewModelTest {
         delay(80L)
         assertEquals(1, sse404Attempts.get())
 
-        // Fast disconnects (< 3s lifetime) without exception must cap at 5 attempts.
+        // Transient disconnects (> 5) keep retrying at capped backoff while active.
         val fastAttempts = AtomicInteger(0)
         val fastClosingSse = object : GateEventStream {
             override fun streamGateEvents(phone: String): Flow<GateStreamEvent> = flow {
                 fastAttempts.incrementAndGet()
+                if (fastAttempts.get() <= 6) throw IOException("transient #$fastAttempts")
             }
 
             override fun streamPortalEvents(phone: String): Flow<PortalStatusReply> = emptyFlow()
@@ -759,10 +760,9 @@ class StaffGateViewModelTest {
         withTimeout(5_000) { vmFast.uiState.first { !it.loading } }
         vmFast.setActive(true)
         withTimeout(5_000) {
-            while (fastAttempts.get() < 5) delay(10L)
+            while (fastAttempts.get() < 7) delay(10L)
         }
-        delay(120L)
-        assertEquals(5, fastAttempts.get())
+        assertTrue(fastAttempts.get() >= 7)
     }
 
     @Test
@@ -1439,5 +1439,92 @@ class StaffGateViewModelTest {
         jobReply.set(200 to """{"state":"done","what":"send","startedAt":"2026-12-20T00:00:05Z","log":[]}""")
         vm.refreshJob()
         withTimeout(5_000) { vm.liveState.first { !it.jobAwaitingReplacement && it.job?.state == "done" } }
+    }
+
+    @Test
+    fun relayActionAndSuggestCodeExposeServerJsonErrorMessage() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/gates/2145550100/residents" -> json(
+                    200,
+                    """{"rows":[],"cache":{"exists":true,"edited":false,"conflicts":[]}}"""
+                )
+
+                request.path?.startsWith("/api/gates/2145550100/data") == true ->
+                    json(200, """{"transactions":{"updated":"2026-11-22T00:00:00Z","rows":[],"next":null}}""")
+
+                request.path == "/api/gates/2145550100/prefs" -> json(200, """{"relayLabels":{"0":"Main Gate"}}""")
+
+                request.path == "/api/gates/2145550100/cameras" -> json(200, """{"settings":{"enabled":false}}""")
+
+                request.path == "/api/gates/2145550100/snapshots" -> json(200, """{"snapshots":{}}""")
+
+                request.path == "/api/gates/2145550100/job" -> json(200, """{"state":"idle","log":[]}""")
+
+                request.path == "/api/gates/2145550100/relays" && request.method == "PUT" ->
+                    json(409, """{"error":"Gate is busy syncing."}""")
+
+                request.path == "/api/gates/2145550100/residents/suggest-code" ->
+                    json(422, """{"error":"No free entry codes available."}""")
+
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"a".repeat(64)}")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+        val vm = StaffGateViewModel("2145550100", api, storage).also { activeViewModels += it }
+        vm.setGateCapabilities(GateConnTypes.NETWORK_TCP, enabledSeries30Caps)
+        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+
+        vm.toggleRelay(0, holdOpen = true, holdMinutes = 0)
+        val relayErr = withTimeout(5_000) { vm.uiState.first { it.error != null } }
+        assertEquals("Gate is busy syncing.", relayErr.error)
+
+        val suggestRes = vm.suggestEntryCode()
+        assertTrue(suggestRes.isFailure)
+        assertEquals("No free entry codes available.", suggestRes.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun partialLoadSetsOnFailedSubRequestAndClearsOnRetry() = runBlocking {
+        val failPrefs = AtomicBoolean(true)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path == "/api/gates/2145550100/residents" -> json(
+                    200,
+                    """{"rows":[],"cache":{"exists":true,"edited":false,"conflicts":[]}}"""
+                )
+
+                request.path?.startsWith("/api/gates/2145550100/data") == true ->
+                    json(200, """{"transactions":{"updated":"2026-11-22T00:00:00Z","rows":[],"next":null}}""")
+
+                request.path == "/api/gates/2145550100/prefs" -> {
+                    if (failPrefs.get()) json(500, """{"error":"prefs down"}""") else json(200, """{}""")
+                }
+
+                request.path == "/api/gates/2145550100/cameras" -> json(200, """{"settings":{"enabled":false}}""")
+
+                request.path == "/api/gates/2145550100/snapshots" -> json(200, """{"snapshots":{}}""")
+
+                request.path == "/api/gates/2145550100/job" -> json(200, """{"state":"idle","log":[]}""")
+
+                else -> json(404, """{"error":"not found"}""")
+            }
+        }
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"b".repeat(64)}")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+        val vm = StaffGateViewModel("2145550100", api, storage).also { activeViewModels += it }
+
+        val initial = withTimeout(5_000) { vm.uiState.first { !it.loading } }
+        assertTrue(initial.partialLoad.isPartial)
+        assertEquals(listOf("preferences"), initial.partialLoad.failedSections)
+
+        failPrefs.set(false)
+        vm.loadAll(initial = false)
+        val retried = withTimeout(5_000) { vm.uiState.first { !it.refreshing && !it.partialLoad.isPartial } }
+        assertFalse(retried.partialLoad.isPartial)
+        assertTrue(retried.partialLoad.failedSections.isEmpty())
     }
 }

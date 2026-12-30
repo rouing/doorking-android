@@ -25,7 +25,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.doorking.gate.core.network.BoardInfoDto
 import com.doorking.gate.core.network.GateSettingOptionDto
@@ -33,10 +32,12 @@ import com.doorking.gate.core.network.GateSettingRowDto
 import com.doorking.gate.core.network.SERIES1812_RELAY_COUNT
 import com.doorking.gate.core.network.settingFirmwareNotice
 import com.doorking.gate.core.ui.components.BubbleCard
+import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.SwitchRow
 import com.doorking.gate.core.ui.components.TimePickerField
+import com.doorking.gate.core.ui.isAsciiDigit
 
 // Render a single schema-driven 1812 setting row keyed on GateSettingRowDto.kind.
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -115,7 +116,7 @@ fun SchemaSettingFieldCard(
                 TextField(
                     value = value,
                     onValueChange = { raw ->
-                        val next = if (rawBoardValue) raw else raw.filter { it.isDigit() || it == '-' }
+                        val next = if (rawBoardValue) raw else raw.filter { it in '0'..'9' || it == '-' }
                         onValueChange(next)
                     },
                     enabled = !disabled,
@@ -315,7 +316,7 @@ fun SchemaSettingFieldCard(
                     TextField(
                         value = parsed.deviceNumber,
                         onValueChange = { raw ->
-                            val digits = raw.filter(Char::isDigit)
+                            val digits = raw.filter(Char::isAsciiDigit)
                             onValueChange(formatDevice1812(parsed.devType, digits))
                         },
                         label = { Text("Device number") },
@@ -333,36 +334,48 @@ fun SchemaSettingFieldCard(
                 val limit = setting.maxLength
                 val masked = setting.secret && isMaskedSecret(value)
                 val displayValue = if (masked) "" else value
-                TextField(
-                    value = displayValue,
-                    onValueChange = { raw ->
-                        val next = if (limit != null) raw.take(limit) else raw
-                        onValueChange(next)
-                    },
-                    placeholder = if (setting.secret) {
-                        { Text("Unchanged (hidden)") }
-                    } else {
-                        null
-                    },
-                    enabled = !disabled,
-                    singleLine = true,
-                    isError = validationError != null,
-                    visualTransformation = if (setting.secret) {
-                        PasswordVisualTransformation(SETTING_MASK_CHAR)
-                    } else {
-                        androidx.compose.ui.text.input.VisualTransformation.None
-                    },
-                    supportingText = {
-                        val hint = when {
-                            validationError != null -> validationError
-                            setting.secret -> "Leave blank to keep the current value."
-                            limit != null -> "${displayValue.length} / $limit"
-                            else -> null
+                if (setting.secret) {
+                    PasswordOutlinedField(
+                        value = displayValue,
+                        onValueChange = { raw ->
+                            val next = if (limit != null) raw.take(limit) else raw
+                            onValueChange(next)
+                        },
+                        label = "Unchanged (hidden)",
+                        enabled = !disabled,
+                        maxLength = limit,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = validationError ?: "Leave blank to keep the current value.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (validationError != null) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
                         }
-                        if (hint != null) Text(hint)
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
+                    )
+                } else {
+                    TextField(
+                        value = displayValue,
+                        onValueChange = { raw ->
+                            val next = if (limit != null) raw.take(limit) else raw
+                            onValueChange(next)
+                        },
+                        enabled = !disabled,
+                        singleLine = true,
+                        isError = validationError != null,
+                        supportingText = {
+                            val hint = when {
+                                validationError != null -> validationError
+                                limit != null -> "${displayValue.length} / $limit"
+                                else -> null
+                            }
+                            if (hint != null) Text(hint)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
     }

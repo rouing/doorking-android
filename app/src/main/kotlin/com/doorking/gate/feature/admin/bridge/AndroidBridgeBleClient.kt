@@ -45,6 +45,7 @@ import com.doorking.gate.core.network.parseBleOtaAck
 import com.doorking.gate.core.network.requireBleOtaMtu
 import com.doorking.gate.core.network.requireFirmwareSize
 import java.security.MessageDigest
+import java.util.HexFormat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -401,7 +402,9 @@ class AndroidBridgeBleSession private constructor(
 
     @SuppressLint("MissingPermission")
     fun close() {
-        channelState.closeWith(BridgeBleException("closed", "Bluetooth session closed."))
+        val err = BridgeBleException("closed", "Bluetooth session closed.")
+        gattQueue.onDisconnected(err)
+        channelState.closeWith(err)
         sec2Cipher?.close()
         sec2Cipher = null
         runCatchingNonFatal { gatt.disconnect() }
@@ -636,23 +639,16 @@ class AndroidBridgeBleSession private constructor(
             return obj
         }
 
-        private fun sha256Hex(bytes: ByteArray): String {
-            val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-            val sb = StringBuilder(digest.size * 2)
-            for (b in digest) {
-                val v = b.toInt() and 0xFF
-                if (v < 16) sb.append('0')
-                sb.append(v.toString(16))
-            }
-            return sb.toString()
-        }
+        private fun sha256Hex(bytes: ByteArray): String =
+            HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
 
         private const val CONNECT_TIMEOUT_MS = 12_000L
         private const val DISCOVER_TIMEOUT_MS = 10_000L
     }
 }
 
-private class BleChannelState {
+internal class BleChannelState {
+    private val lock = Any()
     private val ndjsonReassembler = BleNdjsonReassembler()
     private val sec2Reassembler = BleSec2FrameReassembler()
 
@@ -660,32 +656,44 @@ private class BleChannelState {
     var isClosed: Boolean = false
         private set
 
-    @Volatile
+    private var closeCause: Throwable? = null
     private var plainWaiter: CompletableDeferred<String>? = null
-
-    @Volatile
     private var sec2Waiter: Pair<Byte, CompletableDeferred<ByteArray>>? = null
 
     val otaAckChannel = Channel<Result<BleOtaAck>>(Channel.UNLIMITED)
 
-    fun expectPlainLine(): CompletableDeferred<String> {
+    fun expectPlainLine(): CompletableDeferred<String> = synchronized(lock) {
+        if (isClosed) {
+            val err = closeCause ?: BridgeBleException("closed", "Bluetooth channel is closed.")
+            return@synchronized CompletableDeferred<String>().apply { completeExceptionally(err) }
+        }
         sec2Waiter = null
         ndjsonReassembler.reset()
-        return CompletableDeferred<String>().also { plainWaiter = it }
+        CompletableDeferred<String>().also { plainWaiter = it }
     }
 
-    fun expectSec2Frame(channel: Byte): CompletableDeferred<ByteArray> {
+    fun expectSec2Frame(channel: Byte): CompletableDeferred<ByteArray> = synchronized(lock) {
+        if (isClosed) {
+            val err = closeCause ?: BridgeBleException("closed", "Bluetooth channel is closed.")
+            return@synchronized CompletableDeferred<ByteArray>().apply { completeExceptionally(err) }
+        }
         plainWaiter = null
         sec2Reassembler.reset()
-        return CompletableDeferred<ByteArray>().also { sec2Waiter = channel to it }
+        CompletableDeferred<ByteArray>().also { sec2Waiter = channel to it }
     }
 
     fun clearControlWaiters(cause: Throwable? = null) {
         val err = cause ?: BridgeBleException("cancelled", "Bluetooth operation cancelled.")
-        plainWaiter?.completeExceptionally(err)
-        plainWaiter = null
-        sec2Waiter?.second?.completeExceptionally(err)
-        sec2Waiter = null
+        val plain: CompletableDeferred<String>?
+        val sec2: CompletableDeferred<ByteArray>?
+        synchronized(lock) {
+            plain = plainWaiter
+            plainWaiter = null
+            sec2 = sec2Waiter?.second
+            sec2Waiter = null
+        }
+        plain?.completeExceptionally(err)
+        sec2?.completeExceptionally(err)
     }
 
     fun clearOtaAcks() {
@@ -695,37 +703,58 @@ private class BleChannelState {
     }
 
     fun onControlNotification(bytes: ByteArray) {
-        val sec2 = sec2Waiter
-        if (sec2 != null) {
-            val frames: List<BleSec2Frame> = try {
-                sec2Reassembler.push(bytes)
-            } catch (t: Throwable) {
-                sec2Waiter = null
-                sec2.second.completeExceptionally(t)
-                return
+        var failWaiter: CompletableDeferred<*>? = null
+        var failError: Throwable? = null
+        var completePlain: CompletableDeferred<String>? = null
+        var plainLine: String? = null
+        var completeSec2: CompletableDeferred<ByteArray>? = null
+        var sec2Payload: ByteArray? = null
+
+        synchronized(lock) {
+            val sec2 = sec2Waiter
+            if (sec2 != null) {
+                val frames: List<BleSec2Frame> = try {
+                    sec2Reassembler.push(bytes)
+                } catch (t: Throwable) {
+                    sec2Waiter = null
+                    failWaiter = sec2.second
+                    failError = t
+                    return@synchronized
+                }
+                val match = frames.firstOrNull { it.channel == sec2.first }
+                if (match != null) {
+                    sec2Waiter = null
+                    completeSec2 = sec2.second
+                    sec2Payload = match.payload
+                }
+                return@synchronized
             }
-            val match = frames.firstOrNull { it.channel == sec2.first }
-            if (match != null) {
-                sec2Waiter = null
-                sec2.second.complete(match.payload)
+
+            val plain = plainWaiter
+            if (plain != null) {
+                val lines = try {
+                    ndjsonReassembler.push(bytes)
+                } catch (t: Throwable) {
+                    plainWaiter = null
+                    failWaiter = plain
+                    failError = t
+                    return@synchronized
+                }
+                val first = lines.firstOrNull { it.isNotBlank() }
+                if (first != null) {
+                    plainWaiter = null
+                    completePlain = plain
+                    plainLine = first
+                }
             }
-            return
         }
 
-        val plain = plainWaiter
-        if (plain != null) {
-            val lines = try {
-                ndjsonReassembler.push(bytes)
-            } catch (t: Throwable) {
-                plainWaiter = null
-                plain.completeExceptionally(t)
-                return
-            }
-            val first = lines.firstOrNull { it.isNotBlank() }
-            if (first != null) {
-                plainWaiter = null
-                plain.complete(first)
-            }
+        if (failWaiter != null && failError != null) {
+            failWaiter.completeExceptionally(failError)
+        } else if (completeSec2 != null && sec2Payload != null) {
+            completeSec2.complete(sec2Payload)
+        } else if (completePlain != null && plainLine != null) {
+            completePlain.complete(plainLine)
         }
     }
 
@@ -740,7 +769,10 @@ private class BleChannelState {
     }
 
     fun closeWith(cause: Throwable) {
-        isClosed = true
+        synchronized(lock) {
+            isClosed = true
+            closeCause = cause
+        }
         clearControlWaiters(cause)
         otaAckChannel.trySend(Result.failure(cause))
     }

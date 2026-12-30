@@ -7,6 +7,8 @@ import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.GateActionDecision
+import com.doorking.gate.core.network.GateActionUseCase
 import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateRelayFilter
@@ -20,7 +22,13 @@ import com.doorking.gate.core.network.isUnknownRelay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.encodeToString
 import retrofit2.HttpException
 
@@ -44,6 +52,7 @@ data class WearGateSnapshot(
     val cooldownSeconds: Int = 0,
     val requirePasskeyForBuzz: Boolean = false,
     val unitLabel: String = "",
+    @Transient
     val entryCode: String = "",
     val relays: List<WearRelayItem> = emptyList(),
     val updatedAtMs: Long = 0L,
@@ -91,6 +100,7 @@ sealed interface WearBuzzResult {
     data class Opened(val message: String, val alreadyOpen: Boolean = false, val cooldownSeconds: Int = 0) :
         WearBuzzResult
     data object RequiresPhonePasskey : WearBuzzResult
+    data object RequiresPhoneUnlock : WearBuzzResult
     data class Failed(val message: String) : WearBuzzResult
 }
 
@@ -100,25 +110,41 @@ interface WearSnapshotCache {
     fun clear()
 }
 
-class SharedPreferencesWearSnapshotCache(context: Context) : WearSnapshotCache {
-    private val appContext = context.applicationContext
-    private val prefs: SharedPreferences by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    }
+class SharedPreferencesWearSnapshotCache internal constructor(private val prefsProvider: () -> SharedPreferences) :
+    WearSnapshotCache {
 
-    override fun read(): WearGateSnapshot {
-        val raw = prefs.getString(KEY_SNAPSHOT, null) ?: return WearGateSnapshot()
-        return runCatching {
-            ApiClientFactory.json.decodeFromString<WearGateSnapshot>(raw)
+    constructor(context: Context) : this(
+        prefsProvider = {
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        }
+    )
+
+    private val lock = Any()
+    private val prefs: SharedPreferences by lazy(LazyThreadSafetyMode.SYNCHRONIZED, prefsProvider)
+
+    override fun read(): WearGateSnapshot = synchronized(lock) {
+        val raw = prefs.getString(KEY_SNAPSHOT, null) ?: return@synchronized WearGateSnapshot()
+        runCatchingNonFatal {
+            val decoded = ApiClientFactory.json.decodeFromString<WearGateSnapshot>(raw)
+            // Rewrite legacy snapshots on disk so plaintext entry codes do not remain persisted.
+            if (raw.contains("\"entryCode\"")) {
+                writeLocked(decoded)
+            }
+            decoded
         }.getOrDefault(WearGateSnapshot())
     }
 
-    override fun write(snapshot: WearGateSnapshot) {
-        val encoded = ApiClientFactory.json.encodeToString(snapshot)
+    override fun write(snapshot: WearGateSnapshot) = synchronized(lock) {
+        writeLocked(snapshot)
+    }
+
+    private fun writeLocked(snapshot: WearGateSnapshot) {
+        // Never persist the plaintext keypad entry code to unencrypted SharedPreferences.
+        val encoded = ApiClientFactory.json.encodeToString(snapshot.copy(entryCode = ""))
         prefs.edit { putString(KEY_SNAPSHOT, encoded) }
     }
 
-    override fun clear() {
+    override fun clear() = synchronized(lock) {
         prefs.edit { remove(KEY_SNAPSHOT) }
     }
 
@@ -136,27 +162,61 @@ class WearGateRepository(
     private val traceStarter: (String) -> WearPerfTraceHandle? = { null },
     private val buzzLogger: (surface: String, result: String) -> Unit = { _, _ -> }
 ) {
+    // Single lock serializing sync, policy, sign-out, 401 session clears, and cache mutations.
+    internal val sessionMutex = Mutex()
+
+    fun observeBiometricLockEnabled(): Flow<Boolean> = sessionStorage.state
+        .map { it.biometricLockEnabled }
+        .distinctUntilChanged()
+
+    private fun isPhoneLocked(): Boolean = GateActionUseCase(sessionStorage).evaluate(isUnlocked = false) ==
+        GateActionDecision.REQUIRES_UNLOCK
+
     fun readCachedSnapshot(): WearGateSnapshot = cache.read()
 
-    fun seedLinkedGate(gatePhone: String, gateName: String) {
+    suspend fun clearCacheIfSignedOut() {
+        sessionMutex.withLock {
+            if (sessionStorage.currentSessionToken().isNullOrBlank()) {
+                cache.clear()
+            }
+        }
+    }
+
+    private suspend fun writeSnapshotIfCurrent(expectedToken: String, snapshot: WearGateSnapshot): WearGateSnapshot? =
+        sessionMutex.withLock {
+            val currentToken = sessionStorage.currentSessionToken()
+            if (currentToken.isNullOrBlank() || currentToken != expectedToken) {
+                return@withLock null
+            }
+            val sanitized = if (isPhoneLocked()) snapshot.copy(entryCode = "") else snapshot
+            cache.write(sanitized)
+            sanitized
+        }
+
+    internal fun seedLinkedGateLocked(gatePhone: String, gateName: String, expectedToken: String? = null) {
+        val currentToken = sessionStorage.currentSessionToken()
+        if (expectedToken != null && (currentToken.isNullOrBlank() || currentToken != expectedToken)) {
+            return
+        }
         val existing = cache.read()
         cache.write(
             existing.copy(
                 linked = true,
                 gatePhone = gatePhone.ifBlank { existing.gatePhone },
                 gateName = gateName.ifBlank { existing.gateName.ifBlank { gatePhone } },
+                entryCode = "",
                 updatedAtMs = clockMs()
             )
         )
     }
 
     // Clears a stale cooldown in the cached snapshot once the timer expires ("Unknown" for tap-to-act gates).
-    fun clearCooldownIfMatching(gatePhone: String): Boolean {
+    suspend fun clearCooldownIfMatching(gatePhone: String): Boolean = sessionMutex.withLock {
         val existing = cache.read()
-        if (!existing.linked) return false
-        if (gatePhone.isNotBlank() && existing.gatePhone != gatePhone) return false
+        if (!existing.linked) return@withLock false
+        if (gatePhone.isNotBlank() && existing.gatePhone != gatePhone) return@withLock false
         if (existing.cooldownSeconds <= 0 || existing.isBusy || existing.requirePasskeyForBuzz) {
-            return false
+            return@withLock false
         }
         cache.write(
             existing.copy(
@@ -165,13 +225,14 @@ class WearGateRepository(
                 updatedAtMs = clockMs()
             )
         )
-        return true
+        true
     }
 
     suspend fun loadGateData(): WearLoadResult {
         val stored = sessionStorage.awaitLoaded()
-        if (stored.sessionToken.isNullOrBlank() || stored.serverUrl.isBlank()) {
-            cache.clear()
+        val capturedToken = stored.sessionToken
+        if (capturedToken.isNullOrBlank() || stored.serverUrl.isBlank()) {
+            clearCacheIfSignedOut()
             return WearLoadResult.Unlinked
         }
 
@@ -185,15 +246,34 @@ class WearGateRepository(
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: ServerNotConfiguredException) {
-                cache.clear()
+                sessionMutex.withLock {
+                    if (sessionStorage.currentServerUrl().isBlank() ||
+                        sessionStorage.currentSessionToken().isNullOrBlank()
+                    ) {
+                        cache.clear()
+                    }
+                }
                 return WearLoadResult.Unlinked
             } catch (http: HttpException) {
                 if (http.code() == 401) {
-                    val currentToken = sessionStorage.currentSessionToken()
-                    if (currentToken.isNullOrBlank() || currentToken == stored.sessionToken) {
-                        handleSignOut()
-                        return WearLoadResult.Unlinked
+                    val cleared = sessionMutex.withLock {
+                        val currentToken = sessionStorage.currentSessionToken()
+                        when {
+                            // The interceptor already cleared the session and notified observers.
+                            currentToken.isNullOrBlank() -> {
+                                cache.clear()
+                                true
+                            }
+
+                            currentToken == capturedToken -> {
+                                handleSignOutLocked()
+                                true
+                            }
+
+                            else -> false
+                        }
                     }
+                    if (cleared) return WearLoadResult.Unlinked
                     return WearLoadResult.Error(
                         message = ApiClientFactory.parseErrorMessage(http),
                         cached = cache.read().takeIf { it.linked }
@@ -220,10 +300,10 @@ class WearGateRepository(
                     statusText = "No gates assigned",
                     updatedAtMs = clockMs()
                 )
-                cache.write(emptySnapshot)
+                val committed = writeSnapshotIfCurrent(capturedToken, emptySnapshot) ?: return WearLoadResult.Unlinked
                 outcome = "ok"
                 perfTrace?.putMetric("items", 0L)
-                return WearLoadResult.Loaded(snapshot = emptySnapshot, activity = emptyList())
+                return WearLoadResult.Loaded(snapshot = committed, activity = emptyList())
             }
 
             val gatePhone = selectedGate.phoneNumber
@@ -288,7 +368,7 @@ class WearGateRepository(
                     cooldownSeconds = if (buzzUnavailable) 0 else resolvedStatus.cooldownSeconds,
                     requirePasskeyForBuzz = portalMe.portal.requirePasskeyForBuzz,
                     unitLabel = unitLabel,
-                    entryCode = portalMe.unit.entryCode.trim(),
+                    entryCode = if (isPhoneLocked()) "" else portalMe.unit.entryCode.trim(),
                     relays = relays,
                     updatedAtMs = clockMs(),
                     relaysUnavailableReason = if (buzzUnavailable) {
@@ -300,11 +380,11 @@ class WearGateRepository(
                     connType = connType,
                     tapToActOnly = tapToActOnly
                 )
-                cache.write(snapshot)
+                val committed = writeSnapshotIfCurrent(capturedToken, snapshot) ?: return WearLoadResult.Unlinked
                 val activity = portalActivity?.rows.orEmpty().take(MAX_ACTIVITY_ITEMS).map { it.toWearActivity() }
                 outcome = "ok"
                 perfTrace?.putMetric("items", activity.size.toLong())
-                return WearLoadResult.Loaded(snapshot = snapshot, activity = activity)
+                return WearLoadResult.Loaded(snapshot = committed, activity = activity)
             }
 
             // Staff-only fallback when the account has gate access without a resident portal unit.
@@ -343,13 +423,13 @@ class WearGateRepository(
                     connType = staffConnType,
                     tapToActOnly = staffTapToActOnly
                 )
-                cache.write(snapshot)
+                val committed = writeSnapshotIfCurrent(capturedToken, snapshot) ?: return WearLoadResult.Unlinked
                 val activity = dataReply?.transactions?.rows.orEmpty()
                     .take(MAX_ACTIVITY_ITEMS)
                     .map { it.toWearActivity() }
                 outcome = "ok"
                 perfTrace?.putMetric("items", activity.size.toLong())
-                return WearLoadResult.Loaded(snapshot = snapshot, activity = activity)
+                return WearLoadResult.Loaded(snapshot = committed, activity = activity)
             }
 
             if (staffTapToActOnly) {
@@ -386,13 +466,13 @@ class WearGateRepository(
                     connType = staffConnType,
                     tapToActOnly = true
                 )
-                cache.write(snapshot)
+                val committed = writeSnapshotIfCurrent(capturedToken, snapshot) ?: return WearLoadResult.Unlinked
                 val activity = dataReply?.transactions?.rows.orEmpty()
                     .take(MAX_ACTIVITY_ITEMS)
                     .map { it.toWearActivity() }
                 outcome = "ok"
                 perfTrace?.putMetric("items", activity.size.toLong())
-                return WearLoadResult.Loaded(snapshot = snapshot, activity = activity)
+                return WearLoadResult.Loaded(snapshot = committed, activity = activity)
             }
 
             if (relaysReply != null) {
@@ -426,13 +506,13 @@ class WearGateRepository(
                     connType = staffConnType,
                     tapToActOnly = false
                 )
-                cache.write(snapshot)
+                val committed = writeSnapshotIfCurrent(capturedToken, snapshot) ?: return WearLoadResult.Unlinked
                 val activity = dataReply?.transactions?.rows.orEmpty()
                     .take(MAX_ACTIVITY_ITEMS)
                     .map { it.toWearActivity() }
                 outcome = "ok"
                 perfTrace?.putMetric("items", activity.size.toLong())
-                return WearLoadResult.Loaded(snapshot = snapshot, activity = activity)
+                return WearLoadResult.Loaded(snapshot = committed, activity = activity)
             }
 
             return WearLoadResult.Error(
@@ -453,6 +533,11 @@ class WearGateRepository(
         relayLabel: String? = null,
         surface: String = "wear_app"
     ): WearBuzzResult {
+        val stored = sessionStorage.awaitLoaded()
+        val capturedToken = stored.sessionToken
+        if (isPhoneLocked()) {
+            return WearBuzzResult.RequiresPhoneUnlock
+        }
         val label = relayLabel?.takeIf { it.isNotBlank() } ?: "Gate ${relay + 1}"
         val cached = cache.read()
         if (cached.gatePhone == gatePhone && cached.relaysUnavailableReason.isNotBlank()) {
@@ -467,16 +552,19 @@ class WearGateRepository(
                 when (val buzz = PortalBuzzClient(api).buzz(gatePhone, relay, unitCode)) {
                     is PortalBuzzResult.Opened -> {
                         val cooldown = buzz.cooldownSeconds.coerceAtLeast(0)
-                        if (cooldown > 0) {
-                            val existing = cache.read()
-                            if (existing.gatePhone == gatePhone) {
-                                cache.write(
-                                    existing.copy(
-                                        statusText = "Wait ${cooldown}s",
-                                        cooldownSeconds = cooldown,
-                                        updatedAtMs = clockMs()
+                        if (cooldown > 0 && !capturedToken.isNullOrBlank()) {
+                            sessionMutex.withLock {
+                                val currentToken = sessionStorage.currentSessionToken()
+                                val existing = cache.read()
+                                if (currentToken == capturedToken && existing.gatePhone == gatePhone) {
+                                    cache.write(
+                                        existing.copy(
+                                            statusText = "Wait ${cooldown}s",
+                                            cooldownSeconds = cooldown,
+                                            updatedAtMs = clockMs()
+                                        )
                                     )
-                                )
+                                }
                             }
                         }
                         outcome = if (buzz.alreadyOpen) "already_open" else "opened"
@@ -503,7 +591,7 @@ class WearGateRepository(
                     }
                 }
             } else {
-                runCatching {
+                runCatchingNonFatal {
                     val res = api.pulseRelay(phone = gatePhone, relay = relay)
                     if (!res.isSuccessful) {
                         val raw = res.errorBody()?.use { it.string() }.orEmpty()
@@ -532,7 +620,6 @@ class WearGateRepository(
                         }
                     }
                 }.getOrElse { err ->
-                    if (err is CancellationException) throw err
                     outcome = "error"
                     WearBuzzResult.Failed(ApiClientFactory.parseErrorMessage(err))
                 }
@@ -545,7 +632,7 @@ class WearGateRepository(
         return result
     }
 
-    suspend fun handleSignOut() {
+    internal suspend fun handleSignOutLocked() {
         sessionStorage.clearSessionToken()
         cache.clear()
     }

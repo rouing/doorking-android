@@ -111,6 +111,7 @@ import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.rememberExpandedModalSheetState
 import com.doorking.gate.core.ui.components.resolveBrandAsset
 import com.doorking.gate.core.ui.components.resolveBrandingImageUrl
+import com.doorking.gate.core.ui.isAsciiDigit
 import com.doorking.gate.feature.admin.bridge.formatClaimCodeInput
 import com.doorking.gate.feature.admin.formatBoardSummary
 import com.doorking.gate.feature.auth.isValidExternalBrowserUrl
@@ -409,7 +410,7 @@ fun GatePickerScreen(
                                         privacyError = "Privacy Policy requires an HTTPS server URL."
                                     } else {
                                         scope.launch {
-                                            runCatching { launchPinnedCustomTab(context, privacyUrl) }
+                                            runCatchingNonFatal { launchPinnedCustomTab(context, privacyUrl) }
                                                 .onFailure { err ->
                                                     privacyError =
                                                         err.message ?: "Could not open Privacy Policy"
@@ -1060,7 +1061,7 @@ internal fun NetworkTargetFields(
         )
         TextField(
             value = port,
-            onValueChange = { next -> onPortChange(next.filter(Char::isDigit).take(5)) },
+            onValueChange = { next -> onPortChange(next.filter(Char::isAsciiDigit).take(5)) },
             label = { Text("Port") },
             singleLine = true,
             enabled = enabled,
@@ -1168,7 +1169,7 @@ internal fun CompactDropdown(
 }
 
 fun formatUsPhone(raw: String): String {
-    val digits = raw.filter(Char::isDigit)
+    val digits = raw.filter(Char::isAsciiDigit)
     return if (digits.length == 10) {
         "(${digits.substring(0, 3)}) ${digits.substring(3, 6)}-${digits.substring(6)}"
     } else {

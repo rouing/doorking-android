@@ -230,11 +230,7 @@ internal fun GateCustomDomainSectionContent(
             onError(null)
             val wasVerified = savedRecord?.status.equals("verified", ignoreCase = true)
             runCatchingNonFatal {
-                val res = api.setGateDomain(gatePhone, GateDomainWriteRequest(domain = targetDomain))
-                if (!res.isSuccessful) {
-                    error(res.parseApiError("Save custom domain failed"))
-                }
-                res.body() ?: error("Empty response saving custom domain")
+                api.setGateDomain(gatePhone, GateDomainWriteRequest(domain = targetDomain))
             }
                 .onSuccess { updated ->
                     onDomainUpdated(updated)
@@ -245,7 +241,7 @@ internal fun GateCustomDomainSectionContent(
                     }
                 }
                 .onFailure { err ->
-                    onError(err.message ?: ApiClientFactory.parseErrorMessage(err))
+                    onError(ApiClientFactory.parseErrorMessage(err))
                 }
             saving = false
         }
@@ -314,10 +310,7 @@ internal fun GateCustomDomainSectionContent(
                             verifyError = null
                             onError(null)
                             runCatchingNonFatal {
-                                val res = api.deleteGateDomain(gatePhone)
-                                if (!res.isSuccessful) {
-                                    error(res.parseApiError("Failed to remove custom domain"))
-                                }
+                                api.deleteGateDomain(gatePhone)
                             }
                                 .onSuccess {
                                     onDomainUpdated(
@@ -332,7 +325,7 @@ internal fun GateCustomDomainSectionContent(
                                     onRefreshSso()
                                 }
                                 .onFailure { err ->
-                                    onError(err.message ?: ApiClientFactory.parseErrorMessage(err))
+                                    onError(ApiClientFactory.parseErrorMessage(err))
                                 }
                             removing = false
                         }
@@ -440,7 +433,7 @@ internal fun GateCustomDomainSectionContent(
                                 } else {
                                     val rawErr = res.errorBody()?.string()
                                     val parsed = rawErr?.takeIf { it.isNotBlank() }?.let { raw ->
-                                        runCatching {
+                                        runCatchingNonFatal {
                                             ApiClientFactory.json.decodeFromString<GateDomainVerifyReply>(raw)
                                         }.getOrNull()
                                     }
@@ -472,7 +465,7 @@ internal fun GateCustomDomainSectionContent(
                                     }
                                 }
                                 .onFailure { err ->
-                                    verifyError = err.message ?: ApiClientFactory.parseErrorMessage(err)
+                                    verifyError = ApiClientFactory.parseErrorMessage(err)
                                 }
                             verifying = false
                         }

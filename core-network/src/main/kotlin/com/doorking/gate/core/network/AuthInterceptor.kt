@@ -2,6 +2,7 @@ package com.doorking.gate.core.network
 
 import android.net.TrafficStats
 import com.doorking.gate.core.auth.SessionStorage
+import com.doorking.gate.core.auth.originOf
 import com.doorking.gate.core.auth.serverOriginOf
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -59,7 +60,6 @@ class DoorkingAuthInterceptor(
     private val sessionStorage: SessionStorage,
     private val authEvents: AuthEventBus,
     private val json: Json,
-    private val onSessionCleared: () -> Unit = {},
     @Volatile var stepUpCoordinator: StepUpCoordinator? = null,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 ) : Interceptor {
@@ -73,8 +73,8 @@ class DoorkingAuthInterceptor(
         sessionStorage = sessionStorage,
         authEvents = authEvents,
         json = json,
-        onSessionCleared = {},
-        stepUpCoordinator = stepUpCoordinator
+        stepUpCoordinator = stepUpCoordinator,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     )
 
     private val clearingSession = AtomicBoolean(false)
@@ -84,12 +84,13 @@ class DoorkingAuthInterceptor(
         val explicitUrl = original.header(HEADER_EXPLICIT_URL) == "1"
         val noInteractiveStepUp = original.header(HEADER_NO_INTERACTIVE_STEP_UP) == "1"
 
+        val targetsPlaceholder = original.url.host.equals(UNCONFIGURED_HOST, ignoreCase = true)
         val rewritten = if (explicitUrl) {
-            if (original.url.host.equals(UNCONFIGURED_HOST, ignoreCase = true)) {
+            if (targetsPlaceholder) {
                 throw ServerNotConfiguredException()
             }
             original
-        } else {
+        } else if (targetsPlaceholder) {
             val configuredRaw = sessionStorage.currentServerUrl().trim()
             val configured = configuredRaw.takeIf { it.isNotEmpty() }?.toHttpUrlOrNull()
                 ?: throw ServerNotConfiguredException()
@@ -97,6 +98,8 @@ class DoorkingAuthInterceptor(
                 throw ServerNotConfiguredException()
             }
             rewriteUrl(original, configured)
+        } else {
+            original
         }
         val path = rewritten.url.encodedPath
         val method = rewritten.method
@@ -104,7 +107,7 @@ class DoorkingAuthInterceptor(
 
         val stored = sessionStorage.state.value
         val token = stored.sessionToken
-        val targetOrigin = "${rewritten.url.scheme}://${rewritten.url.host}:${rewritten.url.port}"
+        val targetOrigin = originOf(rewritten.url)
         val allowedOrigin = stored.tokenServerOrigin ?: serverOriginOf(stored.serverUrl)
         val originMatches = allowedOrigin != null && targetOrigin.equals(allowedOrigin, ignoreCase = true)
 
@@ -140,7 +143,6 @@ class DoorkingAuthInterceptor(
                         // Only clear if the failing token is still the active session token (protects against late 401s after rotation).
                         if (sessionStorage.currentSessionToken() == token) {
                             sessionStorage.clearSessionToken()
-                            runCatching { onSessionCleared() }
                             authEvents.emit(AuthEvent.SessionExpired)
                         }
                     } finally {
@@ -163,7 +165,7 @@ class DoorkingAuthInterceptor(
                 if (chain.call().isCanceled()) {
                     return response
                 }
-                val rawErrorBytes = runCatching {
+                val rawErrorBytes = runCatchingNonFatal {
                     response.peekBody(MAX_ERROR_PEEK_BYTES).bytes()
                 }.getOrDefault(ByteArray(0))
                 val errorMediaType = response.body?.contentType()
@@ -209,16 +211,19 @@ class DoorkingAuthInterceptor(
     }
 
     private fun proceedTagged(chain: Interceptor.Chain, request: okhttp3.Request, tag: Int): Response {
-        runCatching { TrafficStats.setThreadStatsTag(tag) }
+        runCatchingNonFatal { TrafficStats.setThreadStatsTag(tag) }
         return try {
             chain.proceed(request)
         } finally {
-            runCatching { TrafficStats.clearThreadStatsTag() }
+            runCatchingNonFatal { TrafficStats.clearThreadStatsTag() }
         }
     }
 
     private fun rewriteUrl(request: okhttp3.Request, configured: HttpUrl): okhttp3.Request {
         val old = request.url
+        if (!old.host.equals(UNCONFIGURED_HOST, ignoreCase = true)) {
+            return request
+        }
         if (old.scheme == configured.scheme && old.host == configured.host && old.port == configured.port) {
             return request
         }
@@ -233,7 +238,7 @@ class DoorkingAuthInterceptor(
     private fun peekApiError(response: Response): ApiErrorResponse? {
         val contentType = response.header("Content-Type").orEmpty()
         if (!contentType.contains("json", ignoreCase = true)) return null
-        return runCatching {
+        return runCatchingNonFatal {
             val raw = response.peekBody(MAX_ERROR_PEEK_BYTES).string()
             json.decodeFromString<ApiErrorResponse>(raw)
         }.getOrNull()

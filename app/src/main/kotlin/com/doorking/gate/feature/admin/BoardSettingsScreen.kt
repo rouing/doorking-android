@@ -75,7 +75,7 @@ import com.doorking.gate.core.network.GateSettingRowDto
 import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.GateTrackerDto
 import com.doorking.gate.core.network.SERIES1812_RELAY_COUNT
-import com.doorking.gate.core.network.parseApiError
+import com.doorking.gate.core.network.SettingsSaveReply
 import com.doorking.gate.core.network.relayNameMaxLength
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
@@ -86,23 +86,27 @@ import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.TimePickerField
 import java.time.LocalDate
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.OkHttpClient
-import okhttp3.Request
+
+internal suspend fun saveBoardSettingsChecked(
+    api: DoorkingApi,
+    gatePhone: String,
+    payload: Map<String, String>
+): SettingsSaveReply = api.saveSettings(gatePhone, payload)
 
 /** Strips non-printable ASCII and applies the server-reported max length for text settings. */
 internal fun sanitizeSettingTextInput(input: String, maxLength: Int?): String {
     val ascii = input.filter { ch -> ch in ' '..'~' }
     return if (maxLength != null) ascii.take(maxLength) else ascii
+}
+
+/** Removes keys whose current draft value still equals the submitted snapshot so in-flight edits survive. */
+internal fun pruneSavedEdits(edits: MutableMap<String, String>, submittedEdits: Map<String, String>) {
+    submittedEdits.forEach { (key, submittedVal) ->
+        if (edits[key] == submittedVal) edits.remove(key)
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -116,8 +120,6 @@ fun BoardSettingsScreen(
     tracker: GateTrackerDto? = null,
     prefs: GatePrefsDto = GatePrefsDto(),
     elevatorsEnabled: Boolean = false,
-    serverUrl: String = "",
-    okHttpClient: OkHttpClient? = null,
     systemFamily: String = GateSystemFamilies.SERIES30,
     capabilities: GateCapabilities = GateCapabilities.EMPTY_RESTRICTED,
     openableRelays: List<Int>? = null,
@@ -188,11 +190,12 @@ fun BoardSettingsScreen(
     var refreshing by remember { mutableStateOf(false) }
     val edits = remember { mutableStateMapOf<String, String>() }
     val relayNameDrafts = remember(gatePhone) { mutableStateMapOf<Int, String>() }
+    var loadedRelayLabels by remember(gatePhone) { mutableStateOf(relayLabels) }
     var savingRelayLabel by remember { mutableStateOf<Int?>(null) }
+    val initialDeviceRanges = remember(gatePhone) { nonEmptyDeviceRanges(prefs.deviceAssociation) }
+    var loadedDeviceBaseline by remember(gatePhone) { mutableStateOf(initialDeviceRanges) }
     val deviceStates = remember(gatePhone) {
-        mutableStateListOf<DeviceRangeFormState>().apply {
-            addAll(nonEmptyDeviceRanges(prefs.deviceAssociation))
-        }
+        mutableStateListOf<DeviceRangeFormState>().apply { addAll(initialDeviceRanges) }
     }
     var savingDevices by remember(gatePhone) { mutableStateOf(false) }
     var securityLevel by remember { mutableIntStateOf(2) }
@@ -200,58 +203,45 @@ fun BoardSettingsScreen(
     var displayMode by remember { mutableStateOf(DisplayLayoutMode.TWO_LINE) }
     var displayModeInitialized by remember(gatePhone) { mutableStateOf(false) }
     var holidayYear by remember { mutableIntStateOf(LocalDate.now().year) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var saveError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(relayLabels, allNamedRelays) {
         allNamedRelays.forEach { r ->
-            relayNameDrafts[r] = relayLabels[r.toString()].orEmpty()
+            val key = r.toString()
+            val prevSaved = loadedRelayLabels[key].orEmpty()
+            val nextSaved = relayLabels[key].orEmpty()
+            val existing = relayNameDrafts[r]
+            if (existing == null || existing == prevSaved) {
+                relayNameDrafts[r] = nextSaved
+            }
         }
+        loadedRelayLabels = relayLabels
     }
 
     LaunchedEffect(gatePhone, prefs.deviceAssociation) {
-        deviceStates.clear()
-        deviceStates.addAll(nonEmptyDeviceRanges(prefs.deviceAssociation))
-    }
-
-    suspend fun checkElevatorsFeature(): Boolean? {
-        val base = serverUrl.trimEnd('/')
-        if (okHttpClient == null || base.isBlank()) return null
-        return withContext(Dispatchers.IO) {
-            runCatchingNonFatal {
-                val req = Request.Builder().url("$base/api/gates/$gatePhone/prefs").get().build()
-                okHttpClient.newCall(req).execute().use { res ->
-                    if (!res.isSuccessful) return@use null
-                    val raw = res.body?.string().orEmpty()
-                    val root = ApiClientFactory.json.parseToJsonElement(raw).jsonObject
-                    root["features"]?.jsonObject?.get("elevators")?.jsonPrimitive?.booleanOrNull == true
-                }
-            }.getOrNull()
+        val incoming = nonEmptyDeviceRanges(prefs.deviceAssociation)
+        if (deviceStates.toList() == loadedDeviceBaseline) {
+            deviceStates.clear()
+            deviceStates.addAll(incoming)
         }
+        loadedDeviceBaseline = incoming
     }
 
     suspend fun load(initial: Boolean = false) {
         if (initial) loading = true else refreshing = true
-        error = null
+        loadError = null
         runCatchingNonFatal {
             val reply = api.getSettings(gatePhone)
-            val elevFlag = checkElevatorsFeature()
-            val loadedPrefs = try {
-                api.getPrefs(gatePhone)
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Exception) {
-                null
-            }
-            Triple(reply, elevFlag, loadedPrefs)
+            val prefsResult = runCatchingNonFatal { api.getPrefs(gatePhone) }
+            reply to prefsResult
         }
-            .onSuccess { (reply, elevFlag, loadedPrefs) ->
+            .onSuccess { (reply, prefsResult) ->
                 fields = reply.fields
                 boardInfo = reply.boardInfo
                 replySystemFamily = reply.systemFamily
-                if (elevFlag != null) {
-                    showElevators = elevFlag
-                }
+                val loadedPrefs = prefsResult.getOrNull()
                 if (loadedPrefs != null) {
                     deviceStates.clear()
                     deviceStates.addAll(nonEmptyDeviceRanges(loadedPrefs.deviceAssociation))
@@ -260,12 +250,14 @@ fun BoardSettingsScreen(
                     displayMode = detectInitialDisplayLayout(reply.fields)
                     displayModeInitialized = true
                 }
-                edits.clear()
+                if (initial) {
+                    edits.clear()
+                }
                 loading = false
                 refreshing = false
             }
             .onFailure {
-                error = ApiClientFactory.parseErrorMessage(it)
+                loadError = ApiClientFactory.parseErrorMessage(it)
                 loading = false
                 refreshing = false
             }
@@ -317,39 +309,90 @@ fun BoardSettingsScreen(
     }
 
     val saveDraft: () -> Unit = {
-        val payload = stripMaskedSecretEdits(fields, edits.toMap())
-        if (payload.isNotEmpty() && !controlsReadOnly) {
-            val fieldByKey = fields.associateBy { it.key }
-            val rangeError = relayRangeErrors.values.firstOrNull()
-            val firstError = rangeError ?: payload.entries.firstNotNullOfOrNull { (key, value) ->
-                val row = fieldByKey[key] ?: return@firstNotNullOfOrNull null
-                val msg = validateSettingValue1812(row, value, effectiveMaxRelays)
-                if (msg != null) "${row.name}: $msg" else null
-            }
-            if (firstError != null) {
-                error = firstError
+        if (!controlsReadOnly) {
+            val submittedEdits = edits.toMap()
+            val payload = stripMaskedSecretEdits(fields, submittedEdits)
+            val submittedRelayDrafts = if (is1812) {
+                emptyMap()
             } else {
-                error = null
-                scope.launch {
-                    runCatchingNonFatal {
-                        val res = api.saveSettings(gatePhone, payload)
-                        if (!res.isSuccessful) {
-                            error(res.parseApiError("Save failed"))
+                allNamedRelays.mapNotNull { r ->
+                    val saved = loadedRelayLabels[r.toString()].orEmpty()
+                    val draft = relayNameDrafts[r] ?: saved
+                    if (draft.trim() != saved.trim()) r to draft else null
+                }.toMap()
+            }
+            val submittedDevicesSnapshot =
+                if (deviceStates.toList() != loadedDeviceBaseline) deviceStates.toList() else null
+            val prefsPatch = buildBoardPrefsPatch(
+                dirtyRelayNames = submittedRelayDrafts,
+                devices = submittedDevicesSnapshot,
+                isSeries1812 = is1812
+            )
+            if (payload.isNotEmpty() || prefsPatch != null) {
+                val fieldByKey = fields.associateBy { it.key }
+                val rangeError = if (payload.isNotEmpty()) relayRangeErrors.values.firstOrNull() else null
+                val firstError = rangeError ?: payload.entries.firstNotNullOfOrNull { (key, value) ->
+                    val row = fieldByKey[key] ?: return@firstNotNullOfOrNull null
+                    val msg = validateSettingValue1812(row, value, effectiveMaxRelays)
+                    if (msg != null) "${row.name}: $msg" else null
+                }
+                if (firstError != null) {
+                    saveError = firstError
+                } else {
+                    saveError = null
+                    scope.launch {
+                        val result = saveBoardDraft(api, gatePhone, payload, prefsPatch)
+                        if (result.settingsSaved) {
+                            pruneSavedEdits(edits, submittedEdits)
                         }
-                        res.body()
+                        if (result.prefsSaved) {
+                            if (submittedRelayDrafts.isNotEmpty()) {
+                                loadedRelayLabels = pruneSavedRelayDrafts(
+                                    relayNameDrafts,
+                                    loadedRelayLabels,
+                                    submittedRelayDrafts
+                                )
+                            }
+                            if (submittedDevicesSnapshot != null) {
+                                val cleaned = cleanDeviceRanges(submittedDevicesSnapshot)
+                                loadedDeviceBaseline = cleaned
+                                if (shouldApplySavedDevices(deviceStates.toList(), submittedDevicesSnapshot)) {
+                                    deviceStates.clear()
+                                    deviceStates.addAll(cleaned)
+                                }
+                            }
+                        }
+                        saveError = result.errorMessage
+                        if (result.anySaved) {
+                            val msg = when {
+                                result.settingsSaved && result.prefsSaved ->
+                                    "Saved settings and gate preferences."
+
+                                result.settingsSaved ->
+                                    "Saved to working copy (blocks: ${result.changedBlocks.joinToString(
+                                        ", "
+                                    ).ifBlank { "none" }})."
+
+                                submittedRelayDrafts.isNotEmpty() && submittedDevicesSnapshot != null ->
+                                    "Relay labels and device associations saved."
+
+                                submittedDevicesSnapshot != null ->
+                                    "Device association saved."
+
+                                else ->
+                                    "Relay name(s) saved."
+                            }
+                            onMessage(msg)
+                            if (result.prefsSaved && submittedDevicesSnapshot != null) {
+                                onReloadGate()
+                            } else {
+                                onSavedToWorkingCopy()
+                            }
+                            if (result.settingsSaved) {
+                                load()
+                            }
+                        }
                     }
-                        .onSuccess { reply ->
-                            onMessage(
-                                "Saved to working copy (blocks: ${reply?.changedBlocks?.joinToString(
-                                    ", "
-                                ).orEmpty().ifBlank {
-                                    "none"
-                                }})."
-                            )
-                            onSavedToWorkingCopy()
-                            load()
-                        }
-                        .onFailure { error = it.message ?: "Save failed" }
                 }
             }
         }
@@ -357,11 +400,34 @@ fun BoardSettingsScreen(
 
     val discardDraft: () -> Unit = {
         edits.clear()
-        error = null
+        allNamedRelays.forEach { r ->
+            relayNameDrafts[r] = loadedRelayLabels[r.toString()].orEmpty()
+        }
+        deviceStates.clear()
+        deviceStates.addAll(loadedDeviceBaseline)
+        saveError = null
     }
 
     // Surface Save (green) / Discard (red) to the Gate bottom sheet whenever this screen is open.
-    val unsavedCount by remember { computedStateOf { edits.size } }
+    val dirtyRelayCount by remember(allNamedRelays, loadedRelayLabels, is1812) {
+        computedStateOf {
+            if (is1812) {
+                0
+            } else {
+                allNamedRelays.count { r ->
+                    val saved = loadedRelayLabels[r.toString()].orEmpty().trim()
+                    val draft = relayNameDrafts[r] ?: saved
+                    draft.trim() != saved
+                }
+            }
+        }
+    }
+    val devicesDirty by remember(loadedDeviceBaseline) {
+        computedStateOf { deviceStates.toList() != loadedDeviceBaseline }
+    }
+    val unsavedCount by remember(allNamedRelays, is1812) {
+        computedStateOf { edits.size + dirtyRelayCount + if (devicesDirty) 1 else 0 }
+    }
     val canSaveDraft = relayRangeErrors.isEmpty()
     val latestSaveDraft by rememberUpdatedState(saveDraft)
     val latestDiscardDraft by rememberUpdatedState(discardDraft)
@@ -563,9 +629,14 @@ fun BoardSettingsScreen(
                         }
                     }
 
-                    error?.let { err ->
-                        item(key = "err1812", contentType = "error") {
+                    loadError?.let { err ->
+                        item(key = "loadErr1812", contentType = "error") {
                             ErrorBanner(err, onRetry = { scope.launch { load(initial = false) } })
+                        }
+                    }
+                    saveError?.let { err ->
+                        item(key = "saveErr1812", contentType = "error") {
+                            ErrorBanner(err)
                         }
                     }
 
@@ -663,9 +734,14 @@ fun BoardSettingsScreen(
                     }
                 }
 
-                error?.let { err ->
-                    item(key = "err", contentType = "error") {
+                loadError?.let { err ->
+                    item(key = "loadErr", contentType = "error") {
                         ErrorBanner(err, onRetry = { scope.launch { load(initial = false) } })
+                    }
+                }
+                saveError?.let { err ->
+                    item(key = "saveErr", contentType = "error") {
+                        ErrorBanner(err)
                     }
                 }
 
@@ -753,30 +829,30 @@ fun BoardSettingsScreen(
                                         Button(
                                             enabled = labelChanged && savingRelayLabel == null,
                                             onClick = {
-                                                val nextName = draftLabel.trim().ifBlank { "Relay $relay" }
+                                                val submittedRaw = draftLabel
+                                                val body = buildBoardPrefsPatch(
+                                                    dirtyRelayNames = mapOf(relay to submittedRaw),
+                                                    devices = null,
+                                                    isSeries1812 = is1812
+                                                ) ?: return@Button
                                                 savingRelayLabel = relay
-                                                error = null
+                                                saveError = null
                                                 scope.launch {
-                                                    val body = buildJsonObject {
-                                                        put(
-                                                            "relayLabels",
-                                                            buildJsonObject {
-                                                                put(relay.toString(), JsonPrimitive(nextName))
-                                                            }
-                                                        )
-                                                    }
                                                     runCatchingNonFatal {
-                                                        val res = api.updatePrefs(gatePhone, body)
-                                                        if (!res.isSuccessful) {
-                                                            error(res.parseApiError("Save failed"))
-                                                        }
+                                                        api.updatePrefs(gatePhone, body)
                                                     }
                                                         .onSuccess {
-                                                            relayNameDrafts[relay] = nextName
+                                                            loadedRelayLabels = pruneSavedRelayDrafts(
+                                                                relayNameDrafts,
+                                                                loadedRelayLabels,
+                                                                mapOf(relay to submittedRaw)
+                                                            )
                                                             onMessage("Relay $relay name saved.")
                                                             onSavedToWorkingCopy()
                                                         }
-                                                        .onFailure { error = it.message ?: "Save failed" }
+                                                        .onFailure {
+                                                            saveError = ApiClientFactory.parseErrorMessage(it)
+                                                        }
                                                     savingRelayLabel = null
                                                 }
                                             }
@@ -896,7 +972,7 @@ fun BoardSettingsScreen(
                                                 TextField(
                                                     value = v,
                                                     onValueChange = {
-                                                        edit(rangeFromField, it.filter(Char::isDigit).take(4))
+                                                        edit(rangeFromField, it.filter { ch -> ch in '0'..'9' }.take(4))
                                                     },
                                                     label = { Text("Entry code from") },
                                                     singleLine = true,
@@ -916,7 +992,7 @@ fun BoardSettingsScreen(
                                                 TextField(
                                                     value = v,
                                                     onValueChange = {
-                                                        edit(rangeToField, it.filter(Char::isDigit).take(4))
+                                                        edit(rangeToField, it.filter { ch -> ch in '0'..'9' }.take(4))
                                                     },
                                                     label = { Text("Entry code to") },
                                                     singleLine = true,
@@ -1597,7 +1673,7 @@ fun BoardSettingsScreen(
                                         TextField(
                                             value = cur,
                                             onValueChange = {
-                                                edit(setting, it.filter { ch -> ch.isDigit() || ch == ',' })
+                                                edit(setting, it.filter { ch -> ch in '0'..'9' || ch == ',' })
                                             },
                                             placeholder = { Text("Up to 5 device IDs, comma-separated") },
                                             singleLine = true,
@@ -1698,7 +1774,7 @@ fun BoardSettingsScreen(
                                     }
                                     TextField(
                                         value = timeVal,
-                                        onValueChange = { edit(timeField, it.filter(Char::isDigit).take(3)) },
+                                        onValueChange = { edit(timeField, it.filter { ch -> ch in '0'..'9' }.take(3)) },
                                         label = { Text("Floor button duration (seconds)") },
                                         singleLine = true,
                                         enabled = !readOnly,
@@ -1828,44 +1904,37 @@ fun BoardSettingsScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         onClick = {
                                             savingDevices = true
-                                            error = null
+                                            saveError = null
+                                            val submittedSnapshot = deviceStates.toList()
+                                            val cleaned = cleanDeviceRanges(submittedSnapshot)
+                                            val body = buildBoardPrefsPatch(
+                                                dirtyRelayNames = emptyMap(),
+                                                devices = submittedSnapshot,
+                                                isSeries1812 = is1812
+                                            ) ?: run {
+                                                savingDevices = false
+                                                return@Button
+                                            }
                                             scope.launch {
-                                                val cleaned = deviceStates
-                                                    .map { d ->
-                                                        DeviceRangeFormState(
-                                                            name = d.name.trim(),
-                                                            from = d.from.trim(),
-                                                            to = d.to.trim()
-                                                        )
-                                                    }
-                                                    .filter {
-                                                        it.name.isNotEmpty() || it.from.isNotEmpty() ||
-                                                            it.to.isNotEmpty()
-                                                    }
-                                                    .take(MAX_DEVICE_ASSOCIATIONS)
-                                                val arr = JsonArray(
-                                                    cleaned.map { d ->
-                                                        buildJsonObject {
-                                                            put("name", JsonPrimitive(d.name))
-                                                            put("from", JsonPrimitive(d.from))
-                                                            put("to", JsonPrimitive(d.to))
-                                                        }
-                                                    }
-                                                )
-                                                val body = buildJsonObject { put("deviceAssociation", arr) }
                                                 runCatchingNonFatal {
-                                                    val res = api.updatePrefs(gatePhone, body)
-                                                    if (!res.isSuccessful) {
-                                                        error(res.parseApiError("Save failed"))
-                                                    }
+                                                    api.updatePrefs(gatePhone, body)
                                                 }
                                                     .onSuccess {
-                                                        deviceStates.clear()
-                                                        deviceStates.addAll(cleaned)
+                                                        loadedDeviceBaseline = cleaned
+                                                        if (shouldApplySavedDevices(
+                                                                deviceStates.toList(),
+                                                                submittedSnapshot
+                                                            )
+                                                        ) {
+                                                            deviceStates.clear()
+                                                            deviceStates.addAll(cleaned)
+                                                        }
                                                         onMessage("Device association saved.")
                                                         onReloadGate()
                                                     }
-                                                    .onFailure { error = it.message ?: "Save failed" }
+                                                    .onFailure {
+                                                        saveError = ApiClientFactory.parseErrorMessage(it)
+                                                    }
                                                 savingDevices = false
                                             }
                                         }
@@ -1973,7 +2042,7 @@ fun BoardSettingsScreen(
                                         "talkTime" -> TextField(
                                             value = cur,
                                             onValueChange = {
-                                                edit(setting, it.filter { ch -> ch.isDigit() || ch == ':' }.take(5))
+                                                edit(setting, it.filter { ch -> ch in '0'..'9' || ch == ':' }.take(5))
                                             },
                                             placeholder = { Text("m:ss (e.g. 1:30)") },
                                             singleLine = true,

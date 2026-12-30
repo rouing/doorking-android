@@ -1,5 +1,6 @@
 package com.doorking.gate.core.wear
 
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -12,7 +13,8 @@ data class WearSessionSyncPayload(
     val lastGatePhone: String = "",
     val gateName: String = "",
     val syncedAtMs: Long = 0L,
-    val diagnosticsOptIn: Boolean = false
+    val diagnosticsOptIn: Boolean = false,
+    val biometricLockEnabled: Boolean = false
 )
 
 object WearSyncProtocol {
@@ -24,6 +26,8 @@ object WearSyncProtocol {
     const val PATH_SYNC_ERROR = "/doorking/sync_error"
     const val PATH_DIAGNOSTICS_OPT_IN = "/doorking/diagnostics_opt_in"
     const val KEY_DIAGNOSTICS_OPT_IN = "diagnosticsOptIn"
+    const val KEY_BIOMETRIC_LOCK = "biometricLockEnabled"
+    const val KEY_UPDATED_AT_MS = "updatedAtMs"
     private const val MAX_SYNC_ERROR_CHARS = 200
 
     private val json: Json = Json {
@@ -37,16 +41,16 @@ object WearSyncProtocol {
 
     fun decodeSyncPayload(bytes: ByteArray): WearSessionSyncPayload? {
         if (bytes.isEmpty()) return null
-        return runCatching {
+        return runCatchingNonFatal {
             val raw = bytes.toString(Charsets.UTF_8)
             val parsed = json.decodeFromString<WearSessionSyncPayload>(raw)
             val trimmedUrl = parsed.serverUrl.trim()
             if (!trimmedUrl.startsWith("https://", ignoreCase = true) ||
                 trimmedUrl.startsWith("https:///", ignoreCase = true)
             ) {
-                return@runCatching null
+                return@runCatchingNonFatal null
             }
-            val url = trimmedUrl.toHttpUrlOrNull() ?: return@runCatching null
+            val url = trimmedUrl.toHttpUrlOrNull() ?: return@runCatchingNonFatal null
             if (
                 !url.isHttps ||
                 url.host.isBlank() ||
@@ -54,7 +58,7 @@ object WearSyncProtocol {
                 url.password.isNotEmpty() ||
                 parsed.sessionToken.isBlank()
             ) {
-                return@runCatching null
+                return@runCatchingNonFatal null
             }
             if (trimmedUrl == parsed.serverUrl) parsed else parsed.copy(serverUrl = trimmedUrl)
         }.getOrNull()
@@ -68,5 +72,13 @@ object WearSyncProtocol {
         val text = bytes.toString(Charsets.UTF_8).trim()
         if (text.isEmpty()) return null
         return text.take(MAX_SYNC_ERROR_CHARS)
+    }
+
+    fun encodeSignOutTimestamp(timestampMs: Long): ByteArray =
+        timestampMs.coerceAtLeast(0L).toString().toByteArray(Charsets.UTF_8)
+
+    fun decodeSignOutTimestamp(bytes: ByteArray): Long? {
+        if (bytes.isEmpty()) return null
+        return bytes.toString(Charsets.UTF_8).trim().toLongOrNull()?.takeIf { it >= 0L }
     }
 }

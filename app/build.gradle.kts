@@ -49,8 +49,6 @@ android {
       ?: if (defaultServerUrl.isNotEmpty()) "${defaultServerUrl.trimEnd('/')}/privacy" else ""
     buildConfigField("String", "DEFAULT_SERVER_URL", "\"$defaultServerUrl\"")
     buildConfigField("String", "PRIVACY_POLICY_URL", "\"$privacyPolicyUrl\"")
-
-    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
   signingConfigs {
@@ -69,15 +67,13 @@ android {
       optimization {
         enable = true
       }
+      ndk {
+        debugSymbolLevel = "SYMBOL_TABLE"
+      }
       signingConfigs.findByName("release")?.let { signingConfig = it }
     }
     debug {
       isMinifyEnabled = false
-    }
-    create("benchmark") {
-      initWith(getByName("release"))
-      signingConfig = signingConfigs.getByName("debug")
-      matchingFallbacks += listOf("release")
     }
   }
 
@@ -178,7 +174,6 @@ kotlin {
 dependencies {
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)
-  androidTestImplementation(composeBom)
 
   // Shared networking, auth & Wear sync protocol
   implementation(project(":core-network"))
@@ -207,7 +202,6 @@ dependencies {
   implementation(libs.androidx.navigation3.ui)
   implementation(libs.androidx.navigation3.runtime)
   implementation(libs.androidx.lifecycle.viewmodel.navigation3)
-  implementation(libs.androidx.navigationevent.compose)
 
   // Auth (Credential Manager Passkeys, Google ID, Biometric Fingerprint Unlock & Chrome Custom Tabs SSO)
   implementation(libs.androidx.credentials)
@@ -218,7 +212,6 @@ dependencies {
 
   // Google Play In-App Updates (Flexible updates on Internal / Alpha / Production)
   implementation(libs.play.app.update)
-  implementation(libs.play.app.update.ktx)
 
   // Android Auto (IoT category — resident Buzz Me In on car display)
   implementation(libs.androidx.car.app)
@@ -252,7 +245,6 @@ dependencies {
   implementation(libs.retrofit.kotlinx.serialization)
   implementation(libs.androidx.datastore.preferences)
   implementation(libs.androidx.glance.appwidget)
-  implementation(libs.androidx.glance.material3)
   debugImplementation(libs.androidx.glance.appwidget.preview)
   debugImplementation(libs.androidx.glance.preview)
   implementation(libs.androidx.work.runtime.ktx)
@@ -269,12 +261,4 @@ dependencies {
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.okhttp.mockwebserver)
   testImplementation(libs.turbine)
-
-  // Instrumented & Compose UI Tests
-  androidTestImplementation(libs.androidx.compose.ui.test.junit4)
-  debugImplementation(libs.androidx.compose.ui.test.manifest)
-  androidTestImplementation(libs.androidx.test.core)
-  androidTestImplementation(libs.androidx.test.ext.junit)
-  androidTestImplementation(libs.androidx.test.runner)
-  androidTestImplementation(libs.androidx.test.espresso.core)
 }

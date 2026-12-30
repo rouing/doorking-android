@@ -1,0 +1,9 @@
+id: kotlin-no-raw-message-before-parse-error
+language: kotlin
+severity: error
+message: "Avoid `err.message ?: ApiClientFactory.parseErrorMessage(err)` because HTTP exceptions expose raw status text in `message`; call `ApiClientFactory.parseErrorMessage(err)` directly."
+note: "Replace `$E.message ?: ApiClientFactory.parseErrorMessage(...)` with `ApiClientFactory.parseErrorMessage(...)`."
+files:
+  - "**/src/main/**/*.kt"
+rule:
+  pattern: "$E.message ?: ApiClientFactory.parseErrorMessage($$$)"

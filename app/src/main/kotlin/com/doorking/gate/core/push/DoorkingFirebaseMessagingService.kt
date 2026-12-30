@@ -17,6 +17,7 @@ import androidx.work.WorkerParameters
 import com.doorking.gate.DoorkingApp
 import com.doorking.gate.MainActivity
 import com.doorking.gate.R
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.tile.GateRelayTileManager
 import com.doorking.gate.widget.GateQuickWidget
 import com.doorking.gate.widget.GateWidgetUpdater
@@ -81,7 +82,7 @@ class FcmTokenSyncWorker(appContext: Context, params: WorkerParameters) : Corout
  */
 class DoorkingFirebaseMessagingService : FirebaseMessagingService() {
 
-    private fun isPushAuthorized(app: DoorkingApp): Boolean = runCatching {
+    private fun isPushAuthorized(app: DoorkingApp): Boolean = runCatchingNonFatal {
         runBlocking(Dispatchers.IO) {
             withTimeoutOrNull(5_000L) {
                 val stored = app.container.sessionStorage.awaitLoaded()

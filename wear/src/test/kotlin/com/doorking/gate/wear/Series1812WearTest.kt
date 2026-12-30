@@ -53,7 +53,7 @@ private class TestWearSessionStorage(serverUrl: String, token: String, lastGateP
     override fun currentServerUrl(): String = _state.value.serverUrl
     override fun currentSessionToken(): String? = _state.value.sessionToken
     override suspend fun awaitLoaded(): StoredAuthState = _state.value
-    override suspend fun saveSessionToken(token: String) = Unit
+    override suspend fun saveSessionToken(token: String, expectedServerOrigin: String): Boolean = true
     override suspend fun clearSessionToken() = Unit
     override suspend fun setServerUrl(url: String) = Unit
     override suspend fun setLastGatePhone(phone: String?) = Unit

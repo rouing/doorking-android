@@ -1192,4 +1192,17 @@ class GatePickerViewModelTest {
         assertFalse(afterFail.resolvingFamily)
         assertTrue(afterFail.capabilities.allowedConnTypes.isEmpty())
     }
+
+    @Test
+    fun masterCodeRejectsArabicIndicDigits() {
+        val form = AddGateForm(
+            systemFamily = GateSystemFamilies.SERIES30,
+            connType = GateConnTypes.DKS_CELLULAR,
+            phoneNumber = "2145550100",
+            masterCode = "\u0661\u0662\u0663\u0664",
+            dksUser = "admin",
+            dksPassword = "secret"
+        )
+        assertEquals("Enter the 4-digit master code.", form.validationError())
+    }
 }

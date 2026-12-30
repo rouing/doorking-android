@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,9 +76,9 @@ fun MediaViewerDialog(
     onDismiss: () -> Unit
 ) {
     if (items.isEmpty()) return
-    var selectedIndex by remember(items) { mutableIntStateOf(0) }
+    var selectedIndex by rememberSaveable(items) { mutableIntStateOf(0) }
     val active = items.getOrElse(selectedIndex) { items.first() }
-    var lastVideoUrl by remember(items) {
+    var lastVideoUrl by rememberSaveable(items) {
         mutableStateOf(items.firstOrNull()?.takeIf { it.isVideo }?.url)
     }
     var videoError by remember(items) { mutableStateOf<String?>(null) }

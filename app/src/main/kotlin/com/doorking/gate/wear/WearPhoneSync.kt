@@ -6,12 +6,15 @@ import androidx.core.content.edit
 import com.doorking.gate.DoorkingApp
 import com.doorking.gate.core.auth.KeystoreTokenCipher
 import com.doorking.gate.core.auth.SessionStorage
+import com.doorking.gate.core.auth.StoredAuthState
 import com.doorking.gate.core.auth.TokenCipher
 import com.doorking.gate.core.auth.serverOriginOf
 import com.doorking.gate.core.auth.stripDefaultPort
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.GateActionDecision
+import com.doorking.gate.core.network.GateActionUseCase
 import com.doorking.gate.core.network.errorBodyText
 import com.doorking.gate.core.wear.WearSessionSyncPayload
 import com.doorking.gate.core.wear.WearSyncProtocol
@@ -27,7 +30,9 @@ import com.google.android.gms.wearable.WearableStatusCodes
 import java.io.IOException
 import java.security.MessageDigest
 import java.time.Instant
+import java.util.HexFormat
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -67,6 +72,7 @@ sealed interface WatchSyncResult {
     data class Synced(val count: Int) : WatchSyncResult
     data class PartialSync(val syncedCount: Int, val failedCount: Int, val reason: String) : WatchSyncResult
     data object NotSignedIn : WatchSyncResult
+    data object PhoneLocked : WatchSyncResult
     data object WearableUnavailable : WatchSyncResult
     data object NoPairedWatch : WatchSyncResult
     data object WatchAppNotInstalled : WatchSyncResult
@@ -81,6 +87,8 @@ sealed interface WatchSyncResult {
             "Synced $syncedCount watch${if (syncedCount == 1) "" else "es"}; $failedCount failed: $reason"
 
         NotSignedIn -> "Sign in on your phone before syncing to a watch."
+
+        PhoneLocked -> "Unlock DoorKing Gate on your phone, then sync again."
 
         WearableUnavailable -> "Wear OS services aren't available on this phone."
 
@@ -100,6 +108,7 @@ sealed interface WatchSyncResult {
         is Synced -> "ok"
         is PartialSync -> "partial"
         NotSignedIn -> "not_signed_in"
+        PhoneLocked -> "phone_locked"
         WearableUnavailable -> "wearable_unavailable"
         NoPairedWatch -> "no_watch"
         WatchAppNotInstalled -> "app_not_installed"
@@ -127,7 +136,7 @@ internal data class WatchSessionRecord(
         if (token.isBlank() || serverOrigin != expectedOrigin || account != expectedAccount) {
             return false
         }
-        val expiresAtMs = runCatching { Instant.parse(expiresAt).toEpochMilli() }.getOrNull()
+        val expiresAtMs = runCatchingNonFatal { Instant.parse(expiresAt).toEpochMilli() }.getOrNull()
             ?: return false
         return expiresAtMs - nowMs > expirySafetyMarginMs
     }
@@ -142,7 +151,7 @@ internal data class PendingWatchRevocation(
 ) {
     fun isExpired(nowMs: Long): Boolean {
         if (expiresAt.isBlank()) return false
-        val expiresAtMs = runCatching { Instant.parse(expiresAt).toEpochMilli() }.getOrNull() ?: return false
+        val expiresAtMs = runCatchingNonFatal { Instant.parse(expiresAt).toEpochMilli() }.getOrNull() ?: return false
         return expiresAtMs <= nowMs
     }
 }
@@ -184,7 +193,7 @@ internal class EncryptedWatchStateStore(private val backing: WatchStateBacking, 
     fun load(): PersistedWatchState {
         val encrypted = backing.read()?.takeIf { it.isNotBlank() } ?: return PersistedWatchState()
         val plaintext = cipher.decrypt(encrypted) ?: return PersistedWatchState()
-        return runCatching {
+        return runCatchingNonFatal {
             ApiClientFactory.json.decodeFromString<PersistedWatchState>(plaintext)
         }.getOrDefault(PersistedWatchState())
     }
@@ -204,10 +213,11 @@ internal class WatchSessionCoordinator(
     private val discoverTargetNodes: suspend () -> WatchDiscoveryResult,
     private val listConnectedNodes: suspend () -> List<String>,
     private val sendSessionMessage: suspend (nodeId: String, payload: ByteArray) -> String?,
-    private val sendSignOutMessage: suspend (nodeId: String) -> Boolean,
-    private val syncDiagnosticsOptIn: suspend (optIn: Boolean) -> Boolean,
+    private val sendSignOutMessage: suspend (nodeId: String, signedOutAtMs: Long) -> Boolean,
     private val revokeToken: suspend (serverOrigin: String, token: String) -> Boolean,
+    private val isPhoneUnlocked: () -> Boolean = { true },
     private val clockMs: () -> Long = { System.currentTimeMillis() },
+    private val nextSyncStampMs: () -> Long,
     private val onWarn: (String, Throwable) -> Unit = { msg, err -> Log.w(TAG, msg, err) }
 ) {
     private val mutex = Mutex()
@@ -297,10 +307,34 @@ internal class WatchSessionCoordinator(
         if (serverUrl.isBlank() || phoneToken == null) {
             return@withLock WatchSyncResult.NotSignedIn
         }
+        if (GateActionUseCase.evaluate(
+                biometricLockEnabled = current.biometricLockEnabled,
+                isUnlocked = isPhoneUnlocked()
+            ) == GateActionDecision.REQUIRES_UNLOCK
+        ) {
+            return@withLock WatchSyncResult.PhoneLocked
+        }
         val serverOrigin = WearPhoneSyncHelper.canonicalOrigin(serverUrl)
         val accountKey = WearPhoneSyncHelper.sha256Hex(phoneToken)
 
-        syncDiagnosticsOptIn(current.crashlyticsEnabled)
+        fun readVerifiedCurrentState(): Pair<StoredAuthState?, WatchSyncResult?> {
+            val fresh = sessionStore.currentState()
+            val freshToken = fresh.sessionToken?.takeIf { it.isNotBlank() }
+            val freshOrigin = fresh.serverUrl.trim()
+                .takeIf { it.isNotBlank() }
+                ?.let(WearPhoneSyncHelper::canonicalOrigin)
+            if (freshToken == null || freshToken != phoneToken || freshOrigin != serverOrigin) {
+                return null to WatchSyncResult.NotSignedIn
+            }
+            if (GateActionUseCase.evaluate(
+                    biometricLockEnabled = fresh.biometricLockEnabled,
+                    isUnlocked = isPhoneUnlocked()
+                ) == GateActionDecision.REQUIRES_UNLOCK
+            ) {
+                return null to WatchSyncResult.PhoneLocked
+            }
+            return fresh to null
+        }
 
         var syncedCount = 0
         var failedCount = 0
@@ -313,12 +347,20 @@ internal class WatchSessionCoordinator(
                 existing.isReusable(serverOrigin, accountKey, clockMs())
 
             if (canReuse) {
+                // Take stamp before reading state so ordering vs policy DataItems stays conservative.
+                val stampMs = nextSyncStampMs()
+                val (fresh, abort) = readVerifiedCurrentState()
+                if (abort != null || fresh == null) {
+                    return@withLock abort ?: WatchSyncResult.NotSignedIn
+                }
                 val payload = encodePayload(
-                    serverUrl = serverUrl,
+                    serverUrl = fresh.serverUrl.trim(),
                     watchToken = existing.token,
-                    lastGatePhone = current.lastGatePhone.orEmpty(),
+                    lastGatePhone = fresh.lastGatePhone.orEmpty(),
                     gateName = gateName,
-                    diagnosticsOptIn = current.crashlyticsEnabled
+                    diagnosticsOptIn = fresh.crashlyticsEnabled,
+                    biometricLockEnabled = fresh.biometricLockEnabled,
+                    syncedAtMs = stampMs
                 )
                 val sendError = sendSessionMessage(nodeId, payload)
                 if (sendError == null) {
@@ -360,12 +402,21 @@ internal class WatchSessionCoordinator(
                 serverOrigin = serverOrigin,
                 account = accountKey
             )
+            // Take stamp before reading state so ordering vs policy DataItems stays conservative.
+            val stampMs = nextSyncStampMs()
+            val (fresh, abort) = readVerifiedCurrentState()
+            if (abort != null || fresh == null) {
+                revokeOrEnqueue(newRecord.serverOrigin, newRecord.token, newRecord.sessionId, newRecord.expiresAt)
+                return@withLock abort ?: WatchSyncResult.NotSignedIn
+            }
             val payload = encodePayload(
-                serverUrl = serverUrl,
+                serverUrl = fresh.serverUrl.trim(),
                 watchToken = watchToken,
-                lastGatePhone = current.lastGatePhone.orEmpty(),
+                lastGatePhone = fresh.lastGatePhone.orEmpty(),
                 gateName = gateName,
-                diagnosticsOptIn = current.crashlyticsEnabled
+                diagnosticsOptIn = fresh.crashlyticsEnabled,
+                biometricLockEnabled = fresh.biometricLockEnabled,
+                syncedAtMs = stampMs
             )
 
             // Deliver first so a failed transfer never revokes the watch's active session.
@@ -378,10 +429,16 @@ internal class WatchSessionCoordinator(
                 continue
             }
 
-            // Re-check phone sign-out inside the state lock so a token minted just before clearAll() is never persisted.
+            // Re-check exact phone session token and origin inside the state lock so sign-out or
+            // account switch during delivery never persists a watch token minted for a different session.
             var signedOutDuringDelivery = false
             val replaced = mutex.withLock {
-                if (sessionStore.currentSessionToken().isNullOrBlank()) {
+                val latest = sessionStore.currentState()
+                val currentToken = latest.sessionToken
+                val currentOrigin = latest.serverUrl.trim()
+                    .takeIf { it.isNotBlank() }
+                    ?.let(WearPhoneSyncHelper::canonicalOrigin)
+                if (currentToken.isNullOrBlank() || currentToken != phoneToken || currentOrigin != serverOrigin) {
                     signedOutDuringDelivery = true
                     null
                 } else {
@@ -393,7 +450,7 @@ internal class WatchSessionCoordinator(
                 }
             }
             if (signedOutDuringDelivery) {
-                sendSignOutMessage(nodeId)
+                sendSignOutMessage(nodeId, nextSyncStampMs())
                 revokeOrEnqueue(newRecord.serverOrigin, newRecord.token, newRecord.sessionId, newRecord.expiresAt)
                 return@withLock WatchSyncResult.NotSignedIn
             }
@@ -415,7 +472,7 @@ internal class WatchSessionCoordinator(
     }
 
     suspend fun clearAll() {
-        val nowMs = clockMs()
+        val nowMs = nextSyncStampMs()
         val toRevoke = mutex.withLock {
             val state = store.load()
             val combined = buildList {
@@ -432,10 +489,9 @@ internal class WatchSessionCoordinator(
         }
 
         // Notify connected watches immediately before potentially slow server revocation calls.
-        syncDiagnosticsOptIn(false)
         val nodes = listConnectedNodes()
         for (nodeId in nodes) {
-            sendSignOutMessage(nodeId)
+            sendSignOutMessage(nodeId, nowMs)
         }
 
         val revoked = mutableSetOf<Pair<String, String>>()
@@ -490,15 +546,18 @@ internal class WatchSessionCoordinator(
         watchToken: String,
         lastGatePhone: String,
         gateName: String,
-        diagnosticsOptIn: Boolean
+        diagnosticsOptIn: Boolean,
+        biometricLockEnabled: Boolean,
+        syncedAtMs: Long
     ): ByteArray = WearSyncProtocol.encodeSyncPayload(
         WearSessionSyncPayload(
             serverUrl = serverUrl,
             sessionToken = watchToken,
             lastGatePhone = lastGatePhone,
             gateName = gateName.trim(),
-            syncedAtMs = clockMs(),
-            diagnosticsOptIn = diagnosticsOptIn
+            syncedAtMs = syncedAtMs,
+            diagnosticsOptIn = diagnosticsOptIn,
+            biometricLockEnabled = biometricLockEnabled
         )
     )
 
@@ -528,9 +587,12 @@ internal class WatchSessionCoordinator(
 object WearPhoneSyncHelper {
 
     private const val TAG = "WearPhoneSync"
-    private const val KEY_UPDATED_AT_MS = "updatedAtMs"
     internal const val EXPIRY_SAFETY_MARGIN_MS = 5L * 60L * 1_000L
     private val JSON_MEDIA_TYPE = "application/json".toMediaType()
+    private val syncStampSeq = AtomicLong(0L)
+
+    internal fun nextSyncStampMs(nowMs: Long = System.currentTimeMillis()): Long =
+        syncStampSeq.updateAndGet { last -> maxOf(last + 1L, nowMs) }
 
     // Dedicated plain client without AuthInterceptor so a 401 on a watch token never clears the phone session.
     private val plainRevokeClient: OkHttpClient by lazy {
@@ -601,15 +663,8 @@ object WearPhoneSyncHelper {
         return stripDefaultPort(origin)
     }
 
-    internal fun sha256Hex(value: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
-        return buildString(digest.size * 2) {
-            for (b in digest) {
-                append(((b.toInt() ushr 4) and 0x0F).toString(16))
-                append((b.toInt() and 0x0F).toString(16))
-            }
-        }
-    }
+    internal fun sha256Hex(value: String): String =
+        HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)))
 
     internal fun revokeWatchTokenHttp(client: OkHttpClient, serverOrigin: String, token: String): Boolean {
         val url = "${serverOrigin.trim().trimEnd('/')}/api/session"
@@ -660,12 +715,12 @@ object WearPhoneSyncHelper {
                         formatWearableError(err, "Watch is unreachable.")
                     }
                 },
-                sendSignOutMessage = { nodeId ->
+                sendSignOutMessage = { nodeId, signedOutAtMs ->
                     try {
                         Wearable.getMessageClient(appContext).sendMessage(
                             nodeId,
                             WearSyncProtocol.PATH_SIGN_OUT,
-                            ByteArray(0)
+                            WearSyncProtocol.encodeSignOutTimestamp(signedOutAtMs)
                         ).await()
                         true
                     } catch (ce: CancellationException) {
@@ -675,27 +730,32 @@ object WearPhoneSyncHelper {
                         false
                     }
                 },
-                syncDiagnosticsOptIn = { optIn -> syncDiagnosticsOptInToWatch(appContext, optIn) },
-                revokeToken = { origin, token -> revokeWatchTokenHttp(plainRevokeClient, origin, token) }
+                revokeToken = { origin, token -> revokeWatchTokenHttp(plainRevokeClient, origin, token) },
+                isPhoneUnlocked = { (appContext as? DoorkingApp)?.biometricUnlocked?.value == true },
+                nextSyncStampMs = { nextSyncStampMs() }
             ).also { cachedCoordinator = it }
         }
     }
 
-    suspend fun syncDiagnosticsOptInToWatch(context: Context, optIn: Boolean): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val putRequest = PutDataMapRequest.create(WearSyncProtocol.PATH_DIAGNOSTICS_OPT_IN).apply {
-                dataMap.putBoolean(WearSyncProtocol.KEY_DIAGNOSTICS_OPT_IN, optIn)
-                dataMap.putLong(KEY_UPDATED_AT_MS, System.currentTimeMillis())
-            }.asPutDataRequest().setUrgent()
-            Wearable.getDataClient(context.applicationContext).putDataItem(putRequest).await()
-            true
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (err: Throwable) {
-            logIfUnexpected("syncDiagnosticsOptInToWatch", err)
-            false
+    suspend fun syncWatchPolicy(context: Context, diagnosticsOptIn: Boolean, biometricLockEnabled: Boolean?): Boolean =
+        withContext(Dispatchers.IO) {
+            try {
+                val putRequest = PutDataMapRequest.create(WearSyncProtocol.PATH_DIAGNOSTICS_OPT_IN).apply {
+                    dataMap.putBoolean(WearSyncProtocol.KEY_DIAGNOSTICS_OPT_IN, diagnosticsOptIn)
+                    if (biometricLockEnabled != null) {
+                        dataMap.putBoolean(WearSyncProtocol.KEY_BIOMETRIC_LOCK, biometricLockEnabled)
+                    }
+                    dataMap.putLong(WearSyncProtocol.KEY_UPDATED_AT_MS, nextSyncStampMs())
+                }.asPutDataRequest().setUrgent()
+                Wearable.getDataClient(context.applicationContext).putDataItem(putRequest).await()
+                true
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Throwable) {
+                logIfUnexpected("syncWatchPolicy", err)
+                false
+            }
         }
-    }
 
     suspend fun drainPendingRevocations(context: Context): Int = withContext(Dispatchers.IO) {
         coordinatorFor(context).drainPendingRevocations()
@@ -774,8 +834,8 @@ class WearSessionSyncService : WearableListenerService() {
                     )
                     return@withContext
                 }
-                val sessionStorage = runCatching { app.container.sessionStorage }.getOrNull()
-                val api = runCatching { app.container.api }.getOrNull()
+                val sessionStorage = runCatchingNonFatal { app.container.sessionStorage }.getOrNull()
+                val api = runCatchingNonFatal { app.container.api }.getOrNull()
                 if (sessionStorage == null || api == null) {
                     WearPhoneSyncHelper.sendSyncError(
                         applicationContext,

@@ -44,11 +44,14 @@ private object ClockTimestampSerializer : KSerializer<String?> {
 @Serializable
 data class ApiErrorResponse(
     val error: String = "Request failed",
+    val code: String? = null,
     val stepUp: Boolean = false,
     val hasPasskey: Boolean = false,
     val canUsePassword: Boolean = false,
     val mustChangePassword: Boolean = false,
-    val unknownCredential: Boolean = false
+    val unknownCredential: Boolean = false,
+    val reauthProvider: Boolean = false,
+    val strongRequired: Boolean = false
 )
 
 @Serializable
@@ -726,7 +729,9 @@ data class SessionResponse(
     val branding: GateBrandingDto? = null,
     val hubOrigin: String? = null,
     val verifiedGateCount: Int = 0,
-    val transports: TransportsInfo? = null
+    val transports: TransportsInfo? = null,
+    val isServerAdmin: Boolean = false,
+    val pendingShareInviteCount: Int = 0
 )
 
 @Serializable
@@ -1264,6 +1269,9 @@ typealias ResidentPortalPrefs = ResidentPortalPrefsDto
 data class GateTrackerDto(val enabled: Boolean = false, val tracker1: Boolean = false, val tracker2: Boolean = false)
 
 @Serializable
+data class GateFeaturesDto(val floors: Boolean = false, val elevators: Boolean = false)
+
+@Serializable
 data class GatePrefsDto(
     val relayLabels: Map<String, String> = emptyMap(),
     val deviceAssociation: List<DeviceRangeDto> = emptyList(),
@@ -1272,7 +1280,8 @@ data class GatePrefsDto(
     val adminPhone: String = "",
     val requireStrongAdmin: Boolean = false,
     val residentPortal: ResidentPortalPrefsDto? = null,
-    val alerts: GateAlertSettings? = null
+    val alerts: GateAlertSettings? = null,
+    val features: GateFeaturesDto? = null
 )
 
 typealias GatePrefs = GatePrefsDto
@@ -1561,6 +1570,34 @@ data class GateUsersReply(val users: List<GateUserDto> = emptyList())
 data class ShareGateRequest(val username: String, val role: String)
 
 @Serializable
+data class GateShareInvite(
+    val id: String,
+    val phone: String,
+    val targetUsername: String,
+    val role: String,
+    val portalCode: String? = null,
+    val invitedBy: String,
+    val invitedByKind: String,
+    val status: String,
+    val createdAt: String,
+    val expiresAt: String,
+    val respondedAt: String? = null
+)
+
+@Serializable
+data class ShareGateReply(
+    val users: List<GateUserDto> = emptyList(),
+    val invited: Boolean = false,
+    val shareInvite: GateShareInvite? = null
+)
+
+@Serializable
+data class ShareInvitesReply(val invites: List<GateShareInvite> = emptyList())
+
+@Serializable
+data class ShareInviteReply(val shareInvite: GateShareInvite)
+
+@Serializable
 data class CreateGateUserRequest(
     val username: String,
     val role: String = "readonly",
@@ -1587,7 +1624,12 @@ data class UpdateGateUserRequest(
 )
 
 @Serializable
-data class UpdateGateUserReply(val users: List<GateUserDto> = emptyList(), val warning: String? = null)
+data class UpdateGateUserReply(
+    val users: List<GateUserDto> = emptyList(),
+    val warning: String? = null,
+    val invited: Boolean = false,
+    val shareInvite: GateShareInvite? = null
+)
 
 @Serializable
 data class ForcePasswordResetRequest(val password: String? = null)
@@ -1735,8 +1777,16 @@ data class MeProfileDto(
     val portalRelays: List<PortalGateRelaysDto> = emptyList(),
     val warning: String? = null,
     val linkedUnits: List<LinkedUnitPhoneDto> = emptyList(),
-    val gatePhoneSync: GatePhoneSyncDto? = null
+    val gatePhoneSync: GatePhoneSyncDto? = null,
+    val isServerAdmin: Boolean = false,
+    val pendingShareInviteCount: Int = 0
 )
+
+@Serializable
+data class DeleteAccountRequest(val confirm: Boolean = true)
+
+@Serializable
+data class DeleteAccountReply(val deleted: Boolean = false)
 
 typealias MeReply = MeProfileDto
 
@@ -2701,8 +2751,26 @@ data class BridgeOtaRelease(
     val sizeBytes: Long = 0,
     val notes: String? = null,
     val uploadedBy: String? = null,
-    val createdAt: String = ""
+    val createdAt: String = "",
+    val gatePhone: String? = null,
+    val source: String = "custom"
 )
+
+@Serializable
+data class BridgeOtaPqSig(val alg: String, val keyId: String, val sigB64: String)
+
+@Serializable
+data class UploadGateBridgeOtaRequest(
+    val version: String,
+    val boardVariant: String,
+    val binaryBase64: String,
+    val sha256: String? = null,
+    val notes: String? = null,
+    val pqSig: BridgeOtaPqSig? = null
+)
+
+@Serializable
+data class BridgeOtaReleaseReply(val release: BridgeOtaRelease)
 
 @Serializable
 data class BridgeOtaListReply(val releases: List<BridgeOtaRelease> = emptyList())

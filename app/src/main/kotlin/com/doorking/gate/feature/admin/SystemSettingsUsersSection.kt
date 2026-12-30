@@ -49,11 +49,13 @@ import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.CreateGateUserRequest
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.ForcePasswordResetRequest
+import com.doorking.gate.core.network.GateShareInvite
 import com.doorking.gate.core.network.GateSsoProviderDto
 import com.doorking.gate.core.network.GateUserDto
 import com.doorking.gate.core.network.ShareGateRequest
+import com.doorking.gate.core.network.UpdateGateUserReply
 import com.doorking.gate.core.network.UpdateGateUserRequest
-import com.doorking.gate.core.network.parseApiError
+import com.doorking.gate.core.network.errorBodyText
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.NO_BORDER
@@ -62,6 +64,7 @@ import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.formatLocalDate
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
 
 internal val GATE_ROLE_OPTIONS = listOf("readonly", "editor", "admin")
 private val USER_SSO_MODE_OPTIONS = listOf("off" to "Off", "optional" to "Optional", "required" to "Required")
@@ -79,6 +82,101 @@ internal fun gateRoleTone(role: String): PillTone = when (role) {
     "editor" -> PillTone.WARNING
     "resident" -> PillTone.SUCCESS
     else -> PillTone.NEUTRAL
+}
+
+internal fun formatGateUserError(raw: String?, code: Int, fallback: String): String {
+    val parsed = ApiClientFactory.parseApiErrorResponse(raw)
+    return when (parsed?.code) {
+        "USER_SHARED_ACROSS_GATES" -> parsed.error.ifBlank {
+            "This user belongs to other gates. Only a server administrator can modify their account."
+        }
+
+        "SERVER_ADMIN_REQUIRED" -> parsed.error.ifBlank {
+            "Only a server administrator can perform this action."
+        }
+
+        else -> ApiClientFactory.formatApiError(parsed, code, fallback)
+    }
+}
+
+internal fun formatGateUserThrowable(error: Throwable, fallback: String = "Request failed"): String {
+    if (error is HttpException) {
+        return formatGateUserError(error.errorBodyText(), error.code(), fallback)
+    }
+    return error.message?.takeIf { it.isNotBlank() } ?: ApiClientFactory.parseErrorMessage(error)
+}
+
+@Composable
+internal fun PendingGateShareInvitesCard(
+    gatePhone: String,
+    api: DoorkingApi,
+    invites: List<GateShareInvite>,
+    onInvitesUpdated: (List<GateShareInvite>) -> Unit,
+    onError: (String?) -> Unit,
+    onMessage: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (invites.isEmpty()) return
+    var busyId by remember(gatePhone) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    BubbleCard(
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = modifier
+    ) {
+        Text("Pending invitations (${invites.size})", style = MaterialTheme.typography.titleSmall)
+        invites.forEach { invite ->
+            val expiresLabel = remember(invite.expiresAt) {
+                formatLocalDate(invite.expiresAt).ifBlank { invite.expiresAt }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(invite.targetUsername, style = MaterialTheme.typography.bodyMedium)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        StatusPill(gateRoleLabel(invite.role), tone = gateRoleTone(invite.role))
+                        StatusPill("Expires $expiresLabel", tone = PillTone.WARNING)
+                    }
+                }
+                OutlinedButton(
+                    enabled = busyId == null,
+                    onClick = {
+                        busyId = invite.id
+                        onError(null)
+                        scope.launch {
+                            try {
+                                runCatchingNonFatal {
+                                    api.revokeGateShareInvite(gatePhone, invite.id)
+                                }
+                                    .onSuccess { reply ->
+                                        onInvitesUpdated(reply.invites)
+                                        onMessage("Revoked invitation for ${invite.targetUsername}.")
+                                    }
+                                    .onFailure { onError(formatGateUserThrowable(it, "Could not revoke invitation")) }
+                            } finally {
+                                busyId = null
+                            }
+                        }
+                    }
+                ) { Text(if (busyId == invite.id) "Revoking…" else "Revoke") }
+            }
+        }
+    }
+}
+
+internal fun formatGateUserUpdateMessage(username: String, reply: UpdateGateUserReply): String {
+    val baseMsg = if (reply.invited) {
+        "Invitation sent — waiting for recipient to accept."
+    } else {
+        "Updated $username."
+    }
+    return reply.warning?.takeIf { it.isNotBlank() }?.let { "$baseMsg $it" } ?: baseMsg
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -181,7 +279,7 @@ internal fun EditGateUserDialog(
                                     }
                                     onMessage(parts.joinToString(" · "))
                                 }
-                                .onFailure { dialogError = ApiClientFactory.parseErrorMessage(it) }
+                                .onFailure { dialogError = formatGateUserThrowable(it, "Force reset failed") }
                             busy = false
                         }
                     }
@@ -220,7 +318,7 @@ internal fun EditGateUserDialog(
                                         "Removed ${reply.passkeysRemoved} passkey(s) and ${reply.biometricKeysRemoved} biometric key(s) for ${user.username}."
                                     )
                                 }
-                                .onFailure { dialogError = ApiClientFactory.parseErrorMessage(it) }
+                                .onFailure { dialogError = formatGateUserThrowable(it, "Could not delete MFA") }
                             busy = false
                         }
                     }
@@ -274,7 +372,7 @@ internal fun EditGateUserDialog(
                                     onMessage(msg)
                                     onDismiss()
                                 }
-                                .onFailure { dialogError = ApiClientFactory.parseErrorMessage(it) }
+                                .onFailure { dialogError = formatGateUserThrowable(it, "Could not remove user") }
                             busy = false
                         }
                     }
@@ -478,12 +576,9 @@ internal fun EditGateUserDialog(
                                 .onSuccess { reply ->
                                     if (reply.users.isNotEmpty()) onUsersUpdated(reply.users)
                                     onReloadGate()
-                                    val msg = reply.warning?.takeIf { it.isNotBlank() }
-                                        ?.let { "Updated ${user.username}. $it" }
-                                        ?: "Updated ${user.username}."
-                                    onMessage(msg)
+                                    onMessage(formatGateUserUpdateMessage(user.username, reply))
                                 }
-                                .onFailure { dialogError = ApiClientFactory.parseErrorMessage(it) }
+                                .onFailure { dialogError = formatGateUserThrowable(it, "Save failed") }
                             busy = false
                         }
                     }
@@ -544,7 +639,7 @@ internal fun EditGateUserDialog(
                                             if (reply.users.isNotEmpty()) onUsersUpdated(reply.users)
                                             onMessage("Invite email resent to ${user.username}.")
                                         }
-                                        .onFailure { dialogError = ApiClientFactory.parseErrorMessage(it) }
+                                        .onFailure { dialogError = formatGateUserThrowable(it, "Resend failed") }
                                     busy = false
                                 }
                             }
@@ -651,8 +746,22 @@ internal fun GateUserShareForm(
                                     onMessage("Gate shared.")
                                     onShared()
                                 }
-                                .onFailure { onError(it.message ?: "Share failed") }
-                            busy = false
+                                    .onSuccess { (invited, updatedUsers) ->
+                                        shareUser = ""
+                                        if (updatedUsers.isNotEmpty()) onUsersUpdated(updatedUsers)
+                                        onMessage(
+                                            if (invited) {
+                                                "Invitation sent — waiting for recipient to accept."
+                                            } else {
+                                                "Gate shared."
+                                            }
+                                        )
+                                        onShared()
+                                    }
+                                    .onFailure { onError(formatGateUserThrowable(it, "Share failed")) }
+                            } finally {
+                                busy = false
+                            }
                         }
                     }
                 ) { Text("Share") }
@@ -740,7 +849,7 @@ internal fun GateUserShareForm(
                                     }
                                 )
                             }
-                            .onFailure { onError(ApiClientFactory.parseErrorMessage(it)) }
+                            .onFailure { onError(formatGateUserThrowable(it, "Could not create user")) }
                         busy = false
                     }
                 }

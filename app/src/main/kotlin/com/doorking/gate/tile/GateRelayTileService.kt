@@ -13,6 +13,8 @@ import com.doorking.gate.DoorkingApp
 import com.doorking.gate.R
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
+import com.doorking.gate.core.network.GateActionDecision
+import com.doorking.gate.core.network.GateActionUseCase
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.PortalBuzzClient
@@ -60,12 +62,12 @@ object GateRelayTileManager {
     )
 
     private fun loadSlotsBlocking(context: Context): List<GateRelayTileConfig> {
-        val raw = runCatching {
+        val raw = runCatchingNonFatal {
             context.applicationContext
                 .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .getString(KEY_SLOTS_JSON, null)
         }.getOrNull() ?: return emptyList()
-        return runCatching {
+        return runCatchingNonFatal {
             ApiClientFactory.json.decodeFromString<List<GateRelayTileConfig>>(raw).take(MAX_SLOTS)
         }.getOrDefault(emptyList())
     }
@@ -99,10 +101,10 @@ object GateRelayTileManager {
         withContext(Dispatchers.IO) {
             val appCtx = context.applicationContext
             val saved = loadSlotsBlocking(appCtx)
-            val pm = runCatching { appCtx.packageManager }.getOrNull() ?: return@withContext
+            val pm = runCatchingNonFatal { appCtx.packageManager }.getOrNull() ?: return@withContext
             for (index in saved.indices) {
                 val component = ComponentName(appCtx, serviceClasses[index])
-                runCatching {
+                runCatchingNonFatal {
                     if (pm.getComponentEnabledSetting(component) != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
                         pm.setComponentEnabledSetting(
                             component,
@@ -111,16 +113,16 @@ object GateRelayTileManager {
                         )
                     }
                 }
-                runCatching { TileService.requestListeningState(appCtx, component) }
+                runCatchingNonFatal { TileService.requestListeningState(appCtx, component) }
             }
             if (saved.isEmpty()) {
                 val slot0 = ComponentName(appCtx, serviceClasses[0])
-                val slot0State = runCatching { pm.getComponentEnabledSetting(slot0) }
+                val slot0State = runCatchingNonFatal { pm.getComponentEnabledSetting(slot0) }
                     .getOrDefault(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
                 if (slot0State != PackageManager.COMPONENT_ENABLED_STATE_DISABLED &&
                     slot0State != PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER
                 ) {
-                    runCatching { TileService.requestListeningState(appCtx, slot0) }
+                    runCatchingNonFatal { TileService.requestListeningState(appCtx, slot0) }
                 }
             }
         }
@@ -133,13 +135,13 @@ object GateRelayTileManager {
             val clamped = plan.nextSlots
             val previousSlots = loadSlotsBlocking(appCtx)
             val encoded = ApiClientFactory.json.encodeToString(clamped)
-            runCatching {
+            runCatchingNonFatal {
                 val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 if (prefs.getString(KEY_SLOTS_JSON, null) != encoded) {
                     prefs.edit { putString(KEY_SLOTS_JSON, encoded) }
                 }
             }
-            val pm = runCatching { appCtx.packageManager }.getOrNull() ?: return@withContext
+            val pm = runCatchingNonFatal { appCtx.packageManager }.getOrNull() ?: return@withContext
             for (index in 0 until MAX_SLOTS) {
                 val component = ComponentName(appCtx, serviceClasses[index])
                 val enabled = plan.enabledBySlot[index]
@@ -150,7 +152,7 @@ object GateRelayTileManager {
                 }
                 val prevSlot = previousSlots.getOrNull(index)
                 val nextSlot = clamped.getOrNull(index)
-                val stateChanged = runCatching {
+                val stateChanged = runCatchingNonFatal {
                     val currentState = pm.getComponentEnabledSetting(component)
                     if (currentState != desiredState) {
                         pm.setComponentEnabledSetting(
@@ -165,7 +167,7 @@ object GateRelayTileManager {
                 }.getOrDefault(false)
 
                 if (enabled && (stateChanged || prevSlot != nextSlot || allowClear)) {
-                    runCatching { TileService.requestListeningState(appCtx, component) }
+                    runCatchingNonFatal { TileService.requestListeningState(appCtx, component) }
                 }
             }
         }
@@ -186,7 +188,7 @@ object GateRelayTileManager {
         val component = ComponentName(appCtx, cls)
         val cfg = withContext(Dispatchers.IO) {
             val slot = loadSlotsBlocking(appCtx).getOrNull(slotIndex) ?: return@withContext null
-            runCatching {
+            runCatchingNonFatal {
                 val pm = appCtx.packageManager
                 if (pm.getComponentEnabledSetting(component) != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
                     pm.setComponentEnabledSetting(
@@ -196,10 +198,10 @@ object GateRelayTileManager {
                     )
                 }
             }
-            runCatching { TileService.requestListeningState(appCtx, component) }
+            runCatchingNonFatal { TileService.requestListeningState(appCtx, component) }
             slot
         } ?: return false
-        return runCatching {
+        return runCatchingNonFatal {
             val sbm = appCtx.getSystemService(StatusBarManager::class.java) ?: return false
             val label = cfg.relayName.ifBlank { "Relay ${cfg.relay}" }
             val icon = Icon.createWithResource(appCtx, R.drawable.ic_widget_lock)
@@ -210,7 +212,7 @@ object GateRelayTileManager {
                 ContextCompat.getMainExecutor(appCtx)
             ) { resultCode ->
                 if (resultCode == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) {
-                    runCatching { TileService.requestListeningState(appCtx, component) }
+                    runCatchingNonFatal { TileService.requestListeningState(appCtx, component) }
                 }
                 onResult?.invoke(resultCode)
             }
@@ -296,6 +298,18 @@ abstract class BaseGateRelayTileService(private val slotIndex: Int) : TileServic
                     }
                     return@launch
                 }
+                if (GateActionUseCase(app.container.sessionStorage).evaluate() ==
+                    GateActionDecision.REQUIRES_UNLOCK
+                ) {
+                    withContext(Dispatchers.Main) {
+                        qsTile?.let { t ->
+                            t.state = Tile.STATE_INACTIVE
+                            t.subtitle = "Unlock in app"
+                            t.updateTile()
+                        }
+                    }
+                    return@launch
+                }
                 val perfTrace = FirebaseHelper.startTrace(applicationContext, "gate_buzz_e2e")?.apply {
                     putAttribute("surface", "tile")
                 }
@@ -315,44 +329,21 @@ abstract class BaseGateRelayTileService(private val slotIndex: Int) : TileServic
                         ) {
                             is PortalBuzzResult.Opened -> {
                                 traceOutcome = if (buzz.alreadyOpen) "already_open" else "opened"
-                                FirebaseHelper.logProductEvent(
-                                    context = applicationContext,
-                                    eventName = "gate_buzz",
-                                    params = mapOf(
-                                        "surface" to "tile",
-                                        "result" to if (buzz.alreadyOpen) "already_open" else "ok"
-                                    )
-                                )
                                 true to if (buzz.alreadyOpen) "Already open" else "Opened!"
                             }
 
                             PortalBuzzResult.RequiresStepUp -> {
                                 traceOutcome = "step_up"
-                                FirebaseHelper.logProductEvent(
-                                    context = applicationContext,
-                                    eventName = "gate_buzz",
-                                    params = mapOf("surface" to "tile", "result" to "error")
-                                )
                                 false to "Confirm in app"
                             }
 
                             is PortalBuzzResult.Busy -> {
                                 traceOutcome = "busy"
-                                FirebaseHelper.logProductEvent(
-                                    context = applicationContext,
-                                    eventName = "gate_buzz",
-                                    params = mapOf("surface" to "tile", "result" to "error")
-                                )
                                 false to buzz.message
                             }
 
                             is PortalBuzzResult.Failed -> {
                                 traceOutcome = "error"
-                                FirebaseHelper.logProductEvent(
-                                    context = applicationContext,
-                                    eventName = "gate_buzz",
-                                    params = mapOf("surface" to "tile", "result" to "error")
-                                )
                                 false to buzz.message
                             }
                         }
@@ -362,6 +353,11 @@ abstract class BaseGateRelayTileService(private val slotIndex: Int) : TileServic
                 } finally {
                     perfTrace?.putAttribute("outcome", traceOutcome)
                     perfTrace?.stop()
+                    FirebaseHelper.logProductEvent(
+                        context = applicationContext,
+                        eventName = "gate_buzz",
+                        params = mapOf("surface" to "tile", "result" to traceOutcome)
+                    )
                 }
                 withContext(Dispatchers.Main) {
                     qsTile?.let { t ->

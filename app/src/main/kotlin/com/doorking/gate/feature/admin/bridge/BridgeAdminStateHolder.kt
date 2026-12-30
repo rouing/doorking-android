@@ -35,6 +35,7 @@ import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GithubBridgeOtaImportRequest
 import com.doorking.gate.core.network.GithubBridgeOtaLatest
 import com.doorking.gate.core.network.GithubBridgeOtaVariant
+import com.doorking.gate.core.network.UploadGateBridgeOtaRequest
 import com.doorking.gate.core.network.UsbRadioKind
 import com.doorking.gate.core.network.buildBridgeConfigDiff
 import com.doorking.gate.core.network.buildE220WriteRequest
@@ -46,6 +47,7 @@ import com.doorking.gate.core.network.formatClaimCode
 import com.doorking.gate.core.network.getE220BandInfo
 import com.doorking.gate.core.network.isE220NoReplyError
 import com.doorking.gate.core.network.isEmpty
+import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.network.toBridgeAppBinaryDownload
 import com.doorking.gate.core.network.toWriteRequest
 import com.doorking.gate.core.network.validateBridgeConfigDraft
@@ -133,11 +135,19 @@ data class BridgeAdminUiState(
     val grantResult: BridgeLocalAuthGrant? = null,
     val breakGlassBusy: Boolean = false,
     val breakGlassResult: BridgeLocalUserReveal? = null,
+    val isServerAdmin: Boolean = false,
     val otaReleases: List<BridgeOtaRelease>? = null,
     val otaReleasesLoading: Boolean = false,
     val selectedReleaseId: String = "",
     val otaStatus: BridgeOtaStatus? = null,
     val otaBusy: Boolean = false,
+    val customOtaBusy: Boolean = false,
+    val customOtaVersion: String = "",
+    val customOtaNotes: String = "",
+    val customOtaUri: String? = null,
+    val customOtaFileName: String = "",
+    val customOtaGlobal: Boolean = false,
+    val customOtaError: String? = null,
     val ghLatest: GithubBridgeOtaLatest? = null,
     val ghLoading: Boolean = false,
     val ghImporting: Boolean = false,
@@ -293,12 +303,14 @@ class BridgeAdminStateHolder(
     private val pollOtaMaxBackoffMs: Long = 30_000L,
     private val pollOtaMaxPolls: Int = MAX_OTA_POLLS,
     private val pollReconnectDelayMs: Long = 3_000L,
-    private val credentialClearDelayMs: Long = 30_000L
+    private val credentialClearDelayMs: Long = 30_000L,
+    private val initialIsServerAdmin: Boolean? = null
 ) {
     private val _state = MutableStateFlow(
         BridgeAdminUiState(
             bridge = initialBridge,
             selectedTab = initialTab,
+            isServerAdmin = initialIsServerAdmin ?: false,
             waitingForOtaVersion = initialOtaTargetVersion?.let(::normalizeFirmwareVersion)?.takeIf { it.isNotEmpty() }
         )
     )
@@ -984,6 +996,8 @@ class BridgeAdminStateHolder(
                 )
             }
             null
+        } finally {
+            _state.update { it.copy(coredumpBusy = false) }
         }
     }
 
@@ -1014,6 +1028,8 @@ class BridgeAdminStateHolder(
                     )
                 )
             }
+        } finally {
+            _state.update { it.copy(coredumpBusy = false) }
         }
     }
 
@@ -1424,7 +1440,10 @@ class BridgeAdminStateHolder(
             coroutineScope {
                 val otaJob =
                     async { runCatchingNonFatal { api.getBridgeOtaStatus(gatePhone, bridgeId) }.getOrNull()?.ota }
-                val relJob = async { runCatchingNonFatal { api.listBridgeOtaReleases(variant) }.getOrNull()?.releases }
+                val relJob = async {
+                    runCatchingNonFatal { api.listBridgeOtaReleases(boardVariant = variant, gatePhone = gatePhone) }
+                        .getOrNull()?.releases
+                }
                 val ghJob = async { runCatchingNonFatal { api.getGithubBridgeOtaLatest() }.getOrNull() }
                 val ota = otaJob.await()
                 val rels = relJob.await()
@@ -1488,6 +1507,88 @@ class BridgeAdminStateHolder(
                     )
                 )
             }
+        }
+    }
+
+    fun updateCustomOtaVersion(value: String) =
+        _state.update { it.copy(customOtaVersion = value, customOtaError = null) }
+    fun updateCustomOtaNotes(value: String) = _state.update { it.copy(customOtaNotes = value, customOtaError = null) }
+    fun updateCustomOtaFile(uri: String?, fileName: String) =
+        _state.update { it.copy(customOtaUri = uri, customOtaFileName = fileName, customOtaError = null) }
+    fun updateCustomOtaGlobal(global: Boolean) = _state.update {
+        it.copy(customOtaGlobal = global && it.isServerAdmin, customOtaError = null)
+    }
+    fun setCustomOtaError(message: String?) = _state.update { it.copy(customOtaError = message) }
+
+    suspend fun uploadGateCustomOta(
+        version: String,
+        binaryBase64: String,
+        notes: String? = null,
+        global: Boolean = _state.value.customOtaGlobal
+    ) {
+        val cur = _state.value
+        if (global && !cur.isServerAdmin) {
+            _state.update {
+                it.copy(
+                    customOtaError = "Only server administrators can upload global firmware releases.",
+                    feedback = BridgeFeedback(
+                        BridgeFeedbackSeverity.ERROR,
+                        "Only server administrators can upload global firmware releases."
+                    )
+                )
+            }
+            return
+        }
+        val boardVariant = cur.bridge.boardVariant?.takeIf { it.isNotBlank() } ?: return
+        val cleanVersion = version.trim()
+        if (cleanVersion.isEmpty() || binaryBase64.isBlank() || cur.customOtaBusy) return
+        _state.update { it.copy(customOtaBusy = true, customOtaError = null, feedback = null) }
+        try {
+            val body = UploadGateBridgeOtaRequest(
+                version = cleanVersion,
+                boardVariant = boardVariant,
+                binaryBase64 = binaryBase64,
+                notes = notes?.trim()?.takeIf { it.isNotEmpty() }
+            )
+            val reply = if (global) {
+                api.uploadGlobalBridgeOtaRelease(body)
+            } else {
+                api.uploadGateBridgeOtaRelease(phone = gatePhone, body = body)
+            }
+            val uploaded = reply.release
+            val scopeLabel = if (global) "global" else "gate"
+            val displayVersion = normalizeFirmwareVersion(uploaded.version.ifBlank { cleanVersion })
+            _state.update {
+                it.copy(
+                    customOtaBusy = false,
+                    customOtaVersion = "",
+                    customOtaNotes = "",
+                    customOtaUri = null,
+                    customOtaFileName = "",
+                    customOtaGlobal = false,
+                    customOtaError = null,
+                    feedback = BridgeFeedback(
+                        BridgeFeedbackSeverity.SUCCESS,
+                        "Uploaded $scopeLabel firmware v$displayVersion."
+                    )
+                )
+            }
+            loadOtaData(preferredReleaseId = uploaded.id)
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            val msg = formatBridgeAdminError(t)
+            _state.update {
+                it.copy(
+                    customOtaBusy = false,
+                    customOtaError = msg,
+                    feedback = BridgeFeedback(
+                        BridgeFeedbackSeverity.ERROR,
+                        "Could not upload firmware release: $msg"
+                    )
+                )
+            }
+        } finally {
+            _state.update { it.copy(customOtaBusy = false) }
         }
     }
 

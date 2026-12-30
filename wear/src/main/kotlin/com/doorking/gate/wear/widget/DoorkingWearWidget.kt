@@ -26,13 +26,26 @@ import androidx.glance.wear.core.ContainerInfo
 import androidx.glance.wear.core.WearWidgetParams
 import androidx.wear.compose.remote.material3.RemoteButton
 import androidx.wear.compose.remote.material3.RemoteText
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.wear.SharedPreferencesWearSnapshotCache
 import com.doorking.gate.wear.WearDoorkingApp
 import com.doorking.gate.wear.WearGateSnapshot
 import com.doorking.gate.wear.WearRelayItem
 import com.doorking.gate.wear.ui.WearMainActivity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+private val wearWidgetUpdateMutex = Mutex()
+
+suspend fun updateWearWidgetSerialized(context: Context) {
+    wearWidgetUpdateMutex.withLock {
+        runCatchingNonFatal {
+            DoorkingWearWidget().triggerUpdateAll(context.applicationContext)
+        }
+    }
+}
 
 class DoorkingWearWidget : GlanceWearWidget() {
 

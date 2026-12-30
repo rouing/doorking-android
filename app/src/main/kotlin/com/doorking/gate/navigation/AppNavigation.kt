@@ -24,14 +24,18 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation3.runtime.NavEntry
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.doorking.gate.AppContainer
 import com.doorking.gate.core.network.SessionResponse
@@ -45,16 +49,33 @@ import com.doorking.gate.feature.auth.SignInScreen
 import com.doorking.gate.feature.gates.GatePickerScreen
 import com.doorking.gate.feature.portal.ResidentPortalScreen
 import com.doorking.gate.feature.staff.StaffGateShell
+import kotlinx.serialization.Serializable
 
 /** Type-safe Navigation 3 top-level destinations. */
-sealed interface AppRoute {
+@Serializable
+sealed interface AppRoute : NavKey {
+    @Serializable
     data object Splash : AppRoute
+
+    @Serializable
     data object SignIn : AppRoute
-    data class AcceptInvite(val serverUrl: String, val token: String) : AppRoute
+
+    @Serializable
+    data object AcceptInvite : AppRoute
+
+    @Serializable
     data object ForcedPasswordChange : AppRoute
+
+    @Serializable
     data object GatePicker : AppRoute
+
+    @Serializable
     data object AccountSettings : AppRoute
+
+    @Serializable
     data class ResidentPortal(val gatePhone: String) : AppRoute
+
+    @Serializable
     data class StaffGate(val gatePhone: String) : AppRoute
 }
 
@@ -74,6 +95,18 @@ data class PendingServerSwitch(val currentServerUrl: String, val targetLink: Par
 
 internal data class PendingSsoState(val verifier: String, val serverOrigin: String, val createdAtMs: Long)
 
+internal fun syncBackStackRoot(backStack: MutableList<NavKey>, startRoute: AppRoute) {
+    if (backStack.firstOrNull() != startRoute) {
+        backStack.clear()
+        backStack.add(startRoute)
+    }
+}
+
+// The restored stack is reconciled in an effect, so never hand NavDisplay a stack
+// with the wrong root before it runs.
+internal fun visibleBackStack(backStack: List<NavKey>, startRoute: AppRoute): List<NavKey> =
+    if (backStack.firstOrNull() == startRoute) backStack else listOf(startRoute)
+
 /**
  * Coordinates app startup session bootstrap, password / passkey / SSO sign-in, forced password changes,
  * passkey step-up verification, and global `401` / `403` auth events.
@@ -90,10 +123,11 @@ fun DoorkingNavRoot(
     val bootstrap by vm.bootstrap.collectAsStateWithLifecycle()
     val ssoError by vm.ssoError.collectAsStateWithLifecycle()
     val pendingServerSwitch by vm.pendingServerSwitch.collectAsStateWithLifecycle()
+    val pendingInvite by vm.pendingInvite.collectAsStateWithLifecycle()
     val configureNotice by vm.configureNotice.collectAsStateWithLifecycle()
     val storedAuth by container.sessionStorage.state.collectAsStateWithLifecycle()
     val pendingStepUp by container.stepUpCoordinator.pending.collectAsStateWithLifecycle()
-    val backStack = remember { mutableStateListOf<AppRoute>(AppRoute.Splash) }
+    val backStack = rememberNavBackStack(AppRoute.Splash)
     val currentSession = (bootstrap as? BootstrapState.Ready)?.session
 
     ReportDrawnWhen { bootstrap !is BootstrapState.Loading }
@@ -105,23 +139,8 @@ fun DoorkingNavRoot(
     }
 
     LaunchedEffect(bootstrap) {
-        when (val state = bootstrap) {
-            BootstrapState.Loading -> {
-                if (backStack.lastOrNull() != AppRoute.Splash) {
-                    backStack.clear()
-                    backStack.add(AppRoute.Splash)
-                }
-            }
-
-            is BootstrapState.Ready -> {
-                if (backStack.lastOrNull() != state.startRoute) {
-                    backStack.clear()
-                    backStack.add(state.startRoute)
-                }
-            }
-
-            is BootstrapState.OfflineError -> Unit
-        }
+        val state = bootstrap as? BootstrapState.Ready ?: return@LaunchedEffect
+        syncBackStackRoot(backStack, state.startRoute)
     }
 
     if (currentSession?.loggedIn == true) {
@@ -166,12 +185,17 @@ fun DoorkingNavRoot(
         val newHost = switchRequest.targetLink.serverUrl
             .removePrefix("https://")
             .removePrefix("http://")
+        val isCurrentlySignedIn = !storedAuth.sessionToken.isNullOrBlank() || currentSession?.loggedIn == true
         AlertDialog(
             onDismissRequest = vm::dismissPendingServerSwitch,
             title = { Text("Switch DoorKing server?") },
             text = {
                 Text(
-                    "You are currently signed in to $oldHost. Switching will sign you out of $oldHost and connect DoorKing Gate to $newHost."
+                    if (isCurrentlySignedIn) {
+                        "You are currently signed in to $oldHost. Switching will sign you out of $oldHost and connect DoorKing Gate to $newHost."
+                    } else {
+                        "DoorKing Gate is currently configured for $oldHost. Switch to connect to $newHost instead?"
+                    }
                 )
             },
             confirmButton = {
@@ -188,46 +212,55 @@ fun DoorkingNavRoot(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        if (bootstrap is BootstrapState.OfflineError) {
-            val msg = (bootstrap as BootstrapState.OfflineError).message
-            Scaffold { padding ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .consumeWindowInsets(padding)
-                        .padding(padding)
-                        .padding(24.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    ErrorBanner(message = msg)
-                    Spacer(Modifier.height(16.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        when (val state = bootstrap) {
+            is BootstrapState.OfflineError -> {
+                Scaffold { padding ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .consumeWindowInsets(padding)
+                            .padding(padding)
+                            .padding(24.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Button(onClick = vm::refreshSession, modifier = Modifier.weight(1f)) {
-                            Text("Retry")
-                        }
-                        OutlinedButton(onClick = vm::signOut, modifier = Modifier.weight(1f)) {
-                            Text("Sign in")
+                        ErrorBanner(message = state.message)
+                        Spacer(Modifier.height(16.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Button(onClick = vm::refreshSession, modifier = Modifier.weight(1f)) {
+                                Text("Retry")
+                            }
+                            OutlinedButton(onClick = vm::signOut, modifier = Modifier.weight(1f)) {
+                                Text("Sign in")
+                            }
                         }
                     }
                 }
             }
-        } else {
-            NavDisplay(
-                backStack = backStack,
-                onBack = {
-                    if (backStack.size > 1) backStack.removeLastOrNull()
-                },
-                entryProvider = { key ->
-                    when (key) {
-                        AppRoute.Splash -> NavEntry(key) {
+
+            BootstrapState.Loading -> {
+                FullScreenLoading(label = "Connecting to DoorKing…")
+            }
+
+            is BootstrapState.Ready -> {
+                NavDisplay(
+                    backStack = visibleBackStack(backStack, state.startRoute),
+                    onBack = {
+                        if (backStack.size > 1) backStack.removeLastOrNull()
+                    },
+                    entryDecorators = listOf(
+                        rememberSaveableStateHolderNavEntryDecorator(),
+                        rememberViewModelStoreNavEntryDecorator()
+                    ),
+                    entryProvider = entryProvider {
+                        entry<AppRoute.Splash> {
                             FullScreenLoading(label = "Connecting to DoorKing…")
                         }
 
-                        AppRoute.SignIn -> NavEntry(key) {
+                        entry<AppRoute.SignIn> {
                             SignInScreen(
                                 initialServerUrl = storedAuth.serverUrl,
                                 initialSessionInfo = currentSession,
@@ -249,30 +282,38 @@ fun DoorkingNavRoot(
                             )
                         }
 
-                        is AppRoute.AcceptInvite -> NavEntry(key) {
-                            AcceptInviteScreen(
-                                serverUrl = key.serverUrl,
-                                token = key.token,
-                                signedInUser = currentSession?.takeIf { it.loggedIn }?.user,
-                                externalError = ssoError,
-                                onClearExternalError = vm::clearSsoError,
-                                onCheckInvite = vm::checkInvite,
-                                onAcceptInvite = vm::acceptInvite,
-                                onLoadSocialProviders = vm::fetchSocialProvidersForInvite,
-                                onStartSocial = { url, providerId, invite ->
-                                    vm.startSocial(url, providerId, invite = invite)
-                                },
-                                onSignInSocialGoogleNative = { url, providerId, invite, ctx ->
-                                    vm.signInWithSocialGoogleNative(url, providerId, ctx, invite = invite)
-                                },
-                                onRegisterPasskey = { ctx -> vm.registerPasskeyAfterInvite(ctx) },
-                                onEnableBiometricLock = vm::enableBiometricLock,
-                                onComplete = vm::completeInviteOnboarding,
-                                onCancel = vm::cancelInvite
-                            )
+                        entry<AppRoute.AcceptInvite> {
+                            val invite = pendingInvite
+                            if (invite == null) {
+                                LaunchedEffect(Unit) { vm.cancelInvite() }
+                                FullScreenLoading(label = "Connecting to DoorKing…")
+                            } else {
+                                key(invite.serverUrl, invite.token) {
+                                    AcceptInviteScreen(
+                                        serverUrl = invite.serverUrl,
+                                        token = invite.token,
+                                        signedInUser = currentSession?.takeIf { it.loggedIn }?.user,
+                                        externalError = ssoError,
+                                        onClearExternalError = vm::clearSsoError,
+                                        onCheckInvite = vm::checkInvite,
+                                        onAcceptInvite = vm::acceptInvite,
+                                        onLoadSocialProviders = vm::fetchSocialProvidersForInvite,
+                                        onStartSocial = { url, providerId, inv ->
+                                            vm.startSocial(url, providerId, invite = inv)
+                                        },
+                                        onSignInSocialGoogleNative = { url, providerId, inv, ctx ->
+                                            vm.signInWithSocialGoogleNative(url, providerId, ctx, invite = inv)
+                                        },
+                                        onRegisterPasskey = { ctx -> vm.registerPasskeyAfterInvite(ctx) },
+                                        onEnableBiometricLock = vm::enableBiometricLock,
+                                        onComplete = vm::completeInviteOnboarding,
+                                        onCancel = vm::cancelInvite
+                                    )
+                                }
+                            }
                         }
 
-                        AppRoute.ForcedPasswordChange -> NavEntry(key) {
+                        entry<AppRoute.ForcedPasswordChange> {
                             ForcedPasswordChangeScreen(
                                 username = currentSession?.user.orEmpty(),
                                 onChangePassword = vm::changePassword,
@@ -280,7 +321,7 @@ fun DoorkingNavRoot(
                             )
                         }
 
-                        AppRoute.GatePicker -> NavEntry(key) {
+                        entry<AppRoute.GatePicker> {
                             GatePickerScreen(
                                 container = container,
                                 session = currentSession,
@@ -297,7 +338,7 @@ fun DoorkingNavRoot(
                             )
                         }
 
-                        AppRoute.AccountSettings -> NavEntry(key) {
+                        entry<AppRoute.AccountSettings> {
                             StandaloneUserSettingsScreen(
                                 container = container,
                                 session = currentSession,
@@ -307,11 +348,12 @@ fun DoorkingNavRoot(
                                     if (backStack.size > 1) backStack.removeLastOrNull()
                                 },
                                 onSignOut = vm::signOut,
+                                onAccountDeleted = vm::onAccountDeleted,
                                 snackbarHostState = snackbarHostState
                             )
                         }
 
-                        is AppRoute.ResidentPortal -> NavEntry(key) {
+                        entry<AppRoute.ResidentPortal> { key ->
                             ResidentPortalScreen(
                                 container = container,
                                 gatePhone = key.gatePhone,
@@ -324,11 +366,12 @@ fun DoorkingNavRoot(
                                     null
                                 },
                                 onSignOut = vm::signOut,
+                                onAccountDeleted = vm::onAccountDeleted,
                                 snackbarHostState = snackbarHostState
                             )
                         }
 
-                        is AppRoute.StaffGate -> NavEntry(key) {
+                        entry<AppRoute.StaffGate> { key ->
                             StaffGateShell(
                                 container = container,
                                 gatePhone = key.gatePhone,
@@ -338,6 +381,7 @@ fun DoorkingNavRoot(
                                 onSwitchGate = vm::returnToGatePicker,
                                 onOpenResidentPortal = { vm.openResidentPortal(key.gatePhone) },
                                 onSignOut = vm::signOut,
+                                onAccountDeleted = vm::onAccountDeleted,
                                 onGateBrandingChanged = { branding ->
                                     vm.updateActiveGateBranding(key.gatePhone, branding)
                                 },
@@ -348,8 +392,8 @@ fun DoorkingNavRoot(
                             )
                         }
                     }
-                }
-            )
+                )
+            }
         }
         val activeRoute = backStack.lastOrNull()
         val shellOwnsSnackbar = bootstrap is BootstrapState.Ready && (

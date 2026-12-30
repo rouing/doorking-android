@@ -1,8 +1,5 @@
 package com.doorking.gate.feature.admin
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -62,6 +59,7 @@ import com.doorking.gate.core.network.GateLoginDto
 import com.doorking.gate.core.network.GatePrefsDto
 import com.doorking.gate.core.network.GatePrefsPatchDto
 import com.doorking.gate.core.network.GateRelayFilter
+import com.doorking.gate.core.network.GateShareInvite
 import com.doorking.gate.core.network.GateSsoListReply
 import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.GateUserDto
@@ -79,24 +77,20 @@ import com.doorking.gate.core.ui.components.CollapsibleSectionCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
 import com.doorking.gate.core.ui.components.GateBrandingState
+import com.doorking.gate.core.ui.components.PartialLoadBanner
+import com.doorking.gate.core.ui.components.PartialLoadState
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.SwitchRow
+import com.doorking.gate.core.ui.copySensitiveText
 import com.doorking.gate.core.ui.formatLocalDate
 import com.doorking.gate.feature.admin.bridge.GateBridgesSectionContent
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.jsonObject
 
-internal suspend inline fun <T> safeSystemCall(block: () -> T): T? = try {
-    block()
-} catch (e: CancellationException) {
-    throw e
-} catch (_: Exception) {
-    null
-}
+internal suspend inline fun <T> safeSystemCall(block: () -> T): T? = runCatchingNonFatal { block() }.getOrNull()
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -105,6 +99,7 @@ fun SystemSettingsScreen(
     api: DoorkingApi,
     isAdmin: Boolean,
     meUsername: String,
+    isServerAdmin: Boolean = false,
     cameraTestApi: DoorkingApi = api,
     siteName: String = gatePhone,
     serverUrl: String = "",
@@ -135,6 +130,7 @@ fun SystemSettingsScreen(
     var login by remember { mutableStateOf<GateLoginDto?>(null) }
     var loginSyncVersion by remember { mutableIntStateOf(0) }
     var users by remember { mutableStateOf<List<GateUserDto>>(emptyList()) }
+    var shareInvites by remember { mutableStateOf<List<GateShareInvite>>(emptyList()) }
     var ssoList by remember { mutableStateOf(GateSsoListReply()) }
     var gateDomain by remember(gatePhone) { mutableStateOf<GateDomainReply?>(null) }
     var domainSyncVersion by remember(gatePhone) { mutableIntStateOf(0) }
@@ -157,6 +153,7 @@ fun SystemSettingsScreen(
     var cameras by remember { mutableStateOf<CameraSettingsDto?>(null) }
     var camerasSyncVersion by remember { mutableIntStateOf(0) }
     var createdKey by remember(gatePhone) { mutableStateOf<Pair<String, String>?>(null) }
+    var partialLoad by remember(gatePhone) { mutableStateOf(PartialLoadState()) }
     var error by remember { mutableStateOf<String?>(null) }
 
     // Admin Edit User dialog & destructive confirmation dialog targets
@@ -221,6 +218,7 @@ fun SystemSettingsScreen(
 
     suspend fun refreshUsers() {
         safeSystemCall { api.getGateUsers(gatePhone).users }?.let { users = it }
+        safeSystemCall { api.listGateShareInvites(gatePhone).invites }?.let { shareInvites = it }
     }
 
     suspend fun refreshSso() {
@@ -228,10 +226,7 @@ fun SystemSettingsScreen(
     }
 
     suspend fun refreshDomain() {
-        safeSystemCall {
-            val res = api.getGateDomain(gatePhone)
-            if (res.isSuccessful) res.body() else null
-        }?.let { loaded ->
+        safeSystemCall { api.getGateDomain(gatePhone) }?.let { loaded ->
             gateDomain = loaded
             domainSyncVersion++
         }
@@ -240,10 +235,7 @@ fun SystemSettingsScreen(
     suspend fun refreshEmail() {
         emailLoading = true
         try {
-            safeSystemCall {
-                val res = api.getGateEmail(gatePhone)
-                if (res.isSuccessful) res.body() else null
-            }?.let { loaded ->
+            safeSystemCall { api.getGateEmail(gatePhone) }?.let { loaded ->
                 gateEmail = loaded
                 emailSyncVersion++
             }
@@ -258,11 +250,7 @@ fun SystemSettingsScreen(
         error = null
         return try {
             runCatchingNonFatal {
-                val res = api.updateGateEmail(gatePhone, request)
-                if (!res.isSuccessful) {
-                    error(res.parseApiError("Failed to save email settings"))
-                }
-                res.body() ?: error("Empty response saving email settings")
+                api.updateGateEmail(gatePhone, request)
             }
                 .onSuccess { updated ->
                     gateEmail = updated
@@ -270,7 +258,7 @@ fun SystemSettingsScreen(
                     onMessage("Outbound email settings saved.")
                 }
                 .onFailure { err ->
-                    error = err.message ?: ApiClientFactory.parseErrorMessage(err)
+                    error = ApiClientFactory.parseErrorMessage(err)
                 }
                 .isSuccess
         } finally {
@@ -284,14 +272,10 @@ fun SystemSettingsScreen(
         error = null
         return try {
             runCatchingNonFatal {
-                val res = api.deleteGateEmail(gatePhone)
-                if (!res.isSuccessful) {
-                    error(res.parseApiError("Failed to reset email settings"))
-                }
-                res.body()
+                api.deleteGateEmail(gatePhone)
             }
                 .onSuccess { reply ->
-                    if (reply?.email != null) {
+                    if (reply.email != null) {
                         gateEmail = reply.email
                         emailSyncVersion++
                     } else {
@@ -300,7 +284,7 @@ fun SystemSettingsScreen(
                     onMessage("Outbound email reset to platform default.")
                 }
                 .onFailure { err ->
-                    error = err.message ?: ApiClientFactory.parseErrorMessage(err)
+                    error = ApiClientFactory.parseErrorMessage(err)
                 }
                 .isSuccess
         } finally {
@@ -320,7 +304,7 @@ fun SystemSettingsScreen(
                 } else {
                     val rawErr = res.errorBody()?.string()
                     val parsed = rawErr?.takeIf { it.isNotBlank() }?.let { raw ->
-                        runCatching {
+                        runCatchingNonFatal {
                             ApiClientFactory.json.decodeFromString<GateEmailTestReply>(raw)
                         }.getOrNull()
                     }
@@ -345,7 +329,7 @@ fun SystemSettingsScreen(
                     }
                 }
                 .onFailure { err ->
-                    val msg = err.message ?: ApiClientFactory.parseErrorMessage(err)
+                    val msg = ApiClientFactory.parseErrorMessage(err)
                     emailTestResult = GateEmailTestReply(
                         ok = false,
                         mode = gateEmail?.mode ?: "default",
@@ -400,53 +384,65 @@ fun SystemSettingsScreen(
                 emailLoading = true
                 try {
                     coroutineScope {
-                        val loginDef = async { safeSystemCall { api.getGateLogin(gatePhone) } }
-                        val usersDef = async { safeSystemCall { api.getGateUsers(gatePhone).users } ?: emptyList() }
-                        val ssoDef =
-                            async { safeSystemCall { api.getGateSsoProviders(gatePhone) } ?: GateSsoListReply() }
-                        val domainDef = async {
-                            safeSystemCall {
-                                val res = api.getGateDomain(gatePhone)
-                                if (res.isSuccessful) res.body() else null
-                            }
+                        val loginDef = async { runCatchingNonFatal { api.getGateLogin(gatePhone) } }
+                        val usersDef = async { runCatchingNonFatal { api.getGateUsers(gatePhone).users } }
+                        val shareInvitesDef = async {
+                            runCatchingNonFatal { api.listGateShareInvites(gatePhone).invites }
                         }
-                        val emailDef = async {
-                            safeSystemCall {
-                                val res = api.getGateEmail(gatePhone)
-                                if (res.isSuccessful) res.body() else null
-                            }
-                        }
-                        val keysDef = async { safeSystemCall { api.getApiKeys(gatePhone).apiKeys } ?: emptyList() }
+                        val ssoDef = async { runCatchingNonFatal { api.getGateSsoProviders(gatePhone) } }
+                        val domainDef = async { runCatchingNonFatal { api.getGateDomain(gatePhone) } }
+                        val emailDef = async { runCatchingNonFatal { api.getGateEmail(gatePhone) } }
+                        val keysDef = async { runCatchingNonFatal { api.getApiKeys(gatePhone).apiKeys } }
                         val versionDef = async { runCatchingNonFatal { api.getVersion() } }
                         val webhooksDef = async { runCatchingNonFatal { api.getWebhooks(gatePhone) } }
                         val reportsDef = async {
-                            safeSystemCall { api.getSuspiciousReports(gatePhone).reports }
-                                ?: emptyList()
+                            runCatchingNonFatal { api.getSuspiciousReports(gatePhone).reports }
                         }
                         val requestsDef = async {
-                            safeSystemCall { api.getAdminResidentRequests(gatePhone).requests }
-                                ?: emptyList()
+                            runCatchingNonFatal { api.getAdminResidentRequests(gatePhone).requests }
                         }
-                        val camsDef = async { safeSystemCall { api.getCameras(gatePhone).settings } }
-                        val sessionDef = async { safeSystemCall { api.getSession() } }
+                        val camsDef = async { runCatchingNonFatal { api.getCameras(gatePhone).settings } }
+                        val sessionDef = async { runCatchingNonFatal { api.getSession() } }
 
-                        login = loginDef.await()
-                        loginSyncVersion++
-                        users = usersDef.await()
-                        ssoList = ssoDef.await()
-                        gateDomain = domainDef.await()
-                        domainSyncVersion++
-                        gateEmail = emailDef.await()
-                        emailSyncVersion++
-                        apiKeys = keysDef.await()
+                        val failed = mutableListOf<String>()
+                        loginDef.await()
+                            .onSuccess {
+                                login = it
+                                loginSyncVersion++
+                            }
+                            .onFailure { failed += "connection" }
+                        usersDef.await()
+                            .onSuccess { users = it }
+                            .onFailure { failed += "users" }
+                        shareInvitesDef.await()
+                            .onSuccess { shareInvites = it }
+                            .onFailure { failed += "invites" }
+                        ssoDef.await()
+                            .onSuccess { ssoList = it }
+                            .onFailure { failed += "SSO" }
+                        domainDef.await()
+                            .onSuccess {
+                                gateDomain = it
+                                domainSyncVersion++
+                            }
+                            .onFailure { failed += "domain" }
+                        emailDef.await()
+                            .onSuccess {
+                                gateEmail = it
+                                emailSyncVersion++
+                            }
+                            .onFailure { failed += "email" }
+                        keysDef.await()
+                            .onSuccess { apiKeys = it }
+                            .onFailure { failed += "API keys" }
                         versionDef.await()
                             .onSuccess { reply ->
                                 apiKeyScopes = reply.apiKeyScopes
                                 apiKeyScopesError = null
                             }
                             .onFailure { err ->
-                                apiKeyScopes = emptyList()
                                 apiKeyScopesError = ApiClientFactory.parseErrorMessage(err)
+                                failed += "API key scopes"
                             }
                         webhooksDef.await()
                             .onSuccess { reply ->
@@ -455,15 +451,23 @@ fun SystemSettingsScreen(
                                 webhookEventsError = null
                             }
                             .onFailure { err ->
-                                webhooks = emptyList()
-                                availableWebhookEvents = emptyList()
                                 webhookEventsError = ApiClientFactory.parseErrorMessage(err)
+                                failed += "webhooks"
                             }
-                        reports = reportsDef.await()
-                        requests = requestsDef.await()
-                        cameras = camsDef.await()
-                        camerasSyncVersion++
-                        sessionDef.await()?.let { refreshedSession ->
+                        reportsDef.await()
+                            .onSuccess { reports = it }
+                            .onFailure { failed += "reports" }
+                        requestsDef.await()
+                            .onSuccess { requests = it }
+                            .onFailure { failed += "requests" }
+                        camsDef.await()
+                            .onSuccess {
+                                cameras = it
+                                camerasSyncVersion++
+                            }
+                            .onFailure { failed += "cameras" }
+                        partialLoad = PartialLoadState(failed)
+                        sessionDef.await().getOrNull()?.let { refreshedSession ->
                             if (!refreshedSession.hubOrigin.isNullOrBlank()) {
                                 sessionHubOrigin = refreshedSession.hubOrigin
                             }
@@ -518,7 +522,10 @@ fun SystemSettingsScreen(
             isSelf = editUser.username.equals(meUsername, ignoreCase = true),
             ssoProviders = ssoList.providers,
             onUsersUpdated = { updated -> users = updated },
-            onReloadGate = onReloadGate,
+            onReloadGate = {
+                scope.launch { refreshUsers() }
+                onReloadGate()
+            },
             onMessage = onMessage,
             onDismiss = { editUserUsername = null }
         )
@@ -539,14 +546,13 @@ fun SystemSettingsScreen(
                         revokeKeyTarget = null
                         scope.launch {
                             runCatchingNonFatal {
-                                val res = api.revokeApiKey(gatePhone, target.id)
-                                if (!res.isSuccessful) error(res.parseApiError("Revoke failed"))
+                                api.revokeApiKey(gatePhone, target.id)
                             }
                                 .onSuccess {
                                     onMessage("Revoked \"${target.name}\".")
                                     refreshApiKeys()
                                 }
-                                .onFailure { error = it.message ?: "Revoke failed" }
+                                .onFailure { error = ApiClientFactory.parseErrorMessage(it, "Revoke failed") }
                         }
                     }
                 ) { Text("Revoke") }
@@ -570,14 +576,13 @@ fun SystemSettingsScreen(
                         deleteWebhookTarget = null
                         scope.launch {
                             runCatchingNonFatal {
-                                val res = api.deleteWebhook(gatePhone, target.id)
-                                if (!res.isSuccessful) error(res.parseApiError("Delete failed"))
+                                api.deleteWebhook(gatePhone, target.id)
                             }
                                 .onSuccess {
                                     onMessage("Deleted webhook \"${target.name}\".")
                                     refreshWebhooks()
                                 }
-                                .onFailure { error = it.message ?: "Delete failed" }
+                                .onFailure { error = ApiClientFactory.parseErrorMessage(it, "Delete failed") }
                         }
                     }
                 ) { Text("Delete") }
@@ -605,11 +610,10 @@ fun SystemSettingsScreen(
                         confirmDeleteGate = false
                         scope.launch {
                             runCatchingNonFatal {
-                                val res = api.deleteGateData(gatePhone)
-                                if (!res.isSuccessful) error(res.parseApiError("Delete failed"))
+                                api.deleteGateData(gatePhone)
                             }
                                 .onSuccess { onDeletedGate() }
-                                .onFailure { error = it.message ?: "Delete failed" }
+                                .onFailure { error = ApiClientFactory.parseErrorMessage(it, "Delete failed") }
                         }
                     }
                 ) { Text("Delete all gate data") }
@@ -636,6 +640,11 @@ fun SystemSettingsScreen(
             error?.let { err ->
                 item(key = "err", contentType = "error") {
                     ErrorBanner(err, onRetry = { scope.launch { load(initial = false) } })
+                }
+            }
+            if (partialLoad.isPartial) {
+                item(key = "partial-load", contentType = "banner") {
+                    PartialLoadBanner(partialLoad, onRetry = { scope.launch { load(initial = false) } })
                 }
             }
 
@@ -685,6 +694,7 @@ fun SystemSettingsScreen(
                                 gatePhone = gatePhone,
                                 api = api,
                                 serverUrl = serverUrl,
+                                isServerAdmin = isServerAdmin,
                                 bridgeHost = transports?.bridgeHost,
                                 gateConnType = login?.connType,
                                 onMessage = onMessage,
@@ -849,6 +859,14 @@ fun SystemSettingsScreen(
                                 }
                             }
                         }
+                        PendingGateShareInvitesCard(
+                            gatePhone = gatePhone,
+                            api = api,
+                            invites = shareInvites,
+                            onInvitesUpdated = { updated -> shareInvites = updated },
+                            onError = { error = it },
+                            onMessage = onMessage
+                        )
                         GateUserShareForm(
                             gatePhone = gatePhone,
                             api = api,
@@ -899,14 +917,13 @@ fun SystemSettingsScreen(
                                     patch
                                 ).jsonObject
                                 runCatchingNonFatal {
-                                    val res = api.updatePrefs(gatePhone, body)
-                                    if (!res.isSuccessful) error(res.parseApiError("Save failed"))
+                                    api.updatePrefs(gatePhone, body)
                                 }
                                     .onSuccess {
                                         refreshPrefs()
                                         onReloadGate()
                                     }
-                                    .onFailure { error = it.message ?: ApiClientFactory.parseErrorMessage(it) }
+                                    .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
                             }
                         }
 
@@ -1056,7 +1073,9 @@ fun SystemSettingsScreen(
                                                     onMessage("Request rejected.")
                                                     refreshRequests()
                                                 }
-                                                .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
+                                                .onFailure {
+                                                    error = ApiClientFactory.parseErrorMessage(it)
+                                                }
                                         }
                                     }
                                 ) { Text("Reject") }
@@ -1076,7 +1095,9 @@ fun SystemSettingsScreen(
                                                     refreshRequests()
                                                     onReloadGate()
                                                 }
-                                                .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
+                                                .onFailure {
+                                                    error = ApiClientFactory.parseErrorMessage(it)
+                                                }
                                         }
                                     }
                                 ) { Text("Approve") }
@@ -1110,7 +1131,9 @@ fun SystemSettingsScreen(
                                                 onMessage("Report resolved.")
                                                 refreshReports()
                                             }
-                                            .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
+                                            .onFailure {
+                                                error = ApiClientFactory.parseErrorMessage(it)
+                                            }
                                     }
                                 }
                             ) { Text("Mark resolved") }
@@ -1204,12 +1227,7 @@ fun SystemSettingsScreen(
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(onClick = {
-                                        val clip = context.getSystemService(
-                                            Context.CLIPBOARD_SERVICE
-                                        ) as ClipboardManager
-                                        clip.setPrimaryClip(
-                                            ClipData.newPlainText("DoorKing API Key", activeCreatedKey.second)
-                                        )
+                                        copySensitiveText(context, "DoorKing API Key", activeCreatedKey.second)
                                         onMessage("API key copied.")
                                     }) {
                                         Icon(Icons.Rounded.ContentCopy, contentDescription = null)
@@ -1306,9 +1324,13 @@ fun SystemSettingsScreen(
                                     ) {
                                         TextButton(onClick = {
                                             scope.launch {
-                                                runCatchingNonFatal { api.testWebhook(gatePhone, w.id) }
+                                                runCatchingNonFatal {
+                                                    api.testWebhook(gatePhone, w.id)
+                                                }
                                                     .onSuccess { onMessage("Test webhook sent.") }
-                                                    .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
+                                                    .onFailure {
+                                                        error = ApiClientFactory.parseErrorMessage(it)
+                                                    }
                                             }
                                         }) { Text("Test") }
                                         IconButton(onClick = { deleteWebhookTarget = w }) {

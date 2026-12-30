@@ -25,11 +25,18 @@ import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.LogoUploadRequest
 import com.doorking.gate.core.network.StartSendRequest
 import com.doorking.gate.core.network.TransportsInfo
+import com.doorking.gate.core.network.UpdateGateUserReply
 import com.doorking.gate.core.network.UpdateGateUserRequest
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.formatTime12Hour
 import com.doorking.gate.fakes.FakeSessionStorage
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -362,18 +369,16 @@ class AdminFeaturesTest {
         )
 
         val testRes = api.testCameras("2145550100")
-        assertTrue(testRes.isSuccessful)
-        assertEquals(2, testRes.body()?.channels?.size)
-        assertEquals("ch1.jpg", testRes.body()?.channels?.get(0)?.file)
-        assertEquals("Offline", testRes.body()?.channels?.get(1)?.error)
+        assertEquals(2, testRes.channels.size)
+        assertEquals("ch1.jpg", testRes.channels[0].file)
+        assertEquals("Offline", testRes.channels[1].error)
         val testReq = server.takeRequest()
         assertEquals("POST", testReq.method)
         assertEquals("/api/gates/2145550100/cameras/test", testReq.path)
 
         val delRes = api.deleteAllSnapshots("2145550100")
-        assertTrue(delRes.isSuccessful)
-        assertEquals(18, delRes.body()?.files)
-        assertEquals(6, delRes.body()?.minutes)
+        assertEquals(18, delRes.files)
+        assertEquals(6, delRes.minutes)
         val delReq = server.takeRequest()
         assertEquals("DELETE", delReq.method)
         assertEquals("/api/gates/2145550100/snapshots", delReq.path)
@@ -474,6 +479,90 @@ class AdminFeaturesTest {
     }
 
     @Test
+    fun formatGateUserUpdateMessageHandles200And202InvitedReplies() = runBlocking {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"8".repeat(64)}")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
+                .setBody("""{"users":[{"username":"alice","role":"editor"}],"invited":false}""")
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(202).addHeader("Content-Type", "application/json")
+                .setBody(
+                    """{"users":[{"username":"alice","role":"editor"}],"invited":true,"shareInvite":{"id":"inv-1","phone":"2145550100","targetUsername":"alice","role":"admin","invitedBy":"owner","invitedByKind":"user","status":"pending","createdAt":"2026-12-29T00:00:00Z","expiresAt":"2027-01-05T00:00:00Z"}}"""
+                )
+        )
+
+        val updated200 = api.updateGateUser("2145550100", "alice", UpdateGateUserRequest(role = "editor"))
+        assertFalse(updated200.invited)
+        assertEquals("Updated alice.", formatGateUserUpdateMessage("alice", updated200))
+
+        val invited202 = api.updateGateUser("2145550100", "alice", UpdateGateUserRequest(role = "admin"))
+        assertTrue(invited202.invited)
+        assertEquals("inv-1", invited202.shareInvite?.id)
+        assertEquals(
+            "Invitation sent — waiting for recipient to accept.",
+            formatGateUserUpdateMessage("alice", invited202)
+        )
+
+        assertEquals(
+            "Invitation sent — waiting for recipient to accept. Note",
+            formatGateUserUpdateMessage("alice", UpdateGateUserReply(invited = true, warning = "Note"))
+        )
+    }
+
+    @Test
+    fun pruneSavedEditsClearsSavedKeysAndKeepsInFlightEdits() {
+        val edits = mutableMapOf("master_code" to "1234", "system_msg" to "Old")
+        val submitted = edits.toMap()
+        // All keys unchanged -> unsaved count drops to 0.
+        pruneSavedEdits(edits, submitted)
+        assertEquals(0, edits.size)
+
+        // An edit typed while save is in flight survives; untouched saved key is cleared.
+        val inFlightEdits = mutableMapOf("master_code" to "1234", "system_msg" to "Old")
+        val snapshot = inFlightEdits.toMap()
+        inFlightEdits["system_msg"] = "Typed during save"
+        pruneSavedEdits(inFlightEdits, snapshot)
+        assertEquals(mapOf("system_msg" to "Typed during save"), inFlightEdits)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun tryLaunchApiKeyCreatePreventsDuplicateInFlightSubmission() = runTest {
+        val inFlight = AtomicBoolean(false)
+        val calls = AtomicInteger(0)
+        val gate = CompletableDeferred<Unit>()
+        val busyHistory = mutableListOf<Boolean>()
+
+        val first = tryLaunchApiKeyCreate(inFlight, this, { busyHistory += it }) {
+            calls.incrementAndGet()
+            gate.await()
+        }
+        val second = tryLaunchApiKeyCreate(inFlight, this, { busyHistory += it }) {
+            calls.incrementAndGet()
+        }
+        assertTrue(first)
+        assertFalse(second)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(1, calls.get())
+        assertEquals(listOf(true, false), busyHistory)
+        assertFalse(inFlight.get())
+    }
+
+    @Test
+    fun isAllowedSsoIssuerUrlRejectsLocalhostPrefixSpoof() {
+        assertFalse(isAllowedSsoIssuerUrl("http://localhost.evil.example"))
+        assertFalse(isAllowedSsoIssuerUrl("http://127.0.0.1.evil.example"))
+        assertTrue(isAllowedSsoIssuerUrl("http://localhost:8080"))
+        assertTrue(isAllowedSsoIssuerUrl("https://issuer.example.com"))
+    }
+
+    @Test
     fun perGateSsoAdminEndpointsAndHelpersWorkAsExpected() = runBlocking {
         val baseUrl = server.url("/").toString().trimEnd('/')
         val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"8".repeat(64)}")
@@ -569,14 +658,12 @@ class AdminFeaturesTest {
         assertEquals("/api/gates/2145550100/sso", listReq.path)
 
         val created = api.createGateSsoProvider("2145550100", payload)
-        assertTrue(created.isSuccessful)
-        assertEquals("p1", created.body()?.provider?.id)
+        assertEquals("p1", created.provider.id)
         val createReq = server.takeRequest()
         assertEquals("POST", createReq.method)
         assertEquals("/api/gates/2145550100/sso", createReq.path)
 
-        val updated = api.updateGateSsoProvider("2145550100", "p1", payload)
-        assertTrue(updated.isSuccessful)
+        api.updateGateSsoProvider("2145550100", "p1", payload)
         val putReq = server.takeRequest()
         assertEquals("PUT", putReq.method)
         assertEquals("/api/gates/2145550100/sso/p1", putReq.path)
@@ -590,16 +677,14 @@ class AdminFeaturesTest {
         assertEquals("/api/gates/2145550100/sso/p1/test", testReq.path)
 
         val applied = api.applyAllGateSso("2145550100", "p1", GateSsoApplyAllRequest(ssoMode = "required"))
-        assertTrue(applied.isSuccessful)
-        assertEquals(3, applied.body()?.updatedCount)
-        assertEquals("required", applied.body()?.users?.firstOrNull()?.ssoMode)
+        assertEquals(3, applied.updatedCount)
+        assertEquals("required", applied.users.firstOrNull()?.ssoMode)
         val applyReq = server.takeRequest()
         assertEquals("POST", applyReq.method)
         assertEquals("/api/gates/2145550100/sso/p1/apply-all", applyReq.path)
         assertTrue(applyReq.body.readUtf8().contains(""""ssoMode":"required""""))
 
-        val deleted = api.deleteGateSsoProvider("2145550100", "p1")
-        assertTrue(deleted.isSuccessful)
+        api.deleteGateSsoProvider("2145550100", "p1")
         val delReq = server.takeRequest()
         assertEquals("DELETE", delReq.method)
         assertEquals("/api/gates/2145550100/sso/p1", delReq.path)
@@ -777,17 +862,15 @@ class AdminFeaturesTest {
         )
 
         val fetched = api.getGateDomain("2145550100")
-        assertTrue(fetched.isSuccessful)
-        assertEquals(true, fetched.body()?.enabled)
-        assertEquals("app.example.net", fetched.body()?.expected?.cnameTarget)
+        assertEquals(true, fetched.enabled)
+        assertEquals("app.example.net", fetched.expected.cnameTarget)
         val getReq = server.takeRequest()
         assertEquals("GET", getReq.method)
         assertEquals("/api/gates/2145550100/domain", getReq.path)
 
         val saved = api.setGateDomain("2145550100", GateDomainWriteRequest(domain = "gate.oakridge.example"))
-        assertTrue(saved.isSuccessful)
-        assertEquals("pending", saved.body()?.domain?.status)
-        assertEquals("_doorking-verify.gate.oakridge.example", saved.body()?.expected?.txtName)
+        assertEquals("pending", saved.domain?.status)
+        assertEquals("_doorking-verify.gate.oakridge.example", saved.expected.txtName)
         val putReq = server.takeRequest()
         assertEquals("PUT", putReq.method)
         assertEquals("/api/gates/2145550100/domain", putReq.path)
@@ -804,8 +887,7 @@ class AdminFeaturesTest {
         assertEquals("{}", verifyReq.body.readUtf8())
 
         val deleted = api.deleteGateDomain("2145550100")
-        assertTrue(deleted.isSuccessful)
-        assertEquals(true, deleted.body()?.ok)
+        assertEquals(true, deleted.ok)
         val deleteReq = server.takeRequest()
         assertEquals("DELETE", deleteReq.method)
         assertEquals("/api/gates/2145550100/domain", deleteReq.path)
@@ -1006,19 +1088,17 @@ class AdminFeaturesTest {
         )
 
         val fetched = api.getGateEmail("2145550100")
-        assertTrue(fetched.isSuccessful)
-        assertEquals("default", fetched.body()?.mode)
-        assertEquals(true, fetched.body()?.platformEmailEnabled)
-        assertEquals("gate@doorking.example.net", fetched.body()?.platformFromAddress)
-        assertEquals(null, fetched.body()?.smtp)
+        assertEquals("default", fetched.mode)
+        assertEquals(true, fetched.platformEmailEnabled)
+        assertEquals("gate@doorking.example.net", fetched.platformFromAddress)
+        assertEquals(null, fetched.smtp)
         val getReq = server.takeRequest()
         assertEquals("GET", getReq.method)
         assertEquals("/api/gates/2145550100/email", getReq.path)
 
         val savedDefault = api.updateGateEmail("2145550100", defaultReqPayload)
-        assertTrue(savedDefault.isSuccessful)
-        assertEquals("Oakridge Estates", savedDefault.body()?.fromName)
-        assertEquals("board@example.org", savedDefault.body()?.replyTo)
+        assertEquals("Oakridge Estates", savedDefault.fromName)
+        assertEquals("board@example.org", savedDefault.replyTo)
         val putDefaultReq = server.takeRequest()
         assertEquals("PUT", putDefaultReq.method)
         assertEquals("/api/gates/2145550100/email", putDefaultReq.path)
@@ -1028,10 +1108,9 @@ class AdminFeaturesTest {
         assertFalse(putDefaultBody.contains(""""smtp""""))
 
         val savedCustom = api.updateGateEmail("2145550100", newPassReq)
-        assertTrue(savedCustom.isSuccessful)
-        assertEquals("smtp", savedCustom.body()?.mode)
-        assertEquals(true, savedCustom.body()?.smtp?.hasPassword)
-        assertEquals(465, savedCustom.body()?.smtp?.port)
+        assertEquals("smtp", savedCustom.mode)
+        assertEquals(true, savedCustom.smtp?.hasPassword)
+        assertEquals(465, savedCustom.smtp?.port)
         val putSmtpReq = server.takeRequest()
         assertEquals("PUT", putSmtpReq.method)
         assertEquals("/api/gates/2145550100/email", putSmtpReq.path)
@@ -1062,10 +1141,9 @@ class AdminFeaturesTest {
         assertEquals("/api/gates/2145550100/email/test", testFailReq.path)
 
         val resetRes = api.deleteGateEmail("2145550100")
-        assertTrue(resetRes.isSuccessful)
-        assertEquals(true, resetRes.body()?.ok)
-        assertEquals("default", resetRes.body()?.email?.mode)
-        assertEquals(null, resetRes.body()?.email?.smtp)
+        assertEquals(true, resetRes.ok)
+        assertEquals("default", resetRes.email?.mode)
+        assertEquals(null, resetRes.email?.smtp)
         val resetReq = server.takeRequest()
         assertEquals("DELETE", resetReq.method)
         assertEquals("/api/gates/2145550100/email", resetReq.path)
@@ -1118,8 +1196,7 @@ class AdminFeaturesTest {
                 slug = null
             )
         )
-        assertTrue(uploadRes.isSuccessful)
-        assertEquals(bannerDark, uploadRes.body()?.bannerDarkUrl)
+        assertEquals(bannerDark, uploadRes.bannerDarkUrl)
         val putReq = server.takeRequest()
         assertEquals("PUT", putReq.method)
         assertEquals("/api/gates/2145550100/logo", putReq.path)
@@ -1128,10 +1205,9 @@ class AdminFeaturesTest {
         assertFalse(putBody.contains(""""slug""""))
 
         val deleteRes = api.deleteGateLogo("2145550100", slot = "banner_dark")
-        assertTrue(deleteRes.isSuccessful)
-        assertEquals(icon, deleteRes.body()?.logoUrl)
-        assertEquals(banner, deleteRes.body()?.bannerUrl)
-        assertEquals(null, deleteRes.body()?.bannerDarkUrl)
+        assertEquals(icon, deleteRes.logoUrl)
+        assertEquals(banner, deleteRes.bannerUrl)
+        assertEquals(null, deleteRes.bannerDarkUrl)
         val delReq = server.takeRequest()
         assertEquals("DELETE", delReq.method)
         assertEquals("/api/gates/2145550100/logo?slot=banner_dark", delReq.path)
@@ -1514,5 +1590,86 @@ class AdminFeaturesTest {
             allowedConnTypes = otherLogin.capabilities.allowedConnTypes
         ).map { it.id }
         assertFalse(GateConnTypes.LOCAL_SERIAL in otherOptions)
+    }
+
+    @Test
+    fun buildBoardPrefsPatchCombinesRelayLabelsAndDevicesAndOmitsRelayLabelsFor1812() {
+        assertNull(buildBoardPrefsPatch(emptyMap(), null))
+        assertNull(buildBoardPrefsPatch(mapOf(0 to "Main"), null, isSeries1812 = true))
+
+        val relayOnly = requireNotNull(buildBoardPrefsPatch(mapOf(0 to "  North  ", 1 to "   "), null))
+        val labelsObj = requireNotNull(relayOnly["relayLabels"]?.jsonObject)
+        assertEquals("North", labelsObj["0"]?.jsonPrimitive?.content)
+        assertEquals("Relay 1", labelsObj["1"]?.jsonPrimitive?.content)
+        assertNull(relayOnly["deviceAssociation"])
+
+        val devices = listOf(
+            DeviceRangeFormState(name = " Fobs ", from = " 100 ", to = " 200 "),
+            DeviceRangeFormState()
+        )
+        val deviceOnly = requireNotNull(buildBoardPrefsPatch(emptyMap(), devices))
+        assertNull(deviceOnly["relayLabels"])
+        val arr = requireNotNull(deviceOnly["deviceAssociation"]?.jsonArray)
+        assertEquals(1, arr.size)
+        assertEquals("Fobs", arr[0].jsonObject["name"]?.jsonPrimitive?.content)
+
+        val mixed = requireNotNull(buildBoardPrefsPatch(mapOf(0 to "Gate"), devices))
+        assertNotNull(mixed["relayLabels"])
+        assertNotNull(mixed["deviceAssociation"])
+
+        val mixed1812 = requireNotNull(buildBoardPrefsPatch(mapOf(0 to "Gate"), devices, isSeries1812 = true))
+        assertNull(mixed1812["relayLabels"])
+        assertNotNull(mixed1812["deviceAssociation"])
+    }
+
+    @Test
+    fun saveBoardDraftReportsPartialFailuresAndPrunesOnlySucceededCategories() = runTest {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"9".repeat(64)}")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+
+        // 1. Settings succeeds, prefs fails -> edits pruned, relay/device drafts remain, error names prefs.
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
+                .setBody("""{"changedBlocks":[1]}""")
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(409).addHeader("Content-Type", "application/json")
+                .setBody("""{"error":"prefs locked"}""")
+        )
+        val edits1 = mutableMapOf("displayLine1" to "Welcome")
+        val relayDrafts1 = mutableMapOf(0 to "North")
+        val patch1 = requireNotNull(buildBoardPrefsPatch(relayDrafts1, listOf(DeviceRangeFormState("Fobs", "1", "9"))))
+        val res1 = saveBoardDraft(api, "2145550100", edits1.toMap(), patch1)
+        assertTrue(res1.settingsSaved)
+        assertFalse(res1.prefsSaved)
+        assertTrue(res1.errorMessage.orEmpty().contains("Relay labels/devices failed: prefs locked"))
+        if (res1.settingsSaved) pruneSavedEdits(edits1, mapOf("displayLine1" to "Welcome"))
+        assertTrue(edits1.isEmpty())
+        assertEquals("North", relayDrafts1[0])
+
+        // 2. Settings fails, prefs succeeds -> settings edits kept, unchanged relay draft normalized, in-flight kept.
+        server.enqueue(
+            MockResponse().setResponseCode(400).addHeader("Content-Type", "application/json")
+                .setBody("""{"error":"bad strike time"}""")
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).addHeader("Content-Type", "application/json")
+                .setBody("""{"relayLabels":{"0":"North","1":"South"}}""")
+        )
+        val edits2 = mutableMapOf("relay0Time" to "999")
+        val submittedRelays = mapOf(0 to "North", 1 to "South")
+        val liveRelays = mutableMapOf(0 to "North", 1 to "West") // user edited relay 1 while in flight
+        val patch2 = requireNotNull(buildBoardPrefsPatch(submittedRelays, null))
+        val res2 = saveBoardDraft(api, "2145550100", edits2.toMap(), patch2)
+        assertFalse(res2.settingsSaved)
+        assertTrue(res2.prefsSaved)
+        assertTrue(res2.errorMessage.orEmpty().contains("Settings failed: bad strike time"))
+        assertEquals("999", edits2["relay0Time"])
+        val loadedAfter = pruneSavedRelayDrafts(liveRelays, emptyMap(), submittedRelays)
+        assertEquals("North", loadedAfter["0"])
+        assertEquals("South", loadedAfter["1"])
+        assertEquals("North", liveRelays[0])
+        assertEquals("West", liveRelays[1])
     }
 }

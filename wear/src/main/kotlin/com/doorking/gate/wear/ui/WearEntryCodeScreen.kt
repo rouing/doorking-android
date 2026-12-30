@@ -52,6 +52,10 @@ fun WearEntryCodeScreen(entryCode: String, unitLabel: String, onBack: () -> Unit
     val transformationSpec = rememberTransformationSpec()
     var revealed by remember { mutableStateOf(false) }
 
+    LaunchedEffect(entryCode) {
+        if (entryCode.isBlank()) revealed = false
+    }
+
     ScreenScaffold(
         scrollState = listState,
         scrollIndicator = {

@@ -345,4 +345,110 @@ class GateAppFunctionLogicTest {
         assertFalse(msg.contains(" C"))
         assertFalse(buzzCalled)
     }
+
+    @Test
+    fun refusesVoiceCommandsWhenDeviceIsLocked() = runBlocking {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"7".repeat(64)}")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+
+        val err = try {
+            GateAppFunctionLogic.loadReadyTiles(storage, api, isDeviceLocked = { true })
+            throw AssertionError("Expected PermissionRequired while device is locked")
+        } catch (ex: GateAppFunctionException.PermissionRequired) {
+            ex
+        }
+        assertTrue(err.message.orEmpty().contains("Unlock your device", ignoreCase = true))
+
+        val openRes = GateAppFunctionLogic.openRelay(
+            sessionStorage = storage,
+            api = api,
+            relayName = "Entry",
+            gateName = null,
+            openAppIntentProvider = { null },
+            isDeviceLocked = { true }
+        )
+        assertFalse(openRes.opened)
+        assertTrue(openRes.message.contains("Unlock your device", ignoreCase = true))
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun openRelayBlocksBuzzWhenAppLockOrDeviceLockTurnsOnDuringTileLoad() = runBlocking {
+        var buzzCalled = false
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"9".repeat(64)}")
+        var deviceLocked = false
+        var lockAppOnStatus = false
+        var lockDeviceOnStatus = false
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/session" -> MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody(
+                        """{"loggedIn":true,"user":"alice","gate":{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident",${gateWire()}}}"""
+                    )
+
+                "/api/gates" -> MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody(
+                        """{"gates":[{"phoneNumber":"2145550100","siteName":"Oakridge","role":"resident",${gateWire()}}]}"""
+                    )
+
+                "/api/portal/gates/2145550100/me" -> MockResponse().setResponseCode(200)
+                    .addHeader("Content-Type", "application/json")
+                    .setBody(
+                        """{"gate":{"phoneNumber":"2145550100","siteName":"Oakridge",${gateWire(
+                            openableRelays = null
+                        )}},"unit":{"directoryCode":"101","name":"Alice"},"portal":{"enabled":true,"buzzEnabled":true,"buzzRelayLabels":[{"relay":0,"name":"Entry"}]},"reroll":{"remainingToday":1}}"""
+                    )
+
+                "/api/portal/gates/2145550100/status" -> {
+                    if (lockAppOnStatus) runBlocking { storage.setBiometricLockEnabled(true) }
+                    if (lockDeviceOnStatus) deviceLocked = true
+                    MockResponse().setResponseCode(200)
+                        .addHeader("Content-Type", "application/json")
+                        .setBody("""{"available":true,"cooldownSeconds":0,"liveRelaysSupported":true}""")
+                }
+
+                "/api/portal/gates/2145550100/buzz" -> {
+                    buzzCalled = true
+                    MockResponse().setResponseCode(200)
+                        .addHeader("Content-Type", "application/json")
+                        .setBody("""{"ok":true,"alreadyOpen":false}""")
+                }
+
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+
+        lockAppOnStatus = true
+        val appLockResult = GateAppFunctionLogic.openRelay(
+            sessionStorage = storage,
+            api = api,
+            relayName = "Entry",
+            gateName = "Oakridge",
+            openAppIntentProvider = { null },
+            isDeviceLocked = { deviceLocked }
+        )
+        assertFalse(appLockResult.opened)
+        assertEquals("", appLockResult.gateName)
+        assertFalse(buzzCalled)
+
+        storage.setBiometricLockEnabled(false)
+        lockAppOnStatus = false
+        lockDeviceOnStatus = true
+        val deviceLockResult = GateAppFunctionLogic.openRelay(
+            sessionStorage = storage,
+            api = api,
+            relayName = "Entry",
+            gateName = "Oakridge",
+            openAppIntentProvider = { null },
+            isDeviceLocked = { deviceLocked }
+        )
+        assertFalse(deviceLockResult.opened)
+        assertEquals("", deviceLockResult.gateName)
+        assertFalse(buzzCalled)
+    }
 }

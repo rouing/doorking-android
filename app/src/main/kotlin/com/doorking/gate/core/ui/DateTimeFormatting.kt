@@ -1,5 +1,6 @@
 package com.doorking.gate.core.ui
 
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -25,8 +26,8 @@ private fun formattersFor(locale: Locale): LocaleDateTimeFormatters =
         )
     }
 
-private fun parseIsoInstant(raw: String): Instant? = runCatching { Instant.parse(raw) }.getOrNull()
-    ?: runCatching { OffsetDateTime.parse(raw).toInstant() }.getOrNull()
+private fun parseIsoInstant(raw: String): Instant? = runCatchingNonFatal { Instant.parse(raw) }.getOrNull()
+    ?: runCatchingNonFatal { OffsetDateTime.parse(raw).toInstant() }.getOrNull()
 
 /**
  * Formats a server ISO-8601 UTC/offset timestamp into the device's local timezone.
@@ -60,7 +61,7 @@ fun formatLocalDate(iso: String?, zone: ZoneId = ZoneId.systemDefault(), locale:
     val trimmed = iso?.trim().orEmpty()
     if (trimmed.isEmpty()) return ""
     val localDate = parseIsoInstant(trimmed)?.atZone(zone)?.toLocalDate()
-        ?: runCatching { LocalDate.parse(trimmed) }.getOrNull()
+        ?: runCatchingNonFatal { LocalDate.parse(trimmed) }.getOrNull()
         ?: return trimmed
     return localDate.format(formattersFor(locale).localDate)
 }

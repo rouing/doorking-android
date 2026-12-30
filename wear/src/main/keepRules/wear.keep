@@ -9,3 +9,14 @@
     public <init>();
 }
 
+# Preserve runtime annotations read by Glance Wear widget service discovery under R8 full mode.
+-keepattributes RuntimeVisibleAnnotations
+
+# Keep GlanceWearWidget subclasses and @AssociateWithGlanceWearWidget annotated services.
+-keep @androidx.glance.wear.AssociateWithGlanceWearWidget class * extends androidx.glance.wear.GlanceWearWidgetService {
+    <init>();
+}
+-keep class * extends androidx.glance.wear.GlanceWearWidget {
+    <init>();
+}
+

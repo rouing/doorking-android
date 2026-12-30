@@ -1,5 +1,6 @@
 package com.doorking.gate.ai
 
+import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.Intent
 import androidx.annotation.RequiresApi
@@ -26,6 +27,8 @@ abstract class BaseDoorkingAppFunctionService : AppFunctionService() {
 
     private fun container() = (applicationContext as? DoorkingApp)?.takeIf { it.startupCrash == null }?.container
         ?: throw AppFunctionSystemUnknownException("Doorking Gate is not ready. Open the app first.")
+
+    private fun isDeviceLocked(): Boolean = getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true
 
     private fun launchAppPendingIntent(): PendingIntent {
         val intent = Intent(applicationContext, MainActivity::class.java).apply {
@@ -54,7 +57,7 @@ abstract class BaseDoorkingAppFunctionService : AppFunctionService() {
     suspend fun listOpenableGateRelays(): List<OpenableGateRelay> = withContext(Dispatchers.IO) {
         mapAppFunctionErrors {
             val c = container()
-            val tiles = GateAppFunctionLogic.loadReadyTiles(c.sessionStorage, c.api)
+            val tiles = GateAppFunctionLogic.loadReadyTiles(c.sessionStorage, c.api, ::isDeviceLocked)
             GateAppFunctionLogic.toOpenableRelays(tiles)
         }
     }
@@ -69,7 +72,7 @@ abstract class BaseDoorkingAppFunctionService : AppFunctionService() {
     suspend fun getGateStatus(gateName: String? = null): GateStatusInfo = withContext(Dispatchers.IO) {
         mapAppFunctionErrors {
             val c = container()
-            val tiles = GateAppFunctionLogic.loadReadyTiles(c.sessionStorage, c.api)
+            val tiles = GateAppFunctionLogic.loadReadyTiles(c.sessionStorage, c.api, ::isDeviceLocked)
             GateAppFunctionLogic.resolveGateStatus(tiles, gateName)
         }
     }
@@ -97,7 +100,8 @@ abstract class BaseDoorkingAppFunctionService : AppFunctionService() {
                             api = c.api,
                             relayName = relayName,
                             gateName = gateName,
-                            openAppIntentProvider = ::launchAppPendingIntent
+                            openAppIntentProvider = ::launchAppPendingIntent,
+                            isDeviceLocked = ::isDeviceLocked
                         )
                     } catch (e: GateAppFunctionException.InvalidArgument) {
                         if (e.message?.contains("currently unavailable", ignoreCase = true) == true) {

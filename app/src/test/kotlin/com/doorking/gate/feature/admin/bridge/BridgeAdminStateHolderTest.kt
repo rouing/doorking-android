@@ -1,5 +1,6 @@
 package com.doorking.gate.feature.admin.bridge
 
+import app.cash.turbine.test
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthEventBus
 import com.doorking.gate.core.network.BridgeAdminLockRegistry
@@ -24,6 +25,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
@@ -209,6 +211,9 @@ class BridgeAdminStateHolderTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path ?: ""
                 return when {
+                    path == "/api/me" ->
+                        jsonResponse(200, """{"username":"srvadmin","isServerAdmin":true}""")
+
                     path == "/api/bridge/ota-releases/github-import" && request.method == "POST" -> {
                         importCalls.incrementAndGet()
                         jsonResponse(
@@ -444,7 +449,7 @@ class BridgeAdminStateHolderTest {
                         )
                     }
 
-                    path == "/api/admin/bridge-ota/releases?boardVariant=p4-wifi6" ->
+                    path == "/api/admin/bridge-ota/releases?boardVariant=p4-wifi6&gatePhone=2145550100" ->
                         jsonResponse(200, """{"releases":[]}""")
 
                     path == "/api/bridge/ota-releases/github-latest" ->
@@ -942,6 +947,236 @@ class BridgeAdminStateHolderTest {
         } finally {
             holder.dispose()
             scope.cancel()
+        }
+    }
+
+    @Test
+    fun otaDataPassesGatePhoneAndAllowsGateAdminGithubImport() = runTest {
+        val requestedPaths = CopyOnWriteArrayList<String>()
+        val githubImportCalls = AtomicInteger(0)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path ?: ""
+                requestedPaths.add("${request.method} $path")
+                return when {
+                    path == "/api/gates/2145550100/bridges/0011223344556677/ota/status" ->
+                        jsonResponse(200, """{"ota":{"deviceId":"0011223344556677","state":"idle"}}""")
+
+                    path == "/api/admin/bridge-ota/releases?boardVariant=p4-wifi6&gatePhone=2145550100" ->
+                        jsonResponse(
+                            200,
+                            """{"releases":[{"id":"rel-g1","version":"1.20.1","boardVariant":"p4-wifi6","sha256":"abc","sizeBytes":1024,"createdAt":"2026-12-29T00:00:00Z","gatePhone":"2145550100","source":"custom"}]}"""
+                        )
+
+                    path == "/api/bridge/ota-releases/github-latest" ->
+                        jsonResponse(
+                            200,
+                            """{"repo":"rouing/DKS-RS232-USB-BRIDGE","tag":"v1.21.0","version":"1.21.0","variants":[{"boardVariant":"p4-wifi6","version":"1.21.0","alreadyImported":false}]}"""
+                        )
+
+                    path == "/api/me" ->
+                        jsonResponse(200, """{"username":"gateadmin","isServerAdmin":false}""")
+
+                    path == "/api/bridge/ota-releases/github-import" -> {
+                        githubImportCalls.incrementAndGet()
+                        jsonResponse(
+                            200,
+                            """{"imported":[{"id":"rel-gh","version":"1.21.0","boardVariant":"p4-wifi6","sha256":"abc","sizeBytes":1024,"createdAt":"2026-12-29T00:00:00Z","source":"github"}],"skipped":[]}"""
+                        )
+                    }
+
+                    path == "/api/gates/2145550100/bridges/ota/releases" && request.method == "POST" ->
+                        jsonResponse(
+                            201,
+                            """{"release":{"id":"rel-custom","version":"1.21.1","boardVariant":"p4-wifi6","sha256":"def","sizeBytes":2048,"createdAt":"2026-12-29T00:00:00Z","gatePhone":"2145550100","source":"custom"}}"""
+                        )
+
+                    else -> jsonResponse(404, """{"error":"not found"}""")
+                }
+            }
+        }
+
+        val holder = BridgeAdminStateHolder(
+            gatePhone = "2145550100",
+            initialBridge = sampleBridge(),
+            api = createApi(),
+            lockRegistry = BridgeAdminLockRegistry(),
+            scope = backgroundScope,
+            initialTab = BridgeAdminTab.OTA
+        )
+        try {
+            holder.loadOtaData()
+            assertFalse(holder.state.value.isServerAdmin)
+            assertTrue(
+                requestedPaths.contains("GET /api/admin/bridge-ota/releases?boardVariant=p4-wifi6&gatePhone=2145550100")
+            )
+
+            holder.importGithubLatest()
+            assertEquals(1, githubImportCalls.get())
+            assertEquals(BridgeFeedbackSeverity.SUCCESS, holder.state.value.feedback?.severity)
+
+            holder.uploadGateCustomOta(version = "1.21.1", binaryBase64 = "AQID", notes = "Custom gate build")
+            assertTrue(requestedPaths.contains("POST /api/gates/2145550100/bridges/ota/releases"))
+            assertFalse(holder.state.value.customOtaBusy)
+            assertEquals(BridgeFeedbackSeverity.SUCCESS, holder.state.value.feedback?.severity)
+        } finally {
+            holder.dispose()
+        }
+    }
+
+    @Test
+    fun startOneClickGithubOtaImportsUnimportedForGateAdminAndSkipsWhenAlreadyImported() = runTest {
+        val importCalls = AtomicInteger(0)
+        val startCalls = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/me" -> jsonResponse(200, """{"username":"gateadmin","isServerAdmin":false}""")
+
+                "/api/bridge/ota-releases/github-import" -> {
+                    importCalls.incrementAndGet()
+                    jsonResponse(
+                        200,
+                        """{"imported":[{"id":"rel-gh","version":"1.20.1","boardVariant":"p4-wifi6","sha256":"abc","sizeBytes":1024,"createdAt":"2026-12-29T00:00:00Z","source":"github"}],"skipped":[]}"""
+                    )
+                }
+
+                "/api/gates/2145550100/bridges/0011223344556677/ota/start" -> {
+                    startCalls.incrementAndGet()
+                    jsonResponse(
+                        200,
+                        """{"releaseId":"rel-existing","version":"1.20.1","boardVariant":"p4-wifi6","status":"starting"}"""
+                    )
+                }
+
+                else -> jsonResponse(404, """{"error":"not found"}""")
+            }
+        }
+
+        val api = createApi()
+        val locks = BridgeAdminLockRegistry()
+        val latest = GithubBridgeOtaLatest(
+            repo = "rouing/DKS-RS232-USB-BRIDGE",
+            tag = "v1.20.1",
+            version = "1.20.1"
+        )
+        val missingVariant = GithubBridgeOtaVariant(
+            boardVariant = "p4-wifi6",
+            version = "1.20.1",
+            alreadyImported = false,
+            releaseId = null
+        )
+        val importedResult = startOneClickGithubOta("2145550100", sampleBridge(), missingVariant, latest, api, locks)
+        assertEquals("rel-gh", importedResult.releaseId)
+        assertEquals(1, importCalls.get())
+        assertEquals(1, startCalls.get())
+
+        val importedVariant = GithubBridgeOtaVariant(
+            boardVariant = "p4-wifi6",
+            version = "1.20.1",
+            alreadyImported = true,
+            releaseId = "rel-existing"
+        )
+        val result = startOneClickGithubOta("2145550100", sampleBridge(), importedVariant, latest, api, locks)
+        assertEquals("rel-existing", result.releaseId)
+        assertEquals(1, importCalls.get())
+        assertEquals(2, startCalls.get())
+    }
+
+    @Test
+    fun coredumpBusyResetsOnCancellation() = runTest {
+        val started = CompletableDeferred<Unit>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.path == "/api/gates/2145550100/bridges/0011223344556677/admin/coredump") {
+                    started.complete(Unit)
+                    return jsonResponse(200, """{"ok":true}""").setBodyDelay(5, TimeUnit.SECONDS)
+                }
+                return jsonResponse(404, """{"error":"not found"}""")
+            }
+        }
+
+        val holder = BridgeAdminStateHolder(
+            gatePhone = "2145550100",
+            initialBridge = sampleBridge(),
+            api = createApi(),
+            lockRegistry = BridgeAdminLockRegistry(),
+            scope = backgroundScope
+        )
+        try {
+            holder.state.test {
+                assertFalse(awaitItem().coredumpBusy)
+                val job = launch(Dispatchers.IO) { holder.downloadCoredumpBytes() }
+                assertTrue(awaitItem().coredumpBusy)
+                started.await()
+                job.cancel()
+                job.join()
+                assertFalse(awaitItem().coredumpBusy)
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            holder.dispose()
+        }
+    }
+
+    @Test
+    fun failedCustomOtaUploadPreservesDraftAndNonServerAdminCannotUploadGlobal() = runTest {
+        val uploadCalls = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path ?: ""
+                return when {
+                    path == "/api/gates/2145550100/bridges/ota/releases" && request.method == "POST" -> {
+                        uploadCalls.incrementAndGet()
+                        jsonResponse(500, """{"error":"upload rejected"}""")
+                    }
+
+                    path == "/api/admin/bridge-ota/releases" && request.method == "POST" -> {
+                        uploadCalls.incrementAndGet()
+                        jsonResponse(201, """{"release":{"id":"rel-global","version":"1.22.0"}}""")
+                    }
+
+                    else -> jsonResponse(404, """{"error":"not found"}""")
+                }
+            }
+        }
+
+        val holder = BridgeAdminStateHolder(
+            gatePhone = "2145550100",
+            initialBridge = sampleBridge(),
+            api = createApi(),
+            lockRegistry = BridgeAdminLockRegistry(),
+            scope = backgroundScope,
+            initialTab = BridgeAdminTab.OTA,
+            initialIsServerAdmin = false
+        )
+        try {
+            holder.updateCustomOtaVersion("1.22.0")
+            holder.updateCustomOtaNotes("Test notes")
+            holder.updateCustomOtaFile("content://fw/build.bin", "build.bin")
+            holder.updateCustomOtaGlobal(true)
+            assertFalse(holder.state.value.customOtaGlobal)
+
+            // Non-server-admin global upload is refused without hitting the server.
+            holder.uploadGateCustomOta(version = "1.22.0", binaryBase64 = "AQID", global = true)
+            assertEquals(0, uploadCalls.get())
+            assertNotNull(holder.state.value.customOtaError)
+            assertEquals("1.22.0", holder.state.value.customOtaVersion)
+            assertEquals("Test notes", holder.state.value.customOtaNotes)
+            assertEquals("content://fw/build.bin", holder.state.value.customOtaUri)
+            assertEquals("build.bin", holder.state.value.customOtaFileName)
+
+            // Failed gate-scoped upload preserves the draft fields.
+            holder.uploadGateCustomOta(version = "1.22.0", binaryBase64 = "AQID", global = false)
+            assertEquals(1, uploadCalls.get())
+            assertFalse(holder.state.value.customOtaBusy)
+            assertNotNull(holder.state.value.customOtaError)
+            assertEquals("1.22.0", holder.state.value.customOtaVersion)
+            assertEquals("Test notes", holder.state.value.customOtaNotes)
+            assertEquals("content://fw/build.bin", holder.state.value.customOtaUri)
+            assertEquals("build.bin", holder.state.value.customOtaFileName)
+        } finally {
+            holder.dispose()
         }
     }
 }

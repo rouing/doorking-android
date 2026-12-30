@@ -74,6 +74,19 @@ private val ACTION_OPTIONS = listOf(
     "snapshots" to "Fetch snapshots"
 )
 
+internal suspend fun saveScheduleChecked(
+    api: DoorkingApi,
+    gatePhone: String,
+    existingId: String?,
+    input: ScheduleInputDto
+) {
+    if (existingId == null) {
+        api.createSchedule(gatePhone, input)
+    } else {
+        api.updateSchedule(gatePhone, existingId, input)
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun SchedulesScreen(
@@ -91,6 +104,7 @@ fun SchedulesScreen(
     var editing by remember { mutableStateOf<ScheduleDto?>(null) }
     var deleteTarget by remember { mutableStateOf<ScheduleDto?>(null) }
     var showCreate by remember { mutableStateOf(false) }
+    var submitting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -123,15 +137,22 @@ fun SchedulesScreen(
                         containerColor = MaterialTheme.colorScheme.error,
                         contentColor = MaterialTheme.colorScheme.onError
                     ),
+                    enabled = !submitting,
                     onClick = {
+                        if (submitting) return@Button
                         deleteTarget = null
+                        submitting = true
                         scope.launch {
-                            runCatchingNonFatal { api.deleteSchedule(gatePhone, target.id) }
+                            runCatchingNonFatal {
+                                val res = api.deleteSchedule(gatePhone, target.id)
+                                if (!res.ok) error("Delete failed.")
+                            }
                                 .onSuccess {
                                     onMessage("Schedule deleted.")
                                     load()
                                 }
                                 .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
+                            submitting = false
                         }
                     }
                 ) { Text("Delete") }
@@ -142,10 +163,13 @@ fun SchedulesScreen(
 
     if (showCreate || editing != null) {
         val sheetState = rememberExpandedModalSheetState()
+        var sheetError by remember(editing, showCreate) { mutableStateOf<String?>(null) }
         ModalBottomSheet(
             onDismissRequest = {
-                showCreate = false
-                editing = null
+                if (!submitting) {
+                    showCreate = false
+                    editing = null
+                }
             },
             sheetState = sheetState
         ) {
@@ -153,29 +177,36 @@ fun SchedulesScreen(
                 existing = editing,
                 supportsServerInitiated = supportsServerInitiated,
                 writesEnabled = writesEnabled,
+                saving = submitting,
+                saveError = sheetError,
                 onSave = { input ->
+                    if (submitting) return@ScheduleEditorSheet
                     val target = editing
-                    showCreate = false
-                    editing = null
+                    submitting = true
+                    sheetError = null
                     scope.launch {
                         runCatchingNonFatal {
-                            val res = if (target == null) {
-                                api.createSchedule(gatePhone, input)
-                            } else {
-                                api.updateSchedule(gatePhone, target.id, input)
-                            }
-                            if (!res.isSuccessful) error("Save failed (HTTP ${res.code()})")
+                            saveScheduleChecked(api, gatePhone, target?.id, input)
                         }
                             .onSuccess {
+                                showCreate = false
+                                editing = null
                                 onMessage("Schedule saved.")
                                 load()
                             }
-                            .onFailure { error = it.message ?: "Save failed" }
+                            .onFailure {
+                                val msg = ApiClientFactory.parseErrorMessage(it)
+                                sheetError = msg
+                                error = msg
+                            }
+                        submitting = false
                     }
                 },
                 onCancel = {
-                    showCreate = false
-                    editing = null
+                    if (!submitting) {
+                        showCreate = false
+                        editing = null
+                    }
                 }
             )
         }
@@ -311,16 +342,25 @@ fun SchedulesScreen(
                             }
                             if (isAdmin) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    IconButton(onClick = {
-                                        scope.launch {
-                                            runCatchingNonFatal { api.runScheduleNow(gatePhone, sch.id) }
-                                                .onSuccess {
-                                                    onMessage("Schedule queued to run now.")
-                                                    load()
+                                    IconButton(
+                                        enabled = !submitting,
+                                        onClick = {
+                                            if (submitting) return@IconButton
+                                            submitting = true
+                                            scope.launch {
+                                                runCatchingNonFatal {
+                                                    val res = api.runScheduleNow(gatePhone, sch.id)
+                                                    if (!res.ok) error("Could not queue schedule.")
                                                 }
-                                                .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
+                                                    .onSuccess {
+                                                        onMessage("Schedule queued to run now.")
+                                                        load()
+                                                    }
+                                                    .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
+                                                submitting = false
+                                            }
                                         }
-                                    }) {
+                                    ) {
                                         Icon(
                                             Icons.Rounded.PlayArrow,
                                             contentDescription = "Run ${sch.time} schedule now"
@@ -373,6 +413,8 @@ private fun ScheduleEditorSheet(
     existing: ScheduleDto?,
     supportsServerInitiated: Boolean = true,
     writesEnabled: Boolean = true,
+    saving: Boolean = false,
+    saveError: String? = null,
     onSave: (ScheduleInputDto) -> Unit,
     onCancel: () -> Unit
 ) {
@@ -474,10 +516,15 @@ private fun ScheduleEditorSheet(
             }
         }
 
+        saveError?.let { ErrorBanner(it) }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) { Text("Cancel") }
+            OutlinedButton(
+                enabled = !saving,
+                onClick = onCancel,
+                modifier = Modifier.weight(1f)
+            ) { Text("Cancel") }
             Button(
-                enabled = HHMM_REGEX.matches(time) && days.isNotEmpty() && actions.isNotEmpty(),
+                enabled = !saving && HHMM_REGEX.matches(time) && days.isNotEmpty() && actions.isNotEmpty(),
                 modifier = Modifier.weight(1.4f),
                 onClick = {
                     onSave(
@@ -489,7 +536,7 @@ private fun ScheduleEditorSheet(
                         )
                     )
                 }
-            ) { Text("Save schedule") }
+            ) { Text(if (saving) "Saving…" else "Save schedule") }
         }
         Spacer(Modifier.height(16.dp))
     }

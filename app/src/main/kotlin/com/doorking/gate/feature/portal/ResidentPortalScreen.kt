@@ -1,7 +1,5 @@
 package com.doorking.gate.feature.portal
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawnWhen
@@ -125,6 +123,7 @@ import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
 import com.doorking.gate.core.ui.components.GateBrandTitle
 import com.doorking.gate.core.ui.components.HiddenStaffGatesBanner
+import com.doorking.gate.core.ui.components.PartialLoadBanner
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.SectionCard
 import com.doorking.gate.core.ui.components.StatusPill
@@ -170,6 +169,7 @@ fun ResidentPortalScreen(
     onSelectTheme: (ThemeMode) -> Unit,
     onSwitchToStaff: (() -> Unit)?,
     onSignOut: () -> Unit,
+    onAccountDeleted: () -> Unit = onSignOut,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
 ) {
     val factory = remember(container, gatePhone) { ResidentPortalViewModel.factory(container, gatePhone) }
@@ -371,10 +371,7 @@ fun ResidentPortalScreen(
                                             }
                                         },
                                         onCopyCode = { code ->
-                                            val clip = context.getSystemService(
-                                                Context.CLIPBOARD_SERVICE
-                                            ) as ClipboardManager
-                                            clip.setPrimaryClip(ClipData.newPlainText("Gate Entry Code", code))
+                                            copySensitiveText(context, "Gate Entry Code", code)
                                             scope.launch { snackbar.showSnackbar("Entry code copied") }
                                         },
                                         onRetry = { vm.loadAll(initial = false) },
@@ -407,7 +404,8 @@ fun ResidentPortalScreen(
                                         onSwitchToStaff = onSwitchToStaff,
                                         onProfileUpdated = { vm.loadAll(initial = false) },
                                         onMessage = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
-                                        onSignOut = onSignOut
+                                        onSignOut = onSignOut,
+                                        onAccountDeleted = onAccountDeleted
                                     )
                                 }
                             }
@@ -471,6 +469,11 @@ internal fun PortalGateTab(
         }
         if (state.error != null) {
             item(key = "error", contentType = "error") { ErrorBanner(state.error, onRetry = onRetry) }
+        }
+        if (state.partialLoad.isPartial) {
+            item(key = "partial_load", contentType = "banner") {
+                PartialLoadBanner(state.partialLoad, onRetry = onRetry)
+            }
         }
         if (me == null) return@LazyColumn
 
@@ -774,7 +777,7 @@ private fun PortalActivityTab(
     gatePhone: String,
     okHttpClient: okhttp3.OkHttpClient,
     hardwareVideoDecoding: Boolean = true,
-    onReport: (TransactionRowDto, String) -> Unit
+    onReport: (TransactionRowDto, String, () -> Unit) -> Unit
 ) {
     val keyedActivity = remember(state.activity) {
         val seen = HashMap<String, Int>(state.activity.size)
@@ -811,8 +814,10 @@ private fun PortalActivityTab(
     if (reporting != null) {
         AlertDialog(
             onDismissRequest = {
-                reportingKey = null
-                reportNote = ""
+                if (!state.reportBusy) {
+                    reportingKey = null
+                    reportNote = ""
+                }
             },
             title = { Text("Report suspicious activity") },
             text = {
@@ -824,6 +829,7 @@ private fun PortalActivityTab(
                     TextField(
                         value = reportNote,
                         onValueChange = { reportNote = it },
+                        enabled = !state.reportBusy,
                         label = { Text("Optional details for management") },
                         minLines = 2,
                         modifier = Modifier.fillMaxWidth()
@@ -831,17 +837,24 @@ private fun PortalActivityTab(
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    onReport(reporting, reportNote)
-                    reportingKey = null
-                    reportNote = ""
-                }) { Text("Submit report") }
+                Button(
+                    enabled = !state.reportBusy,
+                    onClick = {
+                        onReport(reporting, reportNote) {
+                            reportingKey = null
+                            reportNote = ""
+                        }
+                    }
+                ) { Text(if (state.reportBusy) "Submitting…" else "Submit report") }
             },
             dismissButton = {
-                TextButton(onClick = {
-                    reportingKey = null
-                    reportNote = ""
-                }) { Text("Cancel") }
+                TextButton(
+                    enabled = !state.reportBusy,
+                    onClick = {
+                        reportingKey = null
+                        reportNote = ""
+                    }
+                ) { Text("Cancel") }
             }
         )
     }

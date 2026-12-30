@@ -367,7 +367,7 @@ fun AcceptInviteScreen(
                 if (!isValidExternalBrowserUrl(authUrl)) {
                     error = "Server returned an invalid sign-in URL."
                 } else {
-                    runCatching {
+                    runCatchingNonFatal {
                         launchPinnedCustomTab(context, authUrl)
                     }.onFailure { err ->
                         error = err.message ?: "Could not open browser for ${provider.name}"

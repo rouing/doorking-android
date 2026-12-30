@@ -35,6 +35,7 @@ data class WearCooldownState(val cooldownSeconds: Int = 0, val statusText: Strin
 data class WearUiState(
     val loading: Boolean = true,
     val linked: Boolean = false,
+    val phoneLocked: Boolean = false,
     val snapshot: WearGateSnapshot = WearGateSnapshot(),
     val activity: List<WearActivityItem> = emptyList(),
     val buzzingRelay: Int? = null,
@@ -94,6 +95,15 @@ class WearGateViewModel(
                 _uiState.value = _uiState.value.copy(
                     syncBusy = false,
                     syncStatus = message
+                )
+            }
+        }
+        viewModelScope.launch {
+            repository.observeBiometricLockEnabled().collect { locked ->
+                val current = _uiState.value
+                _uiState.value = current.copy(
+                    phoneLocked = locked,
+                    snapshot = if (locked) current.snapshot.copy(entryCode = "") else current.snapshot
                 )
             }
         }
@@ -223,15 +233,13 @@ class WearGateViewModel(
                             cooldownSeconds = cooldown,
                             statusText = "Wait ${cooldown}s"
                         )
+                        scheduleCooldownCountdown(cooldown, relayItem.gatePhone)
                     }
                     _uiState.value = _uiState.value.copy(
                         buzzingRelay = null,
                         confirmation = WearConfirmationState(success = true, message = res.message)
                     )
                     notifier.refreshWearWidget()
-                    if (cooldown > 0) {
-                        scheduleCooldownCountdown(cooldown, relayItem.gatePhone)
-                    }
                 }
 
                 WearBuzzResult.RequiresPhonePasskey -> {
@@ -240,6 +248,18 @@ class WearGateViewModel(
                         confirmation = WearConfirmationState(
                             success = false,
                             message = "Confirm on phone"
+                        )
+                    )
+                }
+
+                WearBuzzResult.RequiresPhoneUnlock -> {
+                    _uiState.value = _uiState.value.copy(
+                        buzzingRelay = null,
+                        phoneLocked = true,
+                        snapshot = _uiState.value.snapshot.copy(entryCode = ""),
+                        confirmation = WearConfirmationState(
+                            success = false,
+                            message = "Unlock on phone"
                         )
                     )
                 }
@@ -273,7 +293,11 @@ class WearGateViewModel(
                 if (snap.isBusy || snap.requirePasskeyForBuzz) break
                 _cooldownState.value = WearCooldownState(
                     cooldownSeconds = remaining,
-                    statusText = if (remaining > 0) "Wait ${remaining}s" else "Ready"
+                    statusText = when {
+                        remaining > 0 -> "Wait ${remaining}s"
+                        snap.tapToActOnly -> "Unknown"
+                        else -> "Ready"
+                    }
                 )
             }
             if (isActive && remaining == 0) {

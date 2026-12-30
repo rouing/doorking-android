@@ -108,4 +108,22 @@ class WearSyncProtocolTest {
         assertEquals(200, WearSyncProtocol.decodeSyncError(WearSyncProtocol.encodeSyncError(longMessage))?.length)
         assertEquals(200, WearSyncProtocol.decodeSyncError(longMessage.toByteArray(Charsets.UTF_8))?.length)
     }
+
+    @Test
+    fun roundTripsBiometricLockEnabledAndSignOutTimestamp() {
+        val payload = WearSessionSyncPayload(
+            serverUrl = "https://gate.example.com",
+            sessionToken = "dks_${"c".repeat(64)}",
+            biometricLockEnabled = true
+        )
+        val decoded = checkNotNull(WearSyncProtocol.decodeSyncPayload(WearSyncProtocol.encodeSyncPayload(payload)))
+        assertTrue(decoded.biometricLockEnabled)
+        assertEquals("biometricLockEnabled", WearSyncProtocol.KEY_BIOMETRIC_LOCK)
+
+        val encodedTs = WearSyncProtocol.encodeSignOutTimestamp(1_764_500_000_123L)
+        assertEquals(1_764_500_000_123L, WearSyncProtocol.decodeSignOutTimestamp(encodedTs))
+        assertNull(WearSyncProtocol.decodeSignOutTimestamp(ByteArray(0)))
+        assertNull(WearSyncProtocol.decodeSignOutTimestamp("bad".toByteArray(Charsets.UTF_8)))
+        assertNull(WearSyncProtocol.decodeSignOutTimestamp("-5".toByteArray(Charsets.UTF_8)))
+    }
 }

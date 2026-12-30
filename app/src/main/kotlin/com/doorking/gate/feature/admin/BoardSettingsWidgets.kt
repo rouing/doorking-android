@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
+import com.doorking.gate.core.ui.isAsciiDigit
 
 /**
  * Compact 7-day toggle row fitting Sunday–Saturday on a single line without wrapping.
@@ -72,7 +73,7 @@ internal fun WeekdayToggleRow(
                 },
                 modifier = Modifier
                     .weight(1f)
-                    .height(36.dp)
+                    .height(48.dp)
                     .semantics { contentDescription = "$labelPrefix ${DAY_FULL_NAMES[d]}" }
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -173,7 +174,7 @@ internal fun DeviceAssociationRow(
         ) {
             TextField(
                 value = row.from,
-                onValueChange = { onChange(row.copy(from = it.filter(Char::isDigit).take(5))) },
+                onValueChange = { onChange(row.copy(from = it.filter(Char::isAsciiDigit).take(5))) },
                 label = { Text("From") },
                 singleLine = true,
                 enabled = enabled,
@@ -182,7 +183,7 @@ internal fun DeviceAssociationRow(
             )
             TextField(
                 value = row.to,
-                onValueChange = { onChange(row.copy(to = it.filter(Char::isDigit).take(5))) },
+                onValueChange = { onChange(row.copy(to = it.filter(Char::isAsciiDigit).take(5))) },
                 label = { Text("To") },
                 singleLine = true,
                 enabled = enabled,

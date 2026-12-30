@@ -71,7 +71,7 @@ object BiometricKeyManager {
     suspend fun initSigningCrypto(keyId: String? = null): Signature? = withContext(Dispatchers.IO) {
         val cleanId = keyId?.trim()?.takeIf { it.isNotBlank() } ?: return@withContext null
         val alias = aliasForKeyId(cleanId)
-        val ks = runCatching { KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) } }.getOrNull()
+        val ks = runCatchingNonFatal { KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) } }.getOrNull()
             ?: return@withContext null
         if (!ks.containsAlias(alias)) return@withContext null
         try {
@@ -82,7 +82,7 @@ object BiometricKeyManager {
             }
         } catch (err: Throwable) {
             if (err is KeyPermanentlyInvalidatedException) {
-                runCatching { ks.deleteEntry(alias) }
+                runCatchingNonFatal { ks.deleteEntry(alias) }
             }
             null
         }
@@ -98,18 +98,18 @@ object BiometricKeyManager {
     /** Deletes the local hardware key for [keyId], or all DoorKing biometric keys if [keyId] is null. */
     suspend fun deleteLocalKey(keyId: String? = null) {
         withContext(Dispatchers.IO) {
-            runCatching {
+            runCatchingNonFatal {
                 val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
                 val cleanId = keyId?.trim()?.takeIf { it.isNotBlank() }
                 if (cleanId != null) {
                     val alias = aliasForKeyId(cleanId)
                     if (ks.containsAlias(alias)) ks.deleteEntry(alias)
-                    return@runCatching
+                    return@runCatchingNonFatal
                 }
                 val aliases = ks.aliases().toList()
                 for (alias in aliases) {
                     if (alias.startsWith(KEY_ALIAS_PREFIX)) {
-                        runCatching { ks.deleteEntry(alias) }
+                        runCatchingNonFatal { ks.deleteEntry(alias) }
                     }
                 }
             }

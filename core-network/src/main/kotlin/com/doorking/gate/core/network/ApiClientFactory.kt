@@ -74,7 +74,6 @@ object ApiClientFactory {
         sessionStorage: SessionStorage,
         authEvents: AuthEventBus,
         debugLoggingInterceptor: Interceptor? = null,
-        onSessionCleared: () -> Unit = {},
         extraInterceptors: List<Interceptor> = emptyList(),
         connectionPool: ConnectionPool? = null,
         scope: CoroutineScope? = null
@@ -87,7 +86,6 @@ object ApiClientFactory {
                 sessionStorage = sessionStorage,
                 authEvents = authEvents,
                 json = json,
-                onSessionCleared = onSessionCleared,
                 stepUpCoordinator = null,
                 scope = scope
             )
@@ -96,7 +94,6 @@ object ApiClientFactory {
                 sessionStorage = sessionStorage,
                 authEvents = authEvents,
                 json = json,
-                onSessionCleared = onSessionCleared,
                 stepUpCoordinator = null
             )
         },
@@ -114,7 +111,6 @@ object ApiClientFactory {
         baseClient: OkHttpClient,
         sessionStorage: SessionStorage,
         authEvents: AuthEventBus,
-        onSessionCleared: () -> Unit = {},
         scope: CoroutineScope? = null
     ): OkHttpClient {
         val mediaInterceptor = if (scope != null) {
@@ -122,7 +118,6 @@ object ApiClientFactory {
                 sessionStorage = sessionStorage,
                 authEvents = authEvents,
                 json = json,
-                onSessionCleared = onSessionCleared,
                 stepUpCoordinator = null,
                 scope = scope
             )
@@ -131,7 +126,6 @@ object ApiClientFactory {
                 sessionStorage = sessionStorage,
                 authEvents = authEvents,
                 json = json,
-                onSessionCleared = onSessionCleared,
                 stepUpCoordinator = null
             )
         }
@@ -175,7 +169,7 @@ object ApiClientFactory {
 
     fun parseApiErrorResponse(raw: String?): ApiErrorResponse? {
         if (raw.isNullOrBlank()) return null
-        return runCatching { json.decodeFromString<ApiErrorResponse>(raw) }.getOrNull()
+        return runCatchingNonFatal { json.decodeFromString<ApiErrorResponse>(raw) }.getOrNull()
     }
 
     fun parseApiError(raw: String?, code: Int, fallback: String): String =
@@ -186,18 +180,18 @@ object ApiClientFactory {
         return "$fallback (HTTP $code)"
     }
 
-    fun parseErrorMessage(error: Throwable): String {
+    fun parseErrorMessage(error: Throwable, fallback: String? = null): String {
         if (error is HttpException) {
             val parsed = parseApiErrorResponse(error.errorBodyText())
             if (parsed != null && parsed.error.isNotBlank()) return parsed.error
-            return "Server returned HTTP ${error.code()}"
+            return if (fallback != null) "$fallback (HTTP ${error.code()})" else "Server returned HTTP ${error.code()}"
         }
-        return error.message?.takeIf { it.isNotBlank() } ?: "Unable to reach server"
+        return error.message?.takeIf { it.isNotBlank() } ?: fallback ?: "Unable to reach server"
     }
 }
 
 // Reads a copy of the response so another error handler can still inspect the body.
-fun HttpException.errorBodyText(): String? = runCatching {
+fun HttpException.errorBodyText(): String? = runCatchingNonFatal {
     response()?.errorBody()?.let { body ->
         body.source().peek().asResponseBody(body.contentType()).string()
     }

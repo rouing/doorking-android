@@ -59,14 +59,14 @@ import com.doorking.gate.core.network.LoginAuditEntryDto
 import com.doorking.gate.core.network.OutboxEmailInfo
 import com.doorking.gate.core.network.PullArchiveDiffReply
 import com.doorking.gate.core.network.PullArchiveEntryDto
-import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
+import com.doorking.gate.core.ui.components.PartialLoadBanner
+import com.doorking.gate.core.ui.components.PartialLoadState
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.formatLocalDateTime
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -124,6 +124,7 @@ fun HistoryScreen(
     var revertTarget by remember { mutableStateOf<HistoryEventDto?>(null) }
     var diffView by remember { mutableStateOf<PullArchiveDiffReply?>(null) }
     var restoreTarget by remember { mutableStateOf<PullArchiveEntryDto?>(null) }
+    var partialLoad by remember { mutableStateOf(PartialLoadState()) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -149,35 +150,30 @@ fun HistoryScreen(
         runCatchingNonFatal {
             coroutineScope {
                 val hDef = async { api.getHistory(gatePhone) }
-                val pDef = async {
-                    try {
-                        api.getPullArchive(gatePhone).pulls
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        emptyList()
-                    }
-                }
+                val pDef = async { runCatchingNonFatal { api.getPullArchive(gatePhone).pulls } }
                 val aDef = async {
                     if (!isAdmin) {
-                        emptyList()
+                        Result.success(emptyList())
                     } else {
-                        try {
-                            api.getLoginAudit(gatePhone).entries
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            emptyList()
-                        }
+                        runCatchingNonFatal { api.getLoginAudit(gatePhone).entries }
                     }
                 }
                 Triple(hDef.await(), pDef.await(), aDef.await())
             }
         }
-            .onSuccess { (h, p, a) ->
+            .onSuccess { (h, pRes, aRes) ->
+                val failed = buildList {
+                    if (pRes.isFailure) add("pull archive")
+                    if (isAdmin && aRes.isFailure) add("login audit")
+                }
                 history = h
-                pulls = p
-                loginAudit = a
+                pRes.getOrNull()?.let { pulls = it }
+                if (!isAdmin) {
+                    loginAudit = emptyList()
+                } else {
+                    aRes.getOrNull()?.let { loginAudit = it }
+                }
+                partialLoad = PartialLoadState(failed)
                 loading = false
                 refreshing = false
             }
@@ -202,17 +198,14 @@ fun HistoryScreen(
                     revertTarget = null
                     scope.launch {
                         runCatchingNonFatal {
-                            val res = api.revertHistory(gatePhone, ev.id)
-                            if (!res.isSuccessful) {
-                                error(res.parseApiError("Revert failed"))
-                            }
+                            api.revertHistory(gatePhone, ev.id)
                         }
                             .onSuccess {
                                 onMessage("Reverted in working copy.")
                                 onMutated()
                                 load()
                             }
-                            .onFailure { error = it.message ?: "Revert failed" }
+                            .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
                     }
                 }) { Text("Revert") }
             },
@@ -242,17 +235,14 @@ fun HistoryScreen(
                         diffView = null
                         scope.launch {
                             runCatchingNonFatal {
-                                val res = api.restorePullArchive(gatePhone, pull.id)
-                                if (!res.isSuccessful) {
-                                    error(res.parseApiError("Restore failed"))
-                                }
+                                api.restorePullArchive(gatePhone, pull.id)
                             }
                                 .onSuccess {
                                     onMessage("Restored pull #${pull.id} into working copy.")
                                     onMutated()
                                     load()
                                 }
-                                .onFailure { error = it.message ?: "Restore failed" }
+                                .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
                         }
                     }
                 ) { Text("Restore") }
@@ -326,6 +316,11 @@ fun HistoryScreen(
             error?.let { err ->
                 item(key = "err", contentType = "error") {
                     ErrorBanner(err, onRetry = { scope.launch { load(initial = false) } })
+                }
+            }
+            if (partialLoad.isPartial) {
+                item(key = "partial-load", contentType = "banner") {
+                    PartialLoadBanner(partialLoad, onRetry = { scope.launch { load(initial = false) } })
                 }
             }
 
@@ -467,7 +462,7 @@ fun HistoryScreen(
                                 IconButton(
                                     enabled = !emailsLoading,
                                     onClick = { scope.launch { loadEmails() } },
-                                    modifier = Modifier.size(32.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Refresh,

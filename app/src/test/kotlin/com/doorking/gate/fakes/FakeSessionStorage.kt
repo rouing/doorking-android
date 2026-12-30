@@ -44,12 +44,18 @@ class FakeSessionStorage(
 
     override suspend fun awaitLoaded(): StoredAuthState = _state.value
 
-    override suspend fun saveSessionToken(token: String) {
+    override suspend fun saveSessionToken(token: String, expectedServerOrigin: String): Boolean {
+        val normalizedExpected = serverOriginOf(expectedServerOrigin) ?: return false
+        val currentOrigin = serverOriginOf(_state.value.serverUrl) ?: return false
+        if (!currentOrigin.equals(normalizedExpected, ignoreCase = true)) {
+            return false
+        }
         _state.value = _state.value.copy(
             sessionToken = token,
-            tokenServerOrigin = serverOriginOf(_state.value.serverUrl),
+            tokenServerOrigin = currentOrigin,
             loaded = true
         )
+        return true
     }
 
     override suspend fun clearSessionToken() {
@@ -59,6 +65,7 @@ class FakeSessionStorage(
             lastGatePhone = null,
             biometricLockEnabled = false,
             biometricKeyId = null,
+            crashlyticsEnabled = false,
             pushOptIn = false,
             fcmTokenId = null,
             loaded = true

@@ -129,7 +129,7 @@ class GateQuickWidget : GlanceAppWidget() {
             cachedRelays?.let { (cachedRaw, entries) ->
                 if (cachedRaw == raw) return entries
             }
-            val decoded = runCatching {
+            val decoded = runCatchingNonFatal {
                 ApiClientFactory.json.decodeFromString<List<WidgetRelayEntry>>(raw)
             }.getOrNull().orEmpty()
             cachedRelays = raw to decoded

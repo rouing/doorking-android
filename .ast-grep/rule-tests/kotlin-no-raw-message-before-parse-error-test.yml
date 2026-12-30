@@ -1,0 +1,11 @@
+id: kotlin-no-raw-message-before-parse-error
+valid:
+  - |
+    fun handle(err: Throwable): String = ApiClientFactory.parseErrorMessage(err)
+  - |
+    fun handle(err: Throwable): String = ApiClientFactory.parseErrorMessage(err, "Save failed")
+invalid:
+  - |
+    fun handle(err: Throwable): String = err.message ?: ApiClientFactory.parseErrorMessage(err)
+  - |
+    fun handle(it: Throwable): String = it.message ?: ApiClientFactory.parseErrorMessage(it, "Save failed")

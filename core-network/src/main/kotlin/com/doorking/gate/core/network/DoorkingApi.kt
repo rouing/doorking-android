@@ -27,13 +27,14 @@ interface DoorkingApi {
     suspend fun getSession(@Query("gate") gate: String? = null): SessionResponse
 
     @GET
+    @Headers("X-Doorking-Explicit-Url: 1")
     suspend fun getSessionAtUrl(@Url url: String): SessionResponse
 
     @POST("api/auth/lookup")
-    suspend fun lookupAuth(@Body body: AuthLookupRequest): Response<AuthLookupResponse>
+    suspend fun lookupAuth(@Body body: AuthLookupRequest): AuthLookupResponse
 
     @POST("api/session")
-    suspend fun signIn(@Body body: LoginRequest): Response<LoginResponse>
+    suspend fun signIn(@Body body: LoginRequest): LoginResponse
 
     @POST("api/setup")
     @Headers("X-Client-Auth: bearer")
@@ -57,26 +58,44 @@ interface DoorkingApi {
     @GET("api/me")
     suspend fun getMe(): MeProfileDto
 
-    @PUT("api/me")
-    suspend fun updateMe(@Body body: JsonObject): Response<MeProfileDto>
+    @HTTP(method = "DELETE", path = "api/me", hasBody = true)
+    suspend fun deleteMe(@Body body: DeleteAccountRequest = DeleteAccountRequest()): Response<DeleteAccountReply>
+
+    @GET("api/me/share-invites")
+    suspend fun listMyShareInvites(): ShareInvitesReply
+
+    @POST("api/me/share-invites/{id}/accept")
+    suspend fun acceptShareInvite(
+        @Path("id") id: String,
+        @Body body: JsonObject = JsonObject(emptyMap())
+    ): ShareInviteReply
+
+    @POST("api/me/share-invites/{id}/decline")
+    suspend fun declineShareInvite(
+        @Path("id") id: String,
+        @Body body: JsonObject = JsonObject(emptyMap())
+    ): ShareInviteReply
 
     @PUT("api/me")
-    suspend fun updateMe(@Body body: UpdateMeRequest): Response<MeProfileDto>
+    suspend fun updateMe(@Body body: JsonObject): MeProfileDto
+
+    @PUT("api/me")
+    suspend fun updateMe(@Body body: UpdateMeRequest): MeProfileDto
 
     @POST("api/me/email/resend")
-    suspend fun resendEmailVerification(@Body body: JsonObject = JsonObject(emptyMap())): Response<OkResponse>
+    suspend fun resendEmailVerification(@Body body: JsonObject = JsonObject(emptyMap())): OkResponse
 
     @GET("api/me/passkeys")
     suspend fun listPasskeys(): PasskeysReply
 
     @POST("api/me/passkeys/options")
-    suspend fun getPasskeyRegistrationOptions(@Body body: JsonObject = JsonObject(emptyMap())): Response<JsonObject>
+    suspend fun getPasskeyRegistrationOptions(@Body body: JsonObject = JsonObject(emptyMap())): JsonObject
 
     @POST("api/me/passkeys")
-    suspend fun addPasskey(@Body body: PasskeyRegistrationRequest): Response<PasskeysReply>
+    suspend fun addPasskey(@Body body: PasskeyRegistrationRequest): PasskeysReply
 
     @DELETE("api/me/passkeys/{id}")
-    suspend fun deletePasskey(@Path("id") id: String): Response<OkResponse>
+    suspend fun deletePasskey(@Path("id") id: String): OkResponse
 
     @POST("api/me/passkeys/approval")
     suspend fun createPasskeyApprovalCode(@Body body: JsonObject = JsonObject(emptyMap())): PasskeyApprovalCodeReply
@@ -104,7 +123,7 @@ interface DoorkingApi {
     suspend fun unlinkSocialIdentity(
         @Path("provider") provider: String,
         @Path("subject") subject: String
-    ): Response<SocialUnlinkResponse>
+    ): SocialUnlinkResponse
 
     // --- Push-Notification Passkey Approval ---
 
@@ -123,13 +142,13 @@ interface DoorkingApi {
     suspend fun getFcmTokens(): FcmTokensReply
 
     @POST("api/me/fcm")
-    suspend fun registerFcmToken(@Body body: RegisterFcmRequest): Response<FcmTokensReply>
+    suspend fun registerFcmToken(@Body body: RegisterFcmRequest): FcmTokensReply
 
     @POST("api/me/fcm/unregister")
-    suspend fun unregisterFcmToken(@Body body: UnregisterFcmRequest): Response<FcmTokensReply>
+    suspend fun unregisterFcmToken(@Body body: UnregisterFcmRequest): FcmTokensReply
 
     @DELETE("api/me/fcm/{id}")
-    suspend fun deleteFcmToken(@Path("id") id: String): Response<FcmTokensReply>
+    suspend fun deleteFcmToken(@Path("id") id: String): FcmTokensReply
 
     // --- Web Push Subscriptions (browsers, desktop PWAs) ---
 
@@ -137,38 +156,38 @@ interface DoorkingApi {
     suspend fun getWebPushSubscriptions(): WebPushReply
 
     @DELETE("api/me/push/{id}")
-    suspend fun deleteWebPushSubscription(@Path("id") id: String): Response<WebPushReply>
+    suspend fun deleteWebPushSubscription(@Path("id") id: String): WebPushReply
 
     @POST("api/me/push/test")
-    suspend fun sendTestAllPush(@Body body: JsonObject = JsonObject(emptyMap())): Response<TestPushReply>
+    suspend fun sendTestAllPush(@Body body: JsonObject = JsonObject(emptyMap())): TestPushReply
 
     @PUT("api/me/password")
-    suspend fun changePassword(@Body body: ChangePasswordRequest): Response<OkResponse>
+    suspend fun changePassword(@Body body: ChangePasswordRequest): OkResponse
 
     @POST("api/password-reset/request")
-    suspend fun requestPasswordReset(@Body body: PasswordResetRequest): Response<MessageResponse>
+    suspend fun requestPasswordReset(@Body body: PasswordResetRequest): MessageResponse
 
     @POST
     @Headers("X-Doorking-Explicit-Url: 1")
-    suspend fun checkInviteAtUrl(@Url url: String, @Body body: InviteCheckRequest): Response<InviteCheckResponse>
+    suspend fun checkInviteAtUrl(@Url url: String, @Body body: InviteCheckRequest): InviteCheckResponse
 
     @POST("api/invite")
-    suspend fun acceptInvite(@Body body: AcceptInviteRequest): Response<LoginResponse>
+    suspend fun acceptInvite(@Body body: AcceptInviteRequest): LoginResponse
 
     @POST("api/passkey/options")
-    suspend fun getPasskeySignInOptions(@Body body: JsonObject = JsonObject(emptyMap())): Response<JsonObject>
+    suspend fun getPasskeySignInOptions(@Body body: JsonObject = JsonObject(emptyMap())): JsonObject
 
     @POST("api/passkey/session")
-    suspend fun signInWithPasskey(@Body body: PasskeyAssertionRequest): Response<LoginResponse>
+    suspend fun signInWithPasskey(@Body body: PasskeyAssertionRequest): LoginResponse
 
     @POST("api/me/step-up/options")
-    suspend fun getStepUpOptions(@Body body: JsonObject = JsonObject(emptyMap())): Response<JsonObject>
+    suspend fun getStepUpOptions(@Body body: JsonObject = JsonObject(emptyMap())): JsonObject
 
     @POST("api/me/step-up")
-    suspend fun confirmStepUp(@Body body: PasskeyAssertionRequest): Response<StepUpResponse>
+    suspend fun confirmStepUp(@Body body: PasskeyAssertionRequest): StepUpResponse
 
     @POST("api/me/step-up")
-    suspend fun confirmStepUpWithPassword(@Body body: StepUpPasswordRequest): Response<StepUpResponse>
+    suspend fun confirmStepUpWithPassword(@Body body: StepUpPasswordRequest): StepUpResponse
 
     @POST("api/me/step-up/biometric/options")
     suspend fun getBiometricStepUpChallenge(@Body body: BiometricChallengeRequest): Response<BiometricChallengeResponse>
@@ -177,47 +196,45 @@ interface DoorkingApi {
     suspend fun confirmStepUpWithBiometric(@Body body: StepUpBiometricSignedRequest): Response<StepUpResponse>
 
     @POST("api/me/biometric-keys")
-    suspend fun registerBiometricKey(@Body body: RegisterBiometricKeyRequest): Response<BiometricKeysReply>
+    suspend fun registerBiometricKey(@Body body: RegisterBiometricKeyRequest): BiometricKeysReply
 
     @GET("api/me/biometric-keys")
     suspend fun listBiometricKeys(): BiometricKeysReply
 
     @DELETE("api/me/biometric-keys/{id}")
-    suspend fun deleteBiometricKey(@Path("id") id: String): Response<OkResponse>
+    suspend fun deleteBiometricKey(@Path("id") id: String): OkResponse
 
     @GET("api/me/ai-clients")
     suspend fun listAiClients(): AiClientsReply
 
     @DELETE("api/me/ai-clients/{id}")
-    suspend fun revokeAiClient(@Path("id") id: String): Response<AiClientsReply>
+    suspend fun revokeAiClient(@Path("id") id: String): AiClientsReply
 
     @POST("api/sso/start")
-    suspend fun startSso(@Body body: SsoStartRequest): Response<SsoStartResponse>
+    suspend fun startSso(@Body body: SsoStartRequest): SsoStartResponse
 
     @POST("api/sso/native-exchange")
-    suspend fun exchangeNativeSso(@Body body: NativeSsoExchangeRequest): Response<LoginResponse>
+    suspend fun exchangeNativeSso(@Body body: NativeSsoExchangeRequest): LoginResponse
 
     @POST("api/sso/google-nonce")
     suspend fun getGoogleSsoNonce(@Body body: GoogleNonceRequest): Response<GoogleNonceResponse>
 
     @POST("api/sso/google-id-token")
-    suspend fun signInWithGoogleIdToken(@Body body: GoogleIdTokenRequest): Response<LoginResponse>
+    suspend fun signInWithGoogleIdToken(@Body body: GoogleIdTokenRequest): LoginResponse
 
     // --- Social Login (Resident Portal) ---
 
     @POST("api/social/start")
-    suspend fun startSocial(@Body body: SocialStartRequest): Response<SocialStartResponse>
+    suspend fun startSocial(@Body body: SocialStartRequest): SocialStartResponse
 
     @POST("api/social/native-exchange")
-    suspend fun exchangeSocialNative(@Body body: SocialNativeExchangeRequest): Response<SocialNativeExchangeResponse>
+    suspend fun exchangeSocialNative(@Body body: SocialNativeExchangeRequest): SocialNativeExchangeResponse
 
     @POST("api/social/google-nonce")
     suspend fun getSocialGoogleNonce(@Body body: SocialGoogleNonceRequest): Response<SocialGoogleNonceResponse>
 
     @POST("api/social/google-id-token")
-    suspend fun verifySocialGoogleIdToken(
-        @Body body: SocialGoogleIdTokenRequest
-    ): Response<SocialNativeExchangeResponse>
+    suspend fun verifySocialGoogleIdToken(@Body body: SocialGoogleIdTokenRequest): SocialNativeExchangeResponse
 
     // --- Gates ---
 
@@ -225,7 +242,7 @@ interface DoorkingApi {
     suspend fun listGates(): GatesReply
 
     @POST("api/gates")
-    suspend fun addGate(@Body body: AddGateRequest): Response<OkResponse>
+    suspend fun addGate(@Body body: AddGateRequest): OkResponse
 
     @GET("api/gate-capabilities")
     suspend fun getGateCapabilities(
@@ -249,23 +266,20 @@ interface DoorkingApi {
     suspend fun getResidents(@Path("phone") phone: String): ResidentsReply
 
     @GET("api/gates/{phone}/residents/suggest-code")
-    suspend fun suggestEntryCode(
-        @Path("phone") phone: String,
-        @Query("count") count: Int? = null
-    ): Response<SuggestCodeReply>
+    suspend fun suggestEntryCode(@Path("phone") phone: String, @Query("count") count: Int? = null): SuggestCodeReply
 
     @POST("api/gates/{phone}/residents")
-    suspend fun addResident(@Path("phone") phone: String, @Body body: JsonObject): Response<JsonObject>
+    suspend fun addResident(@Path("phone") phone: String, @Body body: JsonObject): JsonObject
 
     @PUT("api/gates/{phone}/residents/{code}")
     suspend fun updateResident(
         @Path("phone") phone: String,
         @Path("code") code: String,
         @Body body: JsonObject
-    ): Response<JsonObject>
+    ): JsonObject
 
     @DELETE("api/gates/{phone}/residents/{code}")
-    suspend fun deleteResident(@Path("phone") phone: String, @Path("code") code: String): Response<JsonObject>
+    suspend fun deleteResident(@Path("phone") phone: String, @Path("code") code: String): JsonObject
 
     @POST("api/gates/{phone}/residents/bulk")
     suspend fun bulkResidents(@Path("phone") phone: String, @Body body: BulkResidentsRequest): BulkResidentsReply
@@ -284,46 +298,43 @@ interface DoorkingApi {
     ): Response<ResponseBody>
 
     @POST("api/gates/{phone}/working-copy/conflicts")
-    suspend fun decideConflict(@Path("phone") phone: String, @Body body: ConflictDecisionRequest): Response<JsonObject>
+    suspend fun decideConflict(@Path("phone") phone: String, @Body body: ConflictDecisionRequest): JsonObject
 
     @GET("api/gates/{phone}/prefs")
     suspend fun getPrefs(@Path("phone") phone: String): GatePrefsDto
 
     @PUT("api/gates/{phone}/prefs")
-    suspend fun updatePrefs(@Path("phone") phone: String, @Body body: JsonObject): Response<GatePrefsDto>
+    suspend fun updatePrefs(@Path("phone") phone: String, @Body body: JsonObject): GatePrefsDto
 
     @GET("api/gates/{phone}/cameras")
     suspend fun getCameras(@Path("phone") phone: String): CameraSettingsReply
 
     @PUT("api/gates/{phone}/cameras")
-    suspend fun saveCameras(@Path("phone") phone: String, @Body body: JsonObject): Response<OkResponse>
+    suspend fun saveCameras(@Path("phone") phone: String, @Body body: JsonObject): OkResponse
 
     @DELETE("api/gates/{phone}/cameras")
-    suspend fun deleteCameras(@Path("phone") phone: String): Response<OkResponse>
+    suspend fun deleteCameras(@Path("phone") phone: String): OkResponse
 
     @POST("api/gates/{phone}/cameras/test")
     suspend fun testCameras(
         @Path("phone") phone: String,
         @Body body: JsonObject = JsonObject(emptyMap())
-    ): Response<CameraTestReply>
+    ): CameraTestReply
 
     @GET("api/gates/{phone}/snapshots")
     suspend fun getSnapshots(@Path("phone") phone: String): SnapshotsReply
 
     @DELETE("api/gates/{phone}/snapshots")
-    suspend fun deleteAllSnapshots(@Path("phone") phone: String): Response<DeleteSnapshotsReply>
+    suspend fun deleteAllSnapshots(@Path("phone") phone: String): DeleteSnapshotsReply
 
     @POST("api/gates/{phone}/snapshots/run")
     suspend fun runSnapshots(
         @Path("phone") phone: String,
         @Body body: SnapshotRunRequest = SnapshotRunRequest()
-    ): Response<OkResponse>
+    ): OkResponse
 
     @POST("api/gates/{phone}/snapshots/stop")
-    suspend fun stopSnapshots(
-        @Path("phone") phone: String,
-        @Body body: JsonObject = JsonObject(emptyMap())
-    ): Response<JsonObject>
+    suspend fun stopSnapshots(@Path("phone") phone: String, @Body body: JsonObject = JsonObject(emptyMap())): JsonObject
 
     @GET("api/gates/{phone}/data")
     suspend fun getData(@Path("phone") phone: String, @Query("before") before: Long? = null): DataReply
@@ -332,7 +343,7 @@ interface DoorkingApi {
     suspend fun getJob(@Path("phone") phone: String): JobDto
 
     @POST("api/gates/{phone}/pull")
-    suspend fun startPull(@Path("phone") phone: String, @Body body: PullRequest): Response<OkResponse>
+    suspend fun startPull(@Path("phone") phone: String, @Body body: PullRequest): OkResponse
 
     @GET("api/gates/{phone}/send")
     suspend fun previewSend(@Path("phone") phone: String): SendPreviewDto
@@ -350,7 +361,7 @@ interface DoorkingApi {
     suspend fun getRelays(@Path("phone") phone: String): RelaysReply
 
     @PUT("api/gates/{phone}/relays")
-    suspend fun setRelays(@Path("phone") phone: String, @Body body: JsonObject): Response<RelaysReply>
+    suspend fun setRelays(@Path("phone") phone: String, @Body body: JsonObject): RelaysReply
 
     @POST("api/gates/{phone}/relays/{relay}/pulse")
     suspend fun pulseRelay(
@@ -360,7 +371,7 @@ interface DoorkingApi {
     ): Response<PulseRelayReply>
 
     @DELETE("api/gates/{phone}/relays/{relay}/timer")
-    suspend fun cancelRelayTimer(@Path("phone") phone: String, @Path("relay") relay: Int): Response<RelaysReply>
+    suspend fun cancelRelayTimer(@Path("phone") phone: String, @Path("relay") relay: Int): RelaysReply
 
     @DELETE("api/gates/{phone}/relays/{relay}/hold-record")
     suspend fun removeRelayHoldRecord(@Path("phone") phone: String, @Path("relay") relay: Int): RelayHoldsReply
@@ -373,7 +384,7 @@ interface DoorkingApi {
         @Path("phone") phone: String,
         @Path("id") id: String,
         @Body body: JsonObject = JsonObject(emptyMap())
-    ): Response<OkResponse>
+    ): OkResponse
 
     @GET("api/gates/{phone}/pull-archive")
     suspend fun getPullArchive(@Path("phone") phone: String): PullArchiveReply
@@ -386,7 +397,7 @@ interface DoorkingApi {
         @Path("phone") phone: String,
         @Path("id") id: Long,
         @Body body: JsonObject = JsonObject(emptyMap())
-    ): Response<OkResponse>
+    ): OkResponse
 
     @GET("api/gates/{phone}/audit")
     suspend fun getAudit(@Path("phone") phone: String, @Query("days") days: Int = 90): AccessAuditReply
@@ -395,30 +406,30 @@ interface DoorkingApi {
     suspend fun getSchedules(@Path("phone") phone: String): SchedulesReply
 
     @POST("api/gates/{phone}/schedules")
-    suspend fun createSchedule(@Path("phone") phone: String, @Body body: ScheduleInputDto): Response<ScheduleDto>
+    suspend fun createSchedule(@Path("phone") phone: String, @Body body: ScheduleInputDto): ScheduleDto
 
     @PUT("api/gates/{phone}/schedules/{id}")
     suspend fun updateSchedule(
         @Path("phone") phone: String,
         @Path("id") id: String,
         @Body body: ScheduleInputDto
-    ): Response<ScheduleDto>
+    ): ScheduleDto
 
     @DELETE("api/gates/{phone}/schedules/{id}")
-    suspend fun deleteSchedule(@Path("phone") phone: String, @Path("id") id: String): Response<OkResponse>
+    suspend fun deleteSchedule(@Path("phone") phone: String, @Path("id") id: String): OkResponse
 
     @POST("api/gates/{phone}/schedules/{id}/run")
     suspend fun runScheduleNow(
         @Path("phone") phone: String,
         @Path("id") id: String,
         @Body body: JsonObject = JsonObject(emptyMap())
-    ): Response<OkResponse>
+    ): OkResponse
 
     @GET("api/gates/{phone}/settings")
     suspend fun getSettings(@Path("phone") phone: String): SettingsReply
 
     @PUT("api/gates/{phone}/settings")
-    suspend fun saveSettings(@Path("phone") phone: String, @Body body: Map<String, String>): Response<SettingsSaveReply>
+    suspend fun saveSettings(@Path("phone") phone: String, @Body body: Map<String, String>): SettingsSaveReply
 
     @GET("api/gates/{phone}/login")
     suspend fun getGateLogin(@Path("phone") phone: String): GateLoginDto
@@ -433,7 +444,13 @@ interface DoorkingApi {
     suspend fun createGateUser(@Path("phone") phone: String, @Body body: CreateGateUserRequest): CreateGateUserReply
 
     @POST("api/gates/{phone}/share")
-    suspend fun shareGate(@Path("phone") phone: String, @Body body: ShareGateRequest): Response<GateUsersReply>
+    suspend fun shareGate(@Path("phone") phone: String, @Body body: ShareGateRequest): Response<ShareGateReply>
+
+    @GET("api/gates/{phone}/share-invites")
+    suspend fun listGateShareInvites(@Path("phone") phone: String): ShareInvitesReply
+
+    @DELETE("api/gates/{phone}/share-invites/{id}")
+    suspend fun revokeGateShareInvite(@Path("phone") phone: String, @Path("id") id: String): ShareInvitesReply
 
     @DELETE("api/gates/{phone}/users/{username}")
     suspend fun removeGateUser(@Path("phone") phone: String, @Path("username") username: String): RemoveGateUserReply
@@ -469,17 +486,17 @@ interface DoorkingApi {
     suspend fun createGateSsoProvider(
         @Path("phone") phone: String,
         @Body body: GateSsoWriteRequest
-    ): Response<GateSsoProviderReply>
+    ): GateSsoProviderReply
 
     @PUT("api/gates/{phone}/sso/{id}")
     suspend fun updateGateSsoProvider(
         @Path("phone") phone: String,
         @Path("id") id: String,
         @Body body: GateSsoWriteRequest
-    ): Response<GateSsoProviderReply>
+    ): GateSsoProviderReply
 
     @DELETE("api/gates/{phone}/sso/{id}")
-    suspend fun deleteGateSsoProvider(@Path("phone") phone: String, @Path("id") id: String): Response<OkResponse>
+    suspend fun deleteGateSsoProvider(@Path("phone") phone: String, @Path("id") id: String): OkResponse
 
     @POST("api/gates/{phone}/sso/{id}/test")
     suspend fun testGateSsoProvider(
@@ -493,35 +510,32 @@ interface DoorkingApi {
         @Path("phone") phone: String,
         @Path("id") id: String,
         @Body body: GateSsoApplyAllRequest
-    ): Response<GateSsoApplyAllReply>
+    ): GateSsoApplyAllReply
 
     @GET("api/gates/{phone}/api-keys")
     suspend fun getApiKeys(@Path("phone") phone: String): ApiKeysReply
 
     @POST("api/gates/{phone}/api-keys")
-    suspend fun createApiKey(
-        @Path("phone") phone: String,
-        @Body body: CreateApiKeyRequest
-    ): Response<CreateApiKeyResponse>
+    suspend fun createApiKey(@Path("phone") phone: String, @Body body: CreateApiKeyRequest): CreateApiKeyResponse
 
     @DELETE("api/gates/{phone}/api-keys/{id}")
-    suspend fun revokeApiKey(@Path("phone") phone: String, @Path("id") id: String): Response<ApiKeysReply>
+    suspend fun revokeApiKey(@Path("phone") phone: String, @Path("id") id: String): ApiKeysReply
 
     @GET("api/gates/{phone}/webhooks")
     suspend fun getWebhooks(@Path("phone") phone: String): WebhooksReply
 
     @POST("api/gates/{phone}/webhooks")
-    suspend fun createWebhook(@Path("phone") phone: String, @Body body: CreateWebhookRequest): Response<JsonObject>
+    suspend fun createWebhook(@Path("phone") phone: String, @Body body: CreateWebhookRequest): JsonObject
 
     @DELETE("api/gates/{phone}/webhooks/{id}")
-    suspend fun deleteWebhook(@Path("phone") phone: String, @Path("id") id: String): Response<OkResponse>
+    suspend fun deleteWebhook(@Path("phone") phone: String, @Path("id") id: String): OkResponse
 
     @POST("api/gates/{phone}/webhooks/{id}/test")
     suspend fun testWebhook(
         @Path("phone") phone: String,
         @Path("id") id: String,
         @Body body: JsonObject = JsonObject(emptyMap())
-    ): Response<JsonObject>
+    ): JsonObject
 
     @GET("api/gates/{phone}/login-audit")
     suspend fun getLoginAudit(@Path("phone") phone: String): LoginAuditReply
@@ -543,7 +557,7 @@ interface DoorkingApi {
         @Path("phone") phone: String,
         @Path("id") id: Long,
         @Body body: ResolveReportRequest
-    ): Response<OkResponse>
+    ): OkResponse
 
     @GET("api/gates/{phone}/resident-requests")
     suspend fun getAdminResidentRequests(@Path("phone") phone: String): PortalRequestsReply
@@ -553,34 +567,25 @@ interface DoorkingApi {
         @Path("phone") phone: String,
         @Path("id") id: Long,
         @Body body: ReviewResidentRequestBody
-    ): Response<OkResponse>
+    ): OkResponse
 
     @PUT("api/gates/{phone}/logo")
-    suspend fun uploadGateLogo(
-        @Path("phone") phone: String,
-        @Body body: LogoUploadRequest
-    ): Response<LogoActionResponse>
+    suspend fun uploadGateLogo(@Path("phone") phone: String, @Body body: LogoUploadRequest): LogoActionResponse
 
     @PUT("api/gates/{phone}/logo/settings")
     suspend fun updateGateLogoSettings(
         @Path("phone") phone: String,
         @Body body: LogoSettingsRequest
-    ): Response<LogoActionResponse>
+    ): LogoActionResponse
 
     @DELETE("api/gates/{phone}/logo")
-    suspend fun deleteGateLogo(
-        @Path("phone") phone: String,
-        @Query("slot") slot: String? = null
-    ): Response<LogoActionResponse>
+    suspend fun deleteGateLogo(@Path("phone") phone: String, @Query("slot") slot: String? = null): LogoActionResponse
 
     @GET("api/gates/{phone}/domain")
-    suspend fun getGateDomain(@Path("phone") phone: String): Response<GateDomainReply>
+    suspend fun getGateDomain(@Path("phone") phone: String): GateDomainReply
 
     @PUT("api/gates/{phone}/domain")
-    suspend fun setGateDomain(
-        @Path("phone") phone: String,
-        @Body body: GateDomainWriteRequest
-    ): Response<GateDomainReply>
+    suspend fun setGateDomain(@Path("phone") phone: String, @Body body: GateDomainWriteRequest): GateDomainReply
 
     @POST("api/gates/{phone}/domain/verify")
     suspend fun verifyGateDomain(
@@ -589,19 +594,19 @@ interface DoorkingApi {
     ): Response<GateDomainVerifyReply>
 
     @DELETE("api/gates/{phone}/domain")
-    suspend fun deleteGateDomain(@Path("phone") phone: String): Response<OkResponse>
+    suspend fun deleteGateDomain(@Path("phone") phone: String): OkResponse
 
     @GET("api/gates/{phone}/email")
-    suspend fun getGateEmail(@Path("phone") phone: String): Response<GateEmailSettingsReply>
+    suspend fun getGateEmail(@Path("phone") phone: String): GateEmailSettingsReply
 
     @PUT("api/gates/{phone}/email")
     suspend fun updateGateEmail(
         @Path("phone") phone: String,
         @Body body: UpdateGateEmailRequest
-    ): Response<GateEmailSettingsReply>
+    ): GateEmailSettingsReply
 
     @DELETE("api/gates/{phone}/email")
-    suspend fun deleteGateEmail(@Path("phone") phone: String): Response<DeleteGateEmailReply>
+    suspend fun deleteGateEmail(@Path("phone") phone: String): DeleteGateEmailReply
 
     @POST("api/gates/{phone}/email/test")
     suspend fun testGateEmail(
@@ -613,7 +618,7 @@ interface DoorkingApi {
     suspend fun deleteGateData(
         @Path("phone") phone: String,
         @Body body: ConfirmRequest = ConfirmRequest(true)
-    ): Response<JsonObject>
+    ): JsonObject
 
     // --- Resident Self-Service Portal ---
 
@@ -631,16 +636,13 @@ interface DoorkingApi {
     ): Response<BuzzResponse>
 
     @POST("api/portal/gates/{phone}/reroll-code")
-    suspend fun portalRerollCode(
-        @Path("phone") phone: String,
-        @Body body: PortalCodeRequest
-    ): Response<PortalRerollResponse>
+    suspend fun portalRerollCode(@Path("phone") phone: String, @Body body: PortalCodeRequest): PortalRerollResponse
 
     @POST("api/portal/gates/{phone}/visibility")
     suspend fun setPortalVisibility(
         @Path("phone") phone: String,
         @Body body: PortalVisibilityRequest
-    ): Response<PortalVisibilityReply>
+    ): PortalVisibilityReply
 
     @GET("api/portal/gates/{phone}/activity")
     suspend fun getPortalActivity(
@@ -649,19 +651,13 @@ interface DoorkingApi {
     ): PortalActivityReply
 
     @POST("api/portal/gates/{phone}/activity/report")
-    suspend fun reportSuspiciousActivity(
-        @Path("phone") phone: String,
-        @Body body: PortalReportRequest
-    ): Response<OkResponse>
+    suspend fun reportSuspiciousActivity(@Path("phone") phone: String, @Body body: PortalReportRequest): OkResponse
 
     @GET("api/portal/gates/{phone}/requests")
     suspend fun getPortalRequests(@Path("phone") phone: String): PortalRequestsReply
 
     @POST("api/portal/gates/{phone}/requests")
-    suspend fun createPortalRequest(
-        @Path("phone") phone: String,
-        @Body body: CreateResidentRequestBody
-    ): Response<JsonObject>
+    suspend fun createPortalRequest(@Path("phone") phone: String, @Body body: CreateResidentRequestBody): JsonObject
 
     @POST("api/portal/gates/{phone}/instructions.pdf")
     suspend fun downloadPortalInstructionsPdf(
@@ -750,7 +746,19 @@ interface DoorkingApi {
     ): JsonObject
 
     @GET("api/admin/bridge-ota/releases")
-    suspend fun listBridgeOtaReleases(@Query("boardVariant") boardVariant: String? = null): BridgeOtaListReply
+    suspend fun listBridgeOtaReleases(
+        @Query("boardVariant") boardVariant: String? = null,
+        @Query("gatePhone") gatePhone: String? = null
+    ): BridgeOtaListReply
+
+    @POST("api/admin/bridge-ota/releases")
+    suspend fun uploadGlobalBridgeOtaRelease(@Body body: UploadGateBridgeOtaRequest): BridgeOtaReleaseReply
+
+    @POST("api/gates/{phone}/bridges/ota/releases")
+    suspend fun uploadGateBridgeOtaRelease(
+        @Path("phone") phone: String,
+        @Body body: UploadGateBridgeOtaRequest
+    ): BridgeOtaReleaseReply
 
     @GET("api/bridge/ota-releases/github-latest")
     suspend fun getGithubBridgeOtaLatest(@Query("refresh") refresh: Int? = null): GithubBridgeOtaLatest

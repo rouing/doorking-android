@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.doorking.gate.BuildConfig
 import com.doorking.gate.core.auth.normalizeServerUrl
+import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthLookupResponse
 import com.doorking.gate.core.network.PublicSocialProviderInfo
 import com.doorking.gate.core.network.SessionResponse
@@ -93,7 +94,7 @@ import kotlinx.coroutines.withContext
 fun isValidExternalBrowserUrl(rawUrl: String, allowLocalHttp: Boolean = BuildConfig.DEBUG): Boolean {
     val trimmed = rawUrl.trim()
     if (trimmed.isBlank()) return false
-    val parsed = runCatching { URI(trimmed) }.getOrNull() ?: return false
+    val parsed = runCatchingNonFatal { URI(trimmed) }.getOrNull() ?: return false
     val scheme = parsed.scheme?.lowercase() ?: return false
     val host = parsed.host?.lowercase()?.takeIf { it.isNotBlank() } ?: return false
     if (!parsed.userInfo.isNullOrBlank()) return false
@@ -330,7 +331,7 @@ fun SignInScreen(
                 if (!isValidExternalBrowserUrl(authUrl)) {
                     error = "Server returned an invalid sign-in URL."
                 } else {
-                    runCatching {
+                    runCatchingNonFatal {
                         launchPinnedCustomTab(context, authUrl)
                     }.onFailure { err ->
                         error = err.message ?: "Could not open browser for ${provider.name}"
@@ -377,7 +378,7 @@ fun SignInScreen(
                 if (!isValidExternalBrowserUrl(authUrl)) {
                     error = "Server returned an invalid sign-in URL."
                 } else {
-                    runCatching {
+                    runCatchingNonFatal {
                         launchPinnedCustomTab(context, authUrl)
                     }.onFailure { err ->
                         error = err.message ?: "Could not open browser for ${provider.name}"
@@ -508,7 +509,12 @@ fun SignInScreen(
                                                 lookedUpAuth = null
                                                 showServerEditor = false
                                             }
-                                            .onFailure { err -> error = err.message ?: "Could not reach server" }
+                                            .onFailure { err ->
+                                                error = ApiClientFactory.parseErrorMessage(
+                                                    err,
+                                                    "Could not reach server"
+                                                )
+                                            }
                                         busy = false
                                     }
                                 }
@@ -816,7 +822,7 @@ fun SignInScreen(
                             error = "Privacy Policy requires an HTTPS server URL."
                         } else {
                             scope.launch {
-                                runCatching { launchPinnedCustomTab(context, privacyUrl) }
+                                runCatchingNonFatal { launchPinnedCustomTab(context, privacyUrl) }
                                     .onFailure { err -> error = err.message ?: "Could not open Privacy Policy" }
                             }
                         }

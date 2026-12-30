@@ -1,6 +1,7 @@
 package com.doorking.gate.wear
 
 import android.content.Context
+import com.doorking.gate.core.telemetry.TelemetrySanitizer
 import okhttp3.Interceptor
 import okhttp3.Response
 
@@ -8,23 +9,31 @@ import okhttp3.Response
  * Privacy-preserving OkHttp interceptor for opt-in Firebase Performance Monitoring on Wear OS.
  *
  * - Zero overhead when diagnostics opt-in is disabled (default).
- * - Skips long-lived Server-Sent Events (`/events`) streams so idle stream durations never distort
- *   request latency charts.
- * - Scrubs gate phone numbers, resident codes, snapshot keys, resource IDs, and query strings via
- *   [WearFirebaseHelper.sanitizeUrl] before starting an
+ * - Skips long-lived Server-Sent Events (`/events`) and live camera (`/cameras/live`) streams.
+ * - Scrubs gate phone numbers, resident codes, snapshot keys, resource IDs, and query strings once
+ *   against [allowedApiOriginProvider] before starting an
  *   [com.google.firebase.perf.metrics.HttpMetric].
  */
-class WearPerfInterceptor(private val appContext: Context) : Interceptor {
+class WearPerfInterceptor(
+    private val appContext: Context,
+    private val allowedApiOriginProvider: () -> String? = { null }
+) : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        if (!WearFirebaseHelper.isDiagnosticsOptedIn() || request.url.encodedPath.endsWith("/events")) {
+        if (!WearFirebaseHelper.isDiagnosticsOptedIn() ||
+            TelemetrySanitizer.shouldSkipPerfPath(request.url.encodedPath)
+        ) {
             return chain.proceed(request)
         }
-        val metric = WearFirebaseHelper.newHttpMetric(appContext, request.url.toString(), request.method)
-            ?: return chain.proceed(request)
+        val metric = WearFirebaseHelper.newHttpMetric(
+            context = appContext,
+            rawUrl = request.url.toString(),
+            method = request.method,
+            allowedApiOrigin = allowedApiOriginProvider()
+        ) ?: return chain.proceed(request)
 
-        runCatching {
+        runCatchingNonFatal {
             val reqBytes = request.body?.contentLength() ?: -1L
             if (reqBytes >= 0L) metric.setRequestPayloadSize(reqBytes)
             metric.start()
@@ -32,7 +41,7 @@ class WearPerfInterceptor(private val appContext: Context) : Interceptor {
 
         return try {
             val response = chain.proceed(request)
-            runCatching {
+            runCatchingNonFatal {
                 metric.setHttpResponseCode(response.code)
                 response.body?.contentType()?.toString()?.let { metric.setResponseContentType(it) }
                 val resBytes = response.body?.contentLength() ?: -1L
@@ -40,7 +49,7 @@ class WearPerfInterceptor(private val appContext: Context) : Interceptor {
             }
             response
         } finally {
-            runCatching { metric.stop() }
+            runCatchingNonFatal { metric.stop() }
         }
     }
 }

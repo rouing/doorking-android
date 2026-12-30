@@ -36,7 +36,7 @@ object BiometricUnlockManager {
     private const val ALLOWED_AUTHENTICATORS = BIOMETRIC_STRONG or DEVICE_CREDENTIAL
 
     fun isAvailable(context: Context): Boolean {
-        val status = runCatching {
+        val status = runCatchingNonFatal {
             BiometricManager.from(context).canAuthenticate(ALLOWED_AUTHENTICATORS)
         }.getOrDefault(BiometricManager.BIOMETRIC_ERROR_UNSUPPORTED)
         return status == BiometricManager.BIOMETRIC_SUCCESS
@@ -52,7 +52,7 @@ object BiometricUnlockManager {
     }
 
     fun isStrongBiometricAvailable(context: Context): Boolean {
-        val status = runCatching {
+        val status = runCatchingNonFatal {
             BiometricManager.from(context).canAuthenticate(BIOMETRIC_STRONG)
         }.getOrDefault(BiometricManager.BIOMETRIC_ERROR_UNSUPPORTED)
         return status == BiometricManager.BIOMETRIC_SUCCESS

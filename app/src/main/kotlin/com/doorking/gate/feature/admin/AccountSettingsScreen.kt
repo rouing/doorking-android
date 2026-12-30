@@ -2,14 +2,9 @@ package com.doorking.gate.feature.admin
 
 import android.Manifest
 import android.app.StatusBarManager
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -67,9 +62,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -89,9 +82,11 @@ import com.doorking.gate.core.network.AiClientSessionDto
 import com.doorking.gate.core.network.AlertChannelPref
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.BiometricKeyInfoDto
+import com.doorking.gate.core.network.DeleteAccountRequest
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.FcmTokenInfoDto
 import com.doorking.gate.core.network.GateInfoDto
+import com.doorking.gate.core.network.GateShareInvite
 import com.doorking.gate.core.network.MeProfileDto
 import com.doorking.gate.core.network.PasskeyApprovalCodeReply
 import com.doorking.gate.core.network.PasskeyInfoDto
@@ -112,11 +107,14 @@ import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
 import com.doorking.gate.core.ui.components.HiddenStaffGatesBanner
+import com.doorking.gate.core.ui.components.PartialLoadBanner
+import com.doorking.gate.core.ui.components.PartialLoadState
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.SectionCard
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.ThemeModeSelector
+import com.doorking.gate.core.ui.copySensitiveText
 import com.doorking.gate.core.ui.formatLocalDate
 import com.doorking.gate.core.ui.formatLocalDateTime
 import com.doorking.gate.feature.auth.isValidExternalBrowserUrl
@@ -155,7 +153,8 @@ fun AccountSettingsScreen(
     onSwitchToStaff: (() -> Unit)? = null,
     onProfileUpdated: (() -> Unit)? = null,
     onMessage: (String) -> Unit = {},
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    onAccountDeleted: () -> Unit = onSignOut
 ) {
     val accountSecurityLocked = session?.accountSecurityLocked == true
     val hasHiddenStaffGates = session?.hasHiddenStaffGates == true
@@ -163,6 +162,12 @@ fun AccountSettingsScreen(
     var refreshing by remember { mutableStateOf(false) }
     var profile by remember { mutableStateOf<MeProfileDto?>(null) }
     var gatesByPhone by remember { mutableStateOf<Map<String, GateInfoDto>>(emptyMap()) }
+    var shareInvites by remember { mutableStateOf<List<GateShareInvite>>(emptyList()) }
+    var shareInviteBusyId by remember { mutableStateOf<String?>(null) }
+    var shareInviteError by remember { mutableStateOf<String?>(null) }
+    var showDeleteAccountConfirm by remember { mutableStateOf(false) }
+    var deletingAccount by remember { mutableStateOf(false) }
+    var deleteAccountError by remember { mutableStateOf<String?>(null) }
     var passkeys by remember { mutableStateOf<List<PasskeyInfoDto>>(emptyList()) }
     var biometricKeys by remember { mutableStateOf<List<BiometricKeyInfoDto>>(emptyList()) }
     var biometricKeyBusyId by remember { mutableStateOf<String?>(null) }
@@ -189,6 +194,11 @@ fun AccountSettingsScreen(
     var watchSyncIsError by remember { mutableStateOf(false) }
     var notificationPermGranted by remember { mutableStateOf(false) }
     var deletePasskeyTarget by remember { mutableStateOf<PasskeyInfoDto?>(null) }
+    var revokeFcmTarget by remember { mutableStateOf<FcmTokenInfoDto?>(null) }
+    var revokeWebPushTarget by remember { mutableStateOf<WebPushSubDto?>(null) }
+    var revokeBiometricTarget by remember { mutableStateOf<BiometricKeyInfoDto?>(null) }
+    var revokeAiTarget by remember { mutableStateOf<AiClientSessionDto?>(null) }
+    var partialLoad by remember { mutableStateOf(PartialLoadState()) }
     var showAddPasskeyDialog by remember { mutableStateOf(false) }
     var addPasskeyName by remember {
         mutableStateOf("${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Android device" })
@@ -303,7 +313,7 @@ fun AccountSettingsScreen(
                         linkSocialPasswordError = null
                         linkSocialPasswordTarget = null
                         socialLinkLaunched = true
-                        runCatching { launchPinnedCustomTab(context, authUrl) }
+                        runCatchingNonFatal { launchPinnedCustomTab(context, authUrl) }
                             .onFailure { err ->
                                 socialLinkLaunched = false
                                 error = err.message ?: "Could not open browser for ${provider.name}"
@@ -330,68 +340,92 @@ fun AccountSettingsScreen(
                 val meDef = async { api.getMe() }
                 val pksDef = async {
                     if (accountSecurityLocked) {
-                        emptyList()
+                        Result.success(emptyList())
                     } else {
-                        safeAccountCall { api.listPasskeys().passkeys }
-                            ?: emptyList()
+                        runCatchingNonFatal { api.listPasskeys().passkeys }
                     }
                 }
                 val bioKeysDef = async {
                     if (accountSecurityLocked) {
-                        emptyList()
+                        Result.success(emptyList())
                     } else {
-                        safeAccountCall { api.listBiometricKeys().keys }
-                            ?: emptyList()
+                        runCatchingNonFatal { api.listBiometricKeys().keys }
                     }
                 }
                 val fcmDef = async {
-                    if (hasHiddenStaffGates) null else safeAccountCall { api.getFcmTokens() }
+                    if (hasHiddenStaffGates) {
+                        Result.success(null)
+                    } else {
+                        runCatchingNonFatal { api.getFcmTokens() }
+                    }
                 }
                 val webPushDef = async {
                     if (hasHiddenStaffGates) {
-                        emptyList()
+                        Result.success(emptyList())
                     } else {
-                        safeAccountCall {
-                            api.getWebPushSubscriptions().subscriptions
-                        } ?: emptyList()
+                        runCatchingNonFatal { api.getWebPushSubscriptions().subscriptions }
                     }
                 }
                 val aiDef = async {
                     if (hasHiddenStaffGates) {
-                        emptyList()
+                        Result.success(emptyList())
                     } else {
-                        safeAccountCall { api.listAiClients().clients }
-                            ?: emptyList()
+                        runCatchingNonFatal { api.listAiClients().clients }
                     }
                 }
                 val ssoDef = async {
                     if (residentMode || accountSecurityLocked) {
-                        emptyList()
+                        Result.success(emptyList())
                     } else {
-                        safeAccountCall { api.getSsoIdentities().identities } ?: emptyList()
+                        runCatchingNonFatal { api.getSsoIdentities().identities }
                     }
                 }
-                val socialDef = async {
-                    safeAccountCall { api.getSocialAccounts() }
-                }
+                val socialDef = async { runCatchingNonFatal { api.getSocialAccounts() } }
                 val gatesDef = async {
-                    safeAccountCall { api.listGates().gates.associateBy { it.phoneNumber } } ?: emptyMap()
+                    runCatchingNonFatal { api.listGates().gates.associateBy { it.phoneNumber } }
                 }
-                AccountLoadBundle(
-                    me = meDef.await(),
-                    passkeys = pksDef.await(),
-                    biometricKeys = bioKeysDef.await(),
-                    fcm = fcmDef.await(),
-                    webPush = webPushDef.await(),
-                    aiClients = aiDef.await(),
-                    ssoIdentities = ssoDef.await(),
-                    socialAccounts = socialDef.await(),
-                    gatesByPhone = gatesDef.await()
+                val invitesDef = async { runCatchingNonFatal { api.listMyShareInvites().invites } }
+
+                val me = meDef.await()
+                val failed = mutableListOf<String>()
+                val pks = pksDef.await().onFailure { if (!accountSecurityLocked) failed += "passkeys" }.getOrNull()
+                val bio = bioKeysDef.await().onFailure {
+                    if (!accountSecurityLocked) failed += "biometric keys"
+                }.getOrNull()
+                val fcm = fcmDef.await().onFailure { if (!hasHiddenStaffGates) failed += "push devices" }.getOrNull()
+                val wp = webPushDef.await().onFailure {
+                    if (!hasHiddenStaffGates) failed += "browser push"
+                }.getOrNull()
+                val ai = aiDef.await().onFailure {
+                    if (!hasHiddenStaffGates) failed += "connected clients"
+                }.getOrNull()
+                val sso = ssoDef.await().onFailure {
+                    if (!residentMode && !accountSecurityLocked) failed += "SSO identities"
+                }.getOrNull()
+                val social = socialDef.await().onFailure { failed += "social accounts" }.getOrNull()
+                val gates = gatesDef.await().onFailure { failed += "gates" }.getOrNull()
+                val invites = invitesDef.await().onFailure { failed += "share invites" }.getOrNull()
+
+                Pair(
+                    AccountLoadBundle(
+                        me = me,
+                        passkeys = pks ?: passkeys,
+                        biometricKeys = bio ?: biometricKeys,
+                        fcm = fcm,
+                        webPush = wp ?: webPushSubs,
+                        aiClients = ai ?: aiClients,
+                        ssoIdentities = sso ?: ssoIdentities,
+                        socialAccounts = social ?: socialAccounts,
+                        gatesByPhone = gates ?: gatesByPhone,
+                        failedSections = failed
+                    ),
+                    invites
                 )
             }
         }
-            .onSuccess { bundle ->
+            .onSuccess { (bundle, loadedInvites) ->
                 profile = bundle.me
+                if (loadedInvites != null) shareInvites = loadedInvites
                 if (bundle.gatesByPhone.isNotEmpty()) {
                     gatesByPhone = bundle.gatesByPhone
                 }
@@ -408,6 +442,7 @@ fun AccountSettingsScreen(
                 socialAccounts = bundle.socialAccounts
                 notifyAccess = bundle.me.notifyAccess
                 alertPrefs = resolveAlertPrefs(bundle.me.alertPrefs, bundle.me.notifyAlerts)
+                partialLoad = PartialLoadState(bundle.failedSections)
                 profileSyncVersion++
                 loading = false
                 refreshing = false
@@ -430,11 +465,9 @@ fun AccountSettingsScreen(
                 FirebaseHelper.enablePushAutoInit(context)
                 val token = FirebaseHelper.fetchFcmToken(context)
                     ?: error("Firebase push token is unavailable on this build/device.")
-                val res = api.registerFcmToken(
+                api.registerFcmToken(
                     RegisterFcmRequest(token = token, label = deviceLabel)
                 )
-                if (!res.isSuccessful) error(res.parseApiError("Could not enable push"))
-                res.body() ?: safeAccountCall { api.getFcmTokens() }
             }
                 .onSuccess { reply ->
                     if (reply != null) {
@@ -467,7 +500,7 @@ fun AccountSettingsScreen(
                     } finally {
                         fcmBusy = false
                     }
-                    error = err.message ?: "Could not enable push"
+                    error = ApiClientFactory.parseErrorMessage(err, "Could not enable push")
                 }
         }
     }
@@ -487,13 +520,12 @@ fun AccountSettingsScreen(
         scope.launch {
             val body = buildJsonObject { put(key, JsonPrimitive(next)) }
             runCatchingNonFatal {
-                val res = api.updateMe(body)
-                if (!res.isSuccessful) error(res.parseApiError("Could not save preference"))
+                api.updateMe(body)
             }
                 .onSuccess { onMessage("Notification preference saved.") }
                 .onFailure { err ->
                     rollback()
-                    error = err.message ?: "Could not save preference"
+                    error = ApiClientFactory.parseErrorMessage(err, "Could not save preference")
                 }
         }
     }
@@ -501,19 +533,15 @@ fun AccountSettingsScreen(
     fun persistAlertPrefs(next: Map<String, AlertChannelPref>, prev: Map<String, AlertChannelPref>) {
         scope.launch {
             runCatchingNonFatal {
-                val res = api.updateMe(UpdateMeRequest(alertPrefs = next))
-                if (!res.isSuccessful) error(res.parseApiError("Could not save alert preferences"))
-                res.body()
+                api.updateMe(UpdateMeRequest(alertPrefs = next))
             }
                 .onSuccess { updated ->
-                    if (updated != null) {
-                        alertPrefs = resolveAlertPrefs(updated.alertPrefs, updated.notifyAlerts)
-                    }
+                    alertPrefs = resolveAlertPrefs(updated.alertPrefs, updated.notifyAlerts)
                     onMessage("Alert preferences saved.")
                 }
                 .onFailure { err ->
                     alertPrefs = prev
-                    error = err.message ?: "Could not save alert preferences"
+                    error = ApiClientFactory.parseErrorMessage(err, "Could not save alert preferences")
                 }
         }
     }
@@ -655,11 +683,7 @@ fun AccountSettingsScreen(
                                         )
                                     }
                                 }
-                                val optRes = api.getPasskeyRegistrationOptions(optBody)
-                                if (!optRes.isSuccessful) {
-                                    error(optRes.parseApiError("Could not start passkey setup"))
-                                }
-                                val optionsJson = optRes.body()?.toString() ?: error("Empty passkey options")
+                                val optionsJson = api.getPasskeyRegistrationOptions(optBody).toString()
                                 when (val created = passkeyAuthenticator.register(context, optionsJson)) {
                                     is PasskeyResult.Cancelled -> return@runCatchingNonFatal false
 
@@ -667,15 +691,12 @@ fun AccountSettingsScreen(
 
                                     is PasskeyResult.Success -> {
                                         val payload = ApiClientFactory.json.parseToJsonElement(created.assertionJson)
-                                        val saveRes = api.addPasskey(
+                                        api.addPasskey(
                                             PasskeyRegistrationRequest(
                                                 name = addPasskeyName.trim(),
                                                 response = payload
                                             )
                                         )
-                                        if (!saveRes.isSuccessful) {
-                                            error(saveRes.parseApiError("Could not save passkey"))
-                                        }
                                         true
                                     }
                                 }
@@ -691,7 +712,7 @@ fun AccountSettingsScreen(
                                 }
                                 .onFailure { err ->
                                     addingPasskey = false
-                                    error = err.message ?: "Could not add passkey"
+                                    error = ApiClientFactory.parseErrorMessage(err, "Could not add passkey")
                                 }
                         }
                     }
@@ -726,14 +747,15 @@ fun AccountSettingsScreen(
                         deletePasskeyTarget = null
                         scope.launch {
                             runCatchingNonFatal {
-                                val res = api.deletePasskey(target.id)
-                                if (!res.isSuccessful) error(res.parseApiError("Could not remove passkey"))
+                                api.deletePasskey(target.id)
                             }
                                 .onSuccess {
                                     onMessage("Passkey removed.")
                                     load()
                                 }
-                                .onFailure { error = it.message ?: "Could not remove passkey" }
+                                .onFailure {
+                                    error = ApiClientFactory.parseErrorMessage(it, "Could not remove passkey")
+                                }
                         }
                     }
                 ) { Text("Remove") }
@@ -789,6 +811,190 @@ fun AccountSettingsScreen(
         )
     }
 
+    revokeFcmTarget?.let { dev ->
+        AlertDialog(
+            onDismissRequest = { if (!fcmBusy) revokeFcmTarget = null },
+            title = { Text("Remove push device \"${dev.label}\"?") },
+            text = { Text("Stops push notifications to this Android device until re-enabled.") },
+            confirmButton = {
+                Button(
+                    enabled = !fcmBusy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    onClick = {
+                        revokeFcmTarget = null
+                        fcmBusy = true
+                        scope.launch {
+                            runCatchingNonFatal {
+                                api.deleteFcmToken(dev.id)
+                            }
+                                .onSuccess { reply ->
+                                    val remaining = reply.tokens
+                                    fcmTokens = remaining
+                                    val storedTokenId = sessionStorage?.state?.value?.fcmTokenId
+                                    val thisDeviceLabel = FirebaseHelper.defaultDeviceLabel()
+                                    val removedThisDevice = when {
+                                        remaining.isEmpty() -> true
+
+                                        storedTokenId != null -> dev.id == storedTokenId
+
+                                        else -> dev.label.equals(thisDeviceLabel, ignoreCase = true) &&
+                                            remaining.none { it.label.equals(thisDeviceLabel, ignoreCase = true) }
+                                    }
+                                    try {
+                                        if (sessionStorage != null && removedThisDevice) {
+                                            FirebaseHelper.disablePushOptIn(context, sessionStorage)
+                                            sessionStorage.setFcmTokenId(null)
+                                        }
+                                    } finally {
+                                        fcmBusy = false
+                                    }
+                                    onMessage("Removed ${dev.label} from push notifications.")
+                                }
+                                .onFailure { err ->
+                                    fcmBusy = false
+                                    error = ApiClientFactory.parseErrorMessage(err)
+                                }
+                        }
+                    }
+                ) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton(enabled = !fcmBusy, onClick = { revokeFcmTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    revokeWebPushTarget?.let { sub ->
+        AlertDialog(
+            onDismissRequest = { if (!fcmBusy) revokeWebPushTarget = null },
+            title = { Text("Remove browser \"${sub.label}\"?") },
+            text = { Text("Stops web push notifications to this browser.") },
+            confirmButton = {
+                Button(
+                    enabled = !fcmBusy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    onClick = {
+                        revokeWebPushTarget = null
+                        fcmBusy = true
+                        scope.launch {
+                            runCatchingNonFatal {
+                                api.deleteWebPushSubscription(sub.id)
+                            }
+                                .onSuccess { reply ->
+                                    fcmBusy = false
+                                    webPushSubs = reply.subscriptions
+                                    onMessage("Removed ${sub.label} from push notifications.")
+                                }
+                                .onFailure { err ->
+                                    fcmBusy = false
+                                    error = ApiClientFactory.parseErrorMessage(err)
+                                }
+                        }
+                    }
+                ) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton(enabled = !fcmBusy, onClick = { revokeWebPushTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    revokeBiometricTarget?.let { key ->
+        val label = key.label.ifBlank { "fingerprint key" }
+        AlertDialog(
+            onDismissRequest = { if (biometricKeyBusyId == null) revokeBiometricTarget = null },
+            title = { Text("Revoke $label?") },
+            text = { Text("This device will no longer be able to confirm sensitive actions with this biometric key.") },
+            confirmButton = {
+                Button(
+                    enabled = biometricKeyBusyId == null,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    onClick = {
+                        revokeBiometricTarget = null
+                        biometricKeyBusyId = key.id
+                        error = null
+                        scope.launch {
+                            runCatchingNonFatal {
+                                api.deleteBiometricKey(key.id)
+                            }
+                                .onSuccess {
+                                    biometricKeys = biometricKeys.filterNot { it.id == key.id }
+                                    if (sessionStorage != null &&
+                                        key.id == sessionStorage.state.value.biometricKeyId
+                                    ) {
+                                        BiometricKeyManager.deleteLocalKey()
+                                        sessionStorage.setBiometricKeyId(null)
+                                    }
+                                    biometricKeyBusyId = null
+                                    onMessage("Revoked $label.")
+                                }
+                                .onFailure { err ->
+                                    biometricKeyBusyId = null
+                                    error = ApiClientFactory.parseErrorMessage(err)
+                                }
+                        }
+                    }
+                ) { Text("Revoke") }
+            },
+            dismissButton = {
+                TextButton(enabled = biometricKeyBusyId == null, onClick = { revokeBiometricTarget = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    revokeAiTarget?.let { client ->
+        val displayName = client.clientName.ifBlank {
+            if (client.clientType.equals("alexa", ignoreCase = true)) "Amazon Alexa" else "AI Client"
+        }
+        AlertDialog(
+            onDismissRequest = { if (aiBusyId == null) revokeAiTarget = null },
+            title = { Text("Revoke $displayName?") },
+            text = { Text("Immediately disconnects this AI client from your account.") },
+            confirmButton = {
+                Button(
+                    enabled = aiBusyId == null,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    onClick = {
+                        revokeAiTarget = null
+                        aiBusyId = client.id
+                        error = null
+                        scope.launch {
+                            runCatchingNonFatal {
+                                api.revokeAiClient(client.id)
+                            }
+                                .onSuccess { reply ->
+                                    aiBusyId = null
+                                    aiClients = reply.clients
+                                    onMessage("Revoked $displayName.")
+                                }
+                                .onFailure { err ->
+                                    aiBusyId = null
+                                    error = ApiClientFactory.parseErrorMessage(err)
+                                }
+                        }
+                    }
+                ) { Text("Revoke") }
+            },
+            dismissButton = {
+                TextButton(enabled = aiBusyId == null, onClick = { revokeAiTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+
     unlinkSocialTarget?.let { target ->
         val providerLabel = target.providerName.ifBlank { target.provider }
         AlertDialog(
@@ -816,21 +1022,13 @@ fun AccountSettingsScreen(
                         error = null
                         scope.launch {
                             try {
-                                val res = api.unlinkSocialIdentity(target.provider, target.subject)
-                                if (!res.isSuccessful) {
-                                    error(res.parseApiError("Could not unlink $providerLabel"))
-                                }
-                                val updatedIds = res.body()?.identities
-                                if (updatedIds != null) {
-                                    socialAccounts = socialAccounts?.copy(identities = updatedIds)
-                                } else {
-                                    refreshSocialAccounts()
-                                }
+                                val reply = api.unlinkSocialIdentity(target.provider, target.subject)
+                                socialAccounts = socialAccounts?.copy(identities = reply.identities)
                                 onMessage("Unlinked $providerLabel.")
                             } catch (ce: CancellationException) {
                                 throw ce
                             } catch (err: Throwable) {
-                                error = err.message ?: ApiClientFactory.parseErrorMessage(err)
+                                error = ApiClientFactory.parseErrorMessage(err)
                             } finally {
                                 socialBusy = false
                             }
@@ -894,6 +1092,11 @@ fun AccountSettingsScreen(
                     ErrorBanner(err, onRetry = { scope.launch { load(initial = false) } })
                 }
             }
+            if (partialLoad.isPartial) {
+                item(key = "partial-load", contentType = "banner") {
+                    PartialLoadBanner(partialLoad, onRetry = { scope.launch { load(initial = false) } })
+                }
+            }
 
             item(key = "appearance", contentType = "appearance") {
                 SectionCard(title = "Appearance", tonal = true) {
@@ -903,6 +1106,103 @@ fun AccountSettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     ThemeModeSelector(mode = themeMode, onSelect = onSelectTheme)
+                }
+            }
+
+            if (shareInvites.isNotEmpty()) {
+                item(key = "share_invites", contentType = "share_invites") {
+                    SectionCard(
+                        title = "Pending gate invitations (${shareInvites.size})",
+                        tonal = true
+                    ) {
+                        shareInviteError?.let { ErrorBanner(it) }
+                        shareInvites.forEach { invite ->
+                            val isBusy = shareInviteBusyId == invite.id
+                            val expiresLabel = remember(invite.expiresAt) {
+                                formatLocalDate(invite.expiresAt).ifBlank { invite.expiresAt }
+                            }
+                            BubbleCard(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = "Gate ${invite.phone}",
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        StatusPill(gateRoleLabel(invite.role), tone = gateRoleTone(invite.role))
+                                        invite.portalCode?.takeIf { it.isNotBlank() }?.let { unit ->
+                                            StatusPill("Unit $unit", tone = PillTone.NEUTRAL)
+                                        }
+                                    }
+                                    Text(
+                                        text = "Invited by ${invite.invitedBy} · Expires $expiresLabel",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        enabled = shareInviteBusyId == null,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp),
+                                        onClick = {
+                                            shareInviteBusyId = invite.id
+                                            shareInviteError = null
+                                            scope.launch {
+                                                try {
+                                                    runCatchingNonFatal {
+                                                        api.acceptShareInvite(invite.id)
+                                                    }
+                                                        .onSuccess {
+                                                            shareInvites = shareInvites.filterNot { it.id == invite.id }
+                                                            onMessage("Invitation accepted.")
+                                                            onProfileUpdated?.invoke()
+                                                        }
+                                                        .onFailure { err ->
+                                                            shareInviteError = ApiClientFactory.parseErrorMessage(err)
+                                                        }
+                                                } finally {
+                                                    shareInviteBusyId = null
+                                                }
+                                            }
+                                        }
+                                    ) { Text(if (isBusy) "Accepting…" else "Accept") }
+                                    OutlinedButton(
+                                        enabled = shareInviteBusyId == null,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp),
+                                        onClick = {
+                                            shareInviteBusyId = invite.id
+                                            shareInviteError = null
+                                            scope.launch {
+                                                try {
+                                                    runCatchingNonFatal {
+                                                        api.declineShareInvite(invite.id)
+                                                    }
+                                                        .onSuccess {
+                                                            shareInvites = shareInvites.filterNot { it.id == invite.id }
+                                                            onMessage("Invitation declined.")
+                                                        }
+                                                        .onFailure { err ->
+                                                            shareInviteError = ApiClientFactory.parseErrorMessage(err)
+                                                        }
+                                                } finally {
+                                                    shareInviteBusyId = null
+                                                }
+                                            }
+                                        }
+                                    ) { Text("Decline") }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1178,19 +1478,17 @@ fun AccountSettingsScreen(
                                                     )
                                                 }
                                                 runCatchingNonFatal {
-                                                    val res = api.updateMe(body)
-                                                    if (!res.isSuccessful) {
-                                                        error(
-                                                            res.parseApiError("Could not save relay visibility")
-                                                        )
-                                                    }
+                                                    api.updateMe(body)
                                                 }
                                                     .onSuccess {
                                                         onProfileUpdated?.invoke()
                                                         GateWidgetUpdater.enqueueSync(context)
                                                     }
                                                     .onFailure { err ->
-                                                        error = err.message ?: "Could not save relay visibility"
+                                                        error = ApiClientFactory.parseErrorMessage(
+                                                            err,
+                                                            "Could not save relay visibility"
+                                                        )
                                                         load(initial = false)
                                                     }
                                             }
@@ -1355,14 +1653,12 @@ fun AccountSettingsScreen(
                                         error = null
                                         scope.launch {
                                             runCatchingNonFatal {
-                                                val res = api.sendTestAllPush()
-                                                if (!res.isSuccessful) error(res.parseApiError("Test push failed"))
-                                                res.body()
+                                                api.sendTestAllPush()
                                             }
                                                 .onSuccess { reply ->
                                                     fcmBusy = false
-                                                    val sent = reply?.sent ?: 0
-                                                    val failed = reply?.failed ?: 0
+                                                    val sent = reply.sent
+                                                    val failed = reply.failed
                                                     onMessage(
                                                         if (sent >
                                                             0
@@ -1375,7 +1671,7 @@ fun AccountSettingsScreen(
                                                 }
                                                 .onFailure { err ->
                                                     fcmBusy = false
-                                                    error = err.message ?: "Test push failed"
+                                                    error = ApiClientFactory.parseErrorMessage(err, "Test push failed")
                                                 }
                                         }
                                     }
@@ -1411,53 +1707,7 @@ fun AccountSettingsScreen(
                                     }
                                     IconButton(
                                         enabled = !fcmBusy,
-                                        onClick = {
-                                            fcmBusy = true
-                                            scope.launch {
-                                                runCatchingNonFatal {
-                                                    val res = api.deleteFcmToken(dev.id)
-                                                    if (!res.isSuccessful) {
-                                                        error(
-                                                            res.parseApiError("Could not remove device")
-                                                        )
-                                                    }
-                                                    res.body()
-                                                }
-                                                    .onSuccess { reply ->
-                                                        val remaining =
-                                                            reply?.tokens ?: fcmTokens.filterNot { it.id == dev.id }
-                                                        fcmTokens = remaining
-                                                        val storedTokenId = sessionStorage?.state?.value?.fcmTokenId
-                                                        val thisDeviceLabel = FirebaseHelper.defaultDeviceLabel()
-                                                        val removedThisDevice = when {
-                                                            remaining.isEmpty() -> true
-
-                                                            storedTokenId != null -> dev.id == storedTokenId
-
-                                                            else -> dev.label.equals(
-                                                                thisDeviceLabel,
-                                                                ignoreCase = true
-                                                            ) &&
-                                                                remaining.none {
-                                                                    it.label.equals(thisDeviceLabel, ignoreCase = true)
-                                                                }
-                                                        }
-                                                        try {
-                                                            if (sessionStorage != null && removedThisDevice) {
-                                                                FirebaseHelper.disablePushOptIn(context, sessionStorage)
-                                                                sessionStorage.setFcmTokenId(null)
-                                                            }
-                                                        } finally {
-                                                            fcmBusy = false
-                                                        }
-                                                        onMessage("Removed ${dev.label} from push notifications.")
-                                                    }
-                                                    .onFailure { err ->
-                                                        fcmBusy = false
-                                                        error = err.message ?: "Could not remove device"
-                                                    }
-                                            }
-                                        }
+                                        onClick = { revokeFcmTarget = dev }
                                     ) {
                                         Icon(
                                             Icons.Rounded.Delete,
@@ -1497,29 +1747,7 @@ fun AccountSettingsScreen(
                                     }
                                     IconButton(
                                         enabled = !fcmBusy,
-                                        onClick = {
-                                            fcmBusy = true
-                                            scope.launch {
-                                                runCatchingNonFatal {
-                                                    val res = api.deleteWebPushSubscription(sub.id)
-                                                    if (!res.isSuccessful) {
-                                                        error(
-                                                            res.parseApiError("Could not remove browser")
-                                                        )
-                                                    }
-                                                    res.body()
-                                                }
-                                                    .onSuccess { reply ->
-                                                        fcmBusy = false
-                                                        if (reply != null) webPushSubs = reply.subscriptions
-                                                        onMessage("Removed ${sub.label} from push notifications.")
-                                                    }
-                                                    .onFailure { err ->
-                                                        fcmBusy = false
-                                                        error = err.message ?: "Could not remove browser"
-                                                    }
-                                            }
-                                        }
+                                        onClick = { revokeWebPushTarget = sub }
                                     ) {
                                         Icon(
                                             Icons.Rounded.Delete,
@@ -1674,37 +1902,7 @@ fun AccountSettingsScreen(
                                             colors = ButtonDefaults.outlinedButtonColors(
                                                 contentColor = MaterialTheme.colorScheme.error
                                             ),
-                                            onClick = {
-                                                biometricKeyBusyId = key.id
-                                                error = null
-                                                scope.launch {
-                                                    runCatchingNonFatal {
-                                                        val res = api.deleteBiometricKey(key.id)
-                                                        if (!res.isSuccessful) {
-                                                            error(res.parseApiError("Could not revoke biometric key"))
-                                                        }
-                                                    }
-                                                        .onSuccess {
-                                                            biometricKeys = biometricKeys.filterNot { it.id == key.id }
-                                                            if (sessionStorage != null &&
-                                                                key.id == sessionStorage.state.value.biometricKeyId
-                                                            ) {
-                                                                BiometricKeyManager.deleteLocalKey()
-                                                                sessionStorage.setBiometricKeyId(null)
-                                                            }
-                                                            biometricKeyBusyId = null
-                                                            onMessage(
-                                                                "Revoked ${key.label.ifBlank {
-                                                                    "fingerprint key"
-                                                                }}."
-                                                            )
-                                                        }
-                                                        .onFailure { err ->
-                                                            biometricKeyBusyId = null
-                                                            error = err.message ?: "Could not revoke biometric key"
-                                                        }
-                                                }
-                                            }
+                                            onClick = { revokeBiometricTarget = key }
                                         ) { Text("Revoke") }
                                     }
                                 }
@@ -1806,30 +2004,7 @@ fun AccountSettingsScreen(
                                         }
                                         IconButton(
                                             enabled = aiBusyId == null,
-                                            onClick = {
-                                                aiBusyId = client.id
-                                                error = null
-                                                scope.launch {
-                                                    runCatchingNonFatal {
-                                                        val res = api.revokeAiClient(client.id)
-                                                        if (!res.isSuccessful) {
-                                                            error(
-                                                                res.parseApiError("Could not revoke connected client")
-                                                            )
-                                                        }
-                                                        res.body()
-                                                    }
-                                                        .onSuccess { reply ->
-                                                            aiBusyId = null
-                                                            if (reply != null) aiClients = reply.clients
-                                                            onMessage("Revoked $displayName.")
-                                                        }
-                                                        .onFailure { err ->
-                                                            aiBusyId = null
-                                                            error = err.message ?: "Could not revoke connected client"
-                                                        }
-                                                }
-                                            }
+                                            onClick = { revokeAiTarget = client }
                                         ) {
                                             Icon(
                                                 Icons.Rounded.Delete,
@@ -2138,10 +2313,7 @@ fun AccountSettingsScreen(
                                     approval = approval,
                                     serverUrl = serverUrl,
                                     onCopy = { label, value, feedback ->
-                                        val clip = context.getSystemService(
-                                            Context.CLIPBOARD_SERVICE
-                                        ) as ClipboardManager
-                                        clip.setPrimaryClip(ClipData.newPlainText(label, value))
+                                        copySensitiveText(context, label, value)
                                         onMessage(feedback)
                                     }
                                 )
@@ -2162,61 +2334,15 @@ fun AccountSettingsScreen(
             }
 
             item(key = "privacy", contentType = "privacy") {
-                val showCrashDiagnostics = firebaseReady && sessionStorage != null && sessionState != null
+                val showCrashDiagnostics =
+                    !BuildConfig.DEBUG && firebaseReady && sessionStorage != null && sessionState != null
                 val crashlyticsEnabled = showCrashDiagnostics && sessionState.crashlyticsEnabled
-                val haptics = LocalHapticFeedback.current
-                val privacyInteraction = remember { MutableInteractionSource() }
-                var suppressNextPrivacyClick by remember { mutableStateOf(false) }
-                var showTestCrashConfirm by remember { mutableStateOf(false) }
-
-                if (BuildConfig.DEBUG) {
-                    val privacyPressed by privacyInteraction.collectIsPressedAsState()
-                    LaunchedEffect(privacyPressed, crashlyticsEnabled) {
-                        if (privacyPressed && crashlyticsEnabled) {
-                            delay(10_000L)
-                            suppressNextPrivacyClick = true
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            showTestCrashConfirm = true
-                        }
-                    }
-
-                    if (showTestCrashConfirm) {
-                        AlertDialog(
-                            onDismissRequest = { showTestCrashConfirm = false },
-                            title = { Text("Trigger test crash?") },
-                            text = {
-                                Text(
-                                    "This will intentionally crash DoorKing Gate to verify Crashlytics fatal crash reporting and stack-trace deobfuscation. Relaunch the app once afterward so Firebase uploads the report."
-                                )
-                            },
-                            dismissButton = {
-                                TextButton(onClick = { showTestCrashConfirm = false }) {
-                                    Text("Cancel")
-                                }
-                            },
-                            confirmButton = {
-                                Button(
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.error,
-                                        contentColor = MaterialTheme.colorScheme.onError
-                                    ),
-                                    onClick = {
-                                        showTestCrashConfirm = false
-                                        throw RuntimeException("DoorKing Crashlytics test fatal crash")
-                                    }
-                                ) {
-                                    Text("Crash app")
-                                }
-                            }
-                        )
-                    }
-                }
 
                 SectionCard(
                     title = if (showCrashDiagnostics) "Privacy & diagnostics" else "Privacy",
                     tonal = true
                 ) {
-                    if (firebaseReady && sessionStorage != null && sessionState != null) {
+                    if (showCrashDiagnostics) {
                         Text(
                             text = "Optional. Send anonymous crash reports (Firebase Crashlytics), performance " +
                                 "traces (startup, frame rate, and scrubbed API latency), and ad-free usage " +
@@ -2235,14 +2361,6 @@ fun AccountSettingsScreen(
                                     onValueChange = { enabled ->
                                         scope.launch {
                                             sessionStorage.setCrashlyticsEnabled(enabled)
-                                            FirebaseHelper.setCrashlyticsOptIn(context, enabled)
-                                            runCatchingNonFatal {
-                                                WearPhoneSyncHelper.pushSessionToWatches(
-                                                    context.applicationContext,
-                                                    sessionStorage,
-                                                    api
-                                                )
-                                            }
                                             onMessage(
                                                 if (enabled) {
                                                     "Diagnostics & usage analytics enabled."
@@ -2293,18 +2411,12 @@ fun AccountSettingsScreen(
                     }
                     FilledTonalButton(
                         enabled = privacyUrl != null,
-                        interactionSource = privacyInteraction,
                         onClick = {
-                            if (suppressNextPrivacyClick) {
-                                suppressNextPrivacyClick = false
-                                return@FilledTonalButton
-                            }
                             privacyUrl?.let { url ->
                                 scope.launch {
-                                    runCatching {
+                                    runCatchingNonFatal {
                                         launchPinnedCustomTab(context, url)
                                     }.onFailure { err ->
-                                        if (err is CancellationException) throw err
                                         error = err.message ?: "Could not open privacy policy"
                                     }
                                 }
@@ -2334,6 +2446,33 @@ fun AccountSettingsScreen(
                 }
             }
 
+            item(key = "delete_account", contentType = "delete_account") {
+                SectionCard(title = "Delete account", tonal = true) {
+                    Text(
+                        text = "Permanently delete your DoorKing account and deactivate any linked Resident Portal " +
+                            "access. This cannot be undone.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    deleteAccountError?.let { ErrorBanner(it) }
+                    OutlinedButton(
+                        enabled = !deletingAccount,
+                        onClick = {
+                            deleteAccountError = null
+                            showDeleteAccountConfirm = true
+                        },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                        Text(if (deletingAccount) "Deleting account…" else "Delete account")
+                    }
+                }
+            }
+
             item(key = "signout", contentType = "signout") {
                 Button(
                     onClick = onSignOut,
@@ -2351,5 +2490,81 @@ fun AccountSettingsScreen(
                 }
             }
         }
+    }
+
+    if (showDeleteAccountConfirm) {
+        AlertDialog(
+            onDismissRequest = { if (!deletingAccount) showDeleteAccountConfirm = false },
+            title = { Text("Delete your account?") },
+            text = {
+                Text(
+                    "Your DoorKing account, passkeys, saved sessions, and linked Resident Portal access will be permanently deleted. You may be asked to verify your identity first."
+                )
+            },
+            dismissButton = {
+                TextButton(enabled = !deletingAccount, onClick = { showDeleteAccountConfirm = false }) {
+                    Text("Cancel")
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !deletingAccount,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    onClick = {
+                        deletingAccount = true
+                        deleteAccountError = null
+                        scope.launch {
+                            try {
+                                val res = api.deleteMe(DeleteAccountRequest(confirm = true))
+                                if (res.isSuccessful && res.body()?.deleted == true) {
+                                    showDeleteAccountConfirm = false
+                                    onMessage("Your account has been deleted.")
+                                    onAccountDeleted()
+                                } else {
+                                    val parsed = ApiClientFactory.parseApiErrorResponse(res.errorBody()?.string())
+                                    deleteAccountError = when {
+                                        parsed?.code == "REAUTH_REQUIRED" && parsed.reauthProvider ->
+                                            "Please sign out and sign back in with your SSO or social provider, then try deleting your account again."
+
+                                        parsed?.code == "LAST_GATE_ADMIN" ->
+                                            parsed.error.ifBlank {
+                                                "You are the last admin on a gate. Assign another admin before deleting your account."
+                                            }
+
+                                        parsed?.code == "LAST_SERVER_ADMIN" ->
+                                            parsed.error.ifBlank {
+                                                "You are the last server administrator. Assign another server administrator before deleting your account."
+                                            }
+
+                                        parsed?.code == "ACCOUNT_ACCESS_CHANGED" ->
+                                            parsed.error.ifBlank {
+                                                "Your account permissions changed. Refresh and try again."
+                                            }
+
+                                        else -> ApiClientFactory.formatApiError(
+                                            parsed,
+                                            res.code(),
+                                            "Could not delete account"
+                                        )
+                                    }
+                                    showDeleteAccountConfirm = false
+                                }
+                            } catch (t: Throwable) {
+                                if (t is CancellationException) throw t
+                                deleteAccountError = ApiClientFactory.parseErrorMessage(t)
+                                showDeleteAccountConfirm = false
+                            } finally {
+                                deletingAccount = false
+                            }
+                        }
+                    }
+                ) {
+                    Text(if (deletingAccount) "Deleting…" else "Delete account")
+                }
+            }
+        )
     }
 }

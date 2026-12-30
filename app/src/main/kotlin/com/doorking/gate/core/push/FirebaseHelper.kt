@@ -10,12 +10,12 @@ import android.os.Bundle
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.doorking.gate.BuildConfig
-import com.doorking.gate.CrashStore
 import com.doorking.gate.core.auth.SessionStorage
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.RegisterFcmRequest
 import com.doorking.gate.core.network.UnregisterFcmRequest
-import com.doorking.gate.wear.WearPhoneSyncHelper
+import com.doorking.gate.core.telemetry.TelemetrySanitizer
 import com.google.firebase.FirebaseApp
 import com.google.firebase.analytics.FirebaseAnalytics
 import com.google.firebase.crashlytics.FirebaseCrashlytics
@@ -63,13 +63,13 @@ object FirebaseHelper {
             crashlyticsOptedIn = false
             return
         }
-        val enabled = runCatching {
+        val enabled = runCatchingNonFatal {
             FirebasePerformance.getInstance().isPerformanceCollectionEnabled
         }.getOrDefault(false)
         crashlyticsOptedIn = enabled
     }
 
-    fun isAvailable(context: Context): Boolean = runCatching {
+    fun isAvailable(context: Context): Boolean = runCatchingNonFatal {
         FirebaseApp.getApps(context.applicationContext).isNotEmpty()
     }.getOrDefault(false)
 
@@ -90,7 +90,7 @@ object FirebaseHelper {
     suspend fun enablePushAutoInit(context: Context) {
         withContext(Dispatchers.IO) {
             if (!isAvailable(context)) return@withContext
-            runCatching {
+            runCatchingNonFatal {
                 FirebaseMessaging.getInstance().isAutoInitEnabled = true
             }.onFailure { err ->
                 Log.d(TAG, "FCM auto-init enable skipped: ${err.message}")
@@ -98,35 +98,30 @@ object FirebaseHelper {
         }
     }
 
-    suspend fun setCrashlyticsOptIn(context: Context, enabled: Boolean, syncToWatch: Boolean = true) {
+    suspend fun setCrashlyticsOptIn(context: Context, enabled: Boolean, clearDataWhenDisabled: Boolean = true) {
         val effective = enabled && !BuildConfig.DEBUG
         crashlyticsOptedIn = effective
         withContext(Dispatchers.IO) {
-            if (syncToWatch) {
-                runCatching {
-                    WearPhoneSyncHelper.syncDiagnosticsOptInToWatch(context.applicationContext, enabled)
-                }
-            }
             if (!isAvailable(context)) return@withContext
-            runCatching {
+            runCatchingNonFatal {
                 val crashlytics = FirebaseCrashlytics.getInstance()
                 crashlytics.isCrashlyticsCollectionEnabled = effective
                 if (effective) {
                     crashlytics.setCustomKey("app_version", BuildConfig.VERSION_NAME)
                     crashlytics.setCustomKey("version_code", BuildConfig.VERSION_CODE)
                     crashlytics.sendUnsentReports()
-                } else {
+                } else if (clearDataWhenDisabled) {
                     crashlytics.deleteUnsentReports()
                 }
             }.onFailure { err ->
                 Log.d(TAG, "Crashlytics opt-in update skipped: ${err.message}")
             }
-            runCatching {
+            runCatchingNonFatal {
                 FirebasePerformance.getInstance().isPerformanceCollectionEnabled = effective
             }.onFailure { err ->
                 Log.d(TAG, "Performance opt-in update skipped: ${err.message}")
             }
-            runCatching {
+            runCatchingNonFatal {
                 val analytics = FirebaseAnalytics.getInstance(context.applicationContext)
                 analytics.setConsent(
                     mapOf(
@@ -141,9 +136,7 @@ object FirebaseHelper {
                     )
                 )
                 analytics.setAnalyticsCollectionEnabled(effective)
-                if (effective) {
-                    analytics.logEvent(FirebaseAnalytics.Event.APP_OPEN, null)
-                } else {
+                if (!effective && clearDataWhenDisabled) {
                     analytics.resetAnalyticsData()
                 }
             }.onFailure { err ->
@@ -161,7 +154,7 @@ object FirebaseHelper {
         val safe = LinkedHashMap<String, String>()
         for ((k, v) in params) {
             if (k !in ALLOWED_ANALYTICS_PARAM_KEYS) continue
-            val clean = v.trim().lowercase().replace(NON_TOKEN_CHAR_REGEX, "_").take(32)
+            val clean = sanitizeTraceToken(v)
             if (clean.isNotEmpty()) safe[k] = clean
         }
         return safe
@@ -170,7 +163,7 @@ object FirebaseHelper {
     fun logProductEvent(context: Context, eventName: String, params: Map<String, String> = emptyMap()) {
         if (!crashlyticsOptedIn || !isAvailable(context)) return
         val safe = sanitizeAnalyticsParams(eventName, params) ?: return
-        runCatching {
+        runCatchingNonFatal {
             val bundle = Bundle().apply {
                 safe.forEach { (k, v) -> putString(k, v) }
             }
@@ -193,23 +186,14 @@ object FirebaseHelper {
         "step",
         "outcome"
     )
-    private val NON_TOKEN_CHAR_REGEX = Regex("[^a-z0-9_]")
-    private val MULTI_UNDERSCORE_REGEX = Regex("_+")
     private const val MAX_DELIVERY_LAG_MS = 86_400_000L
     private const val MAX_FUTURE_CLOCK_SKEW_MS = 60_000L
 
     /**
-     * Normalizes custom trace names, attribute keys/values, and metric names to lowercase
-     * `[a-z0-9_]` tokens (max 32 chars, no leading/trailing underscores) so PII and invalid
-     * Firebase Performance tokens are never recorded.
+     * Normalizes custom trace names, attribute keys/values, and metric names via
+     * [TelemetrySanitizer.sanitizeTraceToken].
      */
-    fun sanitizeTraceToken(raw: String): String = raw.trim()
-        .lowercase(Locale.US)
-        .replace(NON_TOKEN_CHAR_REGEX, "_")
-        .replace(MULTI_UNDERSCORE_REGEX, "_")
-        .trim('_')
-        .take(32)
-        .trimEnd('_')
+    fun sanitizeTraceToken(raw: String): String = TelemetrySanitizer.sanitizeTraceToken(raw)
 
     /**
      * Computes FCM delivery lag in milliseconds from an epoch-ms `sentAt` data field.
@@ -233,82 +217,26 @@ object FirebaseHelper {
         if (!crashlyticsOptedIn || !isAvailable(context)) return null
         val safeName = sanitizeTraceToken(name)
         if (safeName.isEmpty()) return null
-        return runCatching {
+        return runCatchingNonFatal {
             val trace = FirebasePerformance.getInstance().newTrace(safeName)
             trace.start()
             PerfTraceHandle(trace)
         }.getOrNull()
     }
 
-    /**
-     * Scrubs gate phone numbers, resident directory codes, snapshot minutes/filenames, resource IDs,
-     * and query parameters from API URLs before reporting latency metrics to Firebase Performance.
-     */
-    fun sanitizePerfUrl(rawUrl: String): String {
-        val noQuery = rawUrl.substringBefore('?').substringBefore('#')
-        return noQuery
-            .replace(GATE_PHONE_REGEX, "$1:phone")
-            .replace(RESIDENT_CODE_REGEX, "$1:code")
-            .replace(SNAPSHOT_PATH_REGEX, "$1:minute/:file")
-            .replace(RESOURCE_ID_REGEX, "$1:id")
-    }
-
-    fun newHttpMetric(context: Context, rawUrl: String, method: String): HttpMetric? {
+    fun newHttpMetric(context: Context, sanitizedUrl: String, method: String): HttpMetric? {
         if (!crashlyticsOptedIn || !isAvailable(context)) return null
-        val sanitized = sanitizePerfUrl(rawUrl)
-        return runCatching {
-            FirebasePerformance.getInstance().newHttpMetric(sanitized, method.uppercase())
+        if (!sanitizedUrl.startsWith("${TelemetrySanitizer.SYNTHETIC_ORIGIN}/")) return null
+        return runCatchingNonFatal {
+            FirebasePerformance.getInstance().newHttpMetric(sanitizedUrl, method.uppercase(Locale.ROOT))
         }.getOrNull()
     }
 
-    private val GATE_PHONE_REGEX = Regex("(/gates/)(\\d+)")
-    private val RESIDENT_CODE_REGEX = Regex("(/residents/)(\\d+)")
-    private val SNAPSHOT_PATH_REGEX = Regex("(/snapshots/)(\\d{8}-\\d{4})/([^/]+)")
-    private val RESOURCE_ID_REGEX = Regex(
-        "(/(?:passkeys|biometric-keys|ai-clients|fcm|push|api-keys|webhooks|schedules|history|pull-archive|suspicious-reports|resident-requests|users)/)([^/]+)"
-    )
-
-    suspend fun configureCrashlytics(context: Context, enabled: Boolean = false) {
-        setCrashlyticsOptIn(context, enabled)
-    }
-
-    internal fun scrubThrowable(throwable: Throwable, depth: Int = 0): Throwable {
-        val originalMessage = throwable.message
-        val scrubbedMessage = originalMessage?.let { CrashStore.scrub(it) }
-        val originalCause = throwable.cause?.takeIf { it !== throwable }
-        val scrubbedCause = if (depth < 8 && originalCause != null) {
-            scrubThrowable(originalCause, depth + 1)
-        } else {
-            null
-        }
-        val suppressed = throwable.suppressed
-        val hasChangedMessage = originalMessage != scrubbedMessage
-        val hasChangedCause = originalCause !== scrubbedCause
-        val hasSuppressed = suppressed.isNotEmpty()
-        if (!hasChangedMessage && !hasChangedCause && !hasSuppressed) {
-            return throwable
-        }
-        val typeName = throwable.javaClass.name
-        val wrapperMessage = if (scrubbedMessage.isNullOrBlank()) {
-            typeName
-        } else {
-            "$typeName: $scrubbedMessage"
-        }
-        return RuntimeException(wrapperMessage, scrubbedCause).apply {
-            stackTrace = throwable.stackTrace
-            if (depth < 8) {
-                for (sup in suppressed) {
-                    if (sup !== throwable) {
-                        addSuppressed(scrubThrowable(sup, depth + 1))
-                    }
-                }
-            }
-        }
-    }
+    internal fun scrubThrowable(throwable: Throwable): Throwable = TelemetrySanitizer.scrubThrowable(throwable)
 
     fun recordNonFatal(context: Context, throwable: Throwable) {
         if (!crashlyticsOptedIn || !isAvailable(context)) return
-        runCatching {
+        runCatchingNonFatal {
             FirebaseCrashlytics.getInstance().recordException(scrubThrowable(throwable))
         }
     }
@@ -320,7 +248,7 @@ object FirebaseHelper {
      */
     suspend fun hasUnsentCrashlyticsReports(context: Context): Boolean = withContext(Dispatchers.IO) {
         if (!isAvailable(context) || BuildConfig.DEBUG) return@withContext false
-        runCatching {
+        runCatchingNonFatal {
             withTimeoutOrNull(3_000L) {
                 FirebaseCrashlytics.getInstance().checkForUnsentReports().await()
             } ?: false
@@ -333,7 +261,7 @@ object FirebaseHelper {
      */
     fun sendUnsentCrashlyticsReports(context: Context): Boolean {
         if (!isAvailable(context) || BuildConfig.DEBUG) return false
-        return runCatching {
+        return runCatchingNonFatal {
             val crashlytics = FirebaseCrashlytics.getInstance()
             crashlytics.setCustomKey("app_version", BuildConfig.VERSION_NAME)
             crashlytics.setCustomKey("version_code", BuildConfig.VERSION_CODE)
@@ -345,7 +273,7 @@ object FirebaseHelper {
     /** Deletes any held Crashlytics crash reports without uploading them. */
     fun deleteUnsentCrashlyticsReports(context: Context) {
         if (!isAvailable(context)) return
-        runCatching {
+        runCatchingNonFatal {
             FirebaseCrashlytics.getInstance().deleteUnsentReports()
         }
     }
@@ -356,7 +284,7 @@ object FirebaseHelper {
      */
     fun sendTestDiagnostic(context: Context): Boolean {
         if (!crashlyticsOptedIn || !isAvailable(context)) return false
-        return runCatching {
+        return runCatchingNonFatal {
             val crashlytics = FirebaseCrashlytics.getInstance()
             crashlytics.log("Manual diagnostics test triggered from Account Settings")
             crashlytics.recordException(IllegalStateException("DoorKing diagnostics test (non-fatal)"))
@@ -377,7 +305,7 @@ object FirebaseHelper {
 
     suspend fun fetchFcmToken(context: Context): String? {
         if (!isAvailable(context)) return null
-        return runCatching {
+        return runCatchingNonFatal {
             suspendCancellableCoroutine<String?> { cont ->
                 FirebaseMessaging.getInstance().token
                     .addOnSuccessListener { token ->
@@ -409,16 +337,14 @@ object FirebaseHelper {
         enablePushAutoInit(context)
         val fcmToken = fetchFcmToken(context) ?: return false
         val label = defaultDeviceLabel()
-        return runCatching {
-            val res = api.registerFcmToken(RegisterFcmRequest(token = fcmToken, label = label))
-            if (res.isSuccessful) {
-                val registeredId = res.body()?.tokens?.firstOrNull { it.label == label }?.id
-                    ?: res.body()?.tokens?.firstOrNull()?.id
-                if (registeredId != null) {
-                    sessionStorage.setFcmTokenId(registeredId)
-                }
+        return runCatchingNonFatal {
+            val reply = api.registerFcmToken(RegisterFcmRequest(token = fcmToken, label = label))
+            val registeredId = reply.tokens.firstOrNull { it.label == label }?.id
+                ?: reply.tokens.firstOrNull()?.id
+            if (registeredId != null) {
+                sessionStorage.setFcmTokenId(registeredId)
             }
-            res.isSuccessful
+            true
         }.getOrDefault(false)
     }
 
@@ -432,7 +358,7 @@ object FirebaseHelper {
         val stored = sessionStorage?.awaitLoaded()
         val optedIn = stored?.pushOptIn == true
         val autoInitEnabled = withContext(Dispatchers.IO) {
-            runCatching {
+            runCatchingNonFatal {
                 FirebaseMessaging.getInstance().isAutoInitEnabled
             }.getOrDefault(false)
         }
@@ -440,13 +366,13 @@ object FirebaseHelper {
 
         val fcmToken = fetchFcmToken(context)
         if (!fcmToken.isNullOrBlank()) {
-            runCatching {
+            runCatchingNonFatal {
                 api.unregisterFcmToken(UnregisterFcmRequest(token = fcmToken))
             }
         } else {
             val savedId = stored?.fcmTokenId?.takeIf { it.isNotBlank() }
             if (savedId != null) {
-                runCatching {
+                runCatchingNonFatal {
                     api.unregisterFcmToken(UnregisterFcmRequest(id = savedId))
                 }
             }
@@ -468,7 +394,7 @@ object FirebaseHelper {
     private suspend fun deleteFcmTokenAndDisableAutoInit(context: Context) {
         if (!isAvailable(context)) return
         withContext(Dispatchers.IO) {
-            runCatching {
+            runCatchingNonFatal {
                 val messaging = FirebaseMessaging.getInstance()
                 messaging.isAutoInitEnabled = false
                 withTimeoutOrNull(5_000L) {
@@ -496,26 +422,26 @@ class PerfTraceHandle internal constructor(private val trace: Trace) {
         val safeKey = FirebaseHelper.sanitizeTraceToken(key)
         val safeValue = FirebaseHelper.sanitizeTraceToken(value)
         if (safeKey.isEmpty() || safeValue.isEmpty()) return
-        runCatching { trace.putAttribute(safeKey, safeValue) }
+        runCatchingNonFatal { trace.putAttribute(safeKey, safeValue) }
     }
 
     fun putMetric(name: String, value: Long) {
         if (stopped.get()) return
         val safeName = FirebaseHelper.sanitizeTraceToken(name)
         if (safeName.isEmpty()) return
-        runCatching { trace.putMetric(safeName, value) }
+        runCatchingNonFatal { trace.putMetric(safeName, value) }
     }
 
     fun incrementMetric(name: String, by: Long = 1L) {
         if (stopped.get()) return
         val safeName = FirebaseHelper.sanitizeTraceToken(name)
         if (safeName.isEmpty()) return
-        runCatching { trace.incrementMetric(safeName, by) }
+        runCatchingNonFatal { trace.incrementMetric(safeName, by) }
     }
 
     fun stop() {
         if (stopped.compareAndSet(false, true)) {
-            runCatching { trace.stop() }
+            runCatchingNonFatal { trace.stop() }
         }
     }
 }

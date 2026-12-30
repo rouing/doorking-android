@@ -1,9 +1,7 @@
 package com.doorking.gate.core.network
 
 import com.doorking.gate.fakes.FakeSessionStorage
-import java.io.BufferedReader
 import java.io.IOException
-import java.io.StringReader
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -61,7 +59,7 @@ class GateSseClientTest {
         }
 
         val events = mutableListOf<SseEvent>()
-        parseSseStream(BufferedReader(StringReader(raw))) { ev ->
+        parseSseStream(Buffer().writeUtf8(raw)) { ev ->
             events += ev
         }
 
@@ -247,7 +245,7 @@ class GateSseClientTest {
         val raw = "event: status\ndata: $oversized\n\n"
 
         val failure = runCatching {
-            parseSseStream(BufferedReader(StringReader(raw))) { }
+            parseSseStream(Buffer().writeUtf8(raw)) { }
         }.exceptionOrNull()
 
         assertTrue("Expected IOException for oversized SSE event, got $failure", failure is IOException)

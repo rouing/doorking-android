@@ -1,5 +1,6 @@
 package com.doorking.gate.core.network
 
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -173,7 +174,7 @@ internal fun isAllowedLanAddress(address: InetAddress): Boolean {
     return isLanOctets(a, b) && address.hostAddress != METADATA_IPV4
 }
 
-fun isValidLanTarget(host: String): Boolean = runCatching { validateLanTarget(host) }.isSuccess
+fun isValidLanTarget(host: String): Boolean = runCatchingNonFatal { validateLanTarget(host) }.isSuccess
 
 /**
  * Plain-HTTP/1.1 client for a bridge's Local Setup endpoints (`OP-12` Option A). It uses a dedicated
@@ -320,7 +321,7 @@ class BridgeLanClient internal constructor(
                 mutex.withLock {
                     if (!isOpen) return@withLock
                     try {
-                        runCatching { sendEncryptedCommand("""{"op":"logout"}""", TIMEOUT_MS) }
+                        runCatchingNonFatal { sendEncryptedCommand("""{"op":"logout"}""", TIMEOUT_MS) }
                     } finally {
                         close()
                     }
@@ -403,7 +404,7 @@ class BridgeLanClient internal constructor(
         } catch (t: Throwable) {
             if (otaBegun) {
                 withContext(NonCancellable) {
-                    runCatching { command("""{"op":"ota_abort"}""", TIMEOUT_MS) }
+                    runCatchingNonFatal { command("""{"op":"ota_abort"}""", TIMEOUT_MS) }
                 }
             }
             throw t
@@ -455,9 +456,9 @@ class BridgeLanClient internal constructor(
         suspendCancellableCoroutine<HttpReply> { cont ->
             val socket = socketFactory?.createSocket() ?: Socket()
             // Closing the socket is what unblocks a connect/read stuck on the IO thread when the caller cancels.
-            cont.invokeOnCancellation { runCatching { socket.close() } }
+            cont.invokeOnCancellation { runCatchingNonFatal { socket.close() } }
             cont.resumeWith(
-                runCatching {
+                runCatchingNonFatal {
                     socket.use {
                         it.soTimeout = timeoutMs
                         it.connect(target, minOf(timeoutMs, TIMEOUT_MS))

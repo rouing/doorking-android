@@ -1,7 +1,5 @@
 package com.doorking.gate.feature.staff
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
@@ -108,6 +106,7 @@ import com.doorking.gate.core.ui.components.SectionCard
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.SwitchRow
 import com.doorking.gate.core.ui.components.rememberExpandedModalSheetState
+import com.doorking.gate.core.ui.isAsciiDigit
 import com.doorking.gate.feature.gates.formatUsPhone
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -146,10 +145,10 @@ private data class IndexedDirectoryRow(
 )
 
 private fun deviceLabelForCard(devices: List<DeviceRangeDto>, card: String): String {
-    val num = card.filter(Char::isDigit).toIntOrNull() ?: return "Access Card"
+    val num = card.filter(Char::isAsciiDigit).toIntOrNull() ?: return "Access Card"
     val match = devices.firstOrNull { range ->
-        val from = range.from.filter(Char::isDigit).toIntOrNull()
-        val to = range.to.filter(Char::isDigit).toIntOrNull()
+        val from = range.from.filter(Char::isAsciiDigit).toIntOrNull()
+        val to = range.to.filter(Char::isAsciiDigit).toIntOrNull()
         from != null && to != null && num in from..to && range.name.isNotBlank()
     }
     return match?.name ?: "Access Card"
@@ -165,7 +164,7 @@ private fun securityLevelLabel(level: Int): String = when (level) {
 }
 
 internal fun parseCardInputTokens(raw: String): List<String> = raw.split(CARD_SPLIT_REGEX)
-    .map { it.filter(Char::isDigit) }
+    .map { it.filter(Char::isAsciiDigit) }
     .filter { it.isNotEmpty() }
     .mapNotNull { digits ->
         val n = digits.toIntOrNull()
@@ -769,7 +768,7 @@ fun DirectoryTab(
                                     if (state.isSeries1812 && row.phone.any { it == '*' || it == '#' || it == ',' }) {
                                         row.phone.trim()
                                     } else {
-                                        val fullPhone = (row.areaCode + row.phone).filter(Char::isDigit)
+                                        val fullPhone = (row.areaCode + row.phone).filter(Char::isAsciiDigit)
                                         if (fullPhone.isNotBlank()) formatUsPhone(fullPhone) else ""
                                     }
                                 }
@@ -845,8 +844,7 @@ fun DirectoryTab(
                                 AccessCredentialsSection(
                                     credentials = credentials,
                                     onCopyNumber = { cardNum ->
-                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        cm.setPrimaryClip(ClipData.newPlainText("Access Card", cardNum))
+                                        copySensitiveText(context, "Access Card", cardNum)
                                         Toast.makeText(context, "Copied #$cardNum", Toast.LENGTH_SHORT).show()
                                     }
                                 )
@@ -1169,7 +1167,7 @@ private fun ResidentRecentTransactionsSection(
                                 ) {
                                     FilledTonalIconButton(
                                         onClick = { onRequestSnapshot(tx.minute) },
-                                        modifier = Modifier.size(40.dp)
+                                        modifier = Modifier.size(48.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Videocam,
@@ -1225,7 +1223,7 @@ private fun ResidentEditorSheet(
     var cards by remember(existing) {
         mutableStateOf(
             existing?.cards.orEmpty().map { c ->
-                val digits = c.filter(Char::isDigit)
+                val digits = c.filter(Char::isAsciiDigit)
                 val n = digits.toIntOrNull()
                 if (n != null && n in 0..65405) n.toString().padStart(5, '0') else c
             }
@@ -1272,7 +1270,7 @@ private fun ResidentEditorSheet(
         if (existing == null) {
             TextField(
                 value = directoryCode,
-                onValueChange = { directoryCode = it.filter(Char::isDigit).take(4) },
+                onValueChange = { directoryCode = it.filter(Char::isAsciiDigit).take(4) },
                 label = { Text("Directory code (leave blank for next open)") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1295,7 +1293,7 @@ private fun ResidentEditorSheet(
                 if (capabilities.supportsAreaCodes) {
                     TextField(
                         value = areaCode,
-                        onValueChange = { areaCode = it.filter(Char::isDigit).take(4) },
+                        onValueChange = { areaCode = it.filter(Char::isAsciiDigit).take(4) },
                         label = { Text("Area") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1304,7 +1302,7 @@ private fun ResidentEditorSheet(
                 }
                 TextField(
                     value = phone,
-                    onValueChange = { phone = it.filter { ch -> ch.isDigit() || ch == '-' }.take(8) },
+                    onValueChange = { phone = it.filter { ch -> ch in '0'..'9' || ch == '-' }.take(8) },
                     label = { Text("Phone (7 digits)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
@@ -1320,7 +1318,7 @@ private fun ResidentEditorSheet(
         ) {
             TextField(
                 value = entryCode,
-                onValueChange = { entryCode = it.filter(Char::isDigit).take(entryDigits) },
+                onValueChange = { entryCode = it.filter(Char::isAsciiDigit).take(entryDigits) },
                 label = { Text("Entry code ($entryDigits digits)") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1432,7 +1430,9 @@ private fun ResidentEditorSheet(
                     ) {
                         TextField(
                             value = cardInput,
-                            onValueChange = { cardInput = it.filter { ch -> ch.isDigit() || ch == ',' || ch == ' ' } },
+                            onValueChange = {
+                                cardInput = it.filter { ch -> ch in '0'..'9' || ch == ',' || ch == ' ' }
+                            },
                             label = { Text("Card / remote # (00000–65405)") },
                             placeholder = { Text("e.g. 00042 or 00100, 00101") },
                             singleLine = true,

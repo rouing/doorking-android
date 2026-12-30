@@ -11,34 +11,45 @@ import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
 import coil3.disk.directory
 import coil3.memory.MemoryCache
+import coil3.memoryCacheMaxSizePercentWhileInBackground
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.doorking.gate.core.auth.AndroidPasskeyManager
 import com.doorking.gate.core.auth.BiometricKeyManager
 import com.doorking.gate.core.auth.EncryptedSessionStore
 import com.doorking.gate.core.auth.PasskeyAuthenticator
 import com.doorking.gate.core.auth.SessionStorage
+import com.doorking.gate.core.auth.SessionTerminator
+import com.doorking.gate.core.auth.UNCONFIGURED_BASE_URL
 import com.doorking.gate.core.auth.UiStepUpCoordinator
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.media.PdfShareHelper
 import com.doorking.gate.core.network.ApiClientFactory
+import com.doorking.gate.core.network.AuthEvent
 import com.doorking.gate.core.network.AuthEventBus
 import com.doorking.gate.core.network.BridgeAdminLockRegistry
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.DoorkingAuthInterceptor
 import com.doorking.gate.core.network.GateSseClient
+import com.doorking.gate.core.network.LogoutRequest
 import com.doorking.gate.core.network.createDebugHttpLoggingInterceptor
 import com.doorking.gate.core.push.FirebaseHelper
 import com.doorking.gate.core.push.FirebasePerfInterceptor
+import com.doorking.gate.core.telemetry.ScrubbingUncaughtExceptionHandler
+import com.doorking.gate.core.telemetry.diagnosticsConsentChanges
 import com.doorking.gate.tile.GateRelayTileManager
 import com.doorking.gate.wear.WearPhoneSyncHelper
 import com.doorking.gate.widget.GateWidgetSnapshot
 import com.doorking.gate.widget.GateWidgetUpdater
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
@@ -63,19 +74,19 @@ class AppContainer(
         context = context,
         defaultServerUrl = BuildConfig.DEFAULT_SERVER_URL,
         onSessionCleared = {
-            runCatching { BiometricKeyManager.deleteLocalKey() }
-            runCatching { GateWidgetUpdater.writeSnapshotToAll(appContext, GateWidgetSnapshot()) }
-            runCatching { GateRelayTileManager.clearAll(appContext) }
-            runCatching { PdfShareHelper.clearExports(appContext) }
-            runCatching { WearPhoneSyncHelper.clearWatchSessions(appContext) }
+            runCatchingNonFatal { BiometricKeyManager.deleteLocalKey() }
+            runCatchingNonFatal { GateWidgetUpdater.writeSnapshotToAll(appContext, GateWidgetSnapshot()) }
+            runCatchingNonFatal { GateRelayTileManager.clearAll(appContext) }
+            runCatchingNonFatal { PdfShareHelper.clearExports(appContext) }
+            runCatchingNonFatal { WearPhoneSyncHelper.clearWatchSessions(appContext) }
             if (imageLoaderInitialized.get()) {
-                runCatching {
+                runCatchingNonFatal {
                     val loader = SingletonImageLoader.get(appContext)
                     loader.memoryCache?.clear()
                     loader.diskCache?.clear()
                 }
             }
-            runCatching { onSessionCleared() }
+            runCatchingNonFatal { onSessionCleared() }
         }
     )
     val authEvents = AuthEventBus()
@@ -94,7 +105,6 @@ class AppContainer(
         sessionStorage = sessionStorage,
         authEvents = authEvents,
         json = ApiClientFactory.json,
-        onSessionCleared = onSessionCleared,
         stepUpCoordinator = stepUpCoordinator,
         scope = appScope
     )
@@ -103,7 +113,7 @@ class AppContainer(
     }
 
     private val perfInterceptor by lazy {
-        FirebasePerfInterceptor(appContext)
+        FirebasePerfInterceptor(appContext) { sessionStorage.currentServerUrl() }
     }
 
     val okHttpClient: OkHttpClient by lazy {
@@ -117,7 +127,7 @@ class AppContainer(
         )
     }
     val api: DoorkingApi by lazy {
-        ApiClientFactory.createApi(okHttpClient, baseUrl = BuildConfig.DEFAULT_SERVER_URL)
+        ApiClientFactory.createApi(okHttpClient, baseUrl = UNCONFIGURED_BASE_URL)
     }
 
     val stepUpOkHttpClient: OkHttpClient by lazy {
@@ -125,13 +135,12 @@ class AppContainer(
             sessionStorage = sessionStorage,
             authEvents = authEvents,
             debugLoggingInterceptor = debugLoggingInterceptor,
-            onSessionCleared = onSessionCleared,
             extraInterceptors = listOf(perfInterceptor),
             scope = appScope
         )
     }
     val stepUpApi: DoorkingApi by lazy {
-        ApiClientFactory.createApi(stepUpOkHttpClient, baseUrl = BuildConfig.DEFAULT_SERVER_URL)
+        ApiClientFactory.createApi(stepUpOkHttpClient, baseUrl = UNCONFIGURED_BASE_URL)
     }
 
     val mediaOkHttpClient: OkHttpClient by lazy {
@@ -139,7 +148,6 @@ class AppContainer(
             baseClient = okHttpClient,
             sessionStorage = sessionStorage,
             authEvents = authEvents,
-            onSessionCleared = onSessionCleared,
             scope = appScope
         ).newBuilder()
             .dispatcher(Dispatcher().apply { maxRequestsPerHost = 12 })
@@ -147,15 +155,27 @@ class AppContainer(
     }
 
     val gateSseClient: GateSseClient by lazy {
-        GateSseClient(baseClient = mediaOkHttpClient, baseUrl = BuildConfig.DEFAULT_SERVER_URL)
+        GateSseClient(baseClient = mediaOkHttpClient, baseUrl = UNCONFIGURED_BASE_URL)
     }
 
     val cameraTestApi: DoorkingApi by lazy {
         ApiClientFactory.createApi(
             ApiClientFactory.createCameraTestOkHttp(okHttpClient),
-            baseUrl = BuildConfig.DEFAULT_SERVER_URL
+            baseUrl = UNCONFIGURED_BASE_URL
         )
     }
+
+    val sessionTerminator: SessionTerminator = SessionTerminator(
+        scope = appScope,
+        sessionStorage = sessionStorage,
+        remoteSignOut = { snapshot ->
+            runCatchingNonFatal {
+                FirebaseHelper.unregisterCurrentDevice(appContext, api, sessionStorage)
+            }
+            val bioKeyId = snapshot.biometricKeyId?.takeIf { it.isNotBlank() }
+            runCatchingNonFatal { api.signOut(LogoutRequest(bioKeyId)) }
+        }
+    )
 }
 
 class DoorkingApp :
@@ -197,7 +217,8 @@ class DoorkingApp :
                     .build()
             )
         }
-        CrashStore.installHandler(this)
+        ScrubbingUncaughtExceptionHandler.install()
+        FirebaseHelper.primeOptInFromSdk(this)
         try {
             trace("Doorking:AppContainer") {
                 container = AppContainer(
@@ -205,7 +226,7 @@ class DoorkingApp :
                     onSessionCleared = {
                         biometricUnlocked.value = false
                         backgroundedAtMs = 0L
-                        appScope.launch {
+                        appScope.launch(NonCancellable) {
                             FirebaseHelper.disablePushOptIn(this@DoorkingApp, container.sessionStorage)
                         }
                     },
@@ -214,34 +235,57 @@ class DoorkingApp :
                 )
             }
             appScope.launch(Dispatchers.IO) {
-                FirebaseHelper.primeOptInFromSdk(this@DoorkingApp)
+                container.sessionStorage.state
+                    .diagnosticsConsentChanges()
+                    .collect { change ->
+                        FirebaseHelper.setCrashlyticsOptIn(
+                            context = this@DoorkingApp,
+                            enabled = change.enabled,
+                            clearDataWhenDisabled = change.clearData
+                        )
+                    }
+            }
+            appScope.launch(Dispatchers.IO) {
+                container.sessionStorage.state
+                    .filter { it.loaded }
+                    .map { state ->
+                        val signedIn = !state.sessionToken.isNullOrBlank()
+                        (signedIn && state.crashlyticsEnabled) to if (signedIn) state.biometricLockEnabled else null
+                    }
+                    .distinctUntilChanged()
+                    .collect { (diagnosticsOptIn, biometricLockEnabled) ->
+                        runCatchingNonFatal {
+                            WearPhoneSyncHelper.syncWatchPolicy(
+                                context = this@DoorkingApp,
+                                diagnosticsOptIn = diagnosticsOptIn,
+                                biometricLockEnabled = biometricLockEnabled
+                            )
+                        }
+                    }
+            }
+            appScope.launch(Dispatchers.IO) {
                 FirebaseHelper.ensureNotificationChannel(this@DoorkingApp)
                 val stored = container.sessionStorage.awaitLoaded()
-                FirebaseHelper.setCrashlyticsOptIn(
-                    this@DoorkingApp,
-                    stored.crashlyticsEnabled,
-                    syncToWatch = false
-                )
                 appScope.launch(Dispatchers.IO) {
-                    runCatching {
+                    runCatchingNonFatal {
                         WearPhoneSyncHelper.drainPendingRevocations(this@DoorkingApp)
-                    }.onFailure { if (it is CancellationException) throw it }
+                    }
                 }
-                runCatching {
+                runCatchingNonFatal {
                     GateRelayTileManager.reconcileSavedSlots(this@DoorkingApp)
-                }.onFailure { if (it is CancellationException) throw it }
+                }
                 if (!stored.sessionToken.isNullOrBlank()) {
-                    runCatching {
+                    runCatchingNonFatal {
                         GateWidgetUpdater.resetStuckBusyAndRefreshAll(
                             context = this@DoorkingApp,
                             forceClearBusy = false
                         )
-                    }.onFailure { if (it is CancellationException) throw it }
+                    }
                 }
             }
         } catch (t: Throwable) {
             FirebaseHelper.recordNonFatal(this, t)
-            startupCrash = CrashStore.record(this, Thread.currentThread().name, t)
+            startupCrash = CrashStore.format(Thread.currentThread().name, t)
         }
     }
 
@@ -254,6 +298,7 @@ class DoorkingApp :
                     .maxSizePercent(context, 0.15)
                     .build()
             }
+            .memoryCacheMaxSizePercentWhileInBackground(0.0)
             .diskCache {
                 DiskCache.Builder()
                     .directory(context.cacheDir.resolve("coil_cache"))

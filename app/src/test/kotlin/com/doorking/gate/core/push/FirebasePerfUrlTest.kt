@@ -1,5 +1,10 @@
 package com.doorking.gate.core.push
 
+import com.doorking.gate.core.telemetry.TelemetrySanitizer
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -10,29 +15,36 @@ import org.junit.Test
 class FirebasePerfUrlTest {
 
     @Test
-    fun sanitizePerfUrl_scrubsGatePhoneResidentCodeSnapshotAndQuery() {
+    fun sanitizeApiUrl_scrubsGatePhoneResidentCodeSnapshotAndQuery() {
         assertEquals(
-            "https://gate.example.com/api/gates/:phone/residents/:code",
-            FirebaseHelper.sanitizePerfUrl(
+            "https://api.doorking.example/api/gates/:phone/residents/:code",
+            TelemetrySanitizer.sanitizeApiUrl(
                 "https://gate.example.com/api/gates/5551234567/residents/101?foo=bar"
             )
         )
         assertEquals(
-            "https://gate.example.com/api/portal/gates/:phone/snapshots/:minute/:file",
-            FirebaseHelper.sanitizePerfUrl(
+            "https://api.doorking.example/api/portal/gates/:phone/snapshots/:minute/:file",
+            TelemetrySanitizer.sanitizeApiUrl(
                 "https://gate.example.com/api/portal/gates/5551234567/snapshots/20261129-2210/ch1.mp4?code=101"
             )
         )
         assertEquals(
-            "https://gate.example.com/api/me/biometric-keys/:id",
-            FirebaseHelper.sanitizePerfUrl(
+            "https://api.doorking.example/api/me/biometric-keys/:id",
+            TelemetrySanitizer.sanitizeApiUrl(
                 "https://gate.example.com/api/me/biometric-keys/key-abc-123#frag"
             )
         )
         assertEquals(
-            "https://gate.example.com/api/portal/gates/:phone/buzz",
-            FirebaseHelper.sanitizePerfUrl(
+            "https://api.doorking.example/api/portal/gates/:phone/buzz",
+            TelemetrySanitizer.sanitizeApiUrl(
                 "https://gate.example.com/api/portal/gates/5551234567/buzz"
+            )
+        )
+        assertNull(TelemetrySanitizer.sanitizeApiUrl("https://cdn.example.com/logo.png"))
+        assertNull(
+            TelemetrySanitizer.sanitizeApiUrl(
+                "https://other.example.com/api/gates/5551234567/buzz",
+                allowedApiOrigin = "https://gate.example.com"
             )
         )
     }
@@ -94,15 +106,60 @@ class FirebasePerfUrlTest {
 
     @Test
     fun shouldSkipPerfPath_skipsLiveCameraAndSseStreamsOnly() {
-        assertTrue(FirebasePerfInterceptor.shouldSkipPerfPath("/api/gates/5551234567/cameras/live"))
-        assertTrue(FirebasePerfInterceptor.shouldSkipPerfPath("/api/portal/gates/5551234567/cameras/live"))
-        assertTrue(FirebasePerfInterceptor.shouldSkipPerfPath("/api/gates/5551234567/cameras/live/"))
-        assertTrue(FirebasePerfInterceptor.shouldSkipPerfPath("/api/gates/5551234567/events"))
-        assertTrue(FirebasePerfInterceptor.shouldSkipPerfPath("/api/portal/gates/5551234567/events"))
+        assertTrue(TelemetrySanitizer.shouldSkipPerfPath("/api/gates/5551234567/cameras/live"))
+        assertTrue(TelemetrySanitizer.shouldSkipPerfPath("/api/gates/5551234567/cameras/live/3"))
+        assertTrue(TelemetrySanitizer.shouldSkipPerfPath("/api/portal/gates/5551234567/cameras/live"))
+        assertTrue(TelemetrySanitizer.shouldSkipPerfPath("/api/gates/5551234567/cameras/live/"))
+        assertTrue(TelemetrySanitizer.shouldSkipPerfPath("/api/gates/5551234567/events"))
+        assertTrue(TelemetrySanitizer.shouldSkipPerfPath("/api/portal/gates/5551234567/events"))
 
-        assertFalse(FirebasePerfInterceptor.shouldSkipPerfPath("/api/gates/5551234567/cameras"))
-        assertFalse(FirebasePerfInterceptor.shouldSkipPerfPath("/api/portal/gates/5551234567/buzz"))
-        assertFalse(FirebasePerfInterceptor.shouldSkipPerfPath("/api/portal/gates/5551234567/status"))
+        assertFalse(TelemetrySanitizer.shouldSkipPerfPath("/api/gates/5551234567/cameras"))
+        assertFalse(TelemetrySanitizer.shouldSkipPerfPath("/api/portal/gates/5551234567/buzz"))
+        assertFalse(TelemetrySanitizer.shouldSkipPerfPath("/api/portal/gates/5551234567/status"))
+    }
+
+    @Test
+    fun interceptor_skipsForeignOriginAndLiveCameraChannelUrlsAndSanitizesAllowedOnce() {
+        val allowedServer = MockWebServer()
+        val foreignServer = MockWebServer()
+        allowedServer.start()
+        foreignServer.start()
+        try {
+            val recorded = mutableListOf<Pair<String, String>>()
+            val interceptor = FirebasePerfInterceptor(
+                appContext = null,
+                allowedApiOriginProvider = { allowedServer.url("/").toString().trimEnd('/') },
+                isOptedIn = { true },
+                metricFactory = { sanitizedUrl, method ->
+                    recorded += sanitizedUrl to method
+                    null
+                }
+            )
+            val client = OkHttpClient.Builder().addInterceptor(interceptor).build()
+
+            foreignServer.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+            client.newCall(
+                Request.Builder().url(foreignServer.url("/api/gates/5551234567/relays")).build()
+            ).execute().close()
+
+            allowedServer.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+            client.newCall(
+                Request.Builder().url(allowedServer.url("/api/gates/5551234567/cameras/live/3")).build()
+            ).execute().close()
+
+            allowedServer.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+            client.newCall(
+                Request.Builder().url(allowedServer.url("/api/gates/5551234567/relays?token=secret")).build()
+            ).execute().close()
+
+            assertEquals(
+                listOf("https://api.doorking.example/api/gates/:phone/relays" to "GET"),
+                recorded
+            )
+        } finally {
+            allowedServer.shutdown()
+            foreignServer.shutdown()
+        }
     }
 
     @Test
@@ -123,10 +180,20 @@ class FirebasePerfUrlTest {
 
         val causeMsg = scrubbed.cause?.message.orEmpty()
         assertFalse(causeMsg.contains("gate.example.com"))
+        assertFalse(causeMsg.contains("5551234567"))
         assertFalse(causeMsg.contains("alice@example.com"))
         assertFalse(causeMsg.contains("secret_token_123"))
-        assertTrue(causeMsg.contains("[REDACTED_URL]"))
+        assertTrue(causeMsg.contains("https://api.doorking.example/api/gates/:phone/buzz"))
         assertTrue(causeMsg.contains("[REDACTED_EMAIL]"))
         assertTrue(causeMsg.contains("Bearer [REDACTED]"))
+    }
+
+    @Test
+    fun sanitizeAnalyticsParams_collapsesPunctuationConsistentlyWithTelemetrySanitizer() {
+        val cleaned = FirebaseHelper.sanitizeAnalyticsParams(
+            "gate_buzz",
+            mapOf("surface" to "  Quick--Tile! ", "result" to "__Already__Open__")
+        )
+        assertEquals(mapOf("surface" to "quick_tile", "result" to "already_open"), cleaned)
     }
 }

@@ -24,12 +24,35 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
+import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.CreateApiKeyRequest
 import com.doorking.gate.core.network.CreateWebhookRequest
 import com.doorking.gate.core.network.DoorkingApi
-import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.ui.components.BubbleCard
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+/** Atomically prevents duplicate API key creation requests before coroutine dispatch. */
+internal fun tryLaunchApiKeyCreate(
+    inFlight: AtomicBoolean,
+    scope: CoroutineScope,
+    onBusyChange: (Boolean) -> Unit,
+    block: suspend () -> Unit
+): Boolean {
+    if (!inFlight.compareAndSet(false, true)) return false
+    onBusyChange(true)
+    scope.launch {
+        try {
+            block()
+        } finally {
+            inFlight.set(false)
+            onBusyChange(false)
+        }
+    }
+    return true
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -47,6 +70,8 @@ internal fun ApiKeyCreateForm(
     var keyRole by remember(gatePhone) { mutableStateOf("readonly") }
     var useCustomScopes by remember(gatePhone) { mutableStateOf(false) }
     var selectedScopes by remember(gatePhone, availableScopes) { mutableStateOf(emptySet<String>()) }
+    var creatingKey by remember(gatePhone) { mutableStateOf(false) }
+    val createInFlight = remember(gatePhone) { AtomicBoolean(false) }
     val scope = rememberCoroutineScope()
     val validSelection = !useCustomScopes || selectedScopes.isNotEmpty()
 
@@ -67,21 +92,23 @@ internal fun ApiKeyCreateForm(
                 modifier = Modifier.weight(1f)
             )
             Button(
-                enabled = keyName.isNotBlank() && validSelection,
+                enabled = !creatingKey && keyName.isNotBlank() && validSelection,
                 onClick = {
-                    scope.launch {
+                    tryLaunchApiKeyCreate(
+                        inFlight = createInFlight,
+                        scope = scope,
+                        onBusyChange = { creatingKey = it }
+                    ) {
                         runCatchingNonFatal {
                             val scopesToSend = if (useCustomScopes) {
                                 selectedScopes.filter { it in availableScopes }
                             } else {
                                 null
                             }
-                            val res = api.createApiKey(
+                            api.createApiKey(
                                 gatePhone,
                                 CreateApiKeyRequest(keyName.trim(), keyRole, 0, scopesToSend)
                             )
-                            if (!res.isSuccessful) error(res.parseApiError("Create failed"))
-                            checkNotNull(res.body()) { "Create API key response body was empty" }
                         }
                             .onSuccess { created ->
                                 onCreatedKeyChange(created.apiKey.name to created.key)
@@ -90,10 +117,10 @@ internal fun ApiKeyCreateForm(
                                 selectedScopes = emptySet()
                                 onCreated()
                             }
-                            .onFailure { onError(it.message ?: "Create failed") }
+                            .onFailure { onError(ApiClientFactory.parseErrorMessage(it)) }
                     }
                 }
-            ) { Text("Create") }
+            ) { Text(if (creatingKey) "Creating…" else "Create") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             GATE_ROLE_OPTIONS.forEach { r ->
@@ -156,7 +183,9 @@ internal fun WebhookAddForm(
     var whName by remember(gatePhone) { mutableStateOf("") }
     var whUrl by remember(gatePhone) { mutableStateOf("") }
     var selectedEvents by remember(gatePhone, availableEvents) { mutableStateOf(emptySet<String>()) }
+    var addingWebhook by remember(gatePhone) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val urlValid = whUrl.trim().toHttpUrlOrNull()?.scheme == "https"
 
     BubbleCard(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -207,17 +236,18 @@ internal fun WebhookAddForm(
             }
         }
         Button(
-            enabled = whName.isNotBlank() && whUrl.startsWith("https://") && selectedEvents.isNotEmpty(),
+            enabled = !addingWebhook && whName.isNotBlank() && urlValid && selectedEvents.isNotEmpty(),
             modifier = Modifier.fillMaxWidth(),
             onClick = {
+                if (addingWebhook) return@Button
+                addingWebhook = true
                 scope.launch {
                     runCatchingNonFatal {
                         val eventsToSend = selectedEvents.filter { it in availableEvents }
-                        val res = api.createWebhook(
+                        api.createWebhook(
                             gatePhone,
                             CreateWebhookRequest(whName.trim(), whUrl.trim(), eventsToSend)
                         )
-                        if (!res.isSuccessful) error(res.parseApiError("Add webhook failed"))
                     }
                         .onSuccess {
                             whName = ""
@@ -226,9 +256,10 @@ internal fun WebhookAddForm(
                             onMessage("Webhook added.")
                             onAdded()
                         }
-                        .onFailure { onError(it.message ?: "Add failed") }
+                        .onFailure { onError(ApiClientFactory.parseErrorMessage(it)) }
+                    addingWebhook = false
                 }
             }
-        ) { Text("Add webhook") }
+        ) { Text(if (addingWebhook) "Adding…" else "Add webhook") }
     }
 }

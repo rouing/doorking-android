@@ -13,6 +13,8 @@ import com.doorking.gate.car.CarGateUiState
 import com.doorking.gate.car.CarRelayTile
 import com.doorking.gate.core.auth.SessionStorage
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.GateActionDecision
+import com.doorking.gate.core.network.GateActionUseCase
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateRelayFilter
 
@@ -98,9 +100,18 @@ sealed class GateAppFunctionException(message: String) : RuntimeException(messag
  */
 object GateAppFunctionLogic {
 
-    suspend fun loadReadyTiles(sessionStorage: SessionStorage, api: DoorkingApi): List<CarRelayTile> {
-        val stored = sessionStorage.awaitLoaded()
-        if (stored.biometricLockEnabled) {
+    suspend fun loadReadyTiles(
+        sessionStorage: SessionStorage,
+        api: DoorkingApi,
+        isDeviceLocked: () -> Boolean = { false }
+    ): List<CarRelayTile> {
+        if (isDeviceLocked()) {
+            throw GateAppFunctionException.PermissionRequired(
+                "Unlock your device before using DoorKing Gate voice commands."
+            )
+        }
+        sessionStorage.awaitLoaded()
+        if (GateActionUseCase(sessionStorage).evaluate() == GateActionDecision.REQUIRES_UNLOCK) {
             throw GateAppFunctionException.PermissionRequired(
                 "Doorking Gate is locked. Open the app and unlock before using voice commands."
             )
@@ -204,10 +215,22 @@ object GateAppFunctionLogic {
         api: DoorkingApi,
         relayName: String,
         gateName: String?,
-        openAppIntentProvider: () -> PendingIntent?
+        openAppIntentProvider: () -> PendingIntent?,
+        isDeviceLocked: () -> Boolean = { false }
     ): OpenGateResult {
-        val stored = sessionStorage.awaitLoaded()
-        if (stored.biometricLockEnabled) {
+        if (isDeviceLocked()) {
+            return OpenGateResult(
+                gateName = "",
+                relayName = "",
+                opened = false,
+                alreadyOpen = false,
+                message = "Unlock your device before using DoorKing Gate voice commands.",
+                openAppIntent = openAppIntentProvider()
+            )
+        }
+        sessionStorage.awaitLoaded()
+        val useCase = GateActionUseCase(sessionStorage)
+        if (useCase.evaluate() == GateActionDecision.REQUIRES_UNLOCK) {
             return OpenGateResult(
                 gateName = "",
                 relayName = "",
@@ -218,11 +241,31 @@ object GateAppFunctionLogic {
             )
         }
 
-        val tiles = loadReadyTiles(sessionStorage, api)
+        val tiles = loadReadyTiles(sessionStorage, api, isDeviceLocked = isDeviceLocked)
         val tile = matchRelayTile(tiles, relayName, gateName)
 
-        if (tile.requirePasskey) {
+        if (isDeviceLocked()) {
             return OpenGateResult(
+                gateName = "",
+                relayName = "",
+                opened = false,
+                alreadyOpen = false,
+                message = "Unlock your device before using DoorKing Gate voice commands.",
+                openAppIntent = openAppIntentProvider()
+            )
+        }
+        val tileDecision = useCase.evaluate(requirePasskey = tile.requirePasskey, isUnlocked = false)
+        when (tileDecision) {
+            GateActionDecision.REQUIRES_UNLOCK -> return OpenGateResult(
+                gateName = "",
+                relayName = "",
+                opened = false,
+                alreadyOpen = false,
+                message = "Doorking Gate is locked. Open the app and unlock to open the gate.",
+                openAppIntent = openAppIntentProvider()
+            )
+
+            GateActionDecision.REQUIRES_PASSKEY -> return OpenGateResult(
                 gateName = tile.gateName,
                 relayName = tile.relayName,
                 opened = false,
@@ -230,6 +273,8 @@ object GateAppFunctionLogic {
                 message = "${tile.gateName} requires confirmation in Doorking Gate before opening ${tile.relayName}.",
                 openAppIntent = openAppIntentProvider()
             )
+
+            GateActionDecision.ALLOWED -> Unit
         }
         val allowedRelays = tile.capabilities?.let { GateRelayFilter.filter(it, listOf(tile.relay)) }
         if (allowedRelays != null && tile.relay !in allowedRelays) {

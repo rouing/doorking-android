@@ -89,9 +89,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
@@ -110,6 +113,7 @@ import com.doorking.gate.core.auth.ThemeMode
 import com.doorking.gate.core.network.ConnTypeOption
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.ui.theme.LocalDoorkingColors
+import kotlin.math.roundToInt
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 enum class PillTone {
@@ -452,10 +456,58 @@ fun ThemeModeSelector(
     }
 }
 
+/** Tracks sub-requests that failed while previously loaded data was preserved. */
+data class PartialLoadState(val failedSections: List<String> = emptyList()) {
+    val isPartial: Boolean get() = failedSections.isNotEmpty()
+    fun message(): String? = if (failedSections.isEmpty()) {
+        null
+    } else {
+        "Some data failed to refresh (${failedSections.joinToString(", ")}). Showing last loaded values."
+    }
+}
+
+@Composable
+fun PartialLoadBanner(state: PartialLoadState, modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null) {
+    val msg = state.message() ?: return
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = MaterialTheme.shapes.small
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Info,
+                contentDescription = "Partial data"
+            )
+            Text(
+                text = msg,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f)
+            )
+            if (onRetry != null) {
+                TextButton(onClick = onRetry) {
+                    Text("Retry", color = MaterialTheme.colorScheme.onSecondaryContainer)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun ErrorBanner(message: String, modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null) {
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite },
         color = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
         shape = MaterialTheme.shapes.small
@@ -1015,7 +1067,7 @@ fun PasswordOutlinedField(
                     val text = asCharSequence()
                     var i = text.length - 1
                     while (i >= 0) {
-                        if (!text[i].isDigit()) {
+                        if (text[i] !in '0'..'9') {
                             delete(i, i + 1)
                         }
                         i--
@@ -1315,14 +1367,6 @@ fun GateBrandTitle(
         return
     }
 
-    val context = LocalContext.current
-    val request = remember(context, resolvedUrl) {
-        ImageRequest.Builder(context)
-            .data(resolvedUrl)
-            .size(Size.ORIGINAL)
-            .crossfade(true)
-            .build()
-    }
     val effectiveMaxHeight = if (resolved.isBanner && surface == BrandSurface.HERO) {
         maxOf(maxHeight, 52.dp)
     } else {
@@ -1332,6 +1376,17 @@ fun GateBrandTitle(
         resolved.isBanner && surface == BrandSurface.HERO -> maxOf(maxWidth, 280.dp)
         resolved.isBanner -> maxOf(maxWidth, 160.dp)
         else -> maxWidth
+    }
+    val density = LocalDensity.current
+    val targetWidthPx = with(density) { effectiveMaxWidth.toPx().roundToInt().coerceAtLeast(1) }
+    val targetHeightPx = with(density) { effectiveMaxHeight.toPx().roundToInt().coerceAtLeast(1) }
+    val context = LocalContext.current
+    val request = remember(context, resolvedUrl, targetWidthPx, targetHeightPx) {
+        ImageRequest.Builder(context)
+            .data(resolvedUrl)
+            .size(Size(targetWidthPx, targetHeightPx))
+            .crossfade(true)
+            .build()
     }
 
     if (!showName) {

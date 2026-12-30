@@ -43,10 +43,10 @@ import androidx.compose.ui.unit.dp
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ALERT_CATEGORY_META
 import com.doorking.gate.core.network.AlertChannelPref
+import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ChangePasswordRequest
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.PasskeyApprovalCodeReply
-import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.components.PillTone
@@ -75,7 +75,7 @@ internal fun PasskeyApprovalCodeCard(
     }
     val initialSeconds = remember(approval.code, approval.expiresAt, approval.expiresIn) {
         val fromExpiresAt = approval.expiresAt?.let { raw ->
-            runCatching {
+            runCatchingNonFatal {
                 Duration.between(Instant.now(), Instant.parse(raw)).seconds.toInt().coerceAtLeast(0)
             }.getOrNull()
         }
@@ -200,15 +200,19 @@ internal fun AccountEmailSection(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            var resending by remember { mutableStateOf(false) }
             FilledTonalButton(
+                enabled = !resending,
                 onClick = {
+                    if (resending) return@FilledTonalButton
+                    resending = true
                     scope.launch {
                         runCatchingNonFatal {
-                            val res = api.resendEmailVerification()
-                            if (!res.isSuccessful) error(res.parseApiError("Could not resend link"))
+                            api.resendEmailVerification()
                         }
                             .onSuccess { onMessage("Confirmation link sent again.") }
-                            .onFailure { onError(it.message ?: "Could not resend link") }
+                            .onFailure { onError(ApiClientFactory.parseErrorMessage(it)) }
+                        resending = false
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
@@ -234,10 +238,13 @@ internal fun AccountEmailSection(
                 modifier = Modifier.fillMaxWidth()
             )
         }
+        var savingEmail by remember { mutableStateOf(false) }
         Button(
-            enabled = emailChanged,
+            enabled = !savingEmail && emailChanged,
             modifier = Modifier.fillMaxWidth(),
             onClick = {
+                if (savingEmail) return@Button
+                savingEmail = true
                 onError(null)
                 scope.launch {
                     val body = buildJsonObject {
@@ -245,13 +252,11 @@ internal fun AccountEmailSection(
                         if (emailPassword.isNotBlank()) put("password", JsonPrimitive(emailPassword))
                     }
                     runCatchingNonFatal {
-                        val res = api.updateMe(body)
-                        if (!res.isSuccessful) error(res.parseApiError("Email save failed"))
-                        res.body()
+                        api.updateMe(body)
                     }
                         .onSuccess { updated ->
                             emailPassword = ""
-                            val msg = updated?.warning?.takeIf { it.isNotBlank() }
+                            val msg = updated.warning?.takeIf { it.isNotBlank() }
                                 ?: if (emailTrimmed.isBlank()) {
                                     "Email removed."
                                 } else {
@@ -260,10 +265,11 @@ internal fun AccountEmailSection(
                             onMessage(msg)
                             onSaved()
                         }
-                        .onFailure { onError(it.message ?: "Email save failed") }
+                        .onFailure { onError(ApiClientFactory.parseErrorMessage(it)) }
+                    savingEmail = false
                 }
             }
-        ) { Text("Save email") }
+        ) { Text(if (savingEmail) "Saving…" else "Save email") }
     }
 }
 
@@ -278,6 +284,7 @@ internal fun AccountPhoneSection(
     onSaved: suspend () -> Unit
 ) {
     var phone by remember(savedPhone, syncVersion) { mutableStateOf(savedPhone) }
+    var savingPhone by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     SectionCard(title = if (hasLinkedUnits) "Call-box phone number" else "Phone", tonal = true) {
@@ -304,28 +311,32 @@ internal fun AccountPhoneSection(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 modifier = Modifier.weight(1f)
             )
-            Button(onClick = {
-                onError(null)
-                scope.launch {
-                    val body = buildJsonObject { put("phone", JsonPrimitive(phone.trim())) }
-                    runCatchingNonFatal {
-                        val res = api.updateMe(body)
-                        if (!res.isSuccessful) error(res.parseApiError("Save failed"))
-                        res.body()
-                    }
-                        .onSuccess { updated ->
-                            val units = updated?.gatePhoneSync?.updatedUnits.orEmpty()
-                            val msg = if (units.isNotEmpty()) {
-                                "Saved & updated call-box unit ${units.joinToString(", ") { "#$it" }}."
-                            } else {
-                                "Phone saved."
-                            }
-                            onMessage(msg)
-                            onSaved()
+            Button(
+                enabled = !savingPhone,
+                onClick = {
+                    if (savingPhone) return@Button
+                    savingPhone = true
+                    onError(null)
+                    scope.launch {
+                        val body = buildJsonObject { put("phone", JsonPrimitive(phone.trim())) }
+                        runCatchingNonFatal {
+                            api.updateMe(body)
                         }
-                        .onFailure { onError(it.message ?: "Save failed") }
+                            .onSuccess { updated ->
+                                val units = updated.gatePhoneSync?.updatedUnits.orEmpty()
+                                val msg = if (units.isNotEmpty()) {
+                                    "Saved & updated call-box unit ${units.joinToString(", ") { "#$it" }}."
+                                } else {
+                                    "Phone saved."
+                                }
+                                onMessage(msg)
+                                onSaved()
+                            }
+                            .onFailure { onError(ApiClientFactory.parseErrorMessage(it)) }
+                        savingPhone = false
+                    }
                 }
-            }) { Text("Save") }
+            ) { Text(if (savingPhone) "Saving…" else "Save") }
         }
     }
 }
@@ -336,6 +347,7 @@ internal fun AccountPasswordSection(api: DoorkingApi, onError: (String?) -> Unit
     var newPw by remember { mutableStateOf("") }
     var confirmPw by remember { mutableStateOf("") }
     var showPasswords by remember { mutableStateOf(false) }
+    var savingPassword by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     SectionCard(title = "Change Password", tonal = true) {
@@ -364,19 +376,20 @@ internal fun AccountPasswordSection(api: DoorkingApi, onError: (String?) -> Unit
             modifier = Modifier.fillMaxWidth()
         )
         Button(
-            enabled = currentPw.isNotBlank() && newPw.isNotBlank() && confirmPw.isNotBlank(),
+            enabled = !savingPassword && currentPw.isNotBlank() && newPw.isNotBlank() && confirmPw.isNotBlank(),
             modifier = Modifier.fillMaxWidth(),
             onClick = {
+                if (savingPassword) return@Button
                 val problem = validateNewPassword(newPw, confirmPw)
                 if (problem != null) {
                     onError(problem)
                     return@Button
                 }
+                savingPassword = true
                 onError(null)
                 scope.launch {
                     runCatchingNonFatal {
-                        val res = api.changePassword(ChangePasswordRequest(currentPw, newPw))
-                        if (!res.isSuccessful) error(res.parseApiError("Password update failed"))
+                        api.changePassword(ChangePasswordRequest(currentPw, newPw))
                     }
                         .onSuccess {
                             currentPw = ""
@@ -384,10 +397,11 @@ internal fun AccountPasswordSection(api: DoorkingApi, onError: (String?) -> Unit
                             confirmPw = ""
                             onMessage("Password updated.")
                         }
-                        .onFailure { onError(it.message ?: "Password update failed") }
+                        .onFailure { onError(ApiClientFactory.parseErrorMessage(it)) }
+                    savingPassword = false
                 }
             }
-        ) { Text("Update password") }
+        ) { Text(if (savingPassword) "Updating…" else "Update password") }
     }
 }
 
