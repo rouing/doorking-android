@@ -1,4 +1,4 @@
-• Stronger phone-lock enforcement before opening gates from your watch.
-• Instant unlinking and local cache clearing when you sign out or lose access.
-• More reliable phone-to-watch policy and diagnostics preference sync.
-• Clearer cooldown status on manual-refresh gates.
+• Enforce phone lock before opening gates from your watch.
+• Unlink and clear cached data immediately when you sign out or lose access.
+• Sync watch policies and diagnostics preferences from your phone more reliably.
+• See clearer cooldown status on manual-refresh gates.

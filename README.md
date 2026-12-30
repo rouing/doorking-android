@@ -35,7 +35,7 @@
 | Surface | Capabilities |
 | :--- | :--- |
 | **Resident Portal** | 1-tap **Buzz Me In** (~1.5–2.2s non-blocking pulse with live cooldown), 30-second auto-remasking keypad code with copy & daily-capped reroll, printable welcome PDF (`PdfShareHelper`), personal gate activity with camera snapshots/clips, unfamiliar-activity reporting, and contact/remote change requests. |
-| **Wear OS App & Widgets (`:wear`)** | Standalone Wear Compose Material 3 watch app (`androidx.wear.compose.material3` + `navigation3`) with 1-tap relay buzz, 30s auto-remasking Entry Code screen (`WearEntryCodeScreen`), Recent Activity (`WearActivityScreen`), Small & Large Glance Wear + Remote Compose widgets (`DoorkingWearWidget` & `WearWidgetBuzzReceiver`), up to 8 relays on 1812 gates (relay status code `"2"` shows as `Unknown`, and 1812 `network_tcp` gates skip background status refresh with clearer manual-gate cooldown status), reason-based messages when live relays are unavailable (`capabilities.liveRelaysReason`), and Option A Phone↔Watch Wearable Data Layer session sync (`WearSyncProtocol`, automatic push on sign-in/gate switch, manual `"Sync from Phone"` / `"Sync to Watch"`, phone-lock and policy enforcement via `GateActionUseCase`, synced diagnostics opt-in, and instant watch unlinking and cache wipe on sign-out or revocation). |
+| **Wear OS App & Widgets (`:wear`)** | Standalone Wear Compose Material 3 watch app (`androidx.wear.compose.material3` + `navigation3`) with 1-tap relay buzz, 30s auto-remasking Entry Code screen (`WearEntryCodeScreen`), Recent Activity (`WearActivityScreen`), Small & Large Glance Wear + Remote Compose widgets (`DoorkingWearWidget` & `WearWidgetBuzzReceiver`), up to 8 relays on 1812 gates (relay status code `"2"` shows as `Unknown`, and 1812 `network_tcp` gates skip background status refresh with clearer manual-gate cooldown status), reason-based messages when live relays are unavailable (`capabilities.liveRelaysReason`), and Phone↔Watch Wearable Data Layer session sync (`WearSyncProtocol`, automatic push on sign-in/gate switch, manual `"Sync from Phone"` / `"Sync to Watch"`, phone-lock and policy enforcement via `GateActionUseCase`, synced diagnostics opt-in, and instant watch unlinking and cache wipe on sign-out or revocation). |
 | **Home-Screen Widgets** | Resizable multi-relay Jetpack Glance `GateQuickWidget` (1×1 tile up to multi-relay grid) and 1×1 per-relay `RelaySingleWidget` shortcuts (`RelayWidgetConfigActivity`). Uses expedited WorkManager buzz jobs (`WORK_COOLDOWN_SYNC` queue isolation + `buzzInFlight` guard), live widget picker previews (`providePreview`), one-tap pinning from User Settings, and reason-based unavailable-relay messages (`capabilities.liveRelaysReason`). On 1812 gates the widgets cover relays `0..7` and are tap-to-act on direct `network_tcp` connections (no periodic status fetch; the status shows `Unknown` until you act). |
 | **Quick Settings Tiles** | Up to 4 dynamic pull-down tiles (`GateRelayTile1Service`–`GateRelayTile4Service` via `GateRelayTileManager`), `onStartListening` session pre-warming on shade open, lock-screen label masking (`isDeviceLocked`) with `unlockAndRun`, and one-tap addition (`StatusBarManager.requestAddTileService`). Tiles for 1812 `network_tcp` gates are tap-to-act and show `Unknown` instead of fetching status. |
 | **Android Auto IoT** | `DoorkingCarAppService` & `ResidentGateCarScreen` (`androidx.car.app.category.IOT`, production `R.array.car_hosts_allowlist`) with fast 2-RTT load, lock/unlock state icons, live `"Waiting… %"` progress, silent background FCM `gate_sync` refresh, and reason-based unavailable-relay messages (`capabilities.liveRelaysReason`). Relays on 1812 `network_tcp` gates are tap-to-act and are left out of the background status refresh. |
@@ -46,7 +46,7 @@
 - **Portal Switcher, Gate Picker & Adaptive Layout** — Switch between the Staff Gate Console and Resident Portal (`hasOwnPortalUnit`) from the top bar. The Gate Picker supports hold-to-leave removal and custom gate logos/accent colors, and portrait lock is removed so screens rotate cleanly across phones, tablets, and foldables. Back navigation uses Navigation 3 with `rememberSaveableStateHolderNavEntryDecorator` and `rememberViewModelStoreNavEntryDecorator`.
 - **Residents & Vendors Directory** — Search, add, edit, and bulk-select entries in a local working copy (hiding reserved Unit `000` and empty slots) with conflict resolution, safe non-colliding keypad code generation, security levels, cards/remotes (`00000`–`65405`, zero-padded to 5 digits), portal access toggles, and welcome PDF sharing. On 1812 gates the directory becomes a 100-slot editor (`Resident1812EditorSheet`): 50 named directory slots (`01`–`50`) plus 50 device-only slots (`dev-51`–`dev-100`) with device type (card, transmitter, access code, or other), device number, time zones `T0`–`T6`, and relay mode, 5-digit entry codes, phone numbers only on directory codes 24–50, and no Vendors tab, floors, elevators, or bulk security levels.
 - **Gate Control & Safe Staging** — Preview field-by-field diffs and profile blockers (`SendPreviewDto.profileBlockers`) before sending changes to physical hardware across all 8 connection types: the 7 server-initiated modes (**DKS Cellular** `dks_cellular`, **DKS Data over IP** `dks_data_ip`, **DKS VoIP Voice + Data** `dks_voip`, **IM Server Modem** `im_server_modem`, **Network (TCP)** `network_tcp`, **RS-232 Direct** `rs232`, and **Serial Bridge** `serial_bridge`, plus dual-panel `dksPhone` support) and client-initiated **Local RS-232 (Web Serial)** (`local_serial`). Displays a `"Running"` status pill, `"Gate offline"` link-offline warning (`job.linkOffline`), log-parsed `%` progress bar, expandable raw connection log (`GateControlSheet`), contextual draft `Save to working copy` / `Discard unsaved` actions, `bridgeUnsafeSection` send-safety guards for Serial Bridge gates, and revertible change history (Gate users → Past pulls → collapsible Email delivery log → Events in `HistoryScreen`). When a send fails because the board changed outside the app (`job.errorCode == JobDto.ERROR_CODE_OUT_OF_BAND`), `GateControlSheet` shows **Pull** and, for admins, a confirmation-gated **Overwrite** action (`forceOverwrite: true`). When a gate uses `local_serial` (`capabilities.serverInitiated == false`), Pull, Send, and Live Relays controls in `GateControlSheet` show a desktop Web Serial notice instead of failing, System Settings preserves `local_serial` safely (and allows switching to a server-initiated mode), and Schedules (`SchedulesScreen`) restricts actions to camera snapshots, while Directory, Working Copy editing, Transactions, Insights, History, Cameras, and Resident Portal entry codes/activity continue working normally.
-- **Serial Bridge Management, Remote Admin & Local LAN Provisioning (`GateBridgesSection`)** — Add and claim gate-owned ESP32-P4 Serial Bridges (16-hex device ID and `XXXX-XXXX` Crockford Base32 claim code) during gate creation (`GatePickerScreen`) or in System Settings, with board-variant (`ESP32-P4 Ethernet` `p4-eth` / `ESP32-P4 Wi-Fi 6` `p4-wifi6`) and hardware-key (`Hardware key (eFuse)` / `Software key (NVS)`) badges, multi-bridge switching (`Use for gate`), LED identify, rename, revoke, and forget actions. Includes a seven-tab **Bridge Admin** sheet (**Status**, **Logs**, **Network & server**, **Device Settings**, **Radio & AT**, **Firmware OTA**, **Audit**) with live diagnostics (firmware, uptime, reset reason, network link/IPv4/Wi-Fi RSSI, server WebSocket state, serial readiness/baud, modem radio state), modem **Recover radio** and **Restart**, an automatic-rollback settings trial (reverts after 5 minutes if the bridge does not reconnect, with blank-field clearing for saved static gateway/DNS), one-time **Local sign-in grant** and audited offline **Reveal break-glass** credentials that auto-hide after 30 seconds or on tab switch, and **Waveshare LoRa** (changed fields only, up to 8 changes) + **E220 LoRa** radio settings with a raw AT console (1–8 commands within the 20 s RC-9 command time budget) in `BridgeRadioTab`. Firmware updates run via one-tap **Pull from GitHub** or server-stored releases (live download/verify/reboot progress, **Abort update**), or local `.bin` upload (up to 4 MiB) over Bluetooth LE or the LAN. **Provision Bridge** (`BridgeProvisionSheet`) configures a new bridge over BLE GATT (`AndroidBridgeBleClient`, protocol in `BridgeBleProtocol`) and finishes with **Save & Claim**. LAN access uses Android 17's per-service system picker (`NsdManager` `DiscoveryRequest.FLAG_SHOW_PICKER`, no broad permission required), `_dks-bridge._tcp.` mDNS discovery (`ACCESS_LOCAL_NETWORK`), or manual RFC1918/link-local IPv4 and `.local` hostname entry (`BridgeLanClient`). Linked bridges sign in over encrypted Protocomm **Security 2** sessions (`BridgeSec2Client`: SRP6a `ESP_NG_3072` SHA-512 + AES-256-GCM); Wi-Fi credentials are refused over plain LAN HTTP. Opening a `doorking://approve?code=...` link opens `BridgeConsoleApproveDialog`, where an admin confirms the `XXXX-XXXX` code matches the bridge's USB-C console before approving for an admin gate.
+- **Serial Bridge Management, Remote Admin & Local LAN Provisioning (`GateBridgesSection`)** — Add and claim gate-owned ESP32-P4 Serial Bridges (16-hex device ID and `XXXX-XXXX` Crockford Base32 claim code) during gate creation (`GatePickerScreen`) or in System Settings, with board-variant (`ESP32-P4-ETH` `p4-eth`, `ESP32-P4-NANO-WIFI6-DB` `p4-wifi6`, and `ESP32-P4-NANO` `p4-nano`) and hardware-key (`Hardware key (eFuse)` / `Software key (NVS)`) badges, multi-bridge switching (`Use for gate`), LED identify, rename, revoke, and forget actions. Includes a seven-tab **Bridge Admin** sheet (**Status**, **Logs**, **Network & server**, **Device Settings**, **Radio & AT**, **Firmware OTA**, **Audit**) with live diagnostics (firmware, uptime, reset reason, network link/IPv4/Wi-Fi RSSI, server WebSocket state, serial readiness/baud, modem radio state), modem **Recover radio** and **Restart**, an automatic-rollback settings trial (reverts after 5 minutes if the bridge does not reconnect, with blank-field clearing for saved static gateway/DNS), one-time **Local sign-in grant** and audited offline **Reveal break-glass** credentials that auto-hide after 30 seconds or on tab switch, and **Waveshare LoRa** (changed fields only, up to 8 changes) + **E220 LoRa** radio settings with a raw AT console (1–8 commands within the 20 s command time budget) in `BridgeRadioTab`. Firmware updates run via one-tap **Pull from GitHub** or server-stored releases (live download/verify/reboot progress, **Abort update**), or local `.bin` upload (up to 4 MiB) over Bluetooth LE or the LAN. **Provision Bridge** (`BridgeProvisionSheet`) configures a new bridge over BLE GATT (`AndroidBridgeBleClient`, protocol in `BridgeBleProtocol`) and finishes with **Save & Claim**. LAN access uses Android 17's per-service system picker (`NsdManager` `DiscoveryRequest.FLAG_SHOW_PICKER`, no broad permission required), `_dks-bridge._tcp.` mDNS discovery (`ACCESS_LOCAL_NETWORK`), or manual RFC1918/link-local IPv4 and `.local` hostname entry (`BridgeLanClient`). Linked bridges sign in over encrypted Protocomm **Security 2** sessions (`BridgeSec2Client`: SRP6a `ESP_NG_3072` SHA-512 + AES-256-GCM); Wi-Fi credentials are refused over plain LAN HTTP. Opening a `doorking://approve?code=...` link opens `BridgeConsoleApproveDialog`, where an admin confirms the `XXXX-XXXX` code matches the bridge's USB-C console before approving for an admin gate.
 - **Live Relays & Timed Hold-Open** — Inspect live relay states, hold entrances open with automatic release timers, and choose which relays appear in the Resident Portal. When `capabilities.liveRelays` is `false` or `connType` is `local_serial`, the UI shows a reason-based explanation derived from `capabilities.liveRelaysReason` (family, board revision, or connection type). Gate Connection also lists recorded relay holds (`relayHolds`) with **Remove record** (`removeRelayHoldRecord`) for clearing stale hold entries. 1812 gates show up to 8 relays (`0..7`) with Hold Open / Release only, an `Unknown (comm error)` pill when an expansion relay is not responding, and relay names edited on the board (15 characters, saved through `PUT /settings` as `relay0Name`–`relay7Name`). On 1812 `network_tcp` gates, relays are tap-to-act with a manual refresh, because the board pauses its own transaction emails while a direct connection is open.
 - **Gate Activity, Insights & Camera Mapping** — Browse access logs (with `Entry Code · #<code/num>` denied headlines and optional `hidePortalHoldNoise` filtering), play authenticated snapshots and H.265 clips (Coil 3 + Media3 ExoPlayer) mapped per camera channel to specific gate relays, inspect the **Daily Volume** chart, and audit dormant codes or unknown cards.
 - **Dahua / Amcrest P2P Cameras** — Configure recorder serials, credentials, clock offset, snapshot vs. 2-minute clip capture, retention/backfill windows, and up to 8 channels with per-channel relay mapping (`All relays` or specific named relays), plus inline live MJPEG camera tests (`LiveCameraDialog`).
@@ -65,7 +65,7 @@ Each gate has a `systemFamily`: `series30` (the default for existing gates), `se
 
 ### Security, Authentication & Platform
 
-- **Zero Hardcoded Server & Email-First Sign-In** — New installs start unconfigured until you enter a server URL or open a `doorking://signin?server=...`, `doorking://invite?server=...`, or `doorking://configure?server=...` link. Includes initial **First Setup** (`FirstSetupScreen`), HTTPS-enforced invite onboarding (`AcceptInviteScreen` with guided Passkey + Fingerprint setup or social activation), and email-first sign-in lookup (`POST /api/auth/lookup`) that dynamically reveals per-gate branding and OIDC SSO buttons.
+- **Zero Hardcoded Server & Email-First Sign-In** — New installs start unconfigured until you enter a server URL or open a `doorking://signin?server=...`, `doorking://invite?server=...`, or `doorking://configure?server=...` link. Includes email-first sign-in (`SignInScreen`) with lookup (`POST /api/auth/lookup`) that dynamically reveals per-gate branding and OIDC SSO buttons, plus HTTPS-enforced invite onboarding (`AcceptInviteScreen` with guided Passkey + Fingerprint setup or social activation).
 - **Passkeys, Native Google Sign-In & PKCE SSO** — Supports Android Credential Manager passkeys (`PasskeyManager`), native **Sign in with Google** bottom-sheet popups (`GetSignInWithGoogleOption` with Workspace hosted-domain filter and server nonce via `POST /api/sso/google-nonce` + `POST /api/sso/google-id-token`), and automatic fallback to pinned Chrome Custom Tabs OIDC (`doorking://sso/callback` with RFC 8252 PKCE and `ssoCallbacks` replay protection).
 - **Resident Social Login** — Residents can sign in or activate invitations using **Google** (native Credential Manager via `POST /api/social/google-nonce` + `POST /api/social/google-id-token` with browser fallback), **Microsoft**, **Apple**, **Facebook**, and **LinkedIn** via pinned Chrome Custom Tabs and the `doorking://social/callback` deep-link relay (`POST /api/social/start` + `POST /api/social/native-exchange`). Resident social sessions (`authClass: "social_resident"`) scope access strictly to Resident Portal units, show a `hasHiddenStaffGates` banner on the Gate Picker and Resident Portal when the account also holds staff roles, and enforce `accountSecurityLocked` in Account Settings so sensitive security changes require password, passkey, or staff SSO sign-in.
 - **Biometric App Lock & Hardware Keystore Step-Up** — Immediate `BiometricLockOverlay` on launch/resume (5-second background grace period) and **Hardware Keystore ECDSA P-256 `CryptoObject` Fingerprint Step-Up** (`BiometricKeyManager` with `AUTH_BIOMETRIC_STRONG`), Passkey, or Password confirmation (`StepUpConfirmationDialog`) for sensitive actions.
@@ -120,7 +120,7 @@ cd doorking-android
    ```
    By default, the app starts with no baked-in server URL (`UNCONFIGURED_BASE_URL`) and prompts the user to enter their server address or tap a `doorking://signin?server=https%3A%2F%2Fgate.example.com` or `doorking://invite?server=https%3A%2F%2Fgate.example.com&token=<invite-token>` link.
 3. **Firebase Push & Diagnostics (optional, gitignored):**
-   Place your Firebase project's `google-services.json` at `app/google-services.json` (and `wear/google-services.json` for Wear OS). The Google Services, Crashlytics, and Performance plugins activate automatically when present and are skipped cleanly on public builds when absent.
+   Place your Firebase project's `google-services.json` at `app/google-services.json` (and `wear/google-services.json` for Wear OS). The Google Services and Crashlytics Gradle plugins activate automatically when present and are skipped cleanly on public builds when absent. The `firebase-perf` runtime SDK is included in both `:app` and `:wear` for opt-in manual HTTP tracing via `FirebasePerfInterceptor` and `WearPerfInterceptor`; the Firebase Performance Gradle plugin is not applied.
 
 ## Building & Testing
 
@@ -155,7 +155,7 @@ npx --yes --package=@ast-grep/cli@0.51.3 -- ast-grep test --skip-snapshot-tests
 npx --yes --package=@ast-grep/cli@0.51.3 -- ast-grep scan
 ```
 
-To hide the Wave 5 `ktlint` reformat commit from `git blame`:
+To hide pure `ktlint` reformat commits from `git blame`:
 
 ```bash
 git config blame.ignoreRevsFile .git-blame-ignore-revs
@@ -163,25 +163,26 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 
 ### Publishing to Google Play (Optional)
 
-Run the phone and Wear OS bundle uploads sequentially so separate Google Play edit transactions do not collide:
+Run the phone and Wear OS bundle uploads sequentially with `--no-daemon` so separate Google Play edit transactions do not collide (matching `.github/workflows/release.yml`):
 
 ```bash
 # 1. Upload phone AAB to Internal Testing (and auto-sync Play-signed universal APK when configured)
-./gradlew :app:publishReleaseBundle
+./gradlew :app:publishReleaseBundle --no-daemon
 
-# 2. Upload Wear OS AAB to the wear:internal track (or override via -PplayWearTrack=wear:alpha)
-./gradlew :wear:publishReleaseBundle
+# 2. Upload Wear OS AAB to wear:internal (if only the Wear upload fails, re-run this command to recover)
+./gradlew :wear:publishReleaseBundle --no-daemon
 
 # Promote phone Internal Testing release to Closed Testing - Alpha
-./gradlew :app:promoteReleaseArtifact
+./gradlew :app:promoteReleaseArtifact --no-daemon
 
-# Or publish the phone bundle directly to a specific track
-./gradlew :app:publishReleaseBundle -PplayTrack=alpha
+# Or publish directly to a specific track
+./gradlew :app:publishReleaseBundle -PplayTrack=alpha --no-daemon
+./gradlew :wear:publishReleaseBundle -PplayWearTrack=wear:alpha --no-daemon
 ```
 
 ## Server Verification (`assetlinks.json`)
 
-For Android Credential Manager passkeys and verified App Links, configure your `doorking-api` server's `config.json`:
+For Android Credential Manager passkeys, configure your `doorking-api` server's `config.json`:
 
 ```json
 "android": {
@@ -190,6 +191,10 @@ For Android Credential Manager passkeys and verified App Links, configure your `
   "apkPath": "/path/to/doorking-gate.apk"
 }
 ```
+
+## Contributing
+
+Contributions, bug reports, and pull requests are welcome. Before opening a pull request, run `./gradlew testDebugUnitTest`, `./gradlew --continue ktlintCheck`, and `./gradlew lintDebug`.
 
 ## Related Repositories
 
@@ -204,13 +209,9 @@ For Android Credential Manager passkeys and verified App Links, configure your `
 | [`rouing/doorking-lora-bridge`](https://github.com/rouing/doorking-lora-bridge) | ESP32-P4 Rev 3.x RS-232/LoRa USB-to-WSS bridge firmware (ESP-IDF v6.1.1; `p4-eth`, `p4-wifi6`, `p4-nano`) |
 | [`rouing/doorking-docker`](https://github.com/rouing/doorking-docker) | Public Docker Compose + Caddy On-Demand TLS deployment consuming multi-arch GHCR images |
 
-## Contributing
-
-Contributions, bug reports, and pull requests are welcome. Before opening a pull request, run `./gradlew testDebugUnitTest`, `./gradlew --continue ktlintCheck`, and `./gradlew lintDebug`.
-
 ## Disclaimer
 
-Doorking Gate is an independent open-source project and is not affiliated with, endorsed by, or supported by DoorKing, Inc.
+Doorking Gate is an independent open-source project and is not affiliated with, endorsed by, or sponsored by DoorKing, Inc. (DKS).
 
 ## License
 

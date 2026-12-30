@@ -1,5 +1,5 @@
 • Delete your account directly in Account Settings.
-• Review, accept, or decline pending gate share invitations in Account Settings.
-• Removed portrait lock for full rotation on tablets, foldables, and landscape screens.
-• Stronger phone-to-watch lock, session security, and diagnostics controls.
-• Clearer server error messages and more reliable widget cooldown handling.
+• Review, accept, or decline gate share invitations in Account Settings.
+• Rotate freely on tablets, foldables, and landscape screens.
+• Enforce phone lock and manage watch security and diagnostics controls.
+• Read clearer server error messages and get more reliable widget cooldown updates.
