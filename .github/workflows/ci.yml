@@ -32,17 +32,17 @@ jobs:
       matrix:
         task: [':core-network:test', ':app:testDebugUnitTest', ':wear:testDebugUnitTest']
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
 
       # Accepts SDK licenses so AGP can download the compileSdk platform on demand.
-      - uses: android-actions/setup-android@v4
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
 
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Run ${{ matrix.task }}
         run: ./gradlew ${{ matrix.task }} --stacktrace
@@ -65,7 +65,7 @@ jobs:
 
       - name: Upload test reports
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-reports-${{ strategy.job-index }}
           path: |
@@ -77,16 +77,16 @@ jobs:
     name: assemble debug (app, wear)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
 
-      - uses: android-actions/setup-android@v4
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
 
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Assemble debug builds
         run: ./gradlew :app:assembleDebug :wear:assembleDebug --stacktrace
@@ -95,16 +95,16 @@ jobs:
     name: lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
 
-      - uses: android-actions/setup-android@v4
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
 
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Lint (debug)
         run: ./gradlew lintDebug --stacktrace
@@ -113,14 +113,14 @@ jobs:
     name: ktlint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: ${{ env.JAVA_VERSION }}
 
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Check formatting (ktlintCheck)
         run: ./gradlew --continue ktlintCheck
@@ -129,9 +129,9 @@ jobs:
     name: ast-grep
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
 
@@ -145,17 +145,30 @@ jobs:
     name: play release notes length
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Check release notes are at most 500 characters
         run: |
           status=0
-          while IFS= read -r -d '' f; do
-            n=$(wc -m < "$f")
-            echo "$f: $n characters"
-            if [ "$n" -gt 500 ]; then
-              echo "::error file=$f::release notes are $n characters (limit 500)"
+          for dir in app/src/main/play/release-notes wear/src/main/play/release-notes; do
+            if [ ! -d "$dir" ]; then
+              echo "::error::release notes directory missing: $dir"
+              status=1
+              continue
+            fi
+            count=0
+            while IFS= read -r -d '' f; do
+              count=$((count + 1))
+              n=$(wc -m < "$f")
+              echo "$f: $n characters"
+              if [ "$n" -gt 500 ]; then
+                echo "::error file=$f::release notes are $n characters (limit 500)"
+                status=1
+              fi
+            done < <(find "$dir" -name '*.txt' -print0)
+            if [ "$count" -eq 0 ]; then
+              echo "::error::no .txt release notes found in $dir"
               status=1
             fi
-          done < <(find app/src/main/play/release-notes -name '*.txt' -print0)
+          done
           exit "$status"

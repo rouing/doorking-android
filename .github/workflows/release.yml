@@ -1,8 +1,9 @@
 name: Release to Google Play
 
-# BOILERPLATE - does nothing until you finish the setup below. Publishing currently happens
-# from a developer machine with `./gradlew publishReleaseBundle`; this workflow does the same
-# from CI once enabled.
+# Publishes the phone (:app) then Watch (:wear) release bundles in one approval-gated
+# job (two sequential Gradle invocations with --no-daemon) after CI passes. If only
+# the Wear upload fails, recover using the Wear-only command in android/README.md.
+# Does nothing until PLAY_PUBLISH_ENABLED is set.
 #
 # TO ENABLE
 #   1. Create a GitHub environment named `play-store` (Settings > Environments) and add
@@ -15,10 +16,12 @@ name: Release to Google Play
 #        PLAY_SERVICE_ACCOUNT_JSON_B64   base64 of the Google Play service account key
 #        GOOGLE_SERVICES_JSON_B64        optional, base64 of the Firebase config; without it the
 #                                        Firebase/Crashlytics plugins are skipped
-#      Passwords containing backslashes or colons need escaping in a .properties file.
-#   3. Set the repository variable PLAY_PUBLISH_ENABLED to `true` (Settings > Variables).
-#   4. Bump versionCode/versionName, then push a tag `v<versionName>`, or run this workflow
-#      manually and pick a track.
+#      Values written to keystore.properties are escaped automatically.
+#   3. Set these repository variables (Settings > Variables):
+#        PLAY_PUBLISH_ENABLED            `true` to enable publishing jobs
+#        PRIVACY_POLICY_URL              required `https://...` URL embedded in BuildConfig
+#   4. Bump versionCode/versionName in both app and wear (with distinct versionCodes), then push
+#      a tag `v<versionName>`, or run this workflow manually and pick a track.
 on:
   push:
     tags: ['v*']
@@ -45,7 +48,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   publish:
-    name: publish bundle
+    name: publish app and wear bundles
     needs: verify
     if: ${{ vars.PLAY_PUBLISH_ENABLED == 'true' }}
     runs-on: ubuntu-latest
@@ -53,25 +56,47 @@ jobs:
     env:
       TRACK: ${{ inputs.track || 'internal' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Tag must match versionName
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Verify versionCodes differ and tag matches versionName
         run: |
-          version_name=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts | head -n 1)
-          if [ "v${version_name}" != "${GITHUB_REF_NAME}" ]; then
-            echo "::error::tag ${GITHUB_REF_NAME} does not match versionName v${version_name}"
+          app_code=$(sed -n 's/^ *versionCode = \([0-9][0-9]*\)/\1/p' app/build.gradle.kts | head -n 1)
+          wear_code=$(sed -n 's/^ *versionCode = \([0-9][0-9]*\)/\1/p' wear/build.gradle.kts | head -n 1)
+          if [ -z "$app_code" ] || [ -z "$wear_code" ] || [ "$app_code" = "$wear_code" ]; then
+            echo "::error::app versionCode (${app_code}) and wear versionCode (${wear_code}) must be set and distinct"
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            app_name=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts | head -n 1)
+            wear_name=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' wear/build.gradle.kts | head -n 1)
+            if [ "v${app_name}" != "${GITHUB_REF_NAME}" ]; then
+              echo "::error::tag ${GITHUB_REF_NAME} does not match app versionName v${app_name}"
+              exit 1
+            fi
+            if [ "v${wear_name}" != "${GITHUB_REF_NAME}" ]; then
+              echo "::error::tag ${GITHUB_REF_NAME} does not match wear versionName v${wear_name}"
+              exit 1
+            fi
+          fi
+
+      - name: Require PRIVACY_POLICY_URL
+        env:
+          PRIVACY_POLICY_URL: ${{ vars.PRIVACY_POLICY_URL }}
+        run: |
+          url_re='^https://([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]([A-Za-z0-9-]*[A-Za-z0-9])?(:[0-9]{1,5})?([/?#][A-Za-z0-9._~:/?#@!$&()*+,;=%-]*)?$'
+          if [[ ! "$PRIVACY_POLICY_URL" =~ $url_re ]]; then
+            echo "::error::vars.PRIVACY_POLICY_URL must be an https:// URL with a hostname and no credentials, spaces, quotes or backslashes"
             exit 1
           fi
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
 
-      - uses: android-actions/setup-android@v4
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
 
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       # Writes the gitignored files the Gradle build reads. Removed again in the last step.
       - name: Materialize signing and Play credentials
@@ -82,23 +107,43 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           PLAY_SERVICE_ACCOUNT_JSON_B64: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON_B64 }}
           GOOGLE_SERVICES_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_B64 }}
+          PRIVACY_POLICY_URL: ${{ vars.PRIVACY_POLICY_URL }}
         run: |
           umask 077
           printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
-            "$RUNNER_TEMP/release.jks" "$ANDROID_KEYSTORE_PASSWORD" \
-            "$ANDROID_KEY_ALIAS" "$ANDROID_KEY_PASSWORD" > keystore.properties
+          python3 - <<'PY'
+          import os
+
+          def escape_prop(s: str) -> str:
+              units = s.encode("utf-16-be")
+              return "".join(f"\\u{units[i:i + 2].hex()}" for i in range(0, len(units), 2))
+
+          props = [
+              ("storeFile", os.path.join(os.environ["RUNNER_TEMP"], "release.jks")),
+              ("storePassword", os.environ["ANDROID_KEYSTORE_PASSWORD"]),
+              ("keyAlias", os.environ["ANDROID_KEY_ALIAS"]),
+              ("keyPassword", os.environ["ANDROID_KEY_PASSWORD"]),
+              ("privacyPolicyUrl", os.environ["PRIVACY_POLICY_URL"]),
+          ]
+          with open("keystore.properties", "w", encoding="ascii") as fh:
+              for key, val in props:
+                  fh.write(f"{key}={escape_prop(val)}\n")
+          PY
           printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON_B64" | base64 -d > "$RUNNER_TEMP/play-service-account.json"
           echo "PLAY_SERVICE_ACCOUNT_CREDENTIALS=$RUNNER_TEMP/play-service-account.json" >> "$GITHUB_ENV"
           if [ -n "$GOOGLE_SERVICES_JSON_B64" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON_B64" | base64 -d > app/google-services.json
+            cp app/google-services.json wear/google-services.json
           fi
 
-      - name: Publish bundle to ${{ env.TRACK }}
-        run: ./gradlew :app:publishReleaseBundle -PplayTrack="$TRACK" --stacktrace
+      - name: Publish app bundle to ${{ env.TRACK }}
+        run: ./gradlew :app:publishReleaseBundle -PplayTrack="$TRACK" --no-daemon --stacktrace
+
+      - name: Publish wear bundle to wear:${{ env.TRACK }}
+        run: ./gradlew :wear:publishReleaseBundle -PplayWearTrack="wear:${TRACK}" --no-daemon --stacktrace
 
       - name: Remove credentials
         if: always()
         run: |
-          rm -f keystore.properties app/google-services.json \
+          rm -f keystore.properties app/google-services.json wear/google-services.json \
             "$RUNNER_TEMP/release.jks" "$RUNNER_TEMP/play-service-account.json"
