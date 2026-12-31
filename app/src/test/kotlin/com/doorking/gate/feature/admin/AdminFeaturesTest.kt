@@ -6,6 +6,7 @@ import com.doorking.gate.core.network.CameraChannelDto
 import com.doorking.gate.core.network.CameraSettingsDto
 import com.doorking.gate.core.network.ConflictDecisionRequest
 import com.doorking.gate.core.network.DeviceRangeDto
+import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.ForcePasswordResetRequest
 import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConnTypes
@@ -17,6 +18,7 @@ import com.doorking.gate.core.network.GateDomainWriteRequest
 import com.doorking.gate.core.network.GateEmailSettingsReply
 import com.doorking.gate.core.network.GateEmailTestReply
 import com.doorking.gate.core.network.GateLoginDto
+import com.doorking.gate.core.network.GatePrefsDto
 import com.doorking.gate.core.network.GateSettingRowDto
 import com.doorking.gate.core.network.GateSmtpPublicInfo
 import com.doorking.gate.core.network.GateSsoApplyAllRequest
@@ -34,6 +36,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -65,6 +69,7 @@ class AdminFeaturesTest {
 
     @After
     fun tearDown() {
+        GateResourcesRegistry.resetAll()
         server.shutdown()
     }
 
@@ -511,22 +516,6 @@ class AdminFeaturesTest {
             "Invitation sent — waiting for recipient to accept. Note",
             formatGateUserUpdateMessage("alice", UpdateGateUserReply(invited = true, warning = "Note"))
         )
-    }
-
-    @Test
-    fun pruneSavedEditsClearsSavedKeysAndKeepsInFlightEdits() {
-        val edits = mutableMapOf("master_code" to "1234", "system_msg" to "Old")
-        val submitted = edits.toMap()
-        // All keys unchanged -> unsaved count drops to 0.
-        pruneSavedEdits(edits, submitted)
-        assertEquals(0, edits.size)
-
-        // An edit typed while save is in flight survives; untouched saved key is cleared.
-        val inFlightEdits = mutableMapOf("master_code" to "1234", "system_msg" to "Old")
-        val snapshot = inFlightEdits.toMap()
-        inFlightEdits["system_msg"] = "Typed during save"
-        pruneSavedEdits(inFlightEdits, snapshot)
-        assertEquals(mapOf("system_msg" to "Typed during save"), inFlightEdits)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -1376,50 +1365,168 @@ class AdminFeaturesTest {
     }
 
     @Test
-    fun gateConnectionFormWithStoredBoardProfilePreservesUnsavedConnectionEdits() {
+    fun editGateDkCloudViewModelSendsOnlyEditsAndDropsLockedMemPlusOnReload() {
         val login = ApiClientFactory.json.decodeFromString<GateLoginDto>(
-            """{"connType":"local_serial","systemFamily":"series4e","serialBaud":9600,"boardModel":"1803PC","boardRevision":"A","memPlus":"Y","capabilities":${capsJson(
+            """{"connType":"network_tcp","systemFamily":"series4e","netHost":"192.0.2.1","netPort":5000,"boardModel":"1803PC","boardRevision":"A","memPlus":"Y","capabilities":${capsJson(
                 systemFamily = GateSystemFamilies.SERIES4E,
-                serverInitiated = false,
+                serverInitiated = true,
                 supportsMemPlus = true,
                 serialBauds = listOf(9600)
             )}}"""
         )
-        val edited = GateConnectionForm.from(login).copy(
-            connType = GateConnTypes.NETWORK_TCP,
-            netHost = "192.0.2.10",
-            masterCode = "4321",
+        val vm = EditGateDkCloudViewModel()
+        vm.applyLoadedLogin(login)
+        vm.editField(GateLoginField.NET_HOST, "192.0.2.10")
+        vm.editField(GateLoginField.MEM_PLUS, "N")
+
+        // Reload updates untouched netPort and drops memPlus edit because server no longer supports MemPLUS.
+        val reloaded = login.copy(
+            netPort = 6000,
             boardModel = "1803PT",
-            boardRevision = "B",
-            memPlus = "N"
+            memPlus = null,
+            capabilities = login.capabilities.copy(supportsMemPlus = false)
         )
-        val updated = edited.withStoredBoardProfile(
-            boardModel = " 1803PT ",
-            boardRevision = "B",
-            memPlus = " n "
-        )
-        assertEquals(GateConnTypes.NETWORK_TCP, updated.connType)
-        assertEquals("192.0.2.10", updated.netHost)
-        assertEquals("4321", updated.masterCode)
-        assertEquals("1803PT", updated.storedBoardModel)
-        assertEquals("B", updated.storedBoardRevision)
-        assertEquals("N", updated.storedMemPlus)
+        vm.applyLoadedLogin(reloaded)
 
-        val nextReq = updated.toRequest(
-            previousConnType = GateConnTypes.LOCAL_SERIAL,
-            supportsMemPlus = true
-        )
-        assertNull(nextReq.boardModel)
-        assertNull(nextReq.boardRevision)
-        assertNull(nextReq.memPlus)
-        assertEquals(GateConnTypes.NETWORK_TCP, nextReq.connType)
-        assertEquals("192.0.2.10", nextReq.netHost)
-        assertEquals("4321", nextReq.masterCode)
+        val form = vm.state.value.effectiveForm
+        assertEquals("192.0.2.10", form.netHost)
+        assertEquals("6000", form.netPort)
+        assertEquals("1803PT", form.boardModel)
+        assertFalse(GateLoginField.MEM_PLUS in vm.state.value.edits)
 
-        val clearedBaseline = updated.withStoredBoardProfile(boardModel = "  ", boardRevision = "", memPlus = "x")
-        assertNull(clearedBaseline.storedBoardModel)
-        assertNull(clearedBaseline.storedBoardRevision)
-        assertNull(clearedBaseline.storedMemPlus)
+        val req = form.toRequest(
+            previousConnType = reloaded.connType,
+            supportsMemPlus = reloaded.capabilities.supportsMemPlus,
+            snapshot = vm.state.value.edits
+        )
+        assertEquals("192.0.2.10", req.netHost)
+        assertNull(req.netPort)
+        assertNull(req.boardModel)
+        assertNull(req.boardRevision)
+        assertNull(req.memPlus)
+    }
+
+    @Test
+    fun editGateDkCloudViewModelDropsOutOfOrderLoginResponse() = runBlocking {
+        val callCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val firstEntered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val secondEntered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val firstResponse = kotlinx.coroutines.CompletableDeferred<GateLoginDto>()
+        val secondResponse = kotlinx.coroutines.CompletableDeferred<GateLoginDto>()
+        val firstConsumed = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val secondConsumed = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val api = java.lang.reflect.Proxy.newProxyInstance(
+            DoorkingApi::class.java.classLoader,
+            arrayOf(DoorkingApi::class.java)
+        ) { _, method, args ->
+            if (method.name == "getGateLogin") {
+                val idx = callCount.incrementAndGet()
+
+                @Suppress("UNCHECKED_CAST")
+                val cont = args.last() as kotlin.coroutines.Continuation<Any?>
+                val entered = if (idx == 1) firstEntered else secondEntered
+                val resp = if (idx == 1) firstResponse else secondResponse
+                val consumed = if (idx == 1) firstConsumed else secondConsumed
+                entered.complete(Unit)
+                this@runBlocking.launch {
+                    val result = runCatching { resp.await() }
+                    try {
+                        cont.resumeWith(result)
+                    } finally {
+                        consumed.complete(Unit)
+                    }
+                }
+                kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
+            } else {
+                error("Unexpected call: ${method.name}")
+            }
+        } as DoorkingApi
+
+        val vm = EditGateDkCloudViewModel()
+        val oldLogin = GateLoginDto(
+            dksUser = "oldUser",
+            connType = GateConnTypes.DKS_CELLULAR,
+            systemFamily = GateSystemFamilies.SERIES30
+        )
+        val newLogin = GateLoginDto(
+            dksUser = "newUser",
+            connType = GateConnTypes.NETWORK_TCP,
+            systemFamily = GateSystemFamilies.SERIES30,
+            netHost = "192.0.2.99"
+        )
+
+        val olderJob = async { vm.loadLogin(api, "2145550100") }
+        firstEntered.await()
+        val newerJob = async { vm.loadLogin(api, "2145550100") }
+        secondEntered.await()
+
+        secondResponse.complete(newLogin)
+        secondConsumed.await()
+        assertEquals(newLogin, newerJob.await())
+        assertEquals("newUser", vm.state.value.savedLogin?.dksUser)
+
+        firstResponse.complete(oldLogin)
+        firstConsumed.await()
+        assertEquals(newLogin, olderJob.await())
+        assertEquals("newUser", vm.state.value.savedLogin?.dksUser)
+        assertEquals(GateConnTypes.NETWORK_TCP, vm.state.value.effectiveForm.connType)
+        assertEquals("192.0.2.99", vm.state.value.effectiveForm.netHost)
+    }
+
+    @Test
+    fun editGateDkCloudViewModelBlocksSaveOnFailedGateEventReloadAndRecoversOnRetry() = runBlocking {
+        val initial = GateLoginDto(
+            connType = GateConnTypes.NETWORK_TCP,
+            systemFamily = GateSystemFamilies.SERIES30,
+            netHost = "192.0.2.1",
+            netPort = 5000
+        )
+        val updated = initial.copy(netPort = 6000)
+        var shouldFail = true
+        val api = java.lang.reflect.Proxy.newProxyInstance(
+            DoorkingApi::class.java.classLoader,
+            arrayOf(DoorkingApi::class.java)
+        ) { _, method, args ->
+            if (method.name == "getGateLogin") {
+                @Suppress("UNCHECKED_CAST")
+                val cont = args.last() as kotlin.coroutines.Continuation<Any?>
+                val result = if (shouldFail) {
+                    Result.failure<GateLoginDto>(IllegalStateException("Network down"))
+                } else {
+                    Result.success(updated)
+                }
+                cont.resumeWith(result)
+                kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
+            } else {
+                error("Unexpected call: ${method.name}")
+            }
+        } as DoorkingApi
+
+        val vm = EditGateDkCloudViewModel()
+        vm.applyLoadedLogin(initial)
+        vm.editField(GateLoginField.NET_HOST, "192.0.2.42")
+
+        val failedReload = vm.onGateEventRevision(api, "2145550100", revision = 1L)
+        assertNull(failedReload)
+        assertTrue(vm.state.value.lifecycle.reloadStatus != ReloadStatus.IDLE)
+        assertNotNull(vm.state.value.loginReloadError)
+        assertEquals("192.0.2.42", vm.state.value.effectiveForm.netHost)
+
+        shouldFail = false
+        val retried = vm.loadLogin(api, "2145550100")
+        assertEquals(updated, retried)
+        assertFalse(vm.state.value.lifecycle.reloadStatus != ReloadStatus.IDLE)
+        assertNull(vm.state.value.loginReloadError)
+        assertEquals("192.0.2.42", vm.state.value.effectiveForm.netHost)
+        assertEquals("6000", vm.state.value.effectiveForm.netPort)
+
+        val req = vm.state.value.effectiveForm.toRequest(
+            previousConnType = updated.connType,
+            supportsMemPlus = updated.capabilities.supportsMemPlus,
+            snapshot = vm.state.value.edits
+        )
+        assertEquals("192.0.2.42", req.netHost)
+        assertNull(req.netPort)
     }
 
     @Test
@@ -1627,6 +1734,11 @@ class AdminFeaturesTest {
         val baseUrl = server.url("/").toString().trimEnd('/')
         val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"9".repeat(64)}")
         val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+        GateResourcesRegistry.forGate("2145550100").prefs.adoptSaveAnswer(GatePrefsDto(revision = "r1"), "r1")
+        GateResourcesRegistry.forGate("2145550100").settings.adoptSaveAnswer(
+            com.doorking.gate.core.network.SettingsReply(revision = "s1"),
+            "s1"
+        )
 
         // 1. Settings succeeds, prefs fails -> edits pruned, relay/device drafts remain, error names prefs.
         server.enqueue(
@@ -1640,13 +1752,27 @@ class AdminFeaturesTest {
         val edits1 = mutableMapOf("displayLine1" to "Welcome")
         val relayDrafts1 = mutableMapOf(0 to "North")
         val patch1 = requireNotNull(buildBoardPrefsPatch(relayDrafts1, listOf(DeviceRangeFormState("Fobs", "1", "9"))))
-        val res1 = saveBoardDraft(api, "2145550100", edits1.toMap(), patch1)
+        val res1 = saveBoardDraft(
+            api = api,
+            gatePhone = "2145550100",
+            settingsPayload = edits1.toMap(),
+            prefsPatch = patch1,
+            expectedSettingsRevision = "s1",
+            expectedPrefsRevision = "r1"
+        )
         assertTrue(res1.settingsSaved)
         assertFalse(res1.prefsSaved)
         assertTrue(res1.errorMessage.orEmpty().contains("Relay labels/devices failed: prefs locked"))
-        if (res1.settingsSaved) pruneSavedEdits(edits1, mapOf("displayLine1" to "Welcome"))
-        assertTrue(edits1.isEmpty())
-        assertEquals("North", relayDrafts1[0])
+        val settingsAfter1 = EditLifecycleState(saved = mapOf("displayLine1" to "Old"))
+            .edit("displayLine1", "Welcome")
+            .submit().first
+            .saveOk(confirmedKeys = setOf("displayLine1"))
+        assertTrue(settingsAfter1.edits.isEmpty())
+        val relaysAfter1 = EditLifecycleState(saved = mapOf(0 to "Old"))
+            .edit(0, "North")
+            .submit().first
+            .saveFailed(setOf(0))
+        assertEquals("North", relaysAfter1.edits[0])
 
         // 2. Settings fails, prefs succeeds -> settings edits kept, unchanged relay draft normalized, in-flight kept.
         server.enqueue(
@@ -1659,17 +1785,32 @@ class AdminFeaturesTest {
         )
         val edits2 = mutableMapOf("relay0Time" to "999")
         val submittedRelays = mapOf(0 to "North", 1 to "South")
-        val liveRelays = mutableMapOf(0 to "North", 1 to "West") // user edited relay 1 while in flight
         val patch2 = requireNotNull(buildBoardPrefsPatch(submittedRelays, null))
-        val res2 = saveBoardDraft(api, "2145550100", edits2.toMap(), patch2)
+        val res2 = saveBoardDraft(
+            api = api,
+            gatePhone = "2145550100",
+            settingsPayload = edits2.toMap(),
+            prefsPatch = patch2,
+            expectedSettingsRevision = "s1",
+            expectedPrefsRevision = "r1"
+        )
         assertFalse(res2.settingsSaved)
         assertTrue(res2.prefsSaved)
         assertTrue(res2.errorMessage.orEmpty().contains("Settings failed: bad strike time"))
-        assertEquals("999", edits2["relay0Time"])
-        val loadedAfter = pruneSavedRelayDrafts(liveRelays, emptyMap(), submittedRelays)
-        assertEquals("North", loadedAfter["0"])
-        assertEquals("South", loadedAfter["1"])
-        assertEquals("North", liveRelays[0])
-        assertEquals("West", liveRelays[1])
+        val settingsAfter2 = EditLifecycleState(saved = mapOf("relay0Time" to "100"))
+            .edit("relay0Time", "999")
+            .submit().first
+            .saveFailed(setOf("relay0Time"))
+        assertEquals("999", settingsAfter2.edits["relay0Time"])
+        val relaysAfter2 = EditLifecycleState(saved = mapOf(0 to "", 1 to ""))
+            .edit(0, "North")
+            .edit(1, "South")
+            .submit().first
+            .edit(1, "West")
+            .saveOk(answer = mapOf(0 to "North", 1 to "South"), confirmedKeys = setOf(0, 1))
+        assertEquals("North", relaysAfter2.saved[0])
+        assertEquals("South", relaysAfter2.saved[1])
+        assertFalse(0 in relaysAfter2.edits)
+        assertEquals("West", relaysAfter2.edits[1])
     }
 }

@@ -26,6 +26,7 @@ data class SseEvent(val event: String, val data: String)
 sealed interface GateStreamEvent {
     data class JobUpdate(val job: JobDto) : GateStreamEvent
     data class StatusUpdate(val status: PortalStatusReply) : GateStreamEvent
+    data class GateUpdate(val gate: GateEventPayload) : GateStreamEvent
 }
 
 interface GateEventStream {
@@ -83,6 +84,15 @@ class GateSseClient(
                         }.getOrNull()
                         if (status != null) {
                             emit(GateStreamEvent.StatusUpdate(status))
+                        }
+                    }
+
+                    "gate" -> {
+                        val gate = runCatchingNonFatal {
+                            json.decodeFromString<GateEventPayload>(ev.data)
+                        }.getOrNull()
+                        if (gate != null) {
+                            emit(GateStreamEvent.GateUpdate(gate))
                         }
                     }
                 }

@@ -1,5 +1,4 @@
-• Delete your account directly in Account Settings.
-• Review, accept, or decline gate share invitations in Account Settings.
-• Rotate freely on tablets, foldables, and landscape screens.
-• Enforce phone lock and manage watch security and diagnostics controls.
-• Read clearer server error messages and get more reliable widget cooldown updates.
+• Safer settings saves when two administrators work at the same time (warns before overwriting newer edits).
+• Clearer results and next steps after a failed send, including preview-change checks.
+• Gate settings now include DK Cloud preparation for Series 30 gates (not yet usable for live sends).
+• Live updates refresh gate connection and capability status automatically.

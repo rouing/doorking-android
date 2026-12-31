@@ -10,10 +10,12 @@ import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.BulkResidentsRequest
 import com.doorking.gate.core.network.CameraSettingsDto
+import com.doorking.gate.core.network.CloudRecoveryAction
 import com.doorking.gate.core.network.ConflictDecisionRequest
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConnTypes
+import com.doorking.gate.core.network.GateEventPayload
 import com.doorking.gate.core.network.GateEventStream
 import com.doorking.gate.core.network.GatePrefsDto
 import com.doorking.gate.core.network.GateStreamEvent
@@ -36,11 +38,17 @@ import com.doorking.gate.core.network.SseHttpException
 import com.doorking.gate.core.network.StartSendRequest
 import com.doorking.gate.core.network.TransactionRowDto
 import com.doorking.gate.core.network.changedRelayNameSettings
+import com.doorking.gate.core.network.errorBodyText
 import com.doorking.gate.core.network.normalize1812RelayName
 import com.doorking.gate.core.network.parseApiError
+import com.doorking.gate.core.network.relayNameSettingKey
 import com.doorking.gate.core.push.FirebaseHelper
 import com.doorking.gate.core.push.PerfTraceHandle
 import com.doorking.gate.core.ui.components.PartialLoadState
+import com.doorking.gate.feature.admin.GateResourcesRegistry
+import com.doorking.gate.feature.admin.ResourceLoadResult
+import com.doorking.gate.feature.admin.ResourceSaveResult
+import com.doorking.gate.feature.admin.isSettingsChangedConflict
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -48,8 +56,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -70,6 +81,19 @@ data class StaffLiveState(
     val jobAwaitingReplacement: Boolean = false
 )
 
+/** Immutable confirmation object shared by ordinary Send and Overwrite so the exact shown preview hash is sent. */
+data class SendConfirmation(
+    val preview: SendPreviewDto,
+    val forceOverwrite: Boolean = false,
+    val expectedConflictGeneration: Long? = null,
+    val isCloudOverwrite: Boolean = false,
+    val gateEventVersion: Long = 0L,
+    val notice: String? = null
+)
+
+/** Captures a relay's label and its resource revision from the same server read. */
+data class RelayRenameBase(val relay: Int, val label: String, val revision: String?)
+
 data class StaffGateUiState(
     val loading: Boolean = true,
     val refreshing: Boolean = false,
@@ -87,8 +111,9 @@ data class StaffGateUiState(
     val relayTimers: List<RelayTimerDto> = emptyList(),
     val relaysCheckedAt: String = "",
     val relaysBusy: Boolean = false,
-    val sendPreview: SendPreviewDto? = null,
+    val sendConfirmation: SendConfirmation? = null,
     val sendPreviewBusy: Boolean = false,
+    val gateEventRevision: Long = 0L,
     val connType: String = GateConnTypes.DEFAULT,
     val capabilities: GateCapabilities = GateCapabilities.EMPTY_RESTRICTED,
     val openableRelays: List<Int>? = null,
@@ -96,7 +121,12 @@ data class StaffGateUiState(
     val editBusy: Boolean = false,
     val partialLoad: PartialLoadState = PartialLoadState(),
     val bannerMessage: String? = null,
-    val error: String? = null
+    val error: String? = null,
+    val relayRenameBase: RelayRenameBase? = null,
+    val relayRenameEditing: Int? = null,
+    val relayRenameLoading: Boolean = false,
+    val relayRenameSaving: Boolean = false,
+    val relayRenameError: String? = null
 ) {
     val supportsServerInitiated: Boolean
         get() = GateConnTypes.supportsServerInitiated(connType, capabilities)
@@ -130,10 +160,16 @@ class StaffGateViewModel(
     private val _liveState = MutableStateFlow(StaffLiveState())
     val liveState: StateFlow<StaffLiveState> = _liveState.asStateFlow()
 
+    private val _jobFinishedRefreshEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val jobFinishedRefreshEvents: SharedFlow<Unit> = _jobFinishedRefreshEvents.asSharedFlow()
+
     private var loadJob: Job? = null
+    private var refreshJobJob: Job? = null
     private var sseJob: Job? = null
     private var jobPoll: Job? = null
     private var snapPoll: Job? = null
+    private var relayRenameSeq = 0L
+    private val gateResources get() = GateResourcesRegistry.forGate(gatePhone)
     private var active: Boolean = false
     private var sseDisabled: Boolean = false
     private var sseFallbackPollingAllowed: Boolean = (sseClient == null)
@@ -142,6 +178,12 @@ class StaffGateViewModel(
     private var lastJobRefreshMs: Long = Long.MIN_VALUE
     private var conflictGenerationCounter: Long = 0L
     private var jobReplacementSeq: Long = 0L
+    private var lastRefreshedTerminalJobKey: String? = null
+    private var lastKnownDkCloudEnabled: Boolean? = null
+    private var sendPreviewSeq: Long = 0L
+    private var gateEventVersion: Long = 0L
+    private var hasSeenInitialGateEvent: Boolean = false
+    private var jobSnapshotSeq: Long = 0L
 
     init {
         loadAll(initial = true)
@@ -186,8 +228,12 @@ class StaffGateViewModel(
         connType: String,
         capabilities: GateCapabilities,
         openableRelays: List<Int>? = _uiState.value.openableRelays,
-        boardRevision: String? = _uiState.value.boardRevision
+        boardRevision: String? = _uiState.value.boardRevision,
+        dkCloudEnabled: Boolean? = lastKnownDkCloudEnabled
     ) {
+        if (dkCloudEnabled != null) {
+            lastKnownDkCloudEnabled = dkCloudEnabled
+        }
         val current = _uiState.value
         if (current.connType == connType &&
             current.capabilities == capabilities &&
@@ -214,13 +260,14 @@ class StaffGateViewModel(
 
     fun loadAll(initial: Boolean = false) {
         loadJob?.cancel()
+        val jobReadSeq = jobSnapshotSeq
         loadJob = viewModelScope.launch {
             val traceCookie = TRACE_COOKIE.incrementAndGet()
             runCatchingNonFatal { Trace.beginAsyncSection("Doorking:StaffLoadAll", traceCookie) }
             try {
                 _uiState.value = _uiState.value.copy(
-                    loading = initial,
-                    refreshing = !initial,
+                    loading = initial || !hasLoadedOnce,
+                    refreshing = !initial && hasLoadedOnce,
                     error = null
                 )
                 runCatchingNonFatal {
@@ -259,7 +306,12 @@ class StaffGateViewModel(
                                 txTrace?.stop()
                             }
                         }
-                        val prefsDeferred = async { runCatchingNonFatal { api.getPrefs(gatePhone) } }
+                        val prefsDeferred = async {
+                            when (val loaded = gateResources.loadPrefs(api)) {
+                                is ResourceLoadResult.Loaded -> Result.success(loaded.data)
+                                is ResourceLoadResult.Failed -> Result.failure(IllegalStateException(loaded.message))
+                            }
+                        }
                         val camsDeferred = async { runCatchingNonFatal { api.getCameras(gatePhone).settings } }
                         val snapsDeferred = async { runCatchingNonFatal { api.getSnapshots(gatePhone) } }
                         val jobDeferred = async { runCatchingNonFatal { api.getJob(gatePhone) } }
@@ -304,11 +356,14 @@ class StaffGateViewModel(
                     .onSuccess { b ->
                         hasLoadedOnce = true
                         lastJobRefreshMs = clockMs()
-                        if (b.job != null) {
-                            applyJobSnapshot(b.job)
-                        } else if (b.jobLoaded && !_liveState.value.jobAwaitingReplacement) {
-                            expectingJobStart = false
-                            _liveState.value = _liveState.value.copy(job = null, jobConflictGeneration = null)
+                        if (jobSnapshotSeq == jobReadSeq) {
+                            if (b.job != null) {
+                                applyJobSnapshot(b.job)
+                            } else if (b.jobLoaded && !_liveState.value.jobAwaitingReplacement) {
+                                jobSnapshotSeq += 1L
+                                expectingJobStart = false
+                                _liveState.value = _liveState.value.copy(job = null, jobConflictGeneration = null)
+                            }
                         }
                         _uiState.value = _uiState.value.copy(
                             loading = false,
@@ -317,7 +372,7 @@ class StaffGateViewModel(
                             transactions = b.transactions,
                             visibleTransactions = b.visibleTransactions,
                             txNextBefore = b.txNextBefore,
-                            prefs = b.prefs,
+                            prefs = gateResources.prefs.state.value.data ?: b.prefs,
                             cameras = b.cameras,
                             snapshots = b.snapshots,
                             snapRun = b.snapRun,
@@ -384,14 +439,62 @@ class StaffGateViewModel(
         }
     }
 
-    private fun applyJobSnapshot(incoming: JobDto, fromExplicitRefresh: Boolean = false): JobDto? {
+    private fun terminalJobKey(job: JobDto): String? {
+        if (job.state != "done" && job.state != "failed") return null
+        return "${job.what.orEmpty()}:${job.state}:${job.startedAt.orEmpty()}:${job.finishedAt.orEmpty()}:" +
+            "${job.errorCode?.name.orEmpty()}:${job.error.orEmpty()}"
+    }
+
+    private fun maybeReloadForTerminalJob(incoming: JobDto) {
+        val key = terminalJobKey(incoming) ?: return
+        if (key == lastRefreshedTerminalJobKey) return
+        lastRefreshedTerminalJobKey = key
+        loadAll(initial = false)
+        // When SSE is unavailable (fallback polling), finished jobs still trigger a session refresh.
+        if (sseClient == null || sseDisabled || sseFallbackPollingAllowed) {
+            _jobFinishedRefreshEvents.tryEmit(Unit)
+        }
+    }
+
+    /**
+     * Only the very first gate event after opening this screen may be ignored when equal to held state.
+     * Every other gate event (including the first after any reconnect) invalidates open/in-flight previews
+     * and reloads gate info, working-copy state, and open settings baselines.
+     */
+    private fun handleGateEvent(gateEvent: GateEventPayload) {
+        val current = _uiState.value
+        val differs = gateEvent.connType != current.connType ||
+            gateEvent.capabilities != current.capabilities ||
+            (lastKnownDkCloudEnabled != null && gateEvent.dkCloudEnabled != lastKnownDkCloudEnabled)
+        val isInitialForScreen = !hasSeenInitialGateEvent
+        hasSeenInitialGateEvent = true
+        lastKnownDkCloudEnabled = gateEvent.dkCloudEnabled
+        if (isInitialForScreen && !differs) return
+
+        gateEventVersion += 1L
+        jobSnapshotSeq += 1L
+        invalidateSendPreview()
+        setGateCapabilities(
+            connType = gateEvent.connType,
+            capabilities = gateEvent.capabilities,
+            dkCloudEnabled = gateEvent.dkCloudEnabled
+        )
+        _uiState.value = _uiState.value.copy(gateEventRevision = gateEventVersion)
+        _jobFinishedRefreshEvents.tryEmit(Unit)
+        loadAll(initial = false)
+    }
+
+    private fun applyJobSnapshot(incoming: JobDto, fromExplicitRefresh: Boolean = false) {
+        jobSnapshotSeq += 1L
         val currentLive = _liveState.value
         val prevJob = currentLive.job
         val sameSnapshot = prevJob == incoming
-        val isOutOfBandConflict =
-            incoming.state == "failed" && incoming.errorCode == JobErrorCode.BOARD_CHANGED_OUT_OF_BAND
+        val isOverwriteConflict = incoming.state == "failed" && (
+            incoming.errorCode == JobErrorCode.BOARD_CHANGED_OUT_OF_BAND ||
+                incoming.recovery == CloudRecoveryAction.OVERWRITE
+            )
         val newConflictGeneration = when {
-            !isOutOfBandConflict -> null
+            !isOverwriteConflict -> null
             sameSnapshot && currentLive.jobConflictGeneration != null -> currentLive.jobConflictGeneration
             else -> ++conflictGenerationCounter
         }
@@ -415,13 +518,16 @@ class StaffGateViewModel(
                 currentLive.jobActionError
             }
         }
+        val replacedRealJob = prevJob != null && prevJob.state != "idle" && incoming.state == "idle"
+        if (!sameSnapshot && (replacedRealJob || newConflictGeneration != currentLive.jobConflictGeneration)) {
+            invalidateSendPreview()
+        }
         _liveState.value = currentLive.copy(
             job = incoming,
             jobConflictGeneration = newConflictGeneration,
             jobAwaitingReplacement = nextAwaiting,
             jobActionError = nextError
         )
-        return prevJob
     }
 
     fun startPull(what: String, fromJobDialog: Boolean = false) {
@@ -484,48 +590,23 @@ class StaffGateViewModel(
         }
     }
 
-    fun loadSendPreview() {
-        viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(sendPreviewBusy = true, error = null)
-            runCatchingNonFatal { api.previewSend(gatePhone) }
-                .onSuccess { preview ->
-                    _uiState.value = _uiState.value.copy(sendPreviewBusy = false, sendPreview = preview)
-                }
-                .onFailure { err ->
-                    _uiState.value = _uiState.value.copy(
-                        sendPreviewBusy = false,
-                        error = ApiClientFactory.parseErrorMessage(err)
-                    )
-                }
-        }
-    }
-
-    fun dismissSendPreview() {
-        _uiState.value = _uiState.value.copy(sendPreview = null)
-    }
-
-    fun sendForceOverwrite(expectedConflictGeneration: Long) {
-        startSendInternal(
-            forceOverwrite = true,
-            expectedConflictGeneration = expectedConflictGeneration
-        )
-    }
-
-    fun startSend() {
-        startSendInternal(
-            forceOverwrite = false,
-            expectedConflictGeneration = null
-        )
-    }
-
-    private fun startSendInternal(forceOverwrite: Boolean, expectedConflictGeneration: Long?) {
-        if (_liveState.value.jobActionBusy || _liveState.value.jobAwaitingReplacement) return
+    fun loadSendPreview(
+        forceOverwrite: Boolean = false,
+        expectedConflictGeneration: Long? = null,
+        isCloudOverwrite: Boolean = false,
+        preserveError: Boolean = false,
+        notice: String? = null
+    ) {
         if (forceOverwrite) {
             val currentConflictGeneration = _liveState.value.jobConflictGeneration
             if (expectedConflictGeneration == null || currentConflictGeneration == null ||
                 currentConflictGeneration != expectedConflictGeneration
             ) {
-                _uiState.value = _uiState.value.copy(sendPreview = null)
+                _uiState.value = _uiState.value.copy(
+                    sendConfirmation = null,
+                    error = STALE_CONFLICT_MESSAGE,
+                    bannerMessage = STALE_CONFLICT_MESSAGE
+                )
                 _liveState.value = _liveState.value.copy(
                     jobActionBusy = false,
                     jobActionError = STALE_CONFLICT_MESSAGE
@@ -533,21 +614,119 @@ class StaffGateViewModel(
                 return
             }
         }
+        val seq = ++sendPreviewSeq
+        val capturedGateVersion = gateEventVersion
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                sendPreviewBusy = true,
+                error = if (preserveError) _uiState.value.error else null
+            )
+            runCatchingNonFatal { api.previewSend(gatePhone) }
+                .onSuccess { preview ->
+                    if (seq != sendPreviewSeq) return@launch
+                    _uiState.value = _uiState.value.copy(
+                        sendPreviewBusy = false,
+                        sendConfirmation = SendConfirmation(
+                            preview = preview,
+                            forceOverwrite = forceOverwrite,
+                            expectedConflictGeneration = expectedConflictGeneration,
+                            isCloudOverwrite = isCloudOverwrite,
+                            gateEventVersion = capturedGateVersion,
+                            notice = notice
+                        )
+                    )
+                }
+                .onFailure { err ->
+                    if (seq != sendPreviewSeq) return@launch
+                    val message = ApiClientFactory.parseErrorMessage(err)
+                    _uiState.value = _uiState.value.copy(
+                        sendPreviewBusy = false,
+                        error = message,
+                        bannerMessage = message
+                    )
+                }
+        }
+    }
+
+    private fun invalidateSendPreview() {
+        sendPreviewSeq += 1L
+        val current = _uiState.value
+        if (current.sendConfirmation != null || current.sendPreviewBusy) {
+            _uiState.value = current.copy(sendConfirmation = null, sendPreviewBusy = false)
+        }
+    }
+
+    fun dismissSendPreview() {
+        invalidateSendPreview()
+    }
+
+    fun confirmSend(confirmation: SendConfirmation, onAccepted: () -> Unit = {}) {
+        startSendInternal(confirmation, onAccepted)
+    }
+
+    private fun startSendInternal(confirmation: SendConfirmation, onAccepted: () -> Unit) {
+        if (_liveState.value.jobActionBusy || _liveState.value.jobAwaitingReplacement) return
+        val expectedDiffHash = confirmation.preview.diffHash?.takeIf { it.isNotBlank() }
+        if (expectedDiffHash == null) {
+            val message = "Preview is missing its change hash. Open preview again before sending."
+            _uiState.value = _uiState.value.copy(
+                sendConfirmation = null,
+                error = message,
+                bannerMessage = message
+            )
+            return
+        }
+        if (confirmation.forceOverwrite) {
+            val currentConflictGeneration = _liveState.value.jobConflictGeneration
+            if (confirmation.expectedConflictGeneration == null || currentConflictGeneration == null ||
+                currentConflictGeneration != confirmation.expectedConflictGeneration
+            ) {
+                _uiState.value = _uiState.value.copy(
+                    sendConfirmation = null,
+                    error = STALE_CONFLICT_MESSAGE,
+                    bannerMessage = STALE_CONFLICT_MESSAGE
+                )
+                _liveState.value = _liveState.value.copy(
+                    jobActionBusy = false,
+                    jobActionError = STALE_CONFLICT_MESSAGE
+                )
+                return
+            }
+        }
+        if (_uiState.value.sendConfirmation != confirmation || confirmation.gateEventVersion != gateEventVersion) {
+            val message = "Preview changed before sending. Open preview again."
+            _uiState.value = _uiState.value.copy(
+                sendConfirmation = null,
+                error = message,
+                bannerMessage = message
+            )
+            return
+        }
         if (!_uiState.value.supportsServerInitiated) {
-            _uiState.value = _uiState.value.copy(sendPreview = null)
+            val message = GateConnTypes.LOCAL_SERIAL_SYNC_BANNER
+            _uiState.value = _uiState.value.copy(
+                sendConfirmation = null,
+                error = message,
+                bannerMessage = message
+            )
             _liveState.value = _liveState.value.copy(
                 jobActionBusy = false,
                 jobAwaitingReplacement = false,
-                jobActionError = GateConnTypes.LOCAL_SERIAL_SYNC_BANNER
+                jobActionError = message
             )
             return
         }
         if (!_uiState.value.capabilities.writesEnabled) {
-            _uiState.value = _uiState.value.copy(sendPreview = null)
+            val message = WRITES_DISABLED_1812_NOTICE
+            _uiState.value = _uiState.value.copy(
+                sendConfirmation = null,
+                error = message,
+                bannerMessage = message
+            )
             _liveState.value = _liveState.value.copy(
                 jobActionBusy = false,
                 jobAwaitingReplacement = false,
-                jobActionError = WRITES_DISABLED_1812_NOTICE
+                jobActionError = message
             )
             return
         }
@@ -558,10 +737,11 @@ class StaffGateViewModel(
             jobActionError = null
         )
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(sendPreview = null)
+            _uiState.value = _uiState.value.copy(sendConfirmation = null)
             val request = StartSendRequest(
                 confirm = true,
-                forceOverwrite = if (forceOverwrite) true else null
+                forceOverwrite = if (confirmation.forceOverwrite) true else null,
+                expectedDiffHash = expectedDiffHash
             )
             runCatchingNonFatal { api.startSend(gatePhone, request) }
                 .onSuccess {
@@ -575,14 +755,36 @@ class StaffGateViewModel(
                         jobActionError = null
                     )
                     _uiState.value = _uiState.value.copy(bannerMessage = "Sending changes to gate…")
+                    onAccepted()
                     if (!supersededDuringRequest && sseFallbackPollingAllowed) startJobPolling()
                 }
                 .onFailure { err ->
+                    val message = ApiClientFactory.parseErrorMessage(err)
+                    val errorCode = (err as? retrofit2.HttpException)
+                        ?.takeIf { it.code() == 409 }
+                        ?.let { ApiClientFactory.parseApiErrorResponse(it.errorBodyText())?.code }
+                    val isHashConflict = err is retrofit2.HttpException && err.code() == 409 &&
+                        (
+                            errorCode == "SEND_PREVIEW_CHANGED" ||
+                                (errorCode == null && message.contains("preview", ignoreCase = true))
+                            )
                     _liveState.value = _liveState.value.copy(
                         jobActionBusy = false,
                         jobAwaitingReplacement = false,
-                        jobActionError = ApiClientFactory.parseErrorMessage(err)
+                        jobActionError = message
                     )
+                    if (isHashConflict) {
+                        _uiState.value = _uiState.value.copy(error = message, bannerMessage = message)
+                        loadSendPreview(
+                            forceOverwrite = confirmation.forceOverwrite,
+                            expectedConflictGeneration = confirmation.expectedConflictGeneration,
+                            isCloudOverwrite = confirmation.isCloudOverwrite,
+                            preserveError = true,
+                            notice = message
+                        )
+                    } else {
+                        _uiState.value = _uiState.value.copy(error = message, bannerMessage = message)
+                    }
                 }
         }
     }
@@ -711,48 +913,207 @@ class StaffGateViewModel(
         }
     }
 
+    fun clearRelayRenameBase() {
+        relayRenameSeq += 1L
+        _uiState.value = _uiState.value.copy(
+            relayRenameBase = null,
+            relayRenameEditing = null,
+            relayRenameLoading = false,
+            relayRenameSaving = false,
+            relayRenameError = null
+        )
+    }
+
+    /** Loads the current relay label and resource revision together so they always match. */
+    fun prepareRelayRename(relay: Int) {
+        val snapshot = _uiState.value
+        val seq = ++relayRenameSeq
+        _uiState.value = snapshot.copy(
+            relayRenameBase = null,
+            relayRenameEditing = relay,
+            relayRenameLoading = true,
+            relayRenameError = null
+        )
+        viewModelScope.launch {
+            if (snapshot.isSeries1812) {
+                when (val load = gateResources.loadSettings(api)) {
+                    is ResourceLoadResult.Loaded -> {
+                        if (seq != relayRenameSeq) return@launch
+                        val reply = load.data
+                        val key = relayNameSettingKey(relay)
+                        val label = reply.fields.firstOrNull { it.key == key }?.value.orEmpty()
+                        val updatedLabels = if (label.isEmpty()) {
+                            _uiState.value.prefs.relayLabels - relay.toString()
+                        } else {
+                            _uiState.value.prefs.relayLabels + (relay.toString() to label)
+                        }
+                        _uiState.value = _uiState.value.copy(
+                            prefs = _uiState.value.prefs.copy(relayLabels = updatedLabels),
+                            relayRenameBase = RelayRenameBase(relay, label, reply.revision),
+                            relayRenameLoading = false,
+                            relayRenameError = null
+                        )
+                    }
+
+                    is ResourceLoadResult.Failed -> {
+                        if (seq != relayRenameSeq) return@launch
+                        _uiState.value = _uiState.value.copy(
+                            relayRenameLoading = false,
+                            relayRenameError = load.message,
+                            error = load.message
+                        )
+                    }
+                }
+            } else {
+                when (val load = gateResources.loadPrefs(api)) {
+                    is ResourceLoadResult.Loaded -> {
+                        if (seq != relayRenameSeq) return@launch
+                        val loaded = load.data
+                        val label = loaded.relayLabels[relay.toString()].orEmpty()
+                        _uiState.value = _uiState.value.copy(
+                            prefs = gateResources.prefs.state.value.data ?: loaded,
+                            relayRenameBase = RelayRenameBase(relay, label, loaded.revision),
+                            relayRenameLoading = false,
+                            relayRenameError = null
+                        )
+                    }
+
+                    is ResourceLoadResult.Failed -> {
+                        if (seq != relayRenameSeq) return@launch
+                        _uiState.value = _uiState.value.copy(
+                            relayRenameLoading = false,
+                            relayRenameError = load.message,
+                            error = load.message
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     fun updateRelayLabel(relay: Int, label: String) {
         val snapshot = _uiState.value
+        if (snapshot.relayRenameSaving) return
         if (snapshot.isSeries1812) {
             val normalized = normalize1812RelayName(label)
-            val patch = changedRelayNameSettings(
-                oldNames = snapshot.prefs.relayLabels,
-                newNames = mapOf(relay.toString() to normalized)
-            )
-            if (patch.isEmpty()) return
+            _uiState.value = snapshot.copy(relayRenameSaving = true, relayRenameError = null, error = null)
             viewModelScope.launch {
-                _uiState.value = _uiState.value.copy(error = null)
-                runCatchingNonFatal {
-                    api.saveSettings(gatePhone, patch)
-                    runCatchingNonFatal { api.getPrefs(gatePhone) }.getOrNull()
+                val cachedBase = _uiState.value.relayRenameBase?.takeIf {
+                    it.relay == relay && it.revision != null
                 }
-                    .onSuccess { reloadedPrefs ->
-                        val fallbackLabels = if (normalized.isEmpty()) {
+                val base = cachedBase ?: when (val load = gateResources.loadSettings(api)) {
+                    is ResourceLoadResult.Loaded -> {
+                        val reply = load.data
+                        val key = relayNameSettingKey(relay)
+                        val curLabel = reply.fields.firstOrNull { it.key == key }?.value.orEmpty()
+                        RelayRenameBase(relay, curLabel, reply.revision)
+                    }
+
+                    is ResourceLoadResult.Failed -> {
+                        _uiState.value = _uiState.value.copy(
+                            relayRenameSaving = false,
+                            relayRenameError = load.message,
+                            error = load.message
+                        )
+                        return@launch
+                    }
+                }
+                val patch = changedRelayNameSettings(
+                    oldNames = mapOf(relay.toString() to base.label),
+                    newNames = mapOf(relay.toString() to normalized)
+                )
+                if (patch.isEmpty()) {
+                    _uiState.value = _uiState.value.copy(
+                        relayRenameBase = null,
+                        relayRenameEditing = null,
+                        relayRenameSaving = false,
+                        relayRenameError = null
+                    )
+                    return@launch
+                }
+                val body = base.revision?.let { patch + ("expectedRevision" to it) } ?: patch
+                when (val result = gateResources.saveSettings(api, base.revision, body)) {
+                    is ResourceSaveResult.Ok -> {
+                        val updatedLabels = if (normalized.isEmpty()) {
                             _uiState.value.prefs.relayLabels - relay.toString()
                         } else {
                             _uiState.value.prefs.relayLabels + (relay.toString() to normalized)
                         }
-                        val nextPrefs = reloadedPrefs ?: _uiState.value.prefs.copy(relayLabels = fallbackLabels)
                         val banner = if (normalized.isEmpty()) {
                             "Relay $relay name cleared."
                         } else {
                             "Relay $relay renamed to $normalized."
                         }
                         _uiState.value = _uiState.value.copy(
-                            prefs = nextPrefs,
+                            prefs = _uiState.value.prefs.copy(relayLabels = updatedLabels),
+                            relayRenameBase = null,
+                            relayRenameEditing = null,
+                            relayRenameSaving = false,
+                            relayRenameError = null,
                             bannerMessage = banner
                         )
                     }
-                    .onFailure { err ->
+
+                    is ResourceSaveResult.Conflict -> {
+                        val reloadedSnap = gateResources.settings.state.value
+                        val reloaded = reloadedSnap.data
+                        if (reloaded != null) {
+                            val key = relayNameSettingKey(relay)
+                            val freshLabel = reloaded.fields.firstOrNull { it.key == key }?.value.orEmpty()
+                            val freshLabels = if (freshLabel.isEmpty()) {
+                                _uiState.value.prefs.relayLabels - relay.toString()
+                            } else {
+                                _uiState.value.prefs.relayLabels + (relay.toString() to freshLabel)
+                            }
+                            if (freshLabel == base.label) {
+                                // Own relay unchanged: advance dialog revision so the next click saves.
+                                val msg = "Another admin changed other settings. Save again to rename this relay."
+                                _uiState.value = _uiState.value.copy(
+                                    prefs = _uiState.value.prefs.copy(relayLabels = freshLabels),
+                                    relayRenameBase = RelayRenameBase(relay, freshLabel, reloadedSnap.revision),
+                                    relayRenameSaving = false,
+                                    relayRenameError = msg
+                                )
+                            } else {
+                                val msg = "Another admin changed this relay's name. Showing the latest name."
+                                _uiState.value = _uiState.value.copy(
+                                    prefs = _uiState.value.prefs.copy(relayLabels = freshLabels),
+                                    relayRenameBase = null,
+                                    relayRenameEditing = null,
+                                    relayRenameSaving = false,
+                                    relayRenameError = null,
+                                    error = msg
+                                )
+                            }
+                        } else {
+                            _uiState.value = _uiState.value.copy(
+                                relayRenameSaving = false,
+                                relayRenameError = result.message,
+                                error = result.message
+                            )
+                        }
+                    }
+
+                    is ResourceSaveResult.Failed -> {
                         _uiState.value = _uiState.value.copy(
-                            error = ApiClientFactory.parseErrorMessage(err, "Could not rename relay")
+                            relayRenameSaving = false,
+                            relayRenameError = result.message,
+                            error = result.message
                         )
                     }
+                }
             }
             return
         }
+        val baseRev = snapshot.relayRenameBase?.takeIf { it.relay == relay }?.revision
+            ?: snapshot.prefs.revision
+        if (baseRev == null) {
+            val msg = "Gate preferences have not finished loading. Tap Retry first."
+            _uiState.value = snapshot.copy(relayRenameError = msg, error = msg)
+            return
+        }
+        _uiState.value = snapshot.copy(relayRenameSaving = true, relayRenameError = null, error = null)
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(error = null)
             val normalized = label.trim().take(24).ifBlank { "Relay $relay" }
             val body = buildJsonObject {
                 put(
@@ -761,23 +1122,75 @@ class StaffGateViewModel(
                         put(relay.toString(), JsonPrimitive(normalized))
                     }
                 )
+                put("expectedRevision", JsonPrimitive(baseRev))
             }
-            runCatchingNonFatal {
-                api.updatePrefs(gatePhone, body)
-            }
-                .onSuccess { updated ->
-                    val nextPrefs = updated
+            val resources = GateResourcesRegistry.forGate(gatePhone)
+            when (
+                val result = resources.savePrefs(
+                    api = api,
+                    basedOn = baseRev,
+                    buildPatch = { body },
+                    defaultError = "Could not rename relay"
+                )
+            ) {
+                is ResourceSaveResult.Ok -> {
+                    applyRenamedPrefs(result.data, normalized, relay)
+                }
+
+                is ResourceSaveResult.Conflict -> {
+                    val reloaded = result.reloaded
+                    if (reloaded != null) {
+                        val freshLabel = reloaded.relayLabels[relay.toString()].orEmpty()
+                        val baseLabel = snapshot.relayRenameBase?.takeIf { it.relay == relay }?.label
+                            ?: snapshot.prefs.relayLabels[relay.toString()].orEmpty()
+                        if (freshLabel == baseLabel) {
+                            val msg = "Another admin changed other preferences. Save again to rename this relay."
+                            _uiState.value = _uiState.value.copy(
+                                prefs = reloaded,
+                                relayRenameBase = RelayRenameBase(relay, freshLabel, reloaded.revision),
+                                relayRenameSaving = false,
+                                relayRenameError = msg
+                            )
+                        } else {
+                            val msg = "Another admin changed this relay's name. Showing the latest name."
+                            _uiState.value = _uiState.value.copy(
+                                prefs = reloaded,
+                                relayRenameBase = null,
+                                relayRenameEditing = null,
+                                relayRenameSaving = false,
+                                relayRenameError = null,
+                                error = msg
+                            )
+                        }
+                    } else {
+                        _uiState.value = _uiState.value.copy(
+                            relayRenameSaving = false,
+                            relayRenameError = result.message,
+                            error = result.message
+                        )
+                    }
+                }
+
+                is ResourceSaveResult.Failed -> {
                     _uiState.value = _uiState.value.copy(
-                        prefs = nextPrefs,
-                        bannerMessage = "Relay $relay renamed to $normalized."
+                        relayRenameSaving = false,
+                        relayRenameError = result.message,
+                        error = result.message
                     )
                 }
-                .onFailure { err ->
-                    _uiState.value = _uiState.value.copy(
-                        error = ApiClientFactory.parseErrorMessage(err, "Could not rename relay")
-                    )
-                }
+            }
         }
+    }
+
+    private fun applyRenamedPrefs(updated: GatePrefsDto, normalized: String, relay: Int) {
+        _uiState.value = _uiState.value.copy(
+            prefs = updated,
+            relayRenameBase = null,
+            relayRenameEditing = null,
+            relayRenameSaving = false,
+            relayRenameError = null,
+            bannerMessage = "Relay $relay renamed to $normalized."
+        )
     }
 
     fun requestSnapshot(minute: String) {
@@ -1105,7 +1518,9 @@ class StaffGateViewModel(
      */
     fun refreshJob() {
         lastJobRefreshMs = clockMs()
-        viewModelScope.launch {
+        refreshJobJob?.cancel()
+        val jobReadSeq = jobSnapshotSeq
+        refreshJobJob = viewModelScope.launch {
             val fetchSnaps = _uiState.value.cameras != null
             val (jobResult, snapReply) = coroutineScope {
                 val jobDeferred = async { runCatchingNonFatal { api.getJob(gatePhone) } }
@@ -1118,11 +1533,12 @@ class StaffGateViewModel(
             }
             jobResult
                 .onSuccess { job ->
-                    val prevState = applyJobSnapshot(job, fromExplicitRefresh = true)?.state
+                    if (jobSnapshotSeq != jobReadSeq) return@onSuccess
+                    applyJobSnapshot(job, fromExplicitRefresh = true)
                     if (job.state == "running") {
                         if (active && sseFallbackPollingAllowed && jobPoll?.isActive != true) startJobPolling()
-                    } else if (prevState == "running" && job.state == "done") {
-                        loadAll(initial = false)
+                    } else {
+                        maybeReloadForTerminalJob(job)
                     }
                 }
                 .onFailure {
@@ -1183,13 +1599,13 @@ class StaffGateViewModel(
                         when (event) {
                             is GateStreamEvent.JobUpdate -> {
                                 lastJobRefreshMs = clockMs()
-                                val prevState = applyJobSnapshot(event.job)?.state
-                                if (prevState == "running" && event.job.state == "done") {
-                                    loadAll(initial = false)
-                                }
+                                applyJobSnapshot(event.job)
+                                maybeReloadForTerminalJob(event.job)
                             }
 
                             is GateStreamEvent.StatusUpdate -> Unit
+
+                            is GateStreamEvent.GateUpdate -> handleGateEvent(event.gate)
                         }
                     }
                     firstEventTrace?.let { trace ->
@@ -1267,11 +1683,16 @@ class StaffGateViewModel(
             var consecutiveErrors = 0
             var staleAwaitingPolls = 0
             while (isActive && active) {
+                val jobReadSeq = jobSnapshotSeq
                 val job = runCatchingNonFatal { api.getJob(gatePhone) }.getOrNull()
                 if (job != null) {
+                    if (jobSnapshotSeq != jobReadSeq) {
+                        delay(pollIntervalMs)
+                        continue
+                    }
                     consecutiveErrors = 0
                     lastJobRefreshMs = clockMs()
-                    val prevState = applyJobSnapshot(job)?.state
+                    applyJobSnapshot(job)
                     if (_liveState.value.jobAwaitingReplacement) {
                         staleAwaitingPolls += 1
                         if (staleAwaitingPolls >= MAX_STALE_AWAITING_POLLS) {
@@ -1285,7 +1706,7 @@ class StaffGateViewModel(
                     }
                     staleAwaitingPolls = 0
                     if (job.state != "running") {
-                        if (job.state == "done" && prevState == "running") loadAll(initial = false)
+                        maybeReloadForTerminalJob(job)
                         break
                     }
                     delay(pollIntervalMs)

@@ -12,6 +12,7 @@ import com.doorking.gate.core.network.GateTrackerDto
 import com.doorking.gate.core.network.RelayStateCodes
 import com.doorking.gate.core.network.ResidentRowDto
 import com.doorking.gate.fakes.FakeSessionStorage
+import com.doorking.gate.fakes.runOnMain
 import java.util.Collections
 import java.util.concurrent.Executors
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +59,7 @@ class Staff1812Test {
             activeViewModels.forEach { it.viewModelScope.coroutineContext[Job]?.cancelAndJoin() }
         }
         activeViewModels.clear()
+        com.doorking.gate.feature.admin.GateResourcesRegistry.resetAll()
         server.shutdown()
         Dispatchers.resetMain()
         mainThread.close()
@@ -100,7 +102,7 @@ class Staff1812Test {
     }
 
     @Test
-    fun rename1812RelayUsesPutSettingsWith15CharCapClearsToEmptyAndSkipsUnchanged() = runBlocking {
+    fun rename1812RelayUsesPutSettingsWith15CharCapClearsToEmptyAndSkipsUnchanged() = runOnMain(mainThread) {
         val settingsBodies = Collections.synchronizedList(mutableListOf<String>())
         val prefsUpdates = Collections.synchronizedList(mutableListOf<String>())
         var prefsGetCount = 0
@@ -128,9 +130,14 @@ class Staff1812Test {
                     json(200, """{"relayLabels":{}}""")
                 }
 
+                request.path == "/api/gates/5550101812/settings" && request.method == "GET" -> json(
+                    200,
+                    """{"revision":"set-r1","fields":[{"key":"relay0Name","group":"Relays","name":"Relay 0 Name","offset":0,"size":15,"value":"Main Gate","gate":"Main Gate","editable":true},{"key":"relay1Name","group":"Relays","name":"Relay 1 Name","offset":15,"size":15,"value":"Service","gate":"Service","editable":true}]}"""
+                )
+
                 request.path == "/api/gates/5550101812/settings" && request.method == "PUT" -> {
                     settingsBodies += request.body.readUtf8()
-                    json(200, """{"ok":true}""")
+                    json(200, """{"changedBlocks":[1],"revision":"set-r2"}""")
                 }
 
                 request.path == "/api/gates/5550101812/cameras" -> json(200, """{}""")
@@ -153,26 +160,27 @@ class Staff1812Test {
         assertTrue(settingsBodies.isEmpty())
         assertTrue(prefsUpdates.isEmpty())
 
-        // Long name is clamped to 15 chars, sent via PUT /settings with only relay0Name, then prefs reloaded.
+        // Long name is clamped to 15 chars and sent via PUT /settings with expectedRevision from GET /settings.
         vm.updateRelayLabel(0, "North Entry Gate Extra")
         withTimeout(5_000) {
-            while (settingsBodies.size < 1 || prefsGetCount < 2 || vm.uiState.value.bannerMessage == null) delay(15)
+            while (settingsBodies.size < 1 || vm.uiState.value.bannerMessage == null) delay(15)
         }
-        assertEquals("""{"relay0Name":"North Entry Gat"}""", settingsBodies[0])
+        assertEquals("""{"relay0Name":"North Entry Gat","expectedRevision":"set-r1"}""", settingsBodies[0])
+        assertEquals("North Entry Gat", vm.uiState.value.prefs.relayLabels["0"])
         assertTrue(prefsUpdates.isEmpty())
 
-        // Clearing sends "" (never literal "Relay 1").
+        // Clearing sends "" (never literal "Relay 1") with expectedRevision.
         vm.clearBanner()
         vm.updateRelayLabel(1, "   ")
         withTimeout(5_000) {
             while (settingsBodies.size < 2 || vm.uiState.value.bannerMessage == null) delay(15)
         }
-        assertEquals("""{"relay1Name":""}""", settingsBodies[1])
+        assertEquals("""{"relay1Name":"","expectedRevision":"set-r1"}""", settingsBodies[1])
         assertTrue(prefsUpdates.isEmpty())
     }
 
     @Test
-    fun rename1812RelaySucceedsWhenWritesDisabled() = runBlocking {
+    fun rename1812RelaySucceedsWhenWritesDisabled() = runOnMain(mainThread) {
         val settingsBodies = Collections.synchronizedList(mutableListOf<String>())
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
@@ -184,9 +192,14 @@ class Staff1812Test {
 
                 request.path == "/api/gates/5550101812/prefs" -> json(200, """{"relayLabels":{"0":"Main"}}""")
 
+                request.path == "/api/gates/5550101812/settings" && request.method == "GET" -> json(
+                    200,
+                    """{"revision":"set-r1","fields":[{"key":"relay0Name","group":"Relays","name":"Relay 0 Name","offset":0,"size":15,"value":"Main","gate":"Main","editable":true}]}"""
+                )
+
                 request.path == "/api/gates/5550101812/settings" && request.method == "PUT" -> {
                     settingsBodies += request.body.readUtf8()
-                    json(200, """{"ok":true}""")
+                    json(200, """{"changedBlocks":[1],"revision":"set-r2"}""")
                 }
 
                 request.path == "/api/gates/5550101812/cameras" -> json(200, """{}""")
@@ -207,7 +220,7 @@ class Staff1812Test {
         withTimeout(5_000) {
             while (settingsBodies.isEmpty() || vm.uiState.value.bannerMessage == null) delay(15)
         }
-        assertEquals("""{"relay0Name":"New Name"}""", settingsBodies[0])
+        assertEquals("""{"relay0Name":"New Name","expectedRevision":"set-r1"}""", settingsBodies[0])
         assertNull(vm.uiState.value.error)
     }
 

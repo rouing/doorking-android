@@ -57,6 +57,7 @@ import com.doorking.gate.core.network.StepUpBiometricSignedRequest
 import com.doorking.gate.core.network.StepUpPasswordRequest
 import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.ui.components.GateBrandingState
+import com.doorking.gate.feature.admin.GateResourcesRegistry
 import com.doorking.gate.feature.auth.ParsedConfigureLink
 import com.doorking.gate.feature.auth.ParsedInviteLink
 import com.doorking.gate.feature.auth.parseConfigureDeepLink
@@ -132,11 +133,17 @@ class SessionBootstrapViewModel(
     }
 
     init {
+        viewModelScope.launch {
+            sessionStorage.state.collect { stored ->
+                GateResourcesRegistry.syncSession(stored.serverUrl, stored.sessionToken)
+            }
+        }
         refreshSession()
         viewModelScope.launch {
             authEvents.events.collect { event ->
                 when (event) {
                     AuthEvent.SessionExpired -> {
+                        GateResourcesRegistry.resetAll()
                         cancelActiveGateRefresh()
                         pendingSsoState = null
                         socialLinkEvents?.resetReplayCache()
@@ -1169,6 +1176,11 @@ class SessionBootstrapViewModel(
                 )
             )
         )
+        refreshActiveGateSession(gatePhone)
+    }
+
+    /** Refreshes the active gate's metadata, capabilities, and `dkCloudEnabled` from `/api/session`. */
+    fun refreshActiveGateSession(gatePhone: String) {
         cancelActiveGateRefresh()
         val requestSeq = activeGateRefreshSeq.get()
         activeGateRefreshJob = viewModelScope.launch {
@@ -1190,7 +1202,8 @@ class SessionBootstrapViewModel(
                         boardModel = refreshedGate.boardModel,
                         boardRevision = refreshedGate.boardRevision,
                         memPlus = refreshedGate.memPlus,
-                        boardInfo = refreshedGate.boardInfo
+                        boardInfo = refreshedGate.boardInfo,
+                        dkCloudEnabled = refreshedGate.dkCloudEnabled
                     )
                 )
             )
@@ -1198,6 +1211,7 @@ class SessionBootstrapViewModel(
     }
 
     fun signOut() {
+        GateResourcesRegistry.resetAll()
         cancelActiveGateRefresh()
         pendingSsoState = null
         pendingSocialState = null
@@ -1219,6 +1233,7 @@ class SessionBootstrapViewModel(
     }
 
     fun onAccountDeleted() {
+        GateResourcesRegistry.resetAll()
         cancelActiveGateRefresh()
         pendingSsoState = null
         pendingSocialState = null

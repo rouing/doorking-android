@@ -7,6 +7,7 @@ import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.DeviceRangeDto
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.GatePrefsDto
 import com.doorking.gate.core.network.GateSettingRowDto
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -156,7 +157,8 @@ internal fun cleanDeviceRanges(ranges: List<DeviceRangeFormState>): List<DeviceR
 internal fun buildBoardPrefsPatch(
     dirtyRelayNames: Map<Int, String>,
     devices: List<DeviceRangeFormState>?,
-    isSeries1812: Boolean = false
+    isSeries1812: Boolean = false,
+    expectedRevision: String? = null
 ): JsonObject? {
     val includeRelays = !isSeries1812 && dirtyRelayNames.isNotEmpty()
     val includeDevices = devices != null
@@ -187,33 +189,17 @@ internal fun buildBoardPrefsPatch(
                 )
             )
         }
+        expectedRevision?.let { put("expectedRevision", JsonPrimitive(it)) }
     }
 }
-
-internal fun pruneSavedRelayDrafts(
-    relayNameDrafts: MutableMap<Int, String>,
-    loadedRelayLabels: Map<String, String>,
-    submittedRelayDrafts: Map<Int, String>
-): Map<String, String> {
-    var updatedLoaded = loadedRelayLabels
-    submittedRelayDrafts.forEach { (relay, submittedRaw) ->
-        val normalized = submittedRaw.trim().ifBlank { "Relay $relay" }
-        updatedLoaded = updatedLoaded + (relay.toString() to normalized)
-        if (relayNameDrafts[relay] == submittedRaw) {
-            relayNameDrafts[relay] = normalized
-        }
-    }
-    return updatedLoaded
-}
-
-internal fun shouldApplySavedDevices(
-    currentDevices: List<DeviceRangeFormState>,
-    submittedDevicesSnapshot: List<DeviceRangeFormState>
-): Boolean = currentDevices == submittedDevicesSnapshot
 
 internal data class BoardDraftSaveResult(
     val settingsSaved: Boolean = false,
     val prefsSaved: Boolean = false,
+    val settingsRevision: String? = null,
+    val prefsReply: GatePrefsDto? = null,
+    val settingsConflict: Boolean = false,
+    val prefsConflict: Boolean = false,
     val changedBlocks: List<Int> = emptyList(),
     val settingsError: String? = null,
     val prefsError: String? = null
@@ -237,29 +223,85 @@ internal suspend fun saveBoardDraft(
     api: DoorkingApi,
     gatePhone: String,
     settingsPayload: Map<String, String>,
-    prefsPatch: JsonObject?
+    prefsPatch: JsonObject?,
+    expectedSettingsRevision: String?,
+    expectedPrefsRevision: String?,
+    settingsSubmissionId: Long? = null,
+    prefsSubmissionId: Long? = null
 ): BoardDraftSaveResult {
     var settingsSaved = false
+    var settingsRevision: String? = null
+    var settingsConflict = false
     var changedBlocks: List<Int> = emptyList()
     var settingsError: String? = null
     if (settingsPayload.isNotEmpty()) {
-        runCatchingNonFatal { saveBoardSettingsChecked(api, gatePhone, settingsPayload) }
-            .onSuccess { reply ->
+        val body = if (expectedSettingsRevision != null) {
+            settingsPayload + ("expectedRevision" to expectedSettingsRevision)
+        } else {
+            settingsPayload
+        }
+        when (
+            val res = saveBoardSettingsChecked(
+                api = api,
+                gatePhone = gatePhone,
+                payload = body,
+                basedOn = expectedSettingsRevision,
+                submissionId = settingsSubmissionId
+            )
+        ) {
+            is ResourceSaveResult.Ok -> {
                 settingsSaved = true
-                changedBlocks = reply.changedBlocks
+                settingsRevision = res.revision
+                changedBlocks = res.data.changedBlocks
             }
-            .onFailure { err -> settingsError = ApiClientFactory.parseErrorMessage(err) }
+
+            is ResourceSaveResult.Conflict -> {
+                settingsConflict = true
+                settingsError = res.message
+            }
+
+            is ResourceSaveResult.Failed -> {
+                settingsError = res.message
+            }
+        }
     }
     var prefsSaved = false
+    var prefsReply: GatePrefsDto? = null
+    var prefsConflict = false
     var prefsError: String? = null
     if (prefsPatch != null) {
-        runCatchingNonFatal { api.updatePrefs(gatePhone, prefsPatch) }
-            .onSuccess { prefsSaved = true }
-            .onFailure { err -> prefsError = ApiClientFactory.parseErrorMessage(err) }
+        val resources = GateResourcesRegistry.forGate(gatePhone)
+        when (
+            val result = resources.savePrefs(
+                api = api,
+                basedOn = expectedPrefsRevision,
+                buildPatch = { prefsPatch },
+                submissionId = prefsSubmissionId,
+                defaultError = "Could not save gate preferences."
+            )
+        ) {
+            is ResourceSaveResult.Ok -> {
+                prefsSaved = true
+                prefsReply = result.data
+            }
+
+            is ResourceSaveResult.Conflict -> {
+                prefsConflict = true
+                prefsError = result.message
+            }
+
+            is ResourceSaveResult.Failed -> {
+                prefsError = result.message
+            }
+        }
     }
     return BoardDraftSaveResult(
         settingsSaved = settingsSaved,
         prefsSaved = prefsSaved,
+        settingsRevision = settingsRevision,
+        prefsReply = prefsReply,
+        settingsConflict = settingsConflict,
+        prefsConflict = prefsConflict,
         changedBlocks = changedBlocks,
         settingsError = settingsError,
         prefsError = prefsError
@@ -317,6 +359,15 @@ fun toggleBitString(current: String, index: Int, length: Int): String {
     val chars = current.padEnd(length, '0').toCharArray()
     if (index in chars.indices) {
         chars[index] = if (chars[index] == '1') '0' else '1'
+    }
+    return String(chars)
+}
+
+fun setBitString(current: String, index: Int, length: Int, on: Boolean): String {
+    val base = if (current.all { it == '0' || it == '1' }) current else ""
+    val chars = base.padEnd(length, '0').take(length).toCharArray()
+    if (index in 0 until length) {
+        chars[index] = if (on) '1' else '0'
     }
     return String(chars)
 }

@@ -39,14 +39,19 @@ class AdminMutationResponseTest {
     @Test
     fun saveBoardSettingsCheckedReturnsBodyOn200AndThrowsServerErrorOn4xx() = runTest {
         val api = newApi()
+        GateResourcesRegistry.forGate("2145550100").settings.adoptSaveAnswer(
+            com.doorking.gate.core.network.SettingsReply(revision = "s1"),
+            "s1"
+        )
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
                 .addHeader("Content-Type", "application/json")
                 .setBody("""{"changedBlocks":[1,2]}""")
         )
-        val okReply = saveBoardSettingsChecked(api, "2145550100", mapOf("displayName" to "Main Gate"))
-        assertEquals(listOf(1, 2), okReply.changedBlocks)
+        val okRes = saveBoardSettingsChecked(api, "2145550100", mapOf("displayName" to "Main Gate"), basedOn = "s1")
+        assertTrue(okRes is ResourceSaveResult.Ok)
+        assertEquals(listOf(1, 2), (okRes as ResourceSaveResult.Ok).data.changedBlocks)
 
         server.enqueue(
             MockResponse()
@@ -54,13 +59,9 @@ class AdminMutationResponseTest {
                 .addHeader("Content-Type", "application/json")
                 .setBody("""{"error":"Invalid relay timer"}""")
         )
-        val err = checkNotNull(
-            runCatching {
-                saveBoardSettingsChecked(api, "2145550100", mapOf("relay1Time" to "999"))
-            }.exceptionOrNull()
-        ) { "Expected HttpException for 400 response" }
-        assertTrue(err is HttpException)
-        assertEquals("Invalid relay timer", ApiClientFactory.parseErrorMessage(err))
+        val failRes = saveBoardSettingsChecked(api, "2145550100", mapOf("relay1Time" to "999"), basedOn = "s1")
+        assertTrue(failRes is ResourceSaveResult.Failed)
+        assertEquals("Invalid relay timer", (failRes as ResourceSaveResult.Failed).message)
     }
 
     @Test

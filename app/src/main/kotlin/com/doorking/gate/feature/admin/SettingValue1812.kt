@@ -93,15 +93,17 @@ fun parseBool1812(value: String): Boolean = value.trim().equals("yes", ignoreCas
 // Format a boolean into the locked wire encoding ("Yes"/"No").
 fun formatBool1812(checked: Boolean): String = if (checked) "Yes" else "No"
 
-// Parse "HH:MM-HH:MM" into start and end time strings.
+private val SINGLE_TIME_REGEX = Regex("""^(\d{2}):(\d{2})$""")
+
+// Parse "HH:MM-HH:MM" (or partial "HH:MM-" / "-HH:MM") into start and end time strings.
 fun parseTimeRange1812(value: String): TimeRange1812 {
     val trimmed = value.trim()
     if (trimmed.isEmpty()) return TimeRange1812("", "")
-    val match = TIME_RANGE_REGEX.matchEntire(trimmed) ?: return TimeRange1812("", "")
-    return TimeRange1812(
-        start = "${match.groupValues[1]}:${match.groupValues[2]}",
-        end = "${match.groupValues[3]}:${match.groupValues[4]}"
-    )
+    val parts = trimmed.split('-', limit = 2)
+    if (parts.size != 2) return TimeRange1812("", "")
+    val startPart = parts[0].trim().takeIf { SINGLE_TIME_REGEX.matches(it) }.orEmpty()
+    val endPart = parts[1].trim().takeIf { SINGLE_TIME_REGEX.matches(it) }.orEmpty()
+    return TimeRange1812(start = startPart, end = endPart)
 }
 
 // Format start and end time strings into "HH:MM-HH:MM" (or "" when both blank).
@@ -143,6 +145,14 @@ fun toggleDayMask1812(value: String, dayIndex: Int): String {
     return formatDayMask1812(days)
 }
 
+// Set a single day (0=Sunday..6=Saturday) explicitly on or off in a "SMTWTFS" mask.
+fun setDayMask1812(value: String, dayIndex: Int, on: Boolean): String {
+    val days = parseDayMask1812(value).toMutableList()
+    if (dayIndex !in days.indices) return formatDayMask1812(days)
+    days[dayIndex] = on
+    return formatDayMask1812(days)
+}
+
 // Validate a "SMTWTFS" 7-char day mask string.
 fun validateDayMask1812(value: String): String? {
     if (value.isEmpty()) return null
@@ -180,6 +190,13 @@ fun toggleRelayMask1812(value: String, relay: Int, maxRelays: Int = SERIES1812_R
     val list = parseRelayMask1812(value, maxRelays)
     val next = if (relay in list) list.filterNot { it == relay } else list + relay
     return formatRelayMask1812(next, maxRelays)
+}
+
+// Set a relay index explicitly on or off in a relayMask string.
+fun setRelayMask1812(value: String, relay: Int, maxRelays: Int = SERIES1812_RELAY_COUNT, on: Boolean): String {
+    val set = parseRelayMask1812(value, maxRelays).toMutableSet()
+    if (on) set.add(relay) else set.remove(relay)
+    return formatRelayMask1812(set.sorted(), maxRelays)
 }
 
 // Validate a relayMask string against maxRelays.

@@ -208,6 +208,7 @@ internal fun BridgeProvisionSheet(
     prefillUsername: String = "",
     prefillPassword: String = "",
     defaultAssign: Boolean = false,
+    loginRevision: String? = null,
     onDismiss: () -> Unit,
     onClaimed: (bridge: BridgeDeviceInfo, assigned: Boolean) -> Unit,
     onUseForClaim: ((deviceId: String, claimCode: String) -> Unit)? = null,
@@ -264,6 +265,7 @@ internal fun BridgeProvisionSheet(
                         prefillUsername = prefillUsername,
                         prefillPassword = prefillPassword,
                         defaultAssign = defaultAssign,
+                        loginRevision = loginRevision,
                         onClaimed = onClaimed,
                         onUseForClaim = onUseForClaim,
                         onMessage = onMessage
@@ -276,6 +278,7 @@ internal fun BridgeProvisionSheet(
                         prefillUsername = prefillUsername,
                         prefillPassword = prefillPassword,
                         defaultAssign = defaultAssign,
+                        loginRevision = loginRevision,
                         onClaimed = onClaimed,
                         onUseForClaim = onUseForClaim,
                         onMessage = onMessage
@@ -297,6 +300,7 @@ private fun LanProvisionTab(
     prefillUsername: String,
     prefillPassword: String,
     defaultAssign: Boolean,
+    loginRevision: String?,
     onClaimed: (BridgeDeviceInfo, Boolean) -> Unit,
     onUseForClaim: ((String, String) -> Unit)?,
     onMessage: (String) -> Unit
@@ -556,6 +560,7 @@ private fun LanProvisionTab(
             },
             onStartOtaJob = { block -> controller.launchOtaJob(scope, block) },
             onAbortLocalOta = controller::abortOta,
+            loginRevision = loginRevision,
             onClaimed = onClaimed,
             onUseForClaim = onUseForClaim,
             onMessage = onMessage
@@ -572,6 +577,7 @@ private fun BleProvisionTab(
     prefillUsername: String,
     prefillPassword: String,
     defaultAssign: Boolean,
+    loginRevision: String?,
     onClaimed: (BridgeDeviceInfo, Boolean) -> Unit,
     onUseForClaim: ((String, String) -> Unit)?,
     onMessage: (String) -> Unit
@@ -746,6 +752,7 @@ private fun BleProvisionTab(
             onFlashLocalOta = controller::flashBleOta,
             onStartOtaJob = { block -> controller.launchOtaJob(scope, block) },
             onAbortLocalOta = controller::abortOta,
+            loginRevision = loginRevision,
             onClaimed = onClaimed,
             onUseForClaim = onUseForClaim,
             onMessage = onMessage
@@ -761,6 +768,7 @@ private fun ProvisionInfoAndControls(
     gatePhone: String?,
     defaultServerHost: String,
     defaultAssign: Boolean,
+    loginRevision: String?,
     wifiAllowed: Boolean,
     wifiUnavailableNote: String?,
     otaSupported: Boolean,
@@ -882,7 +890,9 @@ private fun ProvisionInfoAndControls(
     var claimCode by remember(info.deviceId, info.claimCode) {
         mutableStateOf(info.claimCode?.let(::formatClaimCodeInput).orEmpty())
     }
-    var assign by remember(info.deviceId, defaultAssign) { mutableStateOf(defaultAssign) }
+    var assignBaseRevision by remember(info.deviceId) {
+        mutableStateOf(if (defaultAssign) loginRevision else null)
+    }
 
     val serverHostValid = isValidBridgeHost(draft.serverHost.trim())
     val currentPayload = draft.toConfigureJson(wifiAllowed)
@@ -1056,15 +1066,34 @@ private fun ProvisionInfoAndControls(
             if (gatePhone != null) {
                 SwitchRow(
                     title = "Assign to this gate",
-                    checked = assign,
-                    enabled = !busy,
-                    onCheckedChange = { assign = it }
+                    checked = assignBaseRevision != null,
+                    enabled = !busy && loginRevision != null,
+                    onCheckedChange = { checked ->
+                        assignBaseRevision = if (checked) loginRevision else null
+                        if (!checked) {
+                            setFeedback(null)
+                        }
+                    }
                 )
+                LaunchedEffect(loginRevision, busy) {
+                    val captured = assignBaseRevision
+                    if (!busy && captured != null && captured != loginRevision) {
+                        assignBaseRevision = null
+                        setFeedback(
+                            BridgeFeedback(
+                                BridgeFeedbackSeverity.WARNING,
+                                "Connection settings changed. Assignment was turned off — review and tick again if needed."
+                            )
+                        )
+                    }
+                }
                 Button(
                     enabled =
                         !busy && claimName.isNotBlank() && formatClaimCode(claimCode) != null &&
                             (!needsConfigure || serverHostValid),
                     onClick = {
+                        val capturedAssignRev = assignBaseRevision
+                        val willAssign = capturedAssignRev != null
                         scope.launch {
                             runBusy {
                                 val controller = BridgeSaveAndClaimController(api)
@@ -1074,8 +1103,9 @@ private fun ProvisionInfoAndControls(
                                         deviceId = info.deviceId,
                                         name = claimName,
                                         claimCode = claimCode,
-                                        assign = assign,
+                                        assign = willAssign,
                                         needsConfigure = needsConfigure,
+                                        expectedRevision = capturedAssignRev,
                                         onConfigure = {
                                             onConfigure(currentPayload)
                                         },

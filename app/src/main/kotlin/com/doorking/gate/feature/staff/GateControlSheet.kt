@@ -56,8 +56,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
+import com.doorking.gate.core.network.CloudConflictItemDto
+import com.doorking.gate.core.network.CloudRecoveryAction
 import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateRelayFilter
@@ -66,6 +70,7 @@ import com.doorking.gate.core.network.JobDto
 import com.doorking.gate.core.network.JobErrorCode
 import com.doorking.gate.core.network.RelayStateCodes
 import com.doorking.gate.core.network.SendPreviewDto
+import com.doorking.gate.core.network.WorkingCopyCacheDto
 import com.doorking.gate.core.network.isUnknownRelay
 import com.doorking.gate.core.network.normalize1812RelayName
 import com.doorking.gate.core.network.relayNameMaxLength
@@ -76,6 +81,9 @@ import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.theme.LocalDoorkingColors
 import com.doorking.gate.feature.admin.SERIES1812_TCP_EMAIL_PAUSE_NOTE
 import com.doorking.gate.feature.admin.SettingsDraftActions
+
+internal fun hasPendingSend(cache: WorkingCopyCacheDto?): Boolean =
+    cache?.edited == true || cache?.portalReconcilePending == true || cache?.nonBinaryPending == true
 
 @Composable
 fun GateControlSheetContent(
@@ -96,14 +104,21 @@ fun GateControlSheetContent(
     val liveRelays = state.supportsLiveRelays
     val hasConflicts = cache?.conflicts?.isNotEmpty() == true
     val hasEdits = cache?.edited == true
+    val hasPendingSend = hasPendingSend(cache)
     val semantic = LocalDoorkingColors.current
     var confirmReset by remember { mutableStateOf(false) }
 
     if (confirmReset) {
+        val resetNote = if (cache?.portalReconcilePending == true || cache?.nonBinaryPending == true) {
+            "Discards all unsent edits and restores the working copy from the last gate pull. " +
+                "Pending DK Cloud sync or settings changes will remain and still need to be sent."
+        } else {
+            "Discards all unsent edits and restores the working copy from the last gate pull."
+        }
         AlertDialog(
             onDismissRequest = { confirmReset = false },
             title = { Text("Reset working copy to gate?") },
-            text = { Text("Discards all unsent edits and restores the working copy from the last gate pull.") },
+            text = { Text(resetNote) },
             confirmButton = {
                 Button(
                     colors = ButtonDefaults.buttonColors(
@@ -127,6 +142,7 @@ fun GateControlSheetContent(
         cache == null || !cache.exists -> "Not pulled yet" to PillTone.NEUTRAL
         hasConflicts -> "${cache.conflicts.size} conflict(s)" to PillTone.ERROR
         hasEdits -> "Changes not sent" to PillTone.WARNING
+        hasPendingSend -> "Sync pending" to PillTone.WARNING
         else -> "Matches gate" to PillTone.SUCCESS
     }
 
@@ -248,7 +264,7 @@ fun GateControlSheetContent(
             Button(
                 onClick = { onPreviewSend() },
                 enabled =
-                    serverInitiated && writesEnabled && isAdmin && !running && hasEdits && !hasConflicts &&
+                    serverInitiated && writesEnabled && isAdmin && !running && hasPendingSend && !hasConflicts &&
                         !state.sendPreviewBusy,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -367,18 +383,46 @@ fun SendPreviewDialog(
     onDismiss: () -> Unit,
     fullImageSync: Boolean = false,
     writesEnabled: Boolean = true,
-    systemFamily: String = GateSystemFamilies.SERIES30
+    systemFamily: String = GateSystemFamilies.SERIES30,
+    forceOverwrite: Boolean = false,
+    isCloudOverwrite: Boolean = false,
+    notice: String? = null
 ) {
     val bridgeUnsafe = preview.bridgeUnsafeSection?.takeIf { it.isNotBlank() }
-    val hasProfileBlockers = preview.profileBlockers.isNotEmpty()
+    val hasSendBlockers = preview.sendBlockers.isNotEmpty()
+    val hasDiffHash = !preview.diffHash.isNullOrBlank()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Review changes before sending") },
+        title = {
+            Text(
+                when {
+                    forceOverwrite && isCloudOverwrite -> "Overwrite changes in DK Cloud?"
+                    forceOverwrite -> "Overwrite changes on gate?"
+                    else -> "Review changes before sending"
+                }
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (!notice.isNullOrBlank()) {
+                    ErrorBanner(notice)
+                }
+                if (forceOverwrite) {
+                    ErrorBanner(
+                        if (isCloudOverwrite) {
+                            "Values were changed in DK Cloud since your last sync. " +
+                                "Overwriting replaces those values and sets the gate's clock. " +
+                                "This override is recorded in History."
+                        } else {
+                            "This system was programmed from another PC since the last pull. " +
+                                "Overwriting sends this app's copy over what is currently on the board. " +
+                                "This override is recorded in History."
+                        }
+                    )
+                }
                 if (!writesEnabled) {
                     ErrorBanner(WRITES_DISABLED_1812_NOTICE)
                 }
@@ -387,38 +431,51 @@ fun SendPreviewDialog(
                         "This change touches the $bridgeUnsafe section, which cannot be sent safely through the serial bridge. Send is disabled."
                     )
                 }
-                if (hasProfileBlockers) {
-                    ErrorBanner(
-                        "This change uses settings this gate does not support. Remove or adjust these items before sending."
-                    )
-                    preview.profileBlockers.forEach { blocker ->
+                if (hasSendBlockers) {
+                    ErrorBanner("Resolve these issues before sending.")
+                    preview.sendBlockers.forEach { blocker ->
                         BubbleCard {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = blocker.label,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (blocker.change.isNotBlank()) {
-                                    StatusPill(
-                                        text = blocker.change,
-                                        tone = PillTone.ERROR
+                            val change = blocker.change
+                            Text(
+                                text = blocker.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            if (change != null) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = change.label,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (change.change.isNotBlank()) {
+                                        StatusPill(
+                                            text = change.change,
+                                            tone = PillTone.ERROR
+                                        )
+                                    }
+                                }
+                                change.fields.forEach { f ->
+                                    Text(
+                                        text = "${f.field}: ${f.from.ifBlank { "—" }} → ${f.to.ifBlank { "—" }}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
-                            blocker.fields.forEach { f ->
-                                Text(
-                                    text = "${f.field}: ${f.from.ifBlank { "—" }} → ${f.to.ifBlank { "—" }}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
                         }
                     }
+                }
+                if (preview.clockWarning && !(forceOverwrite && isCloudOverwrite)) {
+                    Text(
+                        text = "The next DK Cloud send runs a full transfer and also sets the gate's clock.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
                 }
                 if (fullImageSync) {
                     Text(
@@ -428,7 +485,15 @@ fun SendPreviewDialog(
                     )
                 }
                 if (preview.changes.isEmpty()) {
-                    Text("Changed blocks: ${preview.changedBlocks.keys.joinToString(", ")}")
+                    val blocks = preview.changedBlocks.keys.joinToString(", ")
+                    Text(
+                        when {
+                            blocks.isNotBlank() -> "Changed blocks: $blocks"
+                            preview.portalReconcilePending -> "A previous DK Cloud send still needs to finish syncing."
+                            preview.nonBinaryPending -> "Saved settings still need to be sent to DK Cloud."
+                            else -> "No changes to send."
+                        }
+                    )
                 } else {
                     preview.changes.forEach { change ->
                         BubbleCard {
@@ -466,8 +531,16 @@ fun SendPreviewDialog(
         confirmButton = {
             Button(
                 onClick = onConfirmSend,
-                enabled = writesEnabled && bridgeUnsafe == null && !hasProfileBlockers
-            ) { Text("Send to gate") }
+                enabled = writesEnabled && bridgeUnsafe == null && !hasSendBlockers && hasDiffHash,
+                colors = if (forceOverwrite) {
+                    ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                } else {
+                    ButtonDefaults.buttonColors()
+                }
+            ) { Text(if (forceOverwrite) "Overwrite" else "Send to gate") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
@@ -479,7 +552,8 @@ data class JobProgressInfo(
     val percent: Int?,
     val statusLabel: String,
     val isComplete: Boolean = false,
-    val isOutOfBandConflict: Boolean = false
+    val isOutOfBandConflict: Boolean = false,
+    val recoveryAction: CloudRecoveryAction? = null
 )
 
 private val LOG_PERCENT_REGEX = Regex("""(\d{1,3})\s*%""")
@@ -509,16 +583,28 @@ fun parseJobProgress(job: JobDto): JobProgressInfo {
     }
 
     if (job.state == "failed") {
-        val outOfBand = job.errorCode == JobErrorCode.BOARD_CHANGED_OUT_OF_BAND
+        val outOfBand = job.recovery == null && job.errorCode == JobErrorCode.BOARD_CHANGED_OUT_OF_BAND
+        val recovery = job.recovery?.takeIf { it != CloudRecoveryAction.UNKNOWN }
+        val fallbackLabel = when {
+            outOfBand -> "The gate was changed outside this app since your last pull."
+
+            recovery == CloudRecoveryAction.OVERWRITE -> "Values changed in DK Cloud since your last sync."
+
+            recovery == CloudRecoveryAction.RETRY -> "The send did not complete. Try sending again."
+
+            recovery == CloudRecoveryAction.REPAIR_IN_PORTAL -> "Fix this in DK Cloud before sending again."
+
+            recovery == CloudRecoveryAction.CHECK_PULL ->
+                "Unable to confirm whether the gate received the change. Pull to check."
+
+            else -> "Job failed"
+        }
         return JobProgressInfo(
             percent = latestPercent,
-            statusLabel = job.error?.takeIf { it.isNotBlank() } ?: if (outOfBand) {
-                "The gate was changed outside this app since your last pull."
-            } else {
-                "Job failed"
-            },
+            statusLabel = job.error?.takeIf { it.isNotBlank() } ?: fallbackLabel,
             isComplete = false,
-            isOutOfBandConflict = outOfBand
+            isOutOfBandConflict = outOfBand,
+            recoveryAction = recovery
         )
     }
 
@@ -536,6 +622,38 @@ fun parseJobProgress(job: JobDto): JobProgressInfo {
         statusLabel = fallbackStage,
         isComplete = false
     )
+}
+
+@Composable
+private fun CloudConflictsSummary(conflicts: List<CloudConflictItemDto>) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 220.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        conflicts.forEach { item ->
+            val label = buildString {
+                append(item.kind.replaceFirstChar { ch -> if (ch.isLowerCase()) ch.titlecase() else ch.toString() })
+                if (!item.directoryCode.isNullOrBlank()) {
+                    append(" ")
+                    append(item.directoryCode)
+                }
+            }
+            val fields = item.fields.joinToString(", ")
+            BubbleCard {
+                Text(label, style = MaterialTheme.typography.titleSmall)
+                if (fields.isNotBlank()) {
+                    Text(
+                        fields,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
 }
 
 private fun formatJobTitle(what: String?): String = when (what?.lowercase()) {
@@ -556,70 +674,23 @@ fun JobProgressDialog(
     actionError: String? = null,
     onRefresh: () -> Unit = {},
     onPullResidents: (() -> Unit)? = null,
-    onForceOverwriteSend: ((Long) -> Unit)? = null,
+    onRequestOverwrite: ((Long, Boolean) -> Unit)? = null,
+    onRetrySend: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
-    val progressInfo = remember(job.state, job.errorCode, job.log, job.error) { parseJobProgress(job) }
+    val uriHandler = LocalUriHandler.current
+    val progressInfo = remember(job.state, job.errorCode, job.recovery, job.log, job.error) { parseJobProgress(job) }
     var showRawLog by remember { mutableStateOf(false) }
-    var confirmOverwriteForGen by remember { mutableStateOf<Long?>(null) }
-    val activeConflictGen = if (progressInfo.isOutOfBandConflict) conflictGeneration else null
+    var openLinkError by remember(job.recovery) { mutableStateOf<String?>(null) }
+    val canOverwrite = progressInfo.isOutOfBandConflict || progressInfo.recoveryAction == CloudRecoveryAction.OVERWRITE
+    val isCloudOverwrite = progressInfo.recoveryAction == CloudRecoveryAction.OVERWRITE
+    val activeConflictGen = if (canOverwrite) conflictGeneration else null
     val actionsDisabled = actionBusy || awaitingReplacement
-    LaunchedEffect(activeConflictGen, isAdmin, onForceOverwriteSend, actionsDisabled) {
-        val pending = confirmOverwriteForGen
-        if (pending != null && (
-                !isAdmin ||
-                    onForceOverwriteSend == null ||
-                    actionsDisabled ||
-                    activeConflictGen == null ||
-                    activeConflictGen != pending
-                )
-        ) {
-            confirmOverwriteForGen = null
-        }
-    }
     val logScroll = rememberScrollState()
     if (showRawLog) {
         LaunchedEffect(job.log.size) {
             logScroll.animateScrollTo(logScroll.maxValue)
         }
-    }
-    val confirmedGen = confirmOverwriteForGen
-    if (
-        confirmedGen != null &&
-        isAdmin &&
-        onForceOverwriteSend != null &&
-        !actionsDisabled &&
-        activeConflictGen != null &&
-        activeConflictGen == confirmedGen
-    ) {
-        AlertDialog(
-            onDismissRequest = { confirmOverwriteForGen = null },
-            title = { Text("Overwrite changes on gate?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("This system was programmed from another PC since the last pull.")
-                    Text("Overwriting sends this app's copy over what is currently on the board.")
-                    Text("This override is recorded in History.")
-                    Text("Pull is the way to keep those changes from the board.")
-                }
-            },
-            confirmButton = {
-                Button(
-                    enabled = !actionsDisabled,
-                    onClick = {
-                        confirmOverwriteForGen = null
-                        onForceOverwriteSend(confirmedGen)
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    )
-                ) { Text("Overwrite") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmOverwriteForGen = null }) { Text("Cancel") }
-            }
-        )
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -638,15 +709,24 @@ fun JobProgressDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 val jobError = job.error?.takeIf { it.isNotBlank() }
                 if (jobError != null) {
                     ErrorBanner(jobError)
-                } else if (progressInfo.isOutOfBandConflict) {
+                } else if (progressInfo.isOutOfBandConflict || progressInfo.recoveryAction != null) {
                     ErrorBanner(progressInfo.statusLabel)
                 }
                 if (!actionError.isNullOrBlank()) {
                     ErrorBanner(actionError)
+                }
+                if (!openLinkError.isNullOrBlank()) {
+                    ErrorBanner(openLinkError.orEmpty())
+                }
+                if (job.conflicts.isNotEmpty()) {
+                    CloudConflictsSummary(job.conflicts)
                 }
                 if (actionBusy || awaitingReplacement) {
                     StatusPill(
@@ -654,28 +734,90 @@ fun JobProgressDialog(
                         tone = PillTone.PRIMARY
                     )
                 }
-                if (progressInfo.isOutOfBandConflict) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (onPullResidents != null) {
-                            FilledTonalButton(
-                                enabled = !actionsDisabled,
-                                onClick = onPullResidents,
-                                modifier = Modifier.weight(1f)
-                            ) { Text("Pull") }
+                when {
+                    progressInfo.isOutOfBandConflict -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (onPullResidents != null) {
+                                FilledTonalButton(
+                                    enabled = !actionsDisabled,
+                                    onClick = onPullResidents,
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Pull") }
+                            }
+                            if (isAdmin && onRequestOverwrite != null) {
+                                Button(
+                                    enabled = !actionsDisabled && activeConflictGen != null,
+                                    onClick = {
+                                        activeConflictGen?.let { gen ->
+                                            onDismiss()
+                                            onRequestOverwrite(gen, false)
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.error,
+                                        contentColor = MaterialTheme.colorScheme.onError
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Overwrite") }
+                            }
                         }
-                        if (isAdmin && onForceOverwriteSend != null) {
+                    }
+
+                    progressInfo.recoveryAction == CloudRecoveryAction.OVERWRITE -> {
+                        if (isAdmin && onRequestOverwrite != null) {
                             Button(
                                 enabled = !actionsDisabled && activeConflictGen != null,
-                                onClick = { confirmOverwriteForGen = activeConflictGen },
+                                onClick = {
+                                    activeConflictGen?.let { gen ->
+                                        onDismiss()
+                                        onRequestOverwrite(gen, true)
+                                    }
+                                },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.error,
                                     contentColor = MaterialTheme.colorScheme.onError
                                 ),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.fillMaxWidth()
                             ) { Text("Overwrite") }
+                        }
+                    }
+
+                    progressInfo.recoveryAction == CloudRecoveryAction.RETRY -> {
+                        if (isAdmin && onRetrySend != null) {
+                            FilledTonalButton(
+                                enabled = !actionsDisabled,
+                                onClick = {
+                                    onDismiss()
+                                    onRetrySend()
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Retry send") }
+                        }
+                    }
+
+                    progressInfo.recoveryAction == CloudRecoveryAction.REPAIR_IN_PORTAL -> {
+                        FilledTonalButton(
+                            onClick = {
+                                runCatchingNonFatal { uriHandler.openUri(GateConnTypes.DK_CLOUD_PORTAL_URL) }
+                                    .onFailure {
+                                        openLinkError =
+                                            "No browser found. Open ${GateConnTypes.DK_CLOUD_PORTAL_URL} directly."
+                                    }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Open DK Cloud") }
+                    }
+
+                    progressInfo.recoveryAction == CloudRecoveryAction.CHECK_PULL -> {
+                        if (onPullResidents != null) {
+                            FilledTonalButton(
+                                enabled = !actionsDisabled,
+                                onClick = onPullResidents,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Pull") }
                         }
                     }
                 }
@@ -805,6 +947,8 @@ fun LiveRelaysSheetContent(
     onToggleRelay: (relay: Int, holdOpen: Boolean, holdMinutes: Int) -> Unit,
     onCancelTimer: (relay: Int) -> Unit,
     onRenameRelay: ((relay: Int, newName: String) -> Unit)? = null,
+    onPrepareRelayRename: ((relay: Int) -> Unit)? = null,
+    onClearRelayRename: (() -> Unit)? = null,
     onClose: () -> Unit
 ) {
     if (!state.supportsLiveRelays) {
@@ -941,7 +1085,8 @@ fun LiveRelaysSheetContent(
                                 IconButton(
                                     onClick = {
                                         editingRelay = relayNum
-                                        editingName = state.prefs.relayLabels[relayNum.toString()].orEmpty()
+                                        editingName = ""
+                                        onPrepareRelayRename?.invoke(relayNum)
                                     },
                                     modifier = Modifier.size(48.dp)
                                 ) {
@@ -1024,6 +1169,40 @@ fun LiveRelaysSheetContent(
                     }
                 }
                 if (isEditingThis && canRenameRelays) {
+                    val renameBase = state.relayRenameBase?.takeIf { it.relay == relayNum }
+                    val renameReady = renameBase != null && !state.relayRenameSaving
+                    var seededRenameFor by remember(relayNum) { mutableStateOf<Int?>(null) }
+                    LaunchedEffect(state.relayRenameEditing, state.relayRenameSaving) {
+                        if (editingRelay == relayNum && state.relayRenameEditing == null && !state.relayRenameSaving) {
+                            editingRelay = null
+                            seededRenameFor = null
+                        }
+                    }
+                    LaunchedEffect(renameBase?.relay) {
+                        if (renameBase != null && seededRenameFor != renameBase.relay) {
+                            editingName = renameBase.label
+                            seededRenameFor = renameBase.relay
+                        }
+                    }
+                    state.relayRenameError?.let { renameErr ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = renameErr,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (renameBase == null && !state.relayRenameLoading) {
+                                TextButton(onClick = { onPrepareRelayRename?.invoke(relayNum) }) {
+                                    Text("Retry")
+                                }
+                            }
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1033,22 +1212,37 @@ fun LiveRelaysSheetContent(
                             value = editingName,
                             onValueChange = { editingName = it.take(maxRelayNameLen) },
                             label = { Text("Relay name") },
-                            placeholder = { Text("Relay $relayNum") },
+                            placeholder = {
+                                Text(
+                                    when {
+                                        renameBase != null -> "Relay $relayNum"
+                                        state.relayRenameLoading -> "Loading…"
+                                        else -> "Retry to load"
+                                    }
+                                )
+                            },
                             singleLine = true,
+                            enabled = renameReady,
                             modifier = Modifier.weight(1f)
                         )
-                        TextButton(onClick = { editingRelay = null }) { Text("Cancel") }
+                        TextButton(
+                            enabled = !state.relayRenameSaving,
+                            onClick = {
+                                editingRelay = null
+                                onClearRelayRename?.invoke()
+                            }
+                        ) { Text("Cancel") }
                         Button(
+                            enabled = renameReady,
                             onClick = {
                                 val next = if (is1812) {
                                     normalize1812RelayName(editingName)
                                 } else {
                                     editingName.trim().ifBlank { "Relay $relayNum" }
                                 }
-                                editingRelay = null
                                 onRenameRelay(relayNum, next)
                             }
-                        ) { Text("Save") }
+                        ) { Text(if (state.relayRenameSaving) "Saving…" else "Save") }
                     }
                 }
                 if (isAdmin && timer != null) {

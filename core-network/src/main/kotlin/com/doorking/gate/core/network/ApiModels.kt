@@ -253,6 +253,7 @@ data class GateInfoDto(
     val boardRevision: String? = null,
     val memPlus: String? = null,
     val openableRelays: List<Int>,
+    val dkCloudEnabled: Boolean = false,
     val capabilities: GateCapabilities = GateCapabilities.EMPTY_RESTRICTED
 ) {
     /** True when the server can initiate pulls, sends, and scheduled gate transfers. */
@@ -299,7 +300,9 @@ data class GateCapabilities(
     val localRelays: Boolean,
     val liveRelaysReason: String? = null,
     val liveRelaysMessage: String? = null,
-    val manualRelayRefreshOnly: Boolean = false
+    val manualRelayRefreshOnly: Boolean = false,
+    val supportsDkCloud: Boolean = false,
+    val supportsLocalSerialSend: Boolean = false
 ) {
     companion object {
         val EMPTY_RESTRICTED = GateCapabilities(
@@ -337,7 +340,9 @@ data class GateCapabilities(
             serialBauds = emptyList(),
             localRelays = false,
             liveRelaysMessage = null,
-            manualRelayRefreshOnly = false
+            manualRelayRefreshOnly = false,
+            supportsDkCloud = false,
+            supportsLocalSerialSend = false
         )
     }
 
@@ -367,6 +372,8 @@ data class GateCapabilities(
         "supportsMemPlus" -> supportsMemPlus
         "supportsRelay0" -> supportsRelay0
         "localRelays" -> localRelays
+        "supportsDkCloud" -> supportsDkCloud
+        "supportsLocalSerialSend" -> supportsLocalSerialSend
         else -> true
     }
 
@@ -443,7 +450,9 @@ object GateCapabilitiesSerializer : KSerializer<GateCapabilities> {
             localRelays = bool("localRelays"),
             liveRelaysReason = optStr("liveRelaysReason"),
             liveRelaysMessage = optStr("liveRelaysMessage"),
-            manualRelayRefreshOnly = bool("manualRelayRefreshOnly")
+            manualRelayRefreshOnly = bool("manualRelayRefreshOnly"),
+            supportsDkCloud = bool("supportsDkCloud"),
+            supportsLocalSerialSend = bool("supportsLocalSerialSend")
         )
     }
 
@@ -461,7 +470,8 @@ data class TransportsInfo(
     val serialEnabled: Boolean = false,
     val bridgeEnabled: Boolean = false,
     val bridgeHost: String? = null,
-    val radioUpdateEnabled: Boolean = false
+    val radioUpdateEnabled: Boolean = false,
+    val cloudWebEnabled: Boolean = false
 )
 
 object GateConnTypes {
@@ -479,6 +489,7 @@ object GateConnTypes {
     const val DEFAULT_NET_PORT_1812 = 1500
     val SERIAL_BAUDS: List<Int> = listOf(9600, 19200)
     const val DEFAULT_SERIAL_BAUD = 19200
+    const val DK_CLOUD_PORTAL_URL = "https://access.doorking.com"
 
     const val LIVE_RELAYS_UNAVAILABLE_MESSAGE =
         "Live relay control is not available for IM Server Modem connections."
@@ -857,6 +868,8 @@ data class AddGateRequest(
     val boardRevision: String? = null,
     val memPlus: String? = null,
     val dksPhone: String? = null,
+    val dkCloudEnabled: Boolean? = null,
+    val dkCloudEntrySystemId: String? = null,
     val netHost: String? = null,
     val netPort: Int? = null,
     val serialDevice: String? = null,
@@ -904,7 +917,9 @@ data class ConflictViewDto(val kind: String, val key: String, val label: String,
 data class WorkingCopyCacheDto(
     val exists: Boolean = false,
     val edited: Boolean = false,
-    val conflicts: List<ConflictViewDto> = emptyList()
+    val conflicts: List<ConflictViewDto> = emptyList(),
+    val portalReconcilePending: Boolean = false,
+    val nonBinaryPending: Boolean = false
 )
 
 @Serializable
@@ -954,6 +969,9 @@ data class DataReply(val transactions: TransactionsPageDto? = null)
 @Serializable(with = JobErrorCodeSerializer::class)
 enum class JobErrorCode {
     BOARD_CHANGED_OUT_OF_BAND,
+    CLOUD_STATE_CONFLICT,
+    CLOUD_PARTIAL_APPLY,
+    CLOUD_TRANSMIT_UNKNOWN,
     UNKNOWN
 }
 
@@ -962,14 +980,48 @@ object JobErrorCodeSerializer : KSerializer<JobErrorCode> {
 
     override fun deserialize(decoder: Decoder): JobErrorCode = when (decoder.decodeString()) {
         "BOARD_CHANGED_OUT_OF_BAND" -> JobErrorCode.BOARD_CHANGED_OUT_OF_BAND
+        "CLOUD_STATE_CONFLICT" -> JobErrorCode.CLOUD_STATE_CONFLICT
+        "CLOUD_PARTIAL_APPLY" -> JobErrorCode.CLOUD_PARTIAL_APPLY
+        "CLOUD_TRANSMIT_UNKNOWN" -> JobErrorCode.CLOUD_TRANSMIT_UNKNOWN
         else -> JobErrorCode.UNKNOWN
     }
 
     override fun serialize(encoder: Encoder, value: JobErrorCode) = encoder.encodeString(value.name)
 }
 
+@Serializable(with = CloudRecoveryActionSerializer::class)
+enum class CloudRecoveryAction(val wireValue: String) {
+    OVERWRITE("overwrite"),
+    RETRY("retry"),
+    REPAIR_IN_PORTAL("repair_in_portal"),
+    CHECK_PULL("check_pull"),
+    UNKNOWN("unknown")
+}
+
+object CloudRecoveryActionSerializer : KSerializer<CloudRecoveryAction> {
+    override val descriptor = PrimitiveSerialDescriptor("CloudRecoveryAction", PrimitiveKind.STRING)
+
+    override fun deserialize(decoder: Decoder): CloudRecoveryAction = when (decoder.decodeString()) {
+        "overwrite" -> CloudRecoveryAction.OVERWRITE
+        "retry" -> CloudRecoveryAction.RETRY
+        "repair_in_portal" -> CloudRecoveryAction.REPAIR_IN_PORTAL
+        "check_pull" -> CloudRecoveryAction.CHECK_PULL
+        else -> CloudRecoveryAction.UNKNOWN
+    }
+
+    override fun serialize(encoder: Encoder, value: CloudRecoveryAction) = encoder.encodeString(value.wireValue)
+}
+
+@Serializable
+data class CloudConflictItemDto(
+    val kind: String = "",
+    val directoryCode: String? = null,
+    val fields: List<String> = emptyList()
+)
+
 @Serializable
 data class JobDto(
+    val id: String? = null,
     val state: String = "idle",
     val what: String? = null,
     val phoneNumber: String? = null,
@@ -979,6 +1031,8 @@ data class JobDto(
     val log: List<String> = emptyList(),
     val error: String? = null,
     val errorCode: JobErrorCode? = null,
+    val recovery: CloudRecoveryAction? = null,
+    val conflicts: List<CloudConflictItemDto> = emptyList(),
     val adding: Boolean = false,
     val busyElsewhere: Boolean = false,
     val linkOffline: Boolean = false
@@ -986,6 +1040,13 @@ data class JobDto(
 
 @Serializable
 data class JobEventPayload(val job: JobDto? = null)
+
+@Serializable
+data class GateEventPayload(
+    val connType: String = "",
+    val dkCloudEnabled: Boolean = false,
+    val capabilities: GateCapabilities = GateCapabilities.EMPTY_RESTRICTED
+)
 
 @Serializable
 data class RelayDto(val relay: Int, val code: String = "0", val state: String = "", val name: String = "")
@@ -1026,7 +1087,11 @@ data class RelayHoldDto(
 data class RelayHoldsReply(val relayHolds: List<RelayHoldDto> = emptyList())
 
 @Serializable
-data class StartSendRequest(val confirm: Boolean = true, val forceOverwrite: Boolean? = null)
+data class StartSendRequest(
+    val confirm: Boolean = true,
+    val forceOverwrite: Boolean? = null,
+    val expectedDiffHash: String? = null
+)
 
 @Serializable
 data class RelaysReply(
@@ -1046,13 +1111,44 @@ data class SendChangeDto(
     val fields: List<SendFieldChangeDto> = emptyList()
 )
 
+@Serializable(with = SendBlockerSourceSerializer::class)
+enum class SendBlockerSource(val wireValue: String) {
+    BOARD_PROFILE("board_profile"),
+    DK_CLOUD("dk_cloud"),
+    UNKNOWN("unknown")
+}
+
+object SendBlockerSourceSerializer : KSerializer<SendBlockerSource> {
+    override val descriptor = PrimitiveSerialDescriptor("SendBlockerSource", PrimitiveKind.STRING)
+
+    override fun deserialize(decoder: Decoder): SendBlockerSource = when (decoder.decodeString()) {
+        "board_profile" -> SendBlockerSource.BOARD_PROFILE
+        "dk_cloud" -> SendBlockerSource.DK_CLOUD
+        else -> SendBlockerSource.UNKNOWN
+    }
+
+    override fun serialize(encoder: Encoder, value: SendBlockerSource) = encoder.encodeString(value.wireValue)
+}
+
+@Serializable
+data class SendBlockerDto(
+    val source: SendBlockerSource = SendBlockerSource.UNKNOWN,
+    val code: String = "",
+    val change: SendChangeDto? = null,
+    val message: String = ""
+)
+
 @Serializable
 data class SendPreviewDto(
     val changedBlocks: Map<String, List<Int>> = emptyMap(),
     val residentCounts: List<Int> = emptyList(),
     val changes: List<SendChangeDto> = emptyList(),
-    val profileBlockers: List<SendChangeDto> = emptyList(),
-    val bridgeUnsafeSection: String? = null
+    val sendBlockers: List<SendBlockerDto> = emptyList(),
+    val bridgeUnsafeSection: String? = null,
+    val diffHash: String? = null,
+    val portalReconcilePending: Boolean = false,
+    val nonBinaryPending: Boolean = false,
+    val clockWarning: Boolean = false
 )
 
 @Serializable
@@ -1252,7 +1348,7 @@ data class DeviceRangeDto(val name: String = "", val from: String = "", val to: 
 data class ResidentPortalPrefsDto(
     val enabled: Boolean = false,
     val buzzEnabled: Boolean = false,
-    val buzzRelays: List<Int> = emptyList(),
+    val buzzRelays: List<Int>? = null,
     val pulseSeconds: Int = 2,
     val maxRerollsPerDay: Int = 1,
     val autoSendReroll: Boolean = false,
@@ -1281,7 +1377,8 @@ data class GatePrefsDto(
     val requireStrongAdmin: Boolean = false,
     val residentPortal: ResidentPortalPrefsDto? = null,
     val alerts: GateAlertSettings? = null,
-    val features: GateFeaturesDto? = null
+    val features: GateFeaturesDto? = null,
+    val revision: String? = null
 )
 
 typealias GatePrefs = GatePrefsDto
@@ -1332,7 +1429,8 @@ data class GatePrefsPatchDto(
     val adminPhone: String? = null,
     val requireStrongAdmin: Boolean? = null,
     val residentPortal: ResidentPortalPrefsPatchDto? = null,
-    val alerts: GateAlertSettingsPatchDto? = null
+    val alerts: GateAlertSettingsPatchDto? = null,
+    val expectedRevision: String? = null
 )
 
 @Serializable
@@ -1539,11 +1637,14 @@ data class GateLoginDto(
     val relayHolds: List<RelayHoldDto> = emptyList(),
     val capabilities: GateCapabilities = GateCapabilities.EMPTY_RESTRICTED,
     val dksPhone: String? = null,
+    val dkCloudEnabled: Boolean = false,
+    val dkCloudEntrySystemId: String? = null,
     val netHost: String? = null,
     val netPort: Int? = null,
     val serialDevice: String? = null,
     val serialBaud: Int? = null,
-    val bridge: BridgeDeviceInfo? = null
+    val bridge: BridgeDeviceInfo? = null,
+    val revision: String? = null
 )
 
 @Serializable
@@ -1556,12 +1657,39 @@ data class GateLoginUpdateRequest(
     val boardRevision: String? = null,
     val memPlus: String? = null,
     val dksPhone: String? = null,
+    val dkCloudEnabled: Boolean? = null,
+    val dkCloudEntrySystemId: String? = null,
     val netHost: String? = null,
     val netPort: Int? = null,
     val serialDevice: String? = null,
     val serialBaud: Int? = null,
-    val bridgeDevice: String? = null
+    val bridgeDevice: String? = null,
+    val expectedRevision: String? = null
 )
+
+@Serializable
+data class DkCloudDiscoverAddRequest(
+    val dksUser: String,
+    val dksPassword: String,
+    val phoneNumber: String? = null,
+    val masterCode: String? = null
+)
+
+@Serializable
+data class DkCloudDiscoverEditRequest(val dksUser: String? = null, val dksPassword: String? = null)
+
+@Serializable
+data class DkCloudDiscoverSystemDto(
+    val id: String,
+    val name: String,
+    val systemPhone: String,
+    val permission: String,
+    val status: String,
+    val matched: Boolean = false
+)
+
+@Serializable
+data class DkCloudDiscoverReply(val systems: List<DkCloudDiscoverSystemDto> = emptyList())
 
 @Serializable
 data class GateUsersReply(val users: List<GateUserDto> = emptyList())
@@ -1804,7 +1932,7 @@ data class PasskeyInfoDto(
 data class PasskeysReply(val passkeys: List<PasskeyInfoDto> = emptyList())
 
 @Serializable
-data class SettingsSaveReply(val changedBlocks: List<Int> = emptyList())
+data class SettingsSaveReply(val changedBlocks: List<Int> = emptyList(), val revision: String? = null)
 
 @Serializable
 data class InstructionsPdfRequest(
@@ -1900,7 +2028,8 @@ data class SettingsReply(
     val saved: String = "",
     val fields: List<GateSettingRowDto> = emptyList(),
     val boardInfo: BoardInfoDto? = null,
-    val systemFamily: String? = null
+    val systemFamily: String? = null,
+    val revision: String? = null
 )
 
 @Serializable
@@ -2353,7 +2482,9 @@ data class BridgeListReply(val bridges: List<BridgeDeviceInfo> = emptyList())
 data class BridgeReply(
     val bridge: BridgeDeviceInfo? = null,
     val serialBaudWarning: String? = null,
-    val job: JobDto? = null
+    val job: JobDto? = null,
+    val revision: String? = null,
+    val login: GateLoginDto? = null
 )
 
 @Serializable
@@ -2361,7 +2492,8 @@ data class BridgeRegisterRequest(
     val deviceId: String? = null,
     val name: String? = null,
     val claimCode: String? = null,
-    val assign: Boolean = false
+    val assign: Boolean = false,
+    val expectedRevision: String? = null
 )
 
 @Serializable

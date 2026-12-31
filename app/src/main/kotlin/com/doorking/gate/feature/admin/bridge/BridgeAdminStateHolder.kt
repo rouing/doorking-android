@@ -1844,7 +1844,9 @@ class BridgeAdminStateHolder(
 
 /** Result of 1-click Save & Claim in [BridgeProvisionSheet] (`pending/:id` polling + `registerBridge`). */
 sealed interface SaveAndClaimResult {
-    data class Claimed(val bridge: BridgeDeviceInfo, val assigned: Boolean) : SaveAndClaimResult
+    data class Claimed(val bridge: BridgeDeviceInfo, val assigned: Boolean, val revision: String? = null) :
+        SaveAndClaimResult
+
     data object AlreadyRegistered : SaveAndClaimResult
     data class Timeout(val maxWaitSec: Int) : SaveAndClaimResult
 }
@@ -1866,6 +1868,7 @@ class BridgeSaveAndClaimController(
         claimCode: String,
         assign: Boolean,
         needsConfigure: Boolean,
+        expectedRevision: String? = null,
         onConfigure: suspend () -> Unit,
         onProgressText: (String) -> Unit = {}
     ): SaveAndClaimResult {
@@ -1873,6 +1876,11 @@ class BridgeSaveAndClaimController(
             ?: error("Enter a valid 8-character claim code (XXXX-XXXX).")
         val cleanName = name.trim()
         require(cleanName.isNotEmpty()) { "Enter a bridge name." }
+        if (assign) {
+            require(!expectedRevision.isNullOrBlank()) {
+                "Gate connection settings are not loaded yet. Reload and try again."
+            }
+        }
 
         if (needsConfigure) {
             onConfigure()
@@ -1886,19 +1894,7 @@ class BridgeSaveAndClaimController(
             val initial = runCatchingNonFatal { api.getPendingBridgeStatus(gatePhone, deviceId) }.getOrNull()
             if (initial?.alreadyRegistered == true) return SaveAndClaimResult.AlreadyRegistered
             if (initial?.ready == true) {
-                val reply = api.registerBridge(
-                    gatePhone,
-                    BridgeRegisterRequest(
-                        deviceId = deviceId,
-                        name = cleanName,
-                        claimCode = formattedCode,
-                        assign = assign
-                    )
-                )
-                return SaveAndClaimResult.Claimed(
-                    bridge = reply.bridge ?: BridgeDeviceInfo(id = deviceId, name = cleanName),
-                    assigned = assign
-                )
+                return registerAndWrap(gatePhone, deviceId, cleanName, formattedCode, assign, expectedRevision)
             }
             onProgressText("Waiting for bridge to connect to server… (0s)")
         }
@@ -1911,22 +1907,45 @@ class BridgeSaveAndClaimController(
             val status = runCatchingNonFatal { api.getPendingBridgeStatus(gatePhone, deviceId) }.getOrNull() ?: continue
             if (status.alreadyRegistered == true) return SaveAndClaimResult.AlreadyRegistered
             if (status.ready) {
-                val reply = api.registerBridge(
-                    gatePhone,
-                    BridgeRegisterRequest(
-                        deviceId = deviceId,
-                        name = cleanName,
-                        claimCode = formattedCode,
-                        assign = assign
-                    )
-                )
-                return SaveAndClaimResult.Claimed(
-                    bridge = reply.bridge ?: BridgeDeviceInfo(id = deviceId, name = cleanName),
-                    assigned = assign
-                )
+                return registerAndWrap(gatePhone, deviceId, cleanName, formattedCode, assign, expectedRevision)
             }
         }
         return SaveAndClaimResult.Timeout((maxWaitMs / 1000L).toInt())
+    }
+
+    private suspend fun registerAndWrap(
+        gatePhone: String,
+        deviceId: String,
+        cleanName: String,
+        formattedCode: String,
+        assign: Boolean,
+        expectedRevision: String?
+    ): SaveAndClaimResult.Claimed {
+        val reply = if (assign) {
+            when (
+                val res = com.doorking.gate.feature.admin.GateResourcesRegistry.forGate(gatePhone)
+                    .registerBridgeAssigned(api, deviceId, cleanName, formattedCode, expectedRevision)
+            ) {
+                is com.doorking.gate.feature.admin.ResourceSaveResult.Ok -> res.data
+                is com.doorking.gate.feature.admin.ResourceSaveResult.Conflict -> error(res.message)
+                is com.doorking.gate.feature.admin.ResourceSaveResult.Failed -> error(res.message)
+            }
+        } else {
+            api.registerBridge(
+                gatePhone,
+                BridgeRegisterRequest(
+                    deviceId = deviceId,
+                    name = cleanName,
+                    claimCode = formattedCode,
+                    assign = false
+                )
+            )
+        }
+        return SaveAndClaimResult.Claimed(
+            bridge = reply.bridge ?: BridgeDeviceInfo(id = deviceId, name = cleanName),
+            assigned = assign,
+            revision = reply.revision
+        )
     }
 }
 

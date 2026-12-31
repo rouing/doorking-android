@@ -244,6 +244,15 @@ interface DoorkingApi {
     @POST("api/gates")
     suspend fun addGate(@Body body: AddGateRequest): OkResponse
 
+    @POST("api/gates/dk-cloud/discover")
+    suspend fun discoverAddGateDkCloudSystems(@Body body: DkCloudDiscoverAddRequest): DkCloudDiscoverReply
+
+    @POST("api/gates/{phone}/dk-cloud/discover")
+    suspend fun discoverEditGateDkCloudSystems(
+        @Path("phone") phone: String,
+        @Body body: DkCloudDiscoverEditRequest
+    ): DkCloudDiscoverReply
+
     @GET("api/gate-capabilities")
     suspend fun getGateCapabilities(
         @Query("systemFamily") systemFamily: String? = null,

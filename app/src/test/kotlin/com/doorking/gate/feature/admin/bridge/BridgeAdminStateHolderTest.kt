@@ -57,6 +57,7 @@ class BridgeAdminStateHolderTest {
 
     @After
     fun tearDown() {
+        com.doorking.gate.feature.admin.GateResourcesRegistry.resetAll()
         server.shutdown()
     }
 
@@ -129,6 +130,13 @@ class BridgeAdminStateHolderTest {
         }
 
         val api = createApi()
+        val baselineLogin = com.doorking.gate.core.network.GateLoginDto(
+            connType = com.doorking.gate.core.network.GateConnTypes.NETWORK_TCP,
+            systemFamily = com.doorking.gate.core.network.GateSystemFamilies.SERIES30,
+            revision = "login-r1"
+        )
+        com.doorking.gate.feature.admin.GateResourcesRegistry.forGate("2145550100").login
+            .adoptSaveAnswer(baselineLogin, "login-r1")
         val controller = BridgeSaveAndClaimController(
             api = api,
             pollIntervalMs = 10L,
@@ -143,6 +151,7 @@ class BridgeAdminStateHolderTest {
             claimCode = "ab12cd34",
             assign = true,
             needsConfigure = true,
+            expectedRevision = "login-r1",
             onConfigure = { configured = true },
             onProgressText = { progressUpdates.add(it) }
         )
@@ -162,6 +171,7 @@ class BridgeAdminStateHolderTest {
         assertEquals("Main Bridge", reqJson["name"]?.jsonPrimitive?.content)
         assertEquals("AB12-CD34", reqJson["claimCode"]?.jsonPrimitive?.content)
         assertEquals(true, reqJson["assign"]?.jsonPrimitive?.boolean)
+        assertEquals("login-r1", reqJson["expectedRevision"]?.jsonPrimitive?.content)
     }
 
     @Test
@@ -1086,11 +1096,13 @@ class BridgeAdminStateHolderTest {
     @Test
     fun coredumpBusyResetsOnCancellation() = runTest {
         val started = CompletableDeferred<Unit>()
+        val release = java.util.concurrent.CountDownLatch(1)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 if (request.path == "/api/gates/2145550100/bridges/0011223344556677/admin/coredump") {
                     started.complete(Unit)
-                    return jsonResponse(200, """{"ok":true}""").setBodyDelay(5, TimeUnit.SECONDS)
+                    release.await(5, TimeUnit.SECONDS)
+                    return jsonResponse(200, """{"ok":true}""")
                 }
                 return jsonResponse(404, """{"error":"not found"}""")
             }
@@ -1115,6 +1127,7 @@ class BridgeAdminStateHolderTest {
                 cancelAndIgnoreRemainingEvents()
             }
         } finally {
+            release.countDown()
             holder.dispose()
         }
     }

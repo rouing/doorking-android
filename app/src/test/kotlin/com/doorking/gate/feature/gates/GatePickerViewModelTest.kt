@@ -4,6 +4,7 @@ import androidx.lifecycle.viewModelScope
 import com.doorking.gate.core.network.AddGateRequest
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthEventBus
+import com.doorking.gate.core.network.DkCloudDiscoverSystemDto
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConfigDto
@@ -12,19 +13,26 @@ import com.doorking.gate.core.network.GateInfoDto
 import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.TransportsInfo
 import com.doorking.gate.fakes.FakeSessionStorage
+import com.doorking.gate.fakes.awaitOnIo
+import com.doorking.gate.fakes.runOnMain
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -67,6 +75,7 @@ class GatePickerViewModelTest {
     fun tearDown() {
         runBlocking { createdViewModels.forEach { it.viewModelScope.coroutineContext[Job]?.cancelAndJoin() } }
         createdViewModels.clear()
+        com.doorking.gate.feature.admin.GateResourcesRegistry.resetAll()
         server.shutdown()
         Dispatchers.resetMain()
         mainThread.close()
@@ -118,7 +127,7 @@ class GatePickerViewModelTest {
         .setBody(body)
 
     @Test
-    fun loadsGatesAndOpensSelectedGate() = runBlocking {
+    fun loadsGatesAndOpensSelectedGate() = runOnMain(mainThread) {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
                 "/api/gates" -> jsonResponse(
@@ -159,7 +168,7 @@ class GatePickerViewModelTest {
     }
 
     @Test
-    fun addGatePollsUntilDoneAndRefreshesList() = runBlocking {
+    fun addGatePollsUntilDoneAndRefreshesList() = runOnMain(mainThread) {
         val addPolls = AtomicInteger(0)
         val added = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
@@ -228,7 +237,7 @@ class GatePickerViewModelTest {
     }
 
     @Test
-    fun addGateSendsSelectedConnTypeAndDecodesGateConnType() = runBlocking {
+    fun addGateSendsSelectedConnTypeAndDecodesGateConnType() = runOnMain(mainThread) {
         val postedBody = AtomicReference<String?>(null)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
@@ -282,7 +291,7 @@ class GatePickerViewModelTest {
     }
 
     @Test
-    fun addGatePostsDirectLinkTargetsWithoutDksLoginOrPhone() = runBlocking {
+    fun addGatePostsDirectLinkTargetsWithoutDksLoginOrPhone() = runOnMain(mainThread) {
         val postedBodies = CopyOnWriteArrayList<String>()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
@@ -333,7 +342,7 @@ class GatePickerViewModelTest {
                 masterCode = "1234",
                 dksUser = "ignored",
                 dksPassword = "ignored",
-                netHost = " 10.0.0.5 ",
+                netHost = " 192.0.2.5 ",
                 netPort = "1041"
             )
         ) { started.incrementAndGet() }
@@ -353,7 +362,7 @@ class GatePickerViewModelTest {
 
         val tcp = ApiClientFactory.json.parseToJsonElement(postedBodies[0]).jsonObject
         assertEquals("network_tcp", tcp["connType"]?.jsonPrimitive?.content)
-        assertEquals("10.0.0.5", tcp["netHost"]?.jsonPrimitive?.content)
+        assertEquals("192.0.2.5", tcp["netHost"]?.jsonPrimitive?.content)
         assertEquals(1041, tcp["netPort"]?.jsonPrimitive?.int)
         assertFalse(tcp.containsKey("phoneNumber"))
         assertFalse(tcp.containsKey("dksUser"))
@@ -369,7 +378,7 @@ class GatePickerViewModelTest {
     }
 
     @Test
-    fun addGateRejectsInvalidFormWithoutPosting() = runBlocking {
+    fun addGateRejectsInvalidFormWithoutPosting() = runOnMain(mainThread) {
         val posts = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
@@ -457,7 +466,7 @@ class GatePickerViewModelTest {
     }
 
     @Test
-    fun addGatePollingBacksOffAndStopsAfterRepeatedErrors() = runBlocking {
+    fun addGatePollingBacksOffAndStopsAfterRepeatedErrors() = runOnMain(mainThread) {
         val addPolls = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
@@ -560,123 +569,125 @@ class GatePickerViewModelTest {
     }
 
     @Test
-    fun fetchCapabilitiesForFamilyChangeUsesFallbackConnTypeInOneRequestAndPreservesStep1OnStep2Error() = runBlocking {
-        val seenQueries = CopyOnWriteArrayList<String>()
-        val omitStep1ConnType = AtomicInteger(0)
-        val failStep2 = AtomicInteger(0)
-        val caps4e = capsJson(
-            systemFamily = GateSystemFamilies.SERIES4E,
-            allowedConnTypes = listOf(GateConnTypes.IM_SERVER_MODEM, GateConnTypes.RS232),
-            supportsMemPlus = true,
-            serialBauds = listOf(9600),
-            liveRelays = false
-        )
-        val caps4eRs232 = capsJson(
-            systemFamily = GateSystemFamilies.SERIES4E,
-            allowedConnTypes = listOf(GateConnTypes.IM_SERVER_MODEM, GateConnTypes.RS232),
-            supportsMemPlus = true,
-            serialBauds = listOf(9600),
-            liveRelays = true
-        )
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.path == "/api/gates" -> jsonResponse(200, """{"gates":[]}""")
+    fun fetchCapabilitiesForFamilyChangeUsesFallbackConnTypeInOneRequestAndPreservesStep1OnStep2Error() =
+        runOnMain(mainThread) {
+            val seenQueries = CopyOnWriteArrayList<String>()
+            val omitStep1ConnType = AtomicInteger(0)
+            val failStep2 = AtomicInteger(0)
+            val caps4e = capsJson(
+                systemFamily = GateSystemFamilies.SERIES4E,
+                allowedConnTypes = listOf(GateConnTypes.IM_SERVER_MODEM, GateConnTypes.RS232),
+                supportsMemPlus = true,
+                serialBauds = listOf(9600),
+                liveRelays = false
+            )
+            val caps4eRs232 = capsJson(
+                systemFamily = GateSystemFamilies.SERIES4E,
+                allowedConnTypes = listOf(GateConnTypes.IM_SERVER_MODEM, GateConnTypes.RS232),
+                supportsMemPlus = true,
+                serialBauds = listOf(9600),
+                liveRelays = true
+            )
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse = when {
+                    request.path == "/api/gates" -> jsonResponse(200, """{"gates":[]}""")
 
-                request.path == "/api/gate-add" -> jsonResponse(200, """{"job":null}""")
+                    request.path == "/api/gate-add" -> jsonResponse(200, """{"job":null}""")
 
-                request.path.orEmpty().startsWith("/api/gate-capabilities") -> {
-                    val path = request.path.orEmpty()
-                    seenQueries.add(path)
-                    when {
-                        failStep2.get() == 1 && !path.contains("fallbackConnType=true") &&
-                            path.contains("connType=im_server_modem") ->
-                            jsonResponse(500, """{"error":"conn lookup failed"}""")
+                    request.path.orEmpty().startsWith("/api/gate-capabilities") -> {
+                        val path = request.path.orEmpty()
+                        seenQueries.add(path)
+                        when {
+                            failStep2.get() == 1 && !path.contains("fallbackConnType=true") &&
+                                path.contains("connType=im_server_modem") ->
+                                jsonResponse(500, """{"error":"conn lookup failed"}""")
 
-                        omitStep1ConnType.get() == 1 && path.contains("fallbackConnType=true") ->
-                            jsonResponse(200, """{"capabilities":$caps4e}""")
+                            omitStep1ConnType.get() == 1 && path.contains("fallbackConnType=true") ->
+                                jsonResponse(200, """{"capabilities":$caps4e}""")
 
-                        path.contains("fallbackConnType=true") && path.contains("connType=rs232") ->
-                            jsonResponse(200, """{"connType":"rs232","capabilities":$caps4eRs232}""")
+                            path.contains("fallbackConnType=true") && path.contains("connType=rs232") ->
+                                jsonResponse(200, """{"connType":"rs232","capabilities":$caps4eRs232}""")
 
-                        path.contains("fallbackConnType=true") ->
-                            jsonResponse(200, """{"connType":"im_server_modem","capabilities":$caps4e}""")
+                            path.contains("fallbackConnType=true") ->
+                                jsonResponse(200, """{"connType":"im_server_modem","capabilities":$caps4e}""")
 
-                        path.contains("connType=rs232") ->
-                            jsonResponse(200, """{"capabilities":$caps4eRs232}""")
+                            path.contains("connType=rs232") ->
+                                jsonResponse(200, """{"capabilities":$caps4eRs232}""")
 
-                        else ->
-                            jsonResponse(200, """{"capabilities":$caps4e}""")
+                            else ->
+                                jsonResponse(200, """{"capabilities":$caps4e}""")
+                        }
                     }
+
+                    else -> jsonResponse(404, """{"error":"not found"}""")
                 }
-
-                else -> jsonResponse(404, """{"error":"not found"}""")
             }
-        }
-        val baseUrl = server.url("/").toString().trimEnd('/')
-        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"8".repeat(64)}")
-        val api = ApiClientFactory.createApi(
-            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
-            baseUrl = "$baseUrl/"
-        )
-        val vm = newViewModel(api, storage, 20L)
-        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+            val baseUrl = server.url("/").toString().trimEnd('/')
+            val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"8".repeat(64)}")
+            val api = ApiClientFactory.createApi(
+                ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+                baseUrl = "$baseUrl/"
+            )
+            val vm = newViewModel(api, storage, 20L)
+            withTimeout(5_000) { vm.uiState.first { !it.loading } }
 
-        // Disallowed current connType resolves via 1-RTT fallbackConnType=true.
-        val resolvedFirst = AtomicReference<String?>(null)
-        vm.fetchCapabilitiesForFamilyChange(
-            nextFamily = GateSystemFamilies.SERIES4E,
-            currentConnType = GateConnTypes.DKS_CELLULAR,
-            transports = null
-        ) { resolvedFirst.set(it) }
-        withTimeout(5_000) {
-            vm.uiState.first { it.capabilities.systemFamily == GateSystemFamilies.SERIES4E && !it.resolvingFamily }
-        }
-        delay(60L)
-        assertEquals(GateConnTypes.IM_SERVER_MODEM, resolvedFirst.get())
-        assertEquals(1, seenQueries.size)
-        assertTrue(seenQueries[0].contains("connType=dks_cellular"))
-        assertTrue(seenQueries[0].contains("fallbackConnType=true"))
+            // Disallowed current connType resolves via 1-RTT fallbackConnType=true.
+            val resolvedFirst = AtomicReference<String?>(null)
+            vm.fetchCapabilitiesForFamilyChange(
+                nextFamily = GateSystemFamilies.SERIES4E,
+                currentConnType = GateConnTypes.DKS_CELLULAR,
+                transports = null
+            ) { resolvedFirst.set(it) }
+            withTimeout(5_000) {
+                vm.uiState.first { it.capabilities.systemFamily == GateSystemFamilies.SERIES4E && !it.resolvingFamily }
+            }
+            delay(60L)
+            assertEquals(GateConnTypes.IM_SERVER_MODEM, resolvedFirst.get())
+            assertEquals(1, seenQueries.size)
+            assertTrue(seenQueries[0].contains("connType=dks_cellular"))
+            assertTrue(seenQueries[0].contains("fallbackConnType=true"))
 
-        // Keeping an allowed non-first connType (rs232) also resolves in 1 RTT.
-        seenQueries.clear()
-        val resolvedRs232 = AtomicReference<String?>(null)
-        vm.fetchCapabilitiesForFamilyChange(
-            nextFamily = GateSystemFamilies.SERIES4E,
-            currentConnType = GateConnTypes.RS232,
-            transports = null
-        ) { resolvedRs232.set(it) }
-        withTimeout(5_000) {
-            vm.uiState.first { it.capabilities.liveRelays && !it.resolvingFamily }
-        }
-        delay(60L)
-        assertEquals(GateConnTypes.RS232, resolvedRs232.get())
-        assertEquals(1, seenQueries.size)
-        assertTrue(seenQueries[0].contains("connType=rs232"))
-        assertTrue(seenQueries[0].contains("fallbackConnType=true"))
+            // Keeping an allowed non-first connType (rs232) also resolves in 1 RTT.
+            seenQueries.clear()
+            val resolvedRs232 = AtomicReference<String?>(null)
+            vm.fetchCapabilitiesForFamilyChange(
+                nextFamily = GateSystemFamilies.SERIES4E,
+                currentConnType = GateConnTypes.RS232,
+                transports = null
+            ) { resolvedRs232.set(it) }
+            withTimeout(5_000) {
+                vm.uiState.first { it.capabilities.liveRelays && !it.resolvingFamily }
+            }
+            delay(60L)
+            assertEquals(GateConnTypes.RS232, resolvedRs232.get())
+            assertEquals(1, seenQueries.size)
+            assertTrue(seenQueries[0].contains("connType=rs232"))
+            assertTrue(seenQueries[0].contains("fallbackConnType=true"))
 
-        // If step 1 omits connType and step 2 fails, step-1 family capabilities remain applied and error is surfaced.
-        seenQueries.clear()
-        omitStep1ConnType.set(1)
-        failStep2.set(1)
-        vm.fetchCapabilitiesForFamilyChange(
-            nextFamily = GateSystemFamilies.SERIES4E,
-            currentConnType = GateConnTypes.DKS_CELLULAR,
-            transports = null
-        ) {}
-        val afterFail = withTimeout(5_000) {
-            vm.uiState.first { it.capabilitiesError == "conn lookup failed" }
+            // If step 1 omits connType and step 2 fails, step-1 family capabilities remain applied
+            // and error is surfaced.
+            seenQueries.clear()
+            omitStep1ConnType.set(1)
+            failStep2.set(1)
+            vm.fetchCapabilitiesForFamilyChange(
+                nextFamily = GateSystemFamilies.SERIES4E,
+                currentConnType = GateConnTypes.DKS_CELLULAR,
+                transports = null
+            ) {}
+            val afterFail = withTimeout(5_000) {
+                vm.uiState.first { it.capabilitiesError == "conn lookup failed" }
+            }
+            assertEquals(GateSystemFamilies.SERIES4E, afterFail.capabilities.systemFamily)
+            assertFalse(afterFail.capabilities.liveRelays)
+            assertEquals(
+                listOf(GateConnTypes.IM_SERVER_MODEM, GateConnTypes.RS232),
+                afterFail.capabilities.allowedConnTypes
+            )
+            assertEquals(2, seenQueries.size)
         }
-        assertEquals(GateSystemFamilies.SERIES4E, afterFail.capabilities.systemFamily)
-        assertFalse(afterFail.capabilities.liveRelays)
-        assertEquals(
-            listOf(GateConnTypes.IM_SERVER_MODEM, GateConnTypes.RS232),
-            afterFail.capabilities.allowedConnTypes
-        )
-        assertEquals(2, seenQueries.size)
-    }
 
     @Test
-    fun resetCapabilitiesClearsStateAndInvalidatesInFlightFetch() = runBlocking {
+    fun resetCapabilitiesClearsStateAndInvalidatesInFlightFetch() = runOnMain(mainThread) {
         val gate = AtomicInteger(0)
         val inFlightStarted = CountDownLatch(1)
         val releaseInFlight = CountDownLatch(1)
@@ -725,7 +736,7 @@ class GatePickerViewModelTest {
 
         // Start a slow fetch, wait until it is in flight, then reset; the stale response must be ignored.
         vm.fetchCapabilities(GateSystemFamilies.SERIES4E, GateConnTypes.IM_SERVER_MODEM)
-        assertTrue(inFlightStarted.await(5, TimeUnit.SECONDS))
+        assertTrue(awaitOnIo { inFlightStarted.await(5, TimeUnit.SECONDS) })
         vm.resetCapabilities()
         releaseInFlight.countDown()
         delay(100L)
@@ -734,7 +745,7 @@ class GatePickerViewModelTest {
     }
 
     @Test
-    fun failedCapabilitiesFetchFailsClosedForConnTypeSelectionAndAllowsSubmit() = runBlocking {
+    fun failedCapabilitiesFetchFailsClosedForConnTypeSelectionAndAllowsSubmit() = runOnMain(mainThread) {
         val addHits = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
@@ -784,13 +795,13 @@ class GatePickerViewModelTest {
                 dksPassword = "secret"
             )
         ) { started.countDown() }
-        assertTrue(started.await(5, TimeUnit.SECONDS))
+        assertTrue(awaitOnIo { started.await(5, TimeUnit.SECONDS) })
         assertEquals(1, addHits.get())
         assertNull(vm.uiState.value.addError)
     }
 
     @Test
-    fun loadedEmptyAllowedConnTypesBlocksAddGatePost() = runBlocking {
+    fun loadedEmptyAllowedConnTypesBlocksAddGatePost() = runOnMain(mainThread) {
         val addHits = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
@@ -837,139 +848,151 @@ class GatePickerViewModelTest {
     }
 
     @Test
-    fun familyChangeBlocksStaleConnTypeProfileFetchAndAppliesQueuedProfileWithResolvedTransport() = runBlocking {
-        val seenQueries = CopyOnWriteArrayList<String>()
-        val addPosts = AtomicInteger(0)
-        val step1Started = CountDownLatch(1)
-        val releaseStep1 = CountDownLatch(1)
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                val path = request.path.orEmpty()
-                return when {
-                    request.method == "POST" && path == "/api/gates" -> {
-                        addPosts.incrementAndGet()
-                        jsonResponse(202, """{"ok":true}""")
-                    }
-
-                    path == "/api/gates" -> jsonResponse(200, """{"gates":[]}""")
-
-                    path == "/api/gate-add" -> jsonResponse(200, """{"job":null}""")
-
-                    path.startsWith("/api/gate-capabilities") -> {
-                        seenQueries.add(path)
-                        when {
-                            path.contains("systemFamily=series4e") &&
-                                path.contains("connType=dks_cellular") &&
-                                path.contains("fallbackConnType=true") -> {
-                                step1Started.countDown()
-                                releaseStep1.await(5, TimeUnit.SECONDS)
-                                jsonResponse(
-                                    200,
-                                    """{"connType":"im_server_modem","capabilities":${capsJson(
-                                        systemFamily = GateSystemFamilies.SERIES4E,
-                                        allowedConnTypes = listOf(GateConnTypes.IM_SERVER_MODEM, GateConnTypes.RS232),
-                                        supportsMemPlus = true,
-                                        supportsRelay0 = true,
-                                        liveRelays = false
-                                    )}}"""
-                                )
-                            }
-
-                            path.contains("systemFamily=series4e") && path.contains("connType=dks_cellular") ->
-                                jsonResponse(400, """{"error":"cellular not supported on 4E"}""")
-
-                            path.contains("systemFamily=series4e") &&
-                                path.contains("connType=im_server_modem") &&
-                                path.contains("boardModel=1803PC") ->
-                                jsonResponse(
-                                    200,
-                                    """{"capabilities":${capsJson(
-                                        systemFamily = GateSystemFamilies.SERIES4E,
-                                        allowedConnTypes = listOf(GateConnTypes.IM_SERVER_MODEM, GateConnTypes.RS232),
-                                        supportsMemPlus = true,
-                                        supportsRelay0 = false,
-                                        liveRelays = true
-                                    )}}"""
-                                )
-
-                            else -> jsonResponse(404, """{"error":"unexpected query: $path"}""")
+    fun familyChangeBlocksStaleConnTypeProfileFetchAndAppliesQueuedProfileWithResolvedTransport() =
+        runOnMain(mainThread) {
+            val seenQueries = CopyOnWriteArrayList<String>()
+            val addPosts = AtomicInteger(0)
+            val step1Started = CountDownLatch(1)
+            val releaseStep1 = CountDownLatch(1)
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val path = request.path.orEmpty()
+                    return when {
+                        request.method == "POST" && path == "/api/gates" -> {
+                            addPosts.incrementAndGet()
+                            jsonResponse(202, """{"ok":true}""")
                         }
-                    }
 
-                    else -> jsonResponse(404, """{"error":"not found"}""")
+                        path == "/api/gates" -> jsonResponse(200, """{"gates":[]}""")
+
+                        path == "/api/gate-add" -> jsonResponse(200, """{"job":null}""")
+
+                        path.startsWith("/api/gate-capabilities") -> {
+                            seenQueries.add(path)
+                            when {
+                                path.contains("systemFamily=series4e") &&
+                                    path.contains("connType=dks_cellular") &&
+                                    path.contains("fallbackConnType=true") -> {
+                                    step1Started.countDown()
+                                    releaseStep1.await(5, TimeUnit.SECONDS)
+                                    jsonResponse(
+                                        200,
+                                        """{"connType":"im_server_modem","capabilities":${capsJson(
+                                            systemFamily = GateSystemFamilies.SERIES4E,
+                                            allowedConnTypes = listOf(
+                                                GateConnTypes.IM_SERVER_MODEM,
+                                                GateConnTypes.RS232
+                                            ),
+                                            supportsMemPlus = true,
+                                            supportsRelay0 = true,
+                                            liveRelays = false
+                                        )}}"""
+                                    )
+                                }
+
+                                path.contains("systemFamily=series4e") && path.contains("connType=dks_cellular") ->
+                                    jsonResponse(400, """{"error":"cellular not supported on 4E"}""")
+
+                                path.contains("systemFamily=series4e") &&
+                                    path.contains("connType=im_server_modem") &&
+                                    path.contains("boardModel=1803PC") ->
+                                    jsonResponse(
+                                        200,
+                                        """{"capabilities":${capsJson(
+                                            systemFamily = GateSystemFamilies.SERIES4E,
+                                            allowedConnTypes = listOf(
+                                                GateConnTypes.IM_SERVER_MODEM,
+                                                GateConnTypes.RS232
+                                            ),
+                                            supportsMemPlus = true,
+                                            supportsRelay0 = false,
+                                            liveRelays = true
+                                        )}}"""
+                                    )
+
+                                else -> jsonResponse(404, """{"error":"unexpected query: $path"}""")
+                            }
+                        }
+
+                        else -> jsonResponse(404, """{"error":"not found"}""")
+                    }
                 }
             }
-        }
-        val baseUrl = server.url("/").toString().trimEnd('/')
-        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"6".repeat(64)}")
-        val api = ApiClientFactory.createApi(
-            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
-            baseUrl = "$baseUrl/"
-        )
-        val vm = newViewModel(api, storage, 20L)
-        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+            val baseUrl = server.url("/").toString().trimEnd('/')
+            val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"6".repeat(64)}")
+            val api = ApiClientFactory.createApi(
+                ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+                baseUrl = "$baseUrl/"
+            )
+            val vm = newViewModel(api, storage, 20L)
+            withTimeout(5_000) { vm.uiState.first { !it.loading } }
 
-        val resolvedConn = AtomicReference<String?>(null)
-        vm.fetchCapabilitiesForFamilyChange(
-            nextFamily = GateSystemFamilies.SERIES4E,
-            currentConnType = GateConnTypes.DKS_CELLULAR,
-            transports = null
-        ) { resolvedConn.set(it) }
-        assertTrue(step1Started.await(5, TimeUnit.SECONDS))
-        assertTrue(vm.uiState.value.resolvingFamily)
+            val resolvedConn = AtomicReference<String?>(null)
+            vm.fetchCapabilitiesForFamilyChange(
+                nextFamily = GateSystemFamilies.SERIES4E,
+                currentConnType = GateConnTypes.DKS_CELLULAR,
+                transports = null
+            ) { resolvedConn.set(it) }
+            assertTrue(awaitOnIo { step1Started.await(5, TimeUnit.SECONDS) })
+            assertTrue(vm.uiState.value.resolvingFamily)
 
-        // Immediate profile selection carrying the stale cellular connType must not cancel step 1 or send 4E+cellular.
-        vm.fetchCapabilities(
-            systemFamily = GateSystemFamilies.SERIES4E,
-            connType = GateConnTypes.DKS_CELLULAR,
-            boardModel = "1803PC",
-            boardRevision = "B",
-            memPlus = "Y"
-        )
-        // A call targeting the previous family while resolving must be ignored completely.
-        vm.fetchCapabilities(
-            systemFamily = GateSystemFamilies.SERIES30,
-            connType = GateConnTypes.DKS_CELLULAR,
-            boardModel = "1835"
-        )
-        // Submitting while the family transition is unresolved must be rejected.
-        vm.startAddGate(
-            AddGateForm(
+            // Immediate profile selection carrying the stale cellular connType must not cancel step 1
+            // or send 4E+cellular.
+            vm.fetchCapabilities(
                 systemFamily = GateSystemFamilies.SERIES4E,
                 connType = GateConnTypes.DKS_CELLULAR,
-                phoneNumber = "5550199",
-                masterCode = "1234",
-                dksUser = "operator",
-                dksPassword = "secret"
+                boardModel = "1803PC",
+                boardRevision = "B",
+                memPlus = "Y"
             )
-        )
-        assertNotNull(vm.uiState.value.addError)
-        assertEquals(0, addPosts.get())
+            // A call targeting the previous family while resolving must be ignored completely.
+            vm.fetchCapabilities(
+                systemFamily = GateSystemFamilies.SERIES30,
+                connType = GateConnTypes.DKS_CELLULAR,
+                boardModel = "1835"
+            )
+            // Submitting while the family transition is unresolved must be rejected.
+            vm.startAddGate(
+                AddGateForm(
+                    systemFamily = GateSystemFamilies.SERIES4E,
+                    connType = GateConnTypes.DKS_CELLULAR,
+                    phoneNumber = "5550199",
+                    masterCode = "1234",
+                    dksUser = "operator",
+                    dksPassword = "secret"
+                )
+            )
+            assertNotNull(vm.uiState.value.addError)
+            assertEquals(0, addPosts.get())
 
-        releaseStep1.countDown()
-        val finalState = withTimeout(5_000) {
-            vm.uiState.first { !it.resolvingFamily && it.capabilities.liveRelays }
+            releaseStep1.countDown()
+            val finalState = withTimeout(5_000) {
+                vm.uiState.first { !it.resolvingFamily && it.capabilities.liveRelays }
+            }
+
+            assertEquals(GateConnTypes.IM_SERVER_MODEM, resolvedConn.get())
+            assertEquals(GateSystemFamilies.SERIES4E, finalState.capabilities.systemFamily)
+            assertFalse(finalState.capabilities.supportsRelay0)
+            assertNull(finalState.capabilitiesError)
+            assertEquals(2, seenQueries.size)
+            assertTrue(seenQueries[0].contains("systemFamily=series4e"))
+            assertTrue(seenQueries[0].contains("connType=dks_cellular"))
+            assertTrue(seenQueries[0].contains("fallbackConnType=true"))
+            assertTrue(seenQueries[1].contains("systemFamily=series4e"))
+            assertTrue(seenQueries[1].contains("connType=im_server_modem"))
+            assertTrue(seenQueries[1].contains("boardModel=1803PC"))
+            assertTrue(seenQueries[1].contains("boardRevision=B"))
+            assertTrue(seenQueries[1].contains("memPlus=Y"))
+            assertTrue(
+                seenQueries.none {
+                    it.contains("connType=dks_cellular") && !it.contains("fallbackConnType=true")
+                }
+            )
+            assertTrue(seenQueries.none { it.contains("systemFamily=series30") })
         }
 
-        assertEquals(GateConnTypes.IM_SERVER_MODEM, resolvedConn.get())
-        assertEquals(GateSystemFamilies.SERIES4E, finalState.capabilities.systemFamily)
-        assertFalse(finalState.capabilities.supportsRelay0)
-        assertNull(finalState.capabilitiesError)
-        assertEquals(2, seenQueries.size)
-        assertTrue(seenQueries[0].contains("systemFamily=series4e"))
-        assertTrue(seenQueries[0].contains("connType=dks_cellular"))
-        assertTrue(seenQueries[0].contains("fallbackConnType=true"))
-        assertTrue(seenQueries[1].contains("systemFamily=series4e"))
-        assertTrue(seenQueries[1].contains("connType=im_server_modem"))
-        assertTrue(seenQueries[1].contains("boardModel=1803PC"))
-        assertTrue(seenQueries[1].contains("boardRevision=B"))
-        assertTrue(seenQueries[1].contains("memPlus=Y"))
-        assertTrue(seenQueries.none { it.contains("connType=dks_cellular") && !it.contains("fallbackConnType=true") })
-        assertTrue(seenQueries.none { it.contains("systemFamily=series30") })
-    }
-
     @Test
-    fun rapidFamilyChangesOnlyApplyLatestFamily() = runBlocking {
+    fun rapidFamilyChangesOnlyApplyLatestFamily() = runOnMain(mainThread) {
         val first4eStarted = CountDownLatch(1)
         val releaseFirst4e = CountDownLatch(1)
         val s1812Started = CountDownLatch(1)
@@ -1037,12 +1060,12 @@ class GatePickerViewModelTest {
         vm.fetchCapabilitiesForFamilyChange(GateSystemFamilies.SERIES4E, GateConnTypes.DKS_CELLULAR, null) {
             callbacks.add("first4e:$it")
         }
-        assertTrue(first4eStarted.await(5, TimeUnit.SECONDS))
+        assertTrue(awaitOnIo { first4eStarted.await(5, TimeUnit.SECONDS) })
 
         vm.fetchCapabilitiesForFamilyChange(GateSystemFamilies.SERIES1812, GateConnTypes.DKS_CELLULAR, null) {
             callbacks.add("1812:$it")
         }
-        assertTrue(s1812Started.await(5, TimeUnit.SECONDS))
+        assertTrue(awaitOnIo { s1812Started.await(5, TimeUnit.SECONDS) })
 
         vm.fetchCapabilitiesForFamilyChange(GateSystemFamilies.SERIES4E, GateConnTypes.DKS_CELLULAR, null) {
             callbacks.add("latest4e:$it")
@@ -1067,7 +1090,7 @@ class GatePickerViewModelTest {
     }
 
     @Test
-    fun resetCapabilitiesDuringFamilyChangeClearsPendingStateAndAllowsReopen() = runBlocking {
+    fun resetCapabilitiesDuringFamilyChangeClearsPendingStateAndAllowsReopen() = runOnMain(mainThread) {
         val step1Started = CountDownLatch(1)
         val releaseStep1 = CountDownLatch(1)
         server.dispatcher = object : Dispatcher() {
@@ -1117,7 +1140,7 @@ class GatePickerViewModelTest {
         vm.fetchCapabilitiesForFamilyChange(GateSystemFamilies.SERIES4E, GateConnTypes.DKS_CELLULAR, null) {
             callbackFired.incrementAndGet()
         }
-        assertTrue(step1Started.await(5, TimeUnit.SECONDS))
+        assertTrue(awaitOnIo { step1Started.await(5, TimeUnit.SECONDS) })
         vm.fetchCapabilities(GateSystemFamilies.SERIES4E, GateConnTypes.DKS_CELLULAR, boardModel = "1803PC")
         assertTrue(vm.uiState.value.resolvingFamily)
 
@@ -1146,7 +1169,7 @@ class GatePickerViewModelTest {
     }
 
     @Test
-    fun failedFamilyChangeStep1ResetsResolvingStateAndClearsStaleRestrictions() = runBlocking {
+    fun failedFamilyChangeStep1ResetsResolvingStateAndClearsStaleRestrictions() = runOnMain(mainThread) {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
@@ -1204,5 +1227,243 @@ class GatePickerViewModelTest {
             dksPassword = "secret"
         )
         assertEquals("Enter the 4-digit master code.", form.validationError())
+    }
+
+    @Test
+    fun preselectMatchedDkCloudSystemSelectsOnlySingleMatch() {
+        val sysA = DkCloudDiscoverSystemDto("1", "North", "2145550101", "admin", "active", matched = true)
+        val sysB = DkCloudDiscoverSystemDto("2", "South", "2145550102", "admin", "active", matched = true)
+        val sysC = DkCloudDiscoverSystemDto("3", "West", "2145550103", "admin", "active", matched = false)
+        assertNull(preselectMatchedDkCloudSystem(emptyList()))
+        assertNull(preselectMatchedDkCloudSystem(listOf(sysC)))
+        assertEquals("1", preselectMatchedDkCloudSystem(listOf(sysA, sysC)))
+        assertNull(preselectMatchedDkCloudSystem(listOf(sysA, sysB)))
+    }
+
+    @Test
+    fun discoverDkCloudSystemsIgnoresStaleResponseAfterClear() = runOnMain(mainThread) {
+        val firstEntered = CompletableDeferred<Unit>()
+        val firstResponse = CompletableDeferred<com.doorking.gate.core.network.DkCloudDiscoverReply>()
+        val firstConsumed = CompletableDeferred<Unit>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/gates" -> jsonResponse(200, """{"gates":[]}""")
+                    path == "/api/gate-add" -> jsonResponse(200, """{"job":null}""")
+                    else -> jsonResponse(404, """{"error":"not found"}""")
+                }
+            }
+        }
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"4".repeat(64)}")
+        val delegateApi = ApiClientFactory.createApi(
+            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+            baseUrl = "$baseUrl/"
+        )
+        val proxyScope = CoroutineScope(SupervisorJob() + mainThread)
+        val api = java.lang.reflect.Proxy.newProxyInstance(
+            DoorkingApi::class.java.classLoader,
+            arrayOf(DoorkingApi::class.java)
+        ) { _, method, args ->
+            if (method.name == "discoverAddGateDkCloudSystems") {
+                @Suppress("UNCHECKED_CAST")
+                val cont = args.last() as kotlin.coroutines.Continuation<Any?>
+                firstEntered.complete(Unit)
+                proxyScope.launch {
+                    val result = runCatching { firstResponse.await() }
+                    try {
+                        cont.resumeWith(result)
+                    } finally {
+                        firstConsumed.complete(Unit)
+                    }
+                }
+                kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
+            } else {
+                try {
+                    method.invoke(delegateApi, *(args ?: emptyArray()))
+                } catch (ite: java.lang.reflect.InvocationTargetException) {
+                    throw ite.targetException
+                }
+            }
+        } as DoorkingApi
+        try {
+            val vm = newViewModel(api, storage, 20L)
+            withTimeout(5_000) { vm.uiState.first { !it.loading } }
+
+            val fp1 = dkCloudDiscoveryFingerprint(GateConnTypes.DKS_CELLULAR, "user", "pass", "2145550100", "1234")
+            val fp2 = dkCloudDiscoveryFingerprint(GateConnTypes.DKS_CELLULAR, "user", "otherpass", "2145550100", "1234")
+            vm.setDkCloudEnabled(true)
+            vm.discoverDkCloudSystems("user", "pass", "2145550100", "1234", fp1)
+            withTimeout(5_000) { firstEntered.await() }
+            vm.syncDkCloudInputs(fp2)
+            firstResponse.complete(
+                com.doorking.gate.core.network.DkCloudDiscoverReply(
+                    systems = listOf(
+                        com.doorking.gate.core.network.DkCloudDiscoverSystemDto(
+                            id = "99",
+                            name = "Stale",
+                            systemPhone = "2145550199",
+                            permission = "admin",
+                            status = "active",
+                            matched = true
+                        )
+                    )
+                )
+            )
+            withTimeout(5_000) { firstConsumed.await() }
+
+            val state = vm.uiState.value.dkCloudDiscovery
+            assertTrue(state.systems.isEmpty())
+            assertNull(state.selectedSystemId)
+            assertFalse(state.searched)
+            assertFalse(state.busy)
+        } finally {
+            proxyScope.cancel()
+        }
+    }
+
+    @Test
+    fun syncDkCloudInputsPreservesDiscoveryOnMatchingFingerprintAndClearsOnChange() = runOnMain(mainThread) {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/gates" -> jsonResponse(200, """{"gates":[]}""")
+
+                    path == "/api/gate-add" -> jsonResponse(200, """{"job":null}""")
+
+                    path == "/api/gates/dk-cloud/discover" -> jsonResponse(
+                        200,
+                        """{"systems":[{"id":"42","name":"Main","systemPhone":"2145550142","permission":"admin","status":"active","matched":true}]}"""
+                    )
+
+                    else -> jsonResponse(404, """{"error":"not found"}""")
+                }
+            }
+        }
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"5".repeat(64)}")
+        val api = ApiClientFactory.createApi(
+            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+            baseUrl = "$baseUrl/"
+        )
+        val vm = newViewModel(api, storage, 20L)
+        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+
+        val fp1 = dkCloudDiscoveryFingerprint(GateConnTypes.DKS_CELLULAR, "user", "pass", "2145550100", "1234")
+        val fp2 = dkCloudDiscoveryFingerprint(GateConnTypes.DKS_CELLULAR, "user", "pass2", "2145550100", "1234")
+        vm.setDkCloudEnabled(true)
+        vm.discoverDkCloudSystems("user", "pass", "2145550100", "1234", fp1)
+        val found = withTimeout(5_000) { vm.uiState.first { it.dkCloudDiscovery.searched } }
+        assertEquals("42", found.dkCloudDiscovery.selectedSystemId)
+
+        // Same fingerprint (e.g., after rotation) keeps discovery intact.
+        vm.syncDkCloudInputs(fp1)
+        assertEquals("42", vm.uiState.value.dkCloudDiscovery.selectedSystemId)
+
+        // Changed fingerprint clears discovery and selection.
+        vm.syncDkCloudInputs(fp2)
+        assertTrue(vm.uiState.value.dkCloudDiscovery.systems.isEmpty())
+        assertNull(vm.uiState.value.dkCloudDiscovery.selectedSystemId)
+    }
+
+    @Test
+    fun editGateDkCloudFormPreservesOnImServerModemAndDisablesWhenUnsupported() {
+        val baseForm = com.doorking.gate.feature.admin.GateConnectionForm(
+            connType = GateConnTypes.IM_SERVER_MODEM,
+            dksUser = "user",
+            dksPasswordSaved = true,
+            dkCloudEnabled = true,
+            dkCloudEntrySystemId = "42",
+            storedDkCloudEnabled = true,
+            storedDkCloudEntrySystemId = "42"
+        )
+        val modemReq = baseForm.toRequest(
+            previousConnType = GateConnTypes.DKS_CELLULAR,
+            supportsMemPlus = false,
+            supportsDkCloud = true
+        )
+        assertNull(modemReq.dkCloudEnabled)
+        assertNull(modemReq.dkCloudEntrySystemId)
+
+        val tcpReq = baseForm.copy(connType = GateConnTypes.NETWORK_TCP, netHost = "192.0.2.2").toRequest(
+            previousConnType = GateConnTypes.DKS_CELLULAR,
+            supportsMemPlus = false,
+            supportsDkCloud = false
+        )
+        assertEquals(false, tcpReq.dkCloudEnabled)
+        assertNull(tcpReq.dkCloudEntrySystemId)
+    }
+
+    @Test
+    fun editGateDkCloudViewModelResetsOnNewLoginAfterClearDraft() {
+        val vm = com.doorking.gate.feature.admin.EditGateDkCloudViewModel()
+        val loginA = com.doorking.gate.core.network.GateLoginDto(
+            dksUser = "userA",
+            connType = GateConnTypes.DKS_CELLULAR,
+            systemFamily = GateSystemFamilies.SERIES30,
+            dkCloudEnabled = false
+        )
+        val loginB = com.doorking.gate.core.network.GateLoginDto(
+            dksUser = "userB",
+            connType = GateConnTypes.NETWORK_TCP,
+            systemFamily = GateSystemFamilies.SERIES30,
+            dkCloudEnabled = true,
+            dkCloudEntrySystemId = "777"
+        )
+        vm.applyLoadedLogin(loginA)
+        vm.editField(com.doorking.gate.feature.admin.GateLoginField.DKS_PASSWORD, "secret")
+        vm.editField(com.doorking.gate.feature.admin.GateLoginField.MASTER_CODE, "1234")
+        vm.clearDraft()
+        assertEquals("", vm.state.value.effectiveForm.dksPassword)
+        assertEquals("", vm.state.value.effectiveForm.masterCode)
+
+        vm.applyLoadedLogin(loginB)
+        assertEquals("userB", vm.state.value.effectiveForm.dksUser)
+        assertEquals(GateConnTypes.NETWORK_TCP, vm.state.value.effectiveForm.connType)
+        assertTrue(vm.state.value.enabled)
+        assertEquals("777", vm.state.value.savedEntrySystemId)
+    }
+
+    @Test
+    fun editGateDkCloudViewModelApplyBaselinePreservesEditsAndUpdatesUntouchedFields() {
+        val vm = com.doorking.gate.feature.admin.EditGateDkCloudViewModel()
+        val initial = com.doorking.gate.core.network.GateLoginDto(
+            dksUser = "origUser",
+            connType = GateConnTypes.DKS_CELLULAR,
+            systemFamily = GateSystemFamilies.SERIES30,
+            netHost = "192.0.2.1",
+            dkCloudEnabled = false
+        )
+        vm.applyLoadedLogin(initial)
+        vm.editField(com.doorking.gate.feature.admin.GateLoginField.DKS_USER, "editedUser")
+        vm.editField(com.doorking.gate.feature.admin.GateLoginField.DKS_PASSWORD, "typedPassword")
+        vm.selectSystem("999")
+
+        val updated = initial.copy(
+            dksUser = "serverUser",
+            connType = GateConnTypes.NETWORK_TCP,
+            netHost = "192.0.2.99",
+            dkCloudEnabled = true,
+            dkCloudEntrySystemId = "555"
+        )
+        // Same-connection reload keeps edits and lets untouched fields follow the latest saved login.
+        val sameTypeUpdated = initial.copy(dksPhone = "2145550177")
+        vm.applyLoadedLogin(sameTypeUpdated)
+        assertEquals("editedUser", vm.state.value.effectiveForm.dksUser)
+        assertEquals("typedPassword", vm.state.value.effectiveForm.dksPassword)
+        assertEquals("2145550177", vm.state.value.effectiveForm.dksPhone)
+
+        // External reload switching connType to NETWORK_TCP hides SOAP credentials and drops their edits.
+        // The external change of dkCloudEntrySystemId from null to "555" also ends the stale "999" edit.
+        vm.applyLoadedLogin(updated)
+        assertEquals("", vm.state.value.effectiveForm.dksPassword)
+        assertEquals("555", vm.state.value.visibleEntrySystemId)
+        assertEquals(GateConnTypes.NETWORK_TCP, vm.state.value.effectiveForm.connType)
+        assertEquals("192.0.2.99", vm.state.value.effectiveForm.netHost)
+        assertTrue(vm.state.value.savedEnabled)
+        assertTrue(vm.state.value.enabled)
+        assertEquals("555", vm.state.value.savedEntrySystemId)
     }
 }

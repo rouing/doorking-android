@@ -5,8 +5,11 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.doorking.gate.AppContainer
 import com.doorking.gate.core.auth.SessionStorage
+import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.AddGateRequest
 import com.doorking.gate.core.network.ApiClientFactory
+import com.doorking.gate.core.network.DkCloudDiscoverAddRequest
+import com.doorking.gate.core.network.DkCloudDiscoverSystemDto
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConfigDto
@@ -24,6 +27,7 @@ import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.push.FirebaseHelper
 import com.doorking.gate.core.push.PerfTraceHandle
 import com.doorking.gate.core.ui.isAsciiDigit
+import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -46,8 +50,44 @@ data class GatePickerUiState(
     val capabilities: GateCapabilities = GateCapabilities.EMPTY_RESTRICTED,
     val capabilitiesLoaded: Boolean = false,
     val capabilitiesError: String? = null,
-    val resolvingFamily: Boolean = false
+    val resolvingFamily: Boolean = false,
+    val showAddSheet: Boolean = false,
+    val dkCloudEnabled: Boolean = false,
+    val dkCloudDiscovery: DkCloudDiscoveryState = DkCloudDiscoveryState()
 )
+
+data class DkCloudDiscoveryState(
+    val busy: Boolean = false,
+    val error: String? = null,
+    val searched: Boolean = false,
+    val systems: List<DkCloudDiscoverSystemDto> = emptyList(),
+    val selectedSystemId: String? = null
+)
+
+/** In-memory sensitive Add Gate inputs; never placed in saved-instance Bundles and cleared on dismiss. */
+data class AddGateSensitiveDraft(
+    val masterCode: String = "",
+    val dksPassword: String = "",
+    val bridgeClaimCode: String = ""
+)
+
+/** Preselects the entry system ID only when discovery returned exactly one matched system. */
+internal fun preselectMatchedDkCloudSystem(systems: List<DkCloudDiscoverSystemDto>): String? =
+    systems.filter { it.matched }.singleOrNull()?.id
+
+/** Non-reversible SHA-256 fingerprint of discovery inputs so ViewModels never store plaintext passwords. */
+internal fun dkCloudDiscoveryFingerprint(
+    connType: String,
+    dksUser: String,
+    dksPassword: String,
+    phoneOrDksPhone: String,
+    masterCode: String
+): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    val payload = listOf(connType, dksUser.trim(), dksPassword, phoneOrDksPhone.trim(), masterCode.trim())
+        .joinToString("\u0000")
+    return digest.digest(payload.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+}
 
 /**
  * Add Gate sheet input. DKS Cloud types need the DKS login (the gate phone is optional when a DKS System
@@ -75,6 +115,8 @@ data class AddGateForm(
     val boardModel: String? = null,
     val boardRevision: String? = null,
     val memPlus: String? = null,
+    val dkCloudEnabled: Boolean = false,
+    val dkCloudEntrySystemId: String? = null,
     val gateConfig: GateConfigDto = GateConfigDto()
 ) {
     val isSeries4e: Boolean get() = GateSystemFamilies.isSeries4e(systemFamily)
@@ -122,6 +164,9 @@ data class AddGateForm(
 
             !isDirect && (dksUser.isBlank() || dksPassword.isEmpty()) -> "Enter the DKS Cloud user and password."
 
+            dkCloudEnabled && capabilities?.supportsDkCloud == true && dkCloudEntrySystemId.isNullOrBlank() ->
+                "Choose a DK Cloud entry system."
+
             else -> null
         }
     }
@@ -156,7 +201,13 @@ data class AddGateForm(
             else -> base.copy(
                 dksUser = dksUser.trim(),
                 dksPassword = dksPassword,
-                dksPhone = dksPhone.trim().ifBlank { null }
+                dksPhone = dksPhone.trim().ifBlank { null },
+                dkCloudEnabled = if (capabilities?.supportsDkCloud == true && dkCloudEnabled) true else null,
+                dkCloudEntrySystemId = if (capabilities?.supportsDkCloud == true && dkCloudEnabled) {
+                    dkCloudEntrySystemId?.trim()?.ifBlank { null }
+                } else {
+                    null
+                }
             )
         }
     }
@@ -178,10 +229,16 @@ class GatePickerViewModel(
     private val _uiState = MutableStateFlow(GatePickerUiState())
     val uiState: StateFlow<GatePickerUiState> = _uiState.asStateFlow()
 
+    private val _addSecrets = MutableStateFlow(AddGateSensitiveDraft())
+    val addSecrets: StateFlow<AddGateSensitiveDraft> = _addSecrets.asStateFlow()
+
     private var pollJob: Job? = null
     private var active: Boolean = true
     private var capabilitiesSeq: Long = 0L
     private var capabilitiesJob: Job? = null
+    private var dkCloudDiscoverSeq: Long = 0L
+    private var dkCloudDiscoverJob: Job? = null
+    private var lastDkCloudFingerprint: String? = null
     private var pendingFamily: String? = null
     private var pendingProfile: PendingProfile? = null
 
@@ -297,17 +354,136 @@ class GatePickerViewModel(
         }
     }
 
+    fun setDkCloudEnabled(enabled: Boolean) {
+        val current = _uiState.value
+        if (current.dkCloudEnabled == enabled) return
+        if (!enabled) {
+            dkCloudDiscoverSeq += 1L
+            dkCloudDiscoverJob?.cancel()
+            dkCloudDiscoverJob = null
+            lastDkCloudFingerprint = null
+            _uiState.value = current.copy(
+                dkCloudEnabled = false,
+                dkCloudDiscovery = DkCloudDiscoveryState()
+            )
+        } else {
+            _uiState.value = current.copy(dkCloudEnabled = true)
+        }
+    }
+
+    /** Clears discovery only when the input fingerprint actually changes, preserving state across rotation. */
+    fun syncDkCloudInputs(fingerprint: String) {
+        val previous = lastDkCloudFingerprint
+        lastDkCloudFingerprint = fingerprint
+        if (previous != null && previous != fingerprint) {
+            clearDkCloudDiscovery()
+        }
+    }
+
+    fun clearDkCloudDiscovery() {
+        dkCloudDiscoverSeq += 1L
+        dkCloudDiscoverJob?.cancel()
+        dkCloudDiscoverJob = null
+        if (_uiState.value.dkCloudDiscovery != DkCloudDiscoveryState()) {
+            _uiState.value = _uiState.value.copy(dkCloudDiscovery = DkCloudDiscoveryState())
+        }
+    }
+
+    fun selectDkCloudSystem(id: String?) {
+        _uiState.value = _uiState.value.copy(
+            dkCloudDiscovery = _uiState.value.dkCloudDiscovery.copy(selectedSystemId = id)
+        )
+    }
+
+    fun discoverDkCloudSystems(
+        dksUser: String,
+        dksPassword: String,
+        phoneNumber: String?,
+        masterCode: String?,
+        fingerprint: String? = null
+    ) {
+        val user = dksUser.trim()
+        if (user.isEmpty() || dksPassword.isEmpty()) {
+            _uiState.value = _uiState.value.copy(
+                dkCloudDiscovery = DkCloudDiscoveryState(error = "Enter the DKS user and password first.")
+            )
+            return
+        }
+        if (fingerprint != null) {
+            lastDkCloudFingerprint = fingerprint
+        }
+        val seq = ++dkCloudDiscoverSeq
+        dkCloudDiscoverJob?.cancel()
+        _uiState.value = _uiState.value.copy(
+            dkCloudDiscovery = DkCloudDiscoveryState(busy = true)
+        )
+        dkCloudDiscoverJob = viewModelScope.launch {
+            runCatchingNonFatal {
+                api.discoverAddGateDkCloudSystems(
+                    DkCloudDiscoverAddRequest(
+                        dksUser = user,
+                        dksPassword = dksPassword,
+                        phoneNumber = phoneNumber?.trim()?.ifBlank { null },
+                        masterCode = masterCode?.trim()?.ifBlank { null }
+                    )
+                )
+            }
+                .onSuccess { reply ->
+                    if (seq != dkCloudDiscoverSeq) return@launch
+                    _uiState.value = _uiState.value.copy(
+                        dkCloudDiscovery = DkCloudDiscoveryState(
+                            searched = true,
+                            systems = reply.systems,
+                            selectedSystemId = preselectMatchedDkCloudSystem(reply.systems)
+                        )
+                    )
+                }
+                .onFailure { err ->
+                    if (seq != dkCloudDiscoverSeq) return@launch
+                    _uiState.value = _uiState.value.copy(
+                        dkCloudDiscovery = DkCloudDiscoveryState(
+                            error = ApiClientFactory.parseErrorMessage(err, "Could not find DK Cloud systems.")
+                        )
+                    )
+                }
+        }
+    }
+
+    fun updateAddMasterCode(value: String) {
+        _addSecrets.value = _addSecrets.value.copy(masterCode = value)
+    }
+
+    fun updateAddDksPassword(value: String) {
+        _addSecrets.value = _addSecrets.value.copy(dksPassword = value)
+    }
+
+    fun updateAddBridgeClaimCode(value: String) {
+        _addSecrets.value = _addSecrets.value.copy(bridgeClaimCode = value)
+    }
+
+    fun openAddSheet() {
+        _uiState.value = _uiState.value.copy(showAddSheet = true)
+    }
+
+    fun closeAddSheet() {
+        resetCapabilities()
+        _uiState.value = _uiState.value.copy(showAddSheet = false)
+    }
+
     fun resetCapabilities() {
         capabilitiesSeq += 1
         capabilitiesJob?.cancel()
         capabilitiesJob = null
         pendingFamily = null
         pendingProfile = null
+        clearDkCloudDiscovery()
+        _addSecrets.value = AddGateSensitiveDraft()
         _uiState.value = _uiState.value.copy(
             capabilities = GateCapabilities.EMPTY_RESTRICTED,
             capabilitiesLoaded = false,
             capabilitiesError = null,
-            resolvingFamily = false
+            resolvingFamily = false,
+            dkCloudEnabled = false
         )
     }
 

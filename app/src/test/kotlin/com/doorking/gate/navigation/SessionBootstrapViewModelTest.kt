@@ -1997,6 +1997,9 @@ class SessionBootstrapViewModelTest {
         server.start()
         val staleStarted = java.util.concurrent.CountDownLatch(1)
         val releaseStale = java.util.concurrent.CountDownLatch(1)
+        val gateBRefreshHandled = java.util.concurrent.CountDownLatch(1)
+        val transient500Handled = java.util.concurrent.CountDownLatch(1)
+        val returnTransient500 = java.util.concurrent.atomic.AtomicBoolean(false)
         val getSessionCalls = java.util.concurrent.atomic.AtomicInteger(0)
         try {
             val baseUrl = server.url("/").toString().trimEnd('/')
@@ -2004,8 +2007,14 @@ class SessionBootstrapViewModelTest {
             val events = AuthEventBus()
             val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, events), "$baseUrl/")
             server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
-                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse =
-                    when (val n = getSessionCalls.incrementAndGet()) {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                    if (returnTransient500.get()) {
+                        transient500Handled.countDown()
+                        return MockResponse().setResponseCode(500)
+                            .addHeader("Content-Type", "application/json")
+                            .setBody("""{"error":"transient"}""")
+                    }
+                    return when (val n = getSessionCalls.incrementAndGet()) {
                         1 -> MockResponse().setResponseCode(200)
                             .addHeader("Content-Type", "application/json")
                             .setBody(
@@ -2028,16 +2037,20 @@ class SessionBootstrapViewModelTest {
                                 """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"A","role":"admin","connType":"dks_cellular","boardModel":"1835","openableRelays":[0,1,2],$minimalGateCapsFields}}"""
                             )
 
-                        4 -> MockResponse().setResponseCode(200)
-                            .addHeader("Content-Type", "application/json")
-                            .setBody(
-                                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550199","siteName":"B","role":"admin","connType":"network_tcp","openableRelays":[1,2],$minimalGateCapsFields}}"""
-                            )
+                        4 -> {
+                            gateBRefreshHandled.countDown()
+                            MockResponse().setResponseCode(200)
+                                .addHeader("Content-Type", "application/json")
+                                .setBody(
+                                    """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550199","siteName":"B","role":"admin","connType":"network_tcp","openableRelays":[1,2],$minimalGateCapsFields}}"""
+                                )
+                        }
 
                         else -> MockResponse().setResponseCode(500)
                             .addHeader("Content-Type", "application/json")
                             .setBody("""{"error":"transient"}""")
                     }
+                }
             }
 
             val vm = SessionBootstrapViewModel(storage, api, events, noopPasskey, testTerminator(storage, api))
@@ -2072,13 +2085,18 @@ class SessionBootstrapViewModelTest {
                     capabilities = caps
                 )
             )
+            advanceUntilIdle()
+            assertTrue(gateBRefreshHandled.await(5, java.util.concurrent.TimeUnit.SECONDS))
             awaitBootstrap(vm) {
                 (it as? BootstrapState.Ready)?.session?.gate?.phoneNumber == "2145550199"
             }
 
             // Transient 500 keeps synchronous connType/capabilities/boardRevision update without crashing.
+            returnTransient500.set(true)
             val tcpCaps = GateCapabilities.EMPTY_RESTRICTED.copy(serverInitiated = true, liveRelays = false)
             vm.updateActiveGateConnType("2145550199", GateConnTypes.IM_SERVER_MODEM, tcpCaps, "H")
+            advanceUntilIdle()
+            assertTrue(transient500Handled.await(5, java.util.concurrent.TimeUnit.SECONDS))
             advanceUntilIdle()
             val updatedGate = (vm.bootstrap.value as BootstrapState.Ready).session?.gate
             assertEquals("2145550199", updatedGate?.phoneNumber)

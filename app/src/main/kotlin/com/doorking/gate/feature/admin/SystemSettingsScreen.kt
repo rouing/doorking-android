@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -44,6 +45,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.ApiKeyInfoDto
@@ -63,6 +66,7 @@ import com.doorking.gate.core.network.GateShareInvite
 import com.doorking.gate.core.network.GateSsoListReply
 import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.GateUserDto
+import com.doorking.gate.core.network.ResidentPortalPrefsDto
 import com.doorking.gate.core.network.ResidentPortalPrefsPatchDto
 import com.doorking.gate.core.network.ResidentRequestDto
 import com.doorking.gate.core.network.ResolveReportRequest
@@ -122,13 +126,12 @@ fun SystemSettingsScreen(
     openableRelays: List<Int>? = null,
     initialConnType: String? = null,
     initialBoardRevision: String? = null,
+    gateEventRevision: Long = 0L,
     onDeletedGate: () -> Unit,
     onReloadGate: () -> Unit
 ) {
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
-    var login by remember { mutableStateOf<GateLoginDto?>(null) }
-    var loginSyncVersion by remember { mutableIntStateOf(0) }
     var users by remember { mutableStateOf<List<GateUserDto>>(emptyList()) }
     var shareInvites by remember { mutableStateOf<List<GateShareInvite>>(emptyList()) }
     var ssoList by remember { mutableStateOf(GateSsoListReply()) }
@@ -148,8 +151,11 @@ fun SystemSettingsScreen(
     var webhookEventsError by remember { mutableStateOf<String?>(null) }
     var reports by remember { mutableStateOf<List<SuspiciousReportDto>>(emptyList()) }
     var requests by remember { mutableStateOf<List<ResidentRequestDto>>(emptyList()) }
-    var prefs by remember { mutableStateOf(GatePrefsDto()) }
-    var prefsSyncVersion by remember { mutableIntStateOf(0) }
+    val prefsVm: SystemSettingsPrefsViewModel = viewModel(key = "prefs_edit_$gatePhone")
+    val prefsLive by prefsVm.state.collectAsStateWithLifecycle()
+    // One image per composition: callbacks send the revision of the values they were drawn with.
+    val prefsState = prefsLive
+    val prefs = prefsState.prefs ?: GatePrefsDto()
     var cameras by remember { mutableStateOf<CameraSettingsDto?>(null) }
     var camerasSyncVersion by remember { mutableIntStateOf(0) }
     var createdKey by remember(gatePhone) { mutableStateOf<Pair<String, String>?>(null) }
@@ -192,6 +198,64 @@ fun SystemSettingsScreen(
 
     var hasLoadedOnce by remember(gatePhone) { mutableStateOf(false) }
 
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val dkCloudVm: EditGateDkCloudViewModel = viewModel(key = "dk_cloud_edit_$gatePhone")
+    val dkCloudState by dkCloudVm.state.collectAsStateWithLifecycle()
+    val login = dkCloudState.savedLogin
+    DisposableEffect(dkCloudVm, prefsVm, context) {
+        onDispose {
+            if (context.findActivity()?.isChangingConfigurations != true) {
+                dkCloudVm.clearDraft()
+                prefsVm.reset()
+            }
+        }
+    }
+    LaunchedEffect(prefsState.saveError) {
+        prefsState.saveError?.let {
+            error = it
+            prefsVm.clearSaveError()
+        }
+    }
+    LaunchedEffect(prefsState.saveMessage) {
+        prefsState.saveMessage?.let {
+            onMessage(it)
+            prefsVm.consumeSaveMessage()
+        }
+    }
+    LaunchedEffect(gatePhone) {
+        prefsVm.bindGate(gatePhone)
+        dkCloudVm.bindGate(gatePhone)
+    }
+    LaunchedEffect(prefsState.reloadGateSeq) {
+        if (prefsState.reloadGateSeq > 0L) onReloadGate()
+    }
+    // Collect login/bridge messages at screen level so collapsed sections never hide errors.
+    LaunchedEffect(dkCloudState.saveError) {
+        dkCloudState.saveError?.let {
+            error = it
+            dkCloudVm.clearSaveError()
+        }
+    }
+    LaunchedEffect(dkCloudState.saveMessage) {
+        dkCloudState.saveMessage?.let {
+            onMessage(it)
+            dkCloudVm.consumeSaveMessage()
+        }
+    }
+    LaunchedEffect(dkCloudState.connTypeChangedEvent) {
+        dkCloudState.connTypeChangedEvent?.let { evt ->
+            onGateConnTypeChanged(evt.connType, evt.capabilities, evt.boardRevision)
+            dkCloudVm.consumeConnTypeChanged()
+        }
+    }
+    LaunchedEffect(dkCloudState.checkStarted) {
+        if (dkCloudState.checkStarted) {
+            onGateLoginCheckStarted()
+            dkCloudVm.consumeCheckStarted()
+        }
+    }
+
     val effectiveFamily = login?.systemFamily ?: capabilities.systemFamily
     val effectiveCaps = login?.capabilities ?: capabilities
     val pendingRequests = remember(requests) { requests.filter { it.status == "pending" } }
@@ -200,21 +264,18 @@ fun SystemSettingsScreen(
         GateRelayFilter.filter(effectiveCaps, openableRelays.orEmpty())
     }
 
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
+    suspend fun refreshLogin(fromOwnAction: Boolean = false): GateLoginDto? =
+        dkCloudVm.loadLogin(api, gatePhone, fromOwnAction = fromOwnAction)
 
-    suspend fun refreshPrefs() {
-        safeSystemCall { api.getPrefs(gatePhone) }?.let { loaded ->
-            prefs = loaded
-            prefsSyncVersion++
+    LaunchedEffect(gateEventRevision) {
+        if (gateEventRevision > 0L) {
+            prefsVm.load(api, gatePhone)
+        }
+        if (isAdmin) {
+            dkCloudVm.initGateEventRevision(gateEventRevision)
+            dkCloudVm.onGateEventRevision(api, gatePhone, gateEventRevision)
         }
     }
-
-    suspend fun refreshLogin(syncForm: Boolean = true): GateLoginDto? =
-        safeSystemCall { api.getGateLogin(gatePhone) }?.also { loaded ->
-            login = loaded
-            if (syncForm) loginSyncVersion++
-        }
 
     suspend fun refreshUsers() {
         safeSystemCall { api.getGateUsers(gatePhone).users }?.let { users = it }
@@ -377,14 +438,19 @@ fun SystemSettingsScreen(
         if (initial) loading = true else refreshing = true
         error = null
         runCatchingNonFatal {
-            val p = api.getPrefs(gatePhone)
-            prefs = p
-            prefsSyncVersion++
+            val p = prefsVm.load(api, gatePhone)
+            if (p == null) {
+                error = prefsVm.state.value.loadError ?: "Could not load gate preferences."
+            }
             if (isAdmin) {
                 emailLoading = true
                 try {
                     coroutineScope {
-                        val loginDef = async { runCatchingNonFatal { api.getGateLogin(gatePhone) } }
+                        val loginDef = async {
+                            runCatchingNonFatal {
+                                dkCloudVm.loadLogin(api, gatePhone)
+                            }
+                        }
                         val usersDef = async { runCatchingNonFatal { api.getGateUsers(gatePhone).users } }
                         val shareInvitesDef = async {
                             runCatchingNonFatal { api.listGateShareInvites(gatePhone).invites }
@@ -407,8 +473,11 @@ fun SystemSettingsScreen(
                         val failed = mutableListOf<String>()
                         loginDef.await()
                             .onSuccess {
-                                login = it
-                                loginSyncVersion++
+                                if (it == null && dkCloudVm.state.value.loginReloadError != null) {
+                                    failed += "connection"
+                                } else if (it == null && dkCloudVm.state.value.savedLogin == null) {
+                                    failed += "connection"
+                                }
                             }
                             .onFailure { failed += "connection" }
                         usersDef.await()
@@ -668,14 +737,14 @@ fun SystemSettingsScreen(
                             boardModels = boardModels,
                             boardRevisions = boardRevisions,
                             relayLabels = prefs.relayLabels,
-                            syncVersion = loginSyncVersion,
                             onError = { error = it },
                             onMessage = onMessage,
-                            onSaved = { refreshLogin(syncForm = true) },
-                            onRefreshAfterConflict = { refreshLogin(syncForm = false) },
-                            onCheckStarted = onGateLoginCheckStarted,
-                            onConnTypeChanged = onGateConnTypeChanged,
-                            onRelayHoldsChanged = { updated -> login = login?.copy(relayHolds = updated) }
+                            onRefreshAfterConflict = { refreshLogin() },
+                            onRetryLoginReload = {
+                                dkCloudVm.loadLogin(api, gatePhone)
+                            },
+                            onRelayHoldsChanged = dkCloudVm::updateRelayHolds,
+                            dkCloudVm = dkCloudVm
                         )
                     }
                 }
@@ -698,7 +767,32 @@ fun SystemSettingsScreen(
                                 bridgeHost = transports?.bridgeHost,
                                 gateConnType = login?.connType,
                                 onMessage = onMessage,
-                                onGateChanged = { refreshLogin() }
+                                onGateChanged = { refreshLogin(fromOwnAction = true) },
+                                loginRevision = login?.revision,
+                                bridgeListReloadSeq = dkCloudState.bridgeListReloadSeq,
+                                onActivateBridge = if (login?.revision != null) {
+                                    { id, label, basedOn ->
+                                        dkCloudVm.activateBridge(api, gatePhone, id, label, basedOn)
+                                    }
+                                } else {
+                                    null
+                                },
+                                onRegisterAssignedBridge = if (login?.revision != null) {
+                                    { deviceId, name, claimCode, basedOn, onConflict, onDone ->
+                                        dkCloudVm.registerBridgeAndAssign(
+                                            api = api,
+                                            gatePhone = gatePhone,
+                                            deviceId = deviceId,
+                                            name = name,
+                                            claimCode = claimCode,
+                                            basedOn = basedOn,
+                                            onConflict = onConflict,
+                                            onResult = onDone
+                                        )
+                                    }
+                                } else {
+                                    null
+                                }
                             )
                         }
                     }
@@ -910,30 +1004,38 @@ fun SystemSettingsScreen(
                         expanded = openPortal,
                         onToggle = { openPortal = !openPortal }
                     ) {
+                        val portalControlsEnabled = prefsState.hasBaseline && !prefsState.saving
                         fun savePrefsPatch(patch: GatePrefsPatchDto) {
-                            scope.launch {
-                                val body = ApiClientFactory.patchJson.encodeToJsonElement(
-                                    GatePrefsPatchDto.serializer(),
-                                    patch
-                                ).jsonObject
-                                runCatchingNonFatal {
-                                    api.updatePrefs(gatePhone, body)
-                                }
-                                    .onSuccess {
-                                        refreshPrefs()
-                                        onReloadGate()
-                                    }
-                                    .onFailure { error = ApiClientFactory.parseErrorMessage(it) }
-                            }
+                            if (!portalControlsEnabled) return
+                            prefsVm.launchSavePatch(api, gatePhone, patch, basedOn = prefsState.revision)
                         }
 
                         fun savePortalPatch(patch: ResidentPortalPrefsPatchDto) {
                             savePrefsPatch(GatePrefsPatchDto(residentPortal = patch))
                         }
 
+                        if (!prefsState.hasBaseline && prefsState.loadError != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = prefsState.loadError.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = { scope.launch { prefsVm.load(api, gatePhone) } }) {
+                                    Text("Retry")
+                                }
+                            }
+                        }
+
                         SwitchRow(
                             title = "Require strong sign-in for admin actions",
                             checked = prefs.requireStrongAdmin,
+                            enabled = portalControlsEnabled,
                             onCheckedChange = { next ->
                                 savePrefsPatch(GatePrefsPatchDto(requireStrongAdmin = next))
                             }
@@ -942,15 +1044,25 @@ fun SystemSettingsScreen(
                         val portalCfg = prefs.residentPortal
                         val portalEnabled = portalCfg?.enabled == true
                         val buzzEnabled = portalCfg?.buzzEnabled == true
-                        val activeBuzzRelays = portalCfg?.buzzRelays.orEmpty()
+                        val activeBuzzRelays = effectiveBuzzRelays(portalCfg?.buzzRelays, gateRelays)
                         val autoSendReroll = portalCfg?.autoSendReroll == true
                         val autoSendVisibility = portalCfg?.autoSendVisibility == true
                         val allowSocialLogin = portalCfg?.allowSocialLogin != false
+                        val portalPatch = buildResidentPortalPatch(portalCfg, gateRelays)
 
                         SwitchRow(
                             title = "Enable Resident Portal",
                             checked = portalEnabled,
-                            onCheckedChange = { savePortalPatch(ResidentPortalPrefsPatchDto(enabled = it)) }
+                            enabled = portalControlsEnabled,
+                            onCheckedChange = {
+                                savePortalPatch(
+                                    buildResidentPortalPatch(
+                                        current = portalCfg,
+                                        openableRelays = gateRelays,
+                                        enabled = it
+                                    )
+                                )
+                            }
                         )
                         if (portalEnabled) {
                             if (!effectiveCaps.liveRelays) {
@@ -974,8 +1086,15 @@ fun SystemSettingsScreen(
                                 SwitchRow(
                                     title = "Allow residents to Buzz Me In",
                                     checked = buzzEnabled,
+                                    enabled = portalControlsEnabled,
                                     onCheckedChange = {
-                                        savePortalPatch(ResidentPortalPrefsPatchDto(buzzEnabled = it))
+                                        savePortalPatch(
+                                            buildResidentPortalPatch(
+                                                current = portalCfg,
+                                                openableRelays = gateRelays,
+                                                buzzEnabled = it
+                                            )
+                                        )
                                     }
                                 )
                                 if (buzzEnabled) {
@@ -994,20 +1113,13 @@ fun SystemSettingsScreen(
                                                 val label = relayDisplayName(prefs.relayLabels, relay)
                                                 FilterChip(
                                                     selected = selected,
+                                                    enabled = portalControlsEnabled,
                                                     onClick = {
-                                                        val next = if (selected) {
-                                                            activeBuzzRelays.filterNot {
-                                                                it ==
-                                                                    relay
-                                                            }
-                                                        } else {
-                                                            activeBuzzRelays + relay
-                                                        }
                                                         savePortalPatch(
-                                                            ResidentPortalPrefsPatchDto(
-                                                                buzzRelays = next.distinct().sorted().ifEmpty {
-                                                                    listOfNotNull(gateRelays.firstOrNull())
-                                                                }
+                                                            buildResidentPortalPatch(
+                                                                current = portalCfg,
+                                                                openableRelays = gateRelays,
+                                                                toggleRelay = relay
                                                             )
                                                         )
                                                     },
@@ -1021,22 +1133,25 @@ fun SystemSettingsScreen(
                             SwitchRow(
                                 title = "Auto-send on code regeneration",
                                 checked = autoSendReroll,
-                                onCheckedChange = { savePortalPatch(ResidentPortalPrefsPatchDto(autoSendReroll = it)) }
+                                enabled = portalControlsEnabled,
+                                onCheckedChange = { savePortalPatch(portalPatch.copy(autoSendReroll = it)) }
                             )
                             if (effectiveCaps.supportsHiddenDirectory) {
                                 SwitchRow(
                                     title = "Auto-send on directory visibility change",
                                     checked = autoSendVisibility,
+                                    enabled = portalControlsEnabled,
                                     onCheckedChange = {
-                                        savePortalPatch(ResidentPortalPrefsPatchDto(autoSendVisibility = it))
+                                        savePortalPatch(portalPatch.copy(autoSendVisibility = it))
                                     }
                                 )
                             }
                             SwitchRow(
                                 title = "Allow resident social sign-in",
                                 checked = allowSocialLogin,
+                                enabled = portalControlsEnabled,
                                 onCheckedChange = {
-                                    savePortalPatch(ResidentPortalPrefsPatchDto(allowSocialLogin = it))
+                                    savePortalPatch(portalPatch.copy(allowSocialLogin = it))
                                 }
                             )
                         }
@@ -1191,15 +1306,10 @@ fun SystemSettingsScreen(
                         GateAlertsSectionContent(
                             gatePhone = gatePhone,
                             api = api,
-                            alerts = prefs.alerts,
-                            syncVersion = prefsSyncVersion,
+                            prefsVm = prefsVm,
+                            prefsState = prefsState,
                             onError = { error = it },
-                            onMessage = onMessage,
-                            onPrefsUpdated = { updated ->
-                                prefs = updated
-                                prefsSyncVersion++
-                            },
-                            onSaved = { refreshPrefs() }
+                            onMessage = onMessage
                         )
                     }
                 }
@@ -1445,4 +1555,48 @@ private fun CollapsibleSection(
     ) {
         content()
     }
+}
+
+/**
+ * Returns the resident-portal buzz relay list to display and persist when none is stored:
+ * the first openable relay (e.g. relay 1 on 1834/1818 where relay 0 is unavailable).
+ */
+internal fun effectiveBuzzRelays(stored: List<Int>?, openableRelays: List<Int>): List<Int> =
+    stored ?: listOfNotNull(openableRelays.firstOrNull())
+
+/**
+ * Builds a sparse [ResidentPortalPrefsPatchDto] keeping absent (`null`) and explicit empty (`[]`)
+ * `buzzRelays` distinct. Sends `buzzRelays` only when it was never stored and Buzz is on in the
+ * resulting values (including `[]` if no relay is openable), or when toggling a relay explicitly.
+ */
+internal fun buildResidentPortalPatch(
+    current: ResidentPortalPrefsDto?,
+    openableRelays: List<Int>,
+    enabled: Boolean? = null,
+    buzzEnabled: Boolean? = null,
+    toggleRelay: Int? = null
+): ResidentPortalPrefsPatchDto {
+    val storedRelays = current?.buzzRelays
+    val effective = effectiveBuzzRelays(storedRelays, openableRelays)
+    val nextBuzz = buzzEnabled ?: (current?.buzzEnabled == true)
+    val nextRelays = when {
+        toggleRelay != null -> {
+            val base = effective
+            val updated = if (toggleRelay in base) {
+                base.filterNot { it == toggleRelay }
+            } else {
+                base + toggleRelay
+            }
+            updated.distinct().sorted()
+        }
+
+        storedRelays == null && nextBuzz -> effective
+
+        else -> null
+    }
+    return ResidentPortalPrefsPatchDto(
+        enabled = enabled,
+        buzzEnabled = buzzEnabled,
+        buzzRelays = nextRelays
+    )
 }

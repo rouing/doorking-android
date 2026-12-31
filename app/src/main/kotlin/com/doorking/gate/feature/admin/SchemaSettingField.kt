@@ -50,8 +50,16 @@ fun SchemaSettingFieldCard(
     boardInfo: BoardInfoDto? = null,
     maxRelays: Int = SERIES1812_RELAY_COUNT,
     relayLabels: Map<String, String> = emptyMap(),
-    onValueChange: (String) -> Unit
+    onValueChange: (String) -> Unit,
+    onTransformValue: (((String) -> String) -> Unit)? = null
 ) {
+    fun applyTransform(transform: (String) -> String) {
+        if (onTransformValue != null) {
+            onTransformValue(transform)
+        } else {
+            onValueChange(transform(value))
+        }
+    }
     val disabled = readOnly || !setting.editable
     val fwNotice = settingFirmwareNotice(setting.minFwRev, setting.maxFwRev, boardInfo)
     val validationError = remember(setting, value, maxRelays) {
@@ -156,7 +164,9 @@ fun SchemaSettingFieldCard(
                         label = "Start",
                         value = parsed.start,
                         onValueChange = { nextStart ->
-                            onValueChange(formatTimeRange1812(nextStart, parsed.end))
+                            applyTransform { cur ->
+                                formatTimeRange1812(nextStart, parseTimeRange1812(cur).end)
+                            }
                         },
                         enabled = !disabled,
                         allowClear = true,
@@ -166,7 +176,9 @@ fun SchemaSettingFieldCard(
                         label = "End",
                         value = parsed.end,
                         onValueChange = { nextEnd ->
-                            onValueChange(formatTimeRange1812(parsed.start, nextEnd))
+                            applyTransform { cur ->
+                                formatTimeRange1812(parseTimeRange1812(cur).start, nextEnd)
+                            }
                         },
                         enabled = !disabled,
                         allowClear = true,
@@ -192,7 +204,10 @@ fun SchemaSettingFieldCard(
                         FilterChip(
                             selected = days[index],
                             enabled = !disabled,
-                            onClick = { onValueChange(toggleDayMask1812(value, index)) },
+                            onClick = {
+                                val turnOn = !days[index]
+                                applyTransform { cur -> setDayMask1812(cur, index, turnOn) }
+                            },
                             label = { Text(name.take(3)) }
                         )
                     }
@@ -216,7 +231,10 @@ fun SchemaSettingFieldCard(
                         FilterChip(
                             selected = relay in activeRelays,
                             enabled = !disabled,
-                            onClick = { onValueChange(toggleRelayMask1812(value, relay, maxRelays)) },
+                            onClick = {
+                                val turnOn = relay !in activeRelays
+                                applyTransform { cur -> setRelayMask1812(cur, relay, maxRelays, turnOn) }
+                            },
                             label = { Text(relayDisplayName(relayLabels, relay)) }
                         )
                     }
@@ -310,14 +328,18 @@ fun SchemaSettingFieldCard(
                         supportingText = null,
                         placeholder = "Device type",
                         onSelect = { nextType ->
-                            onValueChange(applyDeviceTypeSelection1812(nextType, parsed.deviceNumber))
+                            applyTransform { cur ->
+                                applyDeviceTypeSelection1812(nextType, parseDevice1812(cur).deviceNumber)
+                            }
                         }
                     )
                     TextField(
                         value = parsed.deviceNumber,
                         onValueChange = { raw ->
                             val digits = raw.filter(Char::isAsciiDigit)
-                            onValueChange(formatDevice1812(parsed.devType, digits))
+                            applyTransform { cur ->
+                                formatDevice1812(parseDevice1812(cur).devType, digits)
+                            }
                         },
                         label = { Text("Device number") },
                         enabled = !disabled && parsed.devType.isNotBlank(),

@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,26 +76,27 @@ private val ALERT_CATEGORY_LABEL_MAP = ALERT_CATEGORY_META.associate { it.key to
 internal fun GateAlertsSectionContent(
     gatePhone: String,
     api: DoorkingApi,
-    alerts: GateAlertSettings?,
-    syncVersion: Int,
+    prefsVm: SystemSettingsPrefsViewModel,
+    prefsState: SystemSettingsPrefsState,
     onError: (String?) -> Unit,
-    onMessage: (String) -> Unit,
-    onPrefsUpdated: (GatePrefsDto) -> Unit,
-    onSaved: suspend () -> Unit
+    onMessage: (String) -> Unit
 ) {
-    val current = alerts ?: GateAlertSettings()
-    var repeatedEnabled by remember(gatePhone, syncVersion) { mutableStateOf(current.repeatedDenied.enabled) }
-    var thresholdText by remember(gatePhone, syncVersion) {
-        mutableStateOf(current.repeatedDenied.threshold.toString())
-    }
-    var windowText by remember(gatePhone, syncVersion) {
-        mutableStateOf(current.repeatedDenied.windowMinutes.toString())
-    }
-    var saving by remember { mutableStateOf(false) }
+    val current = prefsState.prefs?.alerts ?: GateAlertSettings()
+    val alertsLc = prefsState.alertsLifecycle
+    val repeatedEnabled = alertsLc.effectiveValue(AlertRuleField.ENABLED) == "true"
+    val thresholdText = alertsLc.effectiveValue(AlertRuleField.THRESHOLD)
+        ?: current.repeatedDenied.threshold.toString()
+    val windowText = alertsLc.effectiveValue(AlertRuleField.WINDOW_MINUTES)
+        ?: current.repeatedDenied.windowMinutes.toString()
+    val saving = prefsState.saving
+    val controlsEnabled = prefsState.hasBaseline && !saving
 
-    // null = closed, -1 = add new, >= 0 = edit existing index
-    var recipientDialogIndex by remember(gatePhone) { mutableStateOf<Int?>(null) }
-    var deleteRecipientIndex by remember(gatePhone) { mutableStateOf<Int?>(null) }
+    // null = closed, "" = add new, non-empty = lowercase email being edited (identified by its content)
+    var recipientDialogEmail by remember(gatePhone) { mutableStateOf<String?>(null) }
+    var recipientDialogRevision by remember(gatePhone) { mutableStateOf<String?>(null) }
+    var recipientDialogOriginal by remember(gatePhone) { mutableStateOf<AlertExtraRecipient?>(null) }
+    var deleteRecipientEmail by remember(gatePhone) { mutableStateOf<String?>(null) }
+    var deleteRecipientRevision by remember(gatePhone) { mutableStateOf<String?>(null) }
 
     var testCategory by remember(gatePhone) { mutableStateOf(ALERT_CATEGORY_META.first().key) }
     var testCategoryExpanded by remember { mutableStateOf(false) }
@@ -111,74 +113,106 @@ internal fun GateAlertsSectionContent(
 
     fun saveAlerts(
         patch: GateAlertSettingsPatchDto,
+        basedOn: String?,
         successMessage: String,
         onSavedSuccess: () -> Unit = {},
+        onSavedConflict: (ResourceSaveResult.Conflict<GatePrefsDto>) -> Unit = { onError(it.message) },
         onSavedFailure: (String) -> Unit = {}
     ) {
-        if (saving) return
-        saving = true
+        if (!controlsEnabled) return
         onError(null)
-        scope.launch {
-            runCatchingNonFatal {
-                val body = ApiClientFactory.patchJson.encodeToJsonElement(
-                    GatePrefsPatchDto.serializer(),
-                    GatePrefsPatchDto(alerts = patch)
-                ).jsonObject
-                api.updatePrefs(gatePhone, body)
+        prefsVm.launchSaveAlerts(
+            api = api,
+            gatePhone = gatePhone,
+            patch = patch,
+            basedOn = basedOn,
+            successMessage = successMessage
+        ) { res ->
+            when (res) {
+                is ResourceSaveResult.Ok -> onSavedSuccess()
+                is ResourceSaveResult.Conflict -> onSavedConflict(res)
+                is ResourceSaveResult.Failed -> onSavedFailure(res.message)
             }
-                .onSuccess { updated ->
-                    saving = false
-                    onPrefsUpdated(updated)
-                    onSavedSuccess()
-                    onMessage(successMessage)
-                }
-                .onFailure { err ->
-                    saving = false
-                    val msg = ApiClientFactory.parseErrorMessage(err)
-                    onError(msg)
-                    onSavedFailure(msg)
-                }
         }
     }
 
-    recipientDialogIndex?.let { editingIdx ->
-        val existing = recipients.getOrNull(editingIdx)
-        var dialogError by remember(editingIdx) { mutableStateOf<String?>(null) }
+    recipientDialogEmail?.let { editingEmailKey ->
+        val existing = editingEmailKey.takeIf { it.isNotEmpty() }?.let { key ->
+            recipients.firstOrNull { it.email.equals(key, ignoreCase = true) }
+        }
+        val originalAtOpen = recipientDialogOriginal
+        var dialogError by remember(editingEmailKey) { mutableStateOf<String?>(null) }
         AlertRecipientDialog(
             initial = existing,
             existingEmails = recipients
-                .filterIndexed { idx, _ -> idx != editingIdx }
+                .filterNot { it.email.equals(editingEmailKey, ignoreCase = true) }
                 .map { it.email.lowercase() }
                 .toSet(),
             saving = saving,
             dialogError = dialogError,
-            onDismiss = { if (!saving) recipientDialogIndex = null },
+            onDismiss = {
+                if (!saving) {
+                    recipientDialogEmail = null
+                    recipientDialogRevision = null
+                    recipientDialogOriginal = null
+                }
+            },
             onSave = { savedRecipient ->
                 dialogError = null
-                val nextRecipients = recipients.toMutableList().apply {
-                    if (editingIdx in indices) {
-                        set(editingIdx, savedRecipient)
-                    } else {
-                        add(savedRecipient)
+                val nextRecipients = if (editingEmailKey.isEmpty()) {
+                    recipients + savedRecipient
+                } else {
+                    recipients.map { item ->
+                        if (item.email.equals(editingEmailKey, ignoreCase = true)) savedRecipient else item
                     }
                 }
                 saveAlerts(
                     patch = GateAlertSettingsPatchDto(extraRecipients = nextRecipients),
+                    basedOn = recipientDialogRevision,
                     successMessage = if (existing == null) "Recipient added." else "Recipient updated.",
-                    onSavedSuccess = { recipientDialogIndex = null },
+                    onSavedSuccess = {
+                        recipientDialogEmail = null
+                        recipientDialogRevision = null
+                        recipientDialogOriginal = null
+                    },
+                    onSavedConflict = { conflict ->
+                        when (
+                            val decision = resolveRecipientDialogConflict(
+                                editingEmailKey = editingEmailKey,
+                                originalEntry = originalAtOpen,
+                                reloaded = conflict.reloaded
+                            )
+                        ) {
+                            is RecipientConflictDecision.KeepOpen -> {
+                                recipientDialogRevision = decision.newRevision
+                                dialogError = decision.message
+                            }
+
+                            is RecipientConflictDecision.Close -> {
+                                recipientDialogEmail = null
+                                recipientDialogRevision = null
+                                recipientDialogOriginal = null
+                                onError(decision.message)
+                            }
+                        }
+                    },
                     onSavedFailure = { dialogError = it }
                 )
             }
         )
     }
 
-    deleteRecipientIndex?.let { idx ->
-        val target = recipients.getOrNull(idx)
+    deleteRecipientEmail?.let { emailKey ->
+        val target = recipients.firstOrNull { it.email.equals(emailKey, ignoreCase = true) }
         if (target == null) {
-            deleteRecipientIndex = null
+            deleteRecipientEmail = null
+            deleteRecipientRevision = null
         } else {
             AlertDialog(
-                onDismissRequest = { deleteRecipientIndex = null },
+                onDismissRequest = {
+                    deleteRecipientEmail = null
+                    deleteRecipientRevision = null
+                },
                 title = { Text("Remove recipient?") },
                 text = { Text("Stop sending gate alert emails to ${target.email}?") },
                 confirmButton = {
@@ -188,17 +222,25 @@ internal fun GateAlertsSectionContent(
                             contentColor = MaterialTheme.colorScheme.onError
                         ),
                         onClick = {
-                            deleteRecipientIndex = null
-                            val nextRecipients = recipients.filterIndexed { i, _ -> i != idx }
+                            val rev = deleteRecipientRevision
+                            deleteRecipientEmail = null
+                            deleteRecipientRevision = null
+                            val nextRecipients = recipients.filterNot { it.email.equals(emailKey, ignoreCase = true) }
                             saveAlerts(
                                 patch = GateAlertSettingsPatchDto(extraRecipients = nextRecipients),
+                                basedOn = rev,
                                 successMessage = "Removed ${target.email}."
                             )
                         }
                     ) { Text("Remove") }
                 },
                 dismissButton = {
-                    TextButton(onClick = { deleteRecipientIndex = null }) { Text("Cancel") }
+                    TextButton(
+                        onClick = {
+                            deleteRecipientEmail = null
+                            deleteRecipientRevision = null
+                        }
+                    ) { Text("Cancel") }
                 }
             )
         }
@@ -210,8 +252,8 @@ internal fun GateAlertsSectionContent(
         title = "Enable alert rule",
         subtitle = "Alert when denied keypad entry codes reach the threshold within the time window.",
         checked = repeatedEnabled,
-        enabled = !saving,
-        onCheckedChange = { repeatedEnabled = it }
+        enabled = controlsEnabled,
+        onCheckedChange = { prefsVm.editAlertField(AlertRuleField.ENABLED, it.toString()) }
     )
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -219,39 +261,46 @@ internal fun GateAlertsSectionContent(
     ) {
         TextField(
             value = thresholdText,
-            onValueChange = { raw -> thresholdText = raw.filter(Char::isAsciiDigit).take(2) },
+            onValueChange = { raw ->
+                prefsVm.editAlertField(AlertRuleField.THRESHOLD, raw.filter(Char::isAsciiDigit).take(2))
+            },
             label = { Text("Threshold (2–20)") },
             singleLine = true,
-            enabled = !saving,
+            enabled = controlsEnabled,
             isError = !thresholdValid,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.weight(1f)
         )
         TextField(
             value = windowText,
-            onValueChange = { raw -> windowText = raw.filter(Char::isAsciiDigit).take(3) },
+            onValueChange = { raw ->
+                prefsVm.editAlertField(AlertRuleField.WINDOW_MINUTES, raw.filter(Char::isAsciiDigit).take(3))
+            },
             label = { Text("Window min (1–120)") },
             singleLine = true,
-            enabled = !saving,
+            enabled = controlsEnabled,
             isError = !windowValid,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.weight(1f)
         )
     }
+    val ruleEdits = alertsLc.edits
+    val ruleDirty = ruleEdits.isNotEmpty()
     Button(
-        enabled = !saving && thresholdValid && windowValid,
+        enabled = controlsEnabled && ruleDirty && thresholdValid && windowValid,
         modifier = Modifier.fillMaxWidth(),
         onClick = {
             val threshold = parsedThreshold ?: return@Button
             val window = parsedWindow ?: return@Button
+            // Send ONLY the rule fields actually changed by the user.
+            val sparsePatch = RepeatedDeniedRulePatchDto(
+                enabled = if (AlertRuleField.ENABLED in ruleEdits) repeatedEnabled else null,
+                threshold = if (AlertRuleField.THRESHOLD in ruleEdits) threshold else null,
+                windowMinutes = if (AlertRuleField.WINDOW_MINUTES in ruleEdits) window else null
+            )
             saveAlerts(
-                patch = GateAlertSettingsPatchDto(
-                    repeatedDenied = RepeatedDeniedRulePatchDto(
-                        enabled = repeatedEnabled,
-                        threshold = threshold,
-                        windowMinutes = window
-                    )
-                ),
+                patch = GateAlertSettingsPatchDto(repeatedDenied = sparsePatch),
+                basedOn = prefsState.revision,
                 successMessage = "Repeated denied alert rule saved."
             )
         }
@@ -270,8 +319,12 @@ internal fun GateAlertsSectionContent(
             modifier = Modifier.weight(1f)
         )
         FilledTonalButton(
-            enabled = !saving && recipients.size < MAX_ALERT_RECIPIENTS,
-            onClick = { recipientDialogIndex = -1 }
+            enabled = controlsEnabled && recipients.size < MAX_ALERT_RECIPIENTS,
+            onClick = {
+                recipientDialogEmail = ""
+                recipientDialogOriginal = null
+                recipientDialogRevision = prefsState.revision
+            }
         ) {
             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
@@ -326,8 +379,12 @@ internal fun GateAlertsSectionContent(
                             )
                         }
                         IconButton(
-                            enabled = !saving,
-                            onClick = { recipientDialogIndex = index }
+                            enabled = controlsEnabled,
+                            onClick = {
+                                recipientDialogEmail = rec.email.lowercase()
+                                recipientDialogOriginal = rec
+                                recipientDialogRevision = prefsState.revision
+                            }
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Edit,
@@ -336,8 +393,11 @@ internal fun GateAlertsSectionContent(
                             )
                         }
                         IconButton(
-                            enabled = !saving,
-                            onClick = { deleteRecipientIndex = index }
+                            enabled = controlsEnabled,
+                            onClick = {
+                                deleteRecipientEmail = rec.email.lowercase()
+                                deleteRecipientRevision = prefsState.revision
+                            }
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Delete,
@@ -532,4 +592,46 @@ private fun AlertRecipientDialog(
             TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancel") }
         }
     )
+}
+
+/** Decision for an open alert-recipient dialog after a 409 conflict reload. */
+internal sealed interface RecipientConflictDecision {
+    data class KeepOpen(val newRevision: String?, val message: String) : RecipientConflictDecision
+    data class Close(val message: String) : RecipientConflictDecision
+}
+
+/**
+ * Keeps the recipient dialog open with the reloaded revision when its own entry is unaffected
+ * (new entry, or edited entry unchanged); closes it with a message if changed or removed.
+ */
+internal fun resolveRecipientDialogConflict(
+    editingEmailKey: String,
+    originalEntry: AlertExtraRecipient?,
+    reloaded: GatePrefsDto?
+): RecipientConflictDecision {
+    if (reloaded == null || reloaded.revision == null) {
+        return RecipientConflictDecision.Close("Settings changed elsewhere. Reload and try again.")
+    }
+    if (editingEmailKey.isEmpty()) {
+        return RecipientConflictDecision.KeepOpen(
+            newRevision = reloaded.revision,
+            message = "Settings changed elsewhere. Save again to add this recipient."
+        )
+    }
+    val reloadedEntry = reloaded.alerts?.extraRecipients.orEmpty()
+        .firstOrNull { it.email.equals(editingEmailKey, ignoreCase = true) }
+    return when {
+        reloadedEntry == null -> RecipientConflictDecision.Close(
+            "Another admin removed $editingEmailKey. Showing the latest list."
+        )
+
+        originalEntry != null && reloadedEntry == originalEntry -> RecipientConflictDecision.KeepOpen(
+            newRevision = reloaded.revision,
+            message = "Settings changed elsewhere. Save again to update $editingEmailKey."
+        )
+
+        else -> RecipientConflictDecision.Close(
+            "Another admin changed $editingEmailKey. Showing the latest entry."
+        )
+    }
 }

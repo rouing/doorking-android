@@ -739,15 +739,106 @@ class ApiModelsTest {
         assertEquals(listOf("A", "B", "Y", "Z"), session.boardRevisions)
 
         val preview = json.decodeFromString<SendPreviewDto>(
-            """{"profileBlockers":[{"key":"101","label":"Resident 101","change":"edit","fields":[{"field":"cards","from":"","to":"1234"}]}]}"""
+            """{"sendBlockers":[{"source":"dk_cloud","code":"PORTAL_BLOCKED","message":"Blocked in portal","change":{"key":"101","label":"Resident 101","change":"changed","fields":[{"field":"cards","from":"","to":"1234"}]}}]}"""
         )
-        assertEquals(1, preview.profileBlockers.size)
-        assertEquals("101", preview.profileBlockers.single().key)
+        assertEquals(1, preview.sendBlockers.size)
+        assertEquals(SendBlockerSource.DK_CLOUD, preview.sendBlockers.single().source)
+        assertEquals("PORTAL_BLOCKED", preview.sendBlockers.single().code)
+        assertEquals("101", preview.sendBlockers.single().change?.key)
 
         val row = json.decodeFromString<GateSettingRowDto>(
             """{"key":"outsideLine","group":"g","name":"n","offset":0,"size":1,"value":"9","gate":"9","editable":true,"requires":"supportsOutsideLineDigit"}"""
         )
         assertEquals("supportsOutsideLineDigit", row.requires)
+    }
+
+    @Test
+    fun dkCloudModelsDecodeMissingPresentAndUnknownFieldsSafely() {
+        val emptyPreview = json.decodeFromString<SendPreviewDto>("{}")
+        assertTrue(emptyPreview.sendBlockers.isEmpty())
+        assertFalse(emptyPreview.portalReconcilePending)
+        assertFalse(emptyPreview.nonBinaryPending)
+        assertFalse(emptyPreview.clockWarning)
+
+        val unknownSourcePreview = json.decodeFromString<SendPreviewDto>(
+            """{"sendBlockers":[{"source":"future_source","code":"X","message":"Blocked"}],"portalReconcilePending":true,"nonBinaryPending":true,"clockWarning":true}"""
+        )
+        assertEquals(SendBlockerSource.UNKNOWN, unknownSourcePreview.sendBlockers.single().source)
+        assertTrue(unknownSourcePreview.portalReconcilePending)
+        assertTrue(unknownSourcePreview.nonBinaryPending)
+        assertTrue(unknownSourcePreview.clockWarning)
+
+        val emptyCache = json.decodeFromString<WorkingCopyCacheDto>("{}")
+        assertFalse(emptyCache.portalReconcilePending)
+        assertFalse(emptyCache.nonBinaryPending)
+        val pendingCache = json.decodeFromString<WorkingCopyCacheDto>(
+            """{"exists":true,"edited":false,"portalReconcilePending":true,"nonBinaryPending":true}"""
+        )
+        assertTrue(pendingCache.portalReconcilePending)
+        assertTrue(pendingCache.nonBinaryPending)
+
+        val emptyJob = json.decodeFromString<JobDto>("{}")
+        assertNull(emptyJob.recovery)
+        assertTrue(emptyJob.conflicts.isEmpty())
+        val cloudJob = json.decodeFromString<JobDto>(
+            """{"state":"failed","errorCode":"CLOUD_STATE_CONFLICT","recovery":"overwrite","conflicts":[{"kind":"resident","directoryCode":"101","fields":["name"]}]}"""
+        )
+        assertEquals(JobErrorCode.CLOUD_STATE_CONFLICT, cloudJob.errorCode)
+        assertEquals(CloudRecoveryAction.OVERWRITE, cloudJob.recovery)
+        assertEquals(listOf("name"), cloudJob.conflicts.single().fields)
+        assertEquals(
+            JobErrorCode.CLOUD_PARTIAL_APPLY,
+            json.decodeFromString<JobDto>("""{"errorCode":"CLOUD_PARTIAL_APPLY"}""").errorCode
+        )
+        assertEquals(
+            JobErrorCode.CLOUD_TRANSMIT_UNKNOWN,
+            json.decodeFromString<JobDto>("""{"errorCode":"CLOUD_TRANSMIT_UNKNOWN"}""").errorCode
+        )
+        assertEquals(
+            CloudRecoveryAction.UNKNOWN,
+            json.decodeFromString<JobDto>("""{"recovery":"future_recovery"}""").recovery
+        )
+
+        val emptyCaps = json.decodeFromString<GateCapabilities>("{}")
+        assertFalse(emptyCaps.supportsDkCloud)
+        assertFalse(emptyCaps.supportsLocalSerialSend)
+        val caps = json.decodeFromString<GateCapabilities>(
+            """{"supportsDkCloud":true,"supportsLocalSerialSend":true}"""
+        )
+        assertTrue(caps.supportsDkCloud)
+        assertTrue(caps.supportsLocalSerialSend)
+        assertTrue(caps.supportsRequirement("supportsDkCloud"))
+        assertTrue(caps.supportsRequirement("supportsLocalSerialSend"))
+        assertFalse(emptyCaps.supportsRequirement("supportsDkCloud"))
+
+        val gate = json.decodeFromString<GateInfoDto>(
+            """{"phoneNumber":"5550100","connType":"dks_cellular","systemFamily":"series30","openableRelays":[]}"""
+        )
+        assertFalse(gate.dkCloudEnabled)
+        val transports = json.decodeFromString<TransportsInfo>("{}")
+        assertFalse(transports.cloudWebEnabled)
+        val login = json.decodeFromString<GateLoginDto>(
+            """{"connType":"dks_cellular","systemFamily":"series30","dkCloudEnabled":true,"dkCloudEntrySystemId":"12345"}"""
+        )
+        assertTrue(login.dkCloudEnabled)
+        assertEquals("12345", login.dkCloudEntrySystemId)
+    }
+
+    @Test
+    fun gateLoginUpdateOmitsUnsetDkCloudFieldsAndSendsExplicitFalse() {
+        val omitted = json.encodeToString(GateLoginUpdateRequest(dksUser = "op"))
+        assertFalse(omitted.contains("dkCloudEnabled"))
+        assertFalse(omitted.contains("dkCloudEntrySystemId"))
+
+        val disabled = json.encodeToString(GateLoginUpdateRequest(dkCloudEnabled = false))
+        assertTrue(disabled.contains(""""dkCloudEnabled":false"""))
+        assertFalse(disabled.contains("dkCloudEntrySystemId"))
+
+        val enabled = json.encodeToString(
+            GateLoginUpdateRequest(dkCloudEnabled = true, dkCloudEntrySystemId = "98765")
+        )
+        assertTrue(enabled.contains(""""dkCloudEnabled":true"""))
+        assertTrue(enabled.contains(""""dkCloudEntrySystemId":"98765""""))
     }
 
     @Test

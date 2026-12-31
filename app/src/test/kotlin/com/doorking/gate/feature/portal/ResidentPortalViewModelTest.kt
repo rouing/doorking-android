@@ -9,6 +9,7 @@ import com.doorking.gate.core.network.GateStreamEvent
 import com.doorking.gate.core.network.PortalStatusReply
 import com.doorking.gate.core.network.SseHttpException
 import com.doorking.gate.fakes.FakeSessionStorage
+import com.doorking.gate.fakes.runOnMain
 import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -79,7 +80,7 @@ class ResidentPortalViewModelTest {
         .setBody(body)
 
     @Test
-    fun loadsPortalBuzzesGateAndRerollsCode() = runBlocking {
+    fun loadsPortalBuzzesGateAndRerollsCode() = runOnMain(mainThread) {
         val statusCalls = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
@@ -154,7 +155,7 @@ class ResidentPortalViewModelTest {
     }
 
     @Test
-    fun ticksCooldownLocallyAndResyncsOnceAtZeroWithoutFastPolling() = runBlocking {
+    fun ticksCooldownLocallyAndResyncsOnceAtZeroWithoutFastPolling() = runOnMain(mainThread) {
         val statusCalls = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
@@ -228,7 +229,7 @@ class ResidentPortalViewModelTest {
     }
 
     @Test
-    fun resyncsPeriodicallyDuringLongCooldownAndPollsFastWhenBusy() = runBlocking {
+    fun resyncsPeriodicallyDuringLongCooldownAndPollsFastWhenBusy() = runOnMain(mainThread) {
         val statusCalls = AtomicInteger(0)
         val statusBody = AtomicReference("""{"available":true,"cooldownSeconds":40,"liveRelaysSupported":true}""")
         server.dispatcher = object : Dispatcher() {
@@ -305,7 +306,7 @@ class ResidentPortalViewModelTest {
     }
 
     @Test
-    fun sseStreamsPortalStatusLiveWithoutPollingAndCancelsOnDisable() = runBlocking {
+    fun sseStreamsPortalStatusLiveWithoutPollingAndCancelsOnDisable() = runOnMain(mainThread) {
         val statusCalls = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
@@ -400,7 +401,7 @@ class ResidentPortalViewModelTest {
     }
 
     @Test
-    fun sseDisconnectFallsBackToStatusPollingWhenBusy() = runBlocking {
+    fun sseDisconnectFallsBackToStatusPollingWhenBusy() = runOnMain(mainThread) {
         val statusCalls = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
@@ -471,7 +472,7 @@ class ResidentPortalViewModelTest {
     }
 
     @Test
-    fun sseStopsImmediatelyOn404AndRetriesAfterMoreThanFiveErrors() = runBlocking {
+    fun sseStopsImmediatelyOn404AndRetriesAfterMoreThanFiveErrors() = runOnMain(mainThread) {
         val statusCalls = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
@@ -569,7 +570,7 @@ class ResidentPortalViewModelTest {
     }
 
     @Test
-    fun togglesDirectoryVisibilityAndRefreshesPortalState() = runBlocking {
+    fun togglesDirectoryVisibilityAndRefreshesPortalState() = runOnMain(mainThread) {
         val meCalls = AtomicInteger(0)
         val hiddenFlag = AtomicBoolean(false)
         val lastVisibilityBody = AtomicReference("")
@@ -675,7 +676,7 @@ class ResidentPortalViewModelTest {
     }
 
     @Test
-    fun manual1812TcpPortalKeepsBuzzAvailableWithoutStatusOrSseAndPreservesCooldown() = runBlocking {
+    fun manual1812TcpPortalKeepsBuzzAvailableWithoutStatusOrSseAndPreservesCooldown() = runOnMain(mainThread) {
         val statusCalls = AtomicInteger(0)
         val sseCalls = AtomicInteger(0)
         val caps1812Tcp = ApiClientFactory.json.encodeToString(
@@ -759,7 +760,7 @@ class ResidentPortalViewModelTest {
     }
 
     @Test
-    fun delayedOrFailedFirstLoadStartsZeroSseConnections() = runBlocking {
+    fun delayedOrFailedFirstLoadStartsZeroSseConnections() = runOnMain(mainThread) {
         val gateRelease = CompletableDeferred<Unit>()
         val failFirst = AtomicBoolean(true)
         val sseCalls = AtomicInteger(0)
@@ -812,7 +813,7 @@ class ResidentPortalViewModelTest {
     }
 
     @Test
-    fun partialLoadKeepsPreviousDataAndReportsFailedSections() = runBlocking {
+    fun partialLoadKeepsPreviousDataAndReportsFailedSections() = runOnMain(mainThread) {
         val failSubRequests = AtomicBoolean(false)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
@@ -901,7 +902,7 @@ class ResidentPortalViewModelTest {
     """.trimIndent()
 
     @Test
-    fun manualOnlyBuzzTicksDownAfterPauseResumeWithoutStatusOrSseCalls() = runBlocking {
+    fun manualOnlyBuzzTicksDownAfterPauseResumeWithoutStatusOrSseCalls() = runOnMain(mainThread) {
         val statusCalls = AtomicInteger(0)
         val sseCalls = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
@@ -956,7 +957,7 @@ class ResidentPortalViewModelTest {
     }
 
     @Test
-    fun manualOnlyCooldownExpiringWhilePausedImmediatelyEnablesBuzz() = runBlocking {
+    fun manualOnlyCooldownExpiringWhilePausedImmediatelyEnablesBuzz() = runOnMain(mainThread) {
         val statusCalls = AtomicInteger(0)
         val sseCalls = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
@@ -1011,7 +1012,7 @@ class ResidentPortalViewModelTest {
     }
 
     @Test
-    fun manualOnlySlowLoadAllDoesNotJumpCooldownBackwards() = runBlocking {
+    fun manualOnlySlowLoadAllDoesNotJumpCooldownBackwards() = runOnMain(mainThread) {
         val statusCalls = AtomicInteger(0)
         val sseCalls = AtomicInteger(0)
         val activityGate = AtomicBoolean(false)
@@ -1072,7 +1073,7 @@ class ResidentPortalViewModelTest {
     }
 
     @Test
-    fun rerollCodeHttp429ShowsServerJsonErrorMessage() = runBlocking {
+    fun rerollCodeHttp429ShowsServerJsonErrorMessage() = runOnMain(mainThread) {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> json(200, manualOnlyMeJson())
@@ -1100,7 +1101,7 @@ class ResidentPortalViewModelTest {
     }
 
     @Test
-    fun switchingUnitsClearsStaleActivityRowsWhenNextUnitActivityFails() = runBlocking {
+    fun switchingUnitsClearsStaleActivityRowsWhenNextUnitActivityFails() = runOnMain(mainThread) {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
                 request.path?.startsWith("/api/portal/gates/2145550100/me") == true -> {

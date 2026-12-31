@@ -92,6 +92,12 @@ class GateSseClientTest {
             append(
                 "data: {\"available\":false,\"busyReason\":\"pulling\",\"percent\":50,\"phase\":\"Receive\",\"cooldownSeconds\":0}\n\n"
             )
+            append("event: gate\n")
+            append(
+                "data: {\"connType\":\"dks_cellular\",\"dkCloudEnabled\":true,\"capabilities\":{\"supportsDkCloud\":true}}\n\n"
+            )
+            append("event: unknown_future_event\n")
+            append("data: {\"ignored\":true}\n\n")
             append("event: job\n")
             append(
                 "data: {\"job\":{\"state\":\"done\",\"what\":\"residents\",\"log\":[\"Session Complete: Success\"]}}\n\n"
@@ -108,7 +114,7 @@ class GateSseClientTest {
             sseClient.streamGateEvents("2145550100").toList()
         }
 
-        assertEquals(3, received.size)
+        assertEquals(4, received.size)
         val first = received[0] as GateStreamEvent.JobUpdate
         assertEquals("running", first.job.state)
         assertEquals("residents", first.job.what)
@@ -118,8 +124,13 @@ class GateSseClientTest {
         assertEquals(50, second.status.percent)
         assertEquals("Receive", second.status.phase)
 
-        val third = received[2] as GateStreamEvent.JobUpdate
-        assertEquals("done", third.job.state)
+        val gateEvent = received[2] as GateStreamEvent.GateUpdate
+        assertEquals("dks_cellular", gateEvent.gate.connType)
+        assertTrue(gateEvent.gate.dkCloudEnabled)
+        assertTrue(gateEvent.gate.capabilities.supportsDkCloud)
+
+        val fourth = received[3] as GateStreamEvent.JobUpdate
+        assertEquals("done", fourth.job.state)
 
         val req = server.takeRequest()
         assertEquals("/api/gates/2145550100/events", req.path)

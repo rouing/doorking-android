@@ -66,6 +66,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,6 +89,7 @@ import com.doorking.gate.AppContainer
 import com.doorking.gate.core.auth.ThemeMode
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.BoardModelOptionDto
+import com.doorking.gate.core.network.DkCloudDiscoverSystemDto
 import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConfigDto
 import com.doorking.gate.core.network.GateConnTypes
@@ -150,7 +152,8 @@ fun GatePickerScreen(
     val factory = remember(container) { GatePickerViewModel.factory(container) }
     val vm: GatePickerViewModel = viewModel(factory = factory)
     val state by vm.uiState.collectAsStateWithLifecycle()
-    var showAddSheet by remember { mutableStateOf(false) }
+    val addSecrets by vm.addSecrets.collectAsStateWithLifecycle()
+    val showAddSheet = state.showAddSheet
     var privacyError by remember { mutableStateOf<String?>(null) }
     var confirmLeaveGate by remember { mutableStateOf<GateInfoDto?>(null) }
     val context = LocalContext.current
@@ -210,8 +213,7 @@ fun GatePickerScreen(
         ModalBottomSheet(
             onDismissRequest = {
                 if (!state.addBusy) {
-                    vm.resetCapabilities()
-                    showAddSheet = false
+                    vm.closeAddSheet()
                 }
             },
             sheetState = sheetState
@@ -230,24 +232,32 @@ fun GatePickerScreen(
                 capabilitiesLoaded = state.capabilitiesLoaded,
                 capabilitiesError = state.capabilitiesError,
                 resolvingFamily = state.resolvingFamily,
+                dkCloudEnabled = state.dkCloudEnabled,
+                dkCloudDiscovery = state.dkCloudDiscovery,
+                masterCode = addSecrets.masterCode,
+                dksPassword = addSecrets.dksPassword,
+                bridgeClaimCode = addSecrets.bridgeClaimCode,
                 busy = state.addBusy,
                 error = state.addError,
+                onMasterCodeChange = vm::updateAddMasterCode,
+                onDksPasswordChange = vm::updateAddDksPassword,
+                onBridgeClaimCodeChange = vm::updateAddBridgeClaimCode,
                 onFetchCapabilities = { family, conn, model, revision, mem ->
                     vm.fetchCapabilities(family, conn, model, revision, mem)
                 },
                 onFamilyChanged = { nextFamily, currentConn, onResolved ->
                     vm.fetchCapabilitiesForFamilyChange(nextFamily, currentConn, session?.transports, onResolved)
                 },
-                onSubmit = { form ->
-                    vm.startAddGate(form) {
-                        vm.resetCapabilities()
-                        showAddSheet = false
-                    }
+                onDkCloudEnabledChange = vm::setDkCloudEnabled,
+                onDiscoverDkCloud = { user, pass, phone, master, fingerprint ->
+                    vm.discoverDkCloudSystems(user, pass, phone, master, fingerprint)
                 },
-                onCancel = {
-                    vm.resetCapabilities()
-                    showAddSheet = false
-                }
+                onSelectDkCloudSystem = vm::selectDkCloudSystem,
+                onSyncDkCloudInputs = vm::syncDkCloudInputs,
+                onSubmit = { form ->
+                    vm.startAddGate(form) { vm.closeAddSheet() }
+                },
+                onCancel = vm::closeAddSheet
             )
         }
     }
@@ -295,7 +305,7 @@ fun GatePickerScreen(
                 ExtendedFloatingActionButton(
                     onClick = {
                         vm.resetCapabilities()
-                        showAddSheet = true
+                        vm.openAddSheet()
                     },
                     icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
                     text = { Text("Add gate") }
@@ -430,6 +440,128 @@ fun GatePickerScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun DkCloudEntrySystemSection(
+    enabled: Boolean,
+    canEnable: Boolean,
+    canFind: Boolean,
+    busy: Boolean,
+    discovery: DkCloudDiscoveryState,
+    selectedSystemId: String?,
+    leavingSupportedNote: String?,
+    onEnabledChange: (Boolean) -> Unit,
+    onFind: () -> Unit,
+    onSelectSystem: (String?) -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("DK Cloud", style = MaterialTheme.typography.titleSmall)
+                androidx.compose.material3.Switch(
+                    checked = enabled,
+                    onCheckedChange = onEnabledChange,
+                    enabled = !busy && (enabled || canEnable)
+                )
+            }
+            if (!leavingSupportedNote.isNullOrBlank()) {
+                Text(
+                    text = leavingSupportedNote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.tertiary
+                )
+            }
+            if (enabled) {
+                if (canFind) {
+                    OutlinedButton(
+                        onClick = onFind,
+                        enabled = !busy && !discovery.busy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (discovery.busy) {
+                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                        } else {
+                            Text("Find DK Cloud systems")
+                        }
+                    }
+                }
+                if (!discovery.error.isNullOrBlank()) {
+                    ErrorBanner(discovery.error)
+                }
+                if (discovery.searched && discovery.systems.isEmpty()) {
+                    Text(
+                        "No matching DK Cloud entry systems found.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (discovery.systems.isNotEmpty()) {
+                    var menuOpen by remember { mutableStateOf(false) }
+                    val selected = discovery.systems.firstOrNull { it.id == selectedSystemId }
+                    val display = selected?.let(::formatDkCloudSystemLabel)
+                        ?: if (selectedSystemId.isNullOrBlank()) "Choose entry system" else "System $selectedSystemId"
+                    ExposedDropdownMenuBox(
+                        expanded = menuOpen,
+                        onExpandedChange = { if (!busy) menuOpen = it }
+                    ) {
+                        TextField(
+                            value = display,
+                            onValueChange = {},
+                            readOnly = true,
+                            singleLine = true,
+                            label = { Text("Entry system") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = menuOpen) },
+                            modifier = Modifier
+                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                                .fillMaxWidth()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = menuOpen,
+                            onDismissRequest = { menuOpen = false }
+                        ) {
+                            discovery.systems.forEach { system ->
+                                DropdownMenuItem(
+                                    text = { Text(formatDkCloudSystemLabel(system)) },
+                                    onClick = {
+                                        onSelectSystem(system.id)
+                                        menuOpen = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                } else if (!selectedSystemId.isNullOrBlank()) {
+                    Text(
+                        text = "Selected entry system: $selectedSystemId",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatDkCloudSystemLabel(system: DkCloudDiscoverSystemDto): String = buildString {
+    append(system.name.ifBlank { system.id })
+    if (system.systemPhone.isNotBlank()) {
+        append(" · ")
+        append(system.systemPhone)
+    }
+    if (system.matched) append(" (match)")
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GateRowCard(
@@ -555,6 +687,9 @@ private fun GateRowCard(
                             if (gate.connType != GateConnTypes.DEFAULT) {
                                 StatusPill(text = GateConnTypes.labelFor(gate.connType), tone = PillTone.NEUTRAL)
                             }
+                            if (gate.dkCloudEnabled) {
+                                StatusPill(text = "DK Cloud", tone = PillTone.PRIMARY)
+                            }
                         }
                         val boardSummary = formatBoardSummary(gate.boardInfo)
                         if (boardSummary != null) {
@@ -675,35 +810,56 @@ private fun AddGateSheetContent(
     capabilitiesLoaded: Boolean,
     capabilitiesError: String?,
     resolvingFamily: Boolean,
+    dkCloudEnabled: Boolean,
+    dkCloudDiscovery: DkCloudDiscoveryState,
+    masterCode: String,
+    dksPassword: String,
+    bridgeClaimCode: String,
     busy: Boolean,
     error: String?,
+    onMasterCodeChange: (String) -> Unit,
+    onDksPasswordChange: (String) -> Unit,
+    onBridgeClaimCodeChange: (String) -> Unit,
     onFetchCapabilities: (String, String?, String?, String?, String?) -> Unit,
     onFamilyChanged: (String, String, (String) -> Unit) -> Unit,
+    onDkCloudEnabledChange: (Boolean) -> Unit,
+    onDiscoverDkCloud: (String, String, String?, String?, String) -> Unit,
+    onSelectDkCloudSystem: (String?) -> Unit,
+    onSyncDkCloudInputs: (String) -> Unit,
     onSubmit: (AddGateForm) -> Unit,
     onCancel: () -> Unit
 ) {
-    var phone by remember { mutableStateOf("") }
-    var masterCode by remember { mutableStateOf("") }
-    var dksUser by remember { mutableStateOf("") }
-    var dksPassword by remember { mutableStateOf("") }
-    var dksPhone by remember { mutableStateOf("") }
-    var netHost by remember { mutableStateOf("") }
-    var netPort by remember { mutableStateOf(GateConnTypes.DEFAULT_NET_PORT.toString()) }
-    var serialDevice by remember { mutableStateOf("") }
-    var serialBaud by remember { mutableIntStateOf(GateConnTypes.DEFAULT_SERIAL_BAUD) }
-    var systemFamily by remember { mutableStateOf(GateSystemFamilies.SERIES30) }
-    var connType by remember { mutableStateOf(GateConnTypes.DEFAULT) }
-    var bridgeDevice by remember { mutableStateOf("") }
-    var bridgeClaimCode by remember { mutableStateOf("") }
-    var bridgeName by remember { mutableStateOf("") }
-    var boardModel by remember { mutableStateOf<String?>(null) }
-    var boardRevision by remember { mutableStateOf<String?>(null) }
-    var memPlus by remember { mutableStateOf<String?>(null) }
-    var siteName by remember { mutableStateOf(defaults.siteName) }
-    var memorySize by remember { mutableStateOf(defaults.memorySize.ifBlank { "3000" }) }
-    var areaCodes by remember { mutableStateOf(defaults.areaCodes.ifBlank { "255 Area Codes" }) }
-    var antiPassBack by remember { mutableStateOf(defaults.antiPassBack.ifBlank { "N" }) }
-    var interface1816 by remember { mutableStateOf(defaults.interface1816.ifBlank { "N" }) }
+    var phone by rememberSaveable { mutableStateOf("") }
+    var dksUser by rememberSaveable { mutableStateOf("") }
+    var dksPhone by rememberSaveable { mutableStateOf("") }
+    var netHost by rememberSaveable { mutableStateOf("") }
+    var netPort by rememberSaveable { mutableStateOf(GateConnTypes.DEFAULT_NET_PORT.toString()) }
+    var serialDevice by rememberSaveable { mutableStateOf("") }
+    var serialBaud by rememberSaveable { mutableIntStateOf(GateConnTypes.DEFAULT_SERIAL_BAUD) }
+    var systemFamily by rememberSaveable { mutableStateOf(GateSystemFamilies.SERIES30) }
+    var connType by rememberSaveable { mutableStateOf(GateConnTypes.DEFAULT) }
+    var bridgeDevice by rememberSaveable { mutableStateOf("") }
+    var bridgeName by rememberSaveable { mutableStateOf("") }
+    var boardModel by rememberSaveable { mutableStateOf<String?>(null) }
+    var boardRevision by rememberSaveable { mutableStateOf<String?>(null) }
+    var memPlus by rememberSaveable { mutableStateOf<String?>(null) }
+    var siteName by rememberSaveable { mutableStateOf(defaults.siteName) }
+    var memorySize by rememberSaveable { mutableStateOf(defaults.memorySize.ifBlank { "3000" }) }
+    var areaCodes by rememberSaveable { mutableStateOf(defaults.areaCodes.ifBlank { "255 Area Codes" }) }
+    var antiPassBack by rememberSaveable { mutableStateOf(defaults.antiPassBack.ifBlank { "N" }) }
+    var interface1816 by rememberSaveable { mutableStateOf(defaults.interface1816.ifBlank { "N" }) }
+    val dkCloudAllowed = transports?.cloudWebEnabled == true && capabilities.supportsDkCloud
+    val dkCloudFingerprint = remember(connType, dksUser, dksPassword, phone, dksPhone, masterCode) {
+        dkCloudDiscoveryFingerprint(connType, dksUser, dksPassword, dksPhone.ifBlank { phone }, masterCode)
+    }
+    LaunchedEffect(dkCloudFingerprint) {
+        onSyncDkCloudInputs(dkCloudFingerprint)
+    }
+    LaunchedEffect(dkCloudAllowed) {
+        if (!dkCloudAllowed && dkCloudEnabled) {
+            onDkCloudEnabledChange(false)
+        }
+    }
 
     val availableModels = remember(boardModels, systemFamily) {
         boardModels
@@ -759,6 +915,8 @@ private fun AddGateSheetContent(
         boardModel = boardModel,
         boardRevision = if (boardModel == null) null else boardRevision,
         memPlus = if (capabilities.supportsMemPlus) memPlus else null,
+        dkCloudEnabled = dkCloudAllowed && dkCloudEnabled,
+        dkCloudEntrySystemId = if (dkCloudAllowed && dkCloudEnabled) dkCloudDiscovery.selectedSystemId else null,
         gateConfig = GateConfigDto(
             siteName = siteName.trim(),
             memorySize = memorySize,
@@ -842,7 +1000,7 @@ private fun AddGateSheetContent(
             )
             PasswordOutlinedField(
                 value = masterCode,
-                onValueChange = { masterCode = it },
+                onValueChange = onMasterCodeChange,
                 label = "Master code",
                 digitsOnly = true,
                 maxLength = 4,
@@ -889,7 +1047,7 @@ private fun AddGateSheetContent(
                 )
                 TextField(
                     value = bridgeClaimCode,
-                    onValueChange = { bridgeClaimCode = formatClaimCodeInput(it) },
+                    onValueChange = { onBridgeClaimCodeChange(formatClaimCodeInput(it)) },
                     label = { Text("Claim code") },
                     placeholder = { Text("XXXX-XXXX") },
                     singleLine = true,
@@ -922,7 +1080,7 @@ private fun AddGateSheetContent(
                     )
                     PasswordOutlinedField(
                         value = dksPassword,
-                        onValueChange = { dksPassword = it },
+                        onValueChange = onDksPasswordChange,
                         label = "DKS password",
                         modifier = Modifier.weight(1f)
                     )
@@ -932,6 +1090,28 @@ private fun AddGateSheetContent(
                     onValueChange = { dksPhone = it },
                     enabled = !busy
                 )
+                if (dkCloudAllowed) {
+                    DkCloudEntrySystemSection(
+                        enabled = dkCloudEnabled,
+                        canEnable = true,
+                        canFind = true,
+                        busy = busy,
+                        discovery = dkCloudDiscovery,
+                        selectedSystemId = dkCloudDiscovery.selectedSystemId,
+                        leavingSupportedNote = null,
+                        onEnabledChange = onDkCloudEnabledChange,
+                        onFind = {
+                            onDiscoverDkCloud(
+                                dksUser,
+                                dksPassword,
+                                dksPhone.ifBlank { phone },
+                                masterCode,
+                                dkCloudFingerprint
+                            )
+                        },
+                        onSelectSystem = onSelectDkCloudSystem
+                    )
+                }
             }
         }
 

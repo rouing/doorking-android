@@ -208,6 +208,7 @@ fun StaffGateShell(
         capabilities: GateCapabilities,
         boardRevision: String?
     ) -> Unit = { _, _, _ -> },
+    onJobFinishedRefreshGate: () -> Unit,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
 ) {
     val factory = remember(container, gatePhone) { StaffGateViewModel.factory(container, gatePhone) }
@@ -350,14 +351,16 @@ fun StaffGateShell(
         sessionGate?.connType,
         sessionGate?.capabilities,
         sessionGate?.openableRelays,
-        sessionGate?.boardRevision
+        sessionGate?.boardRevision,
+        sessionGate?.dkCloudEnabled
     ) {
         if (sessionGate != null) {
             vm.setGateCapabilities(
                 sessionGate.connType,
                 sessionGate.capabilities,
                 sessionGate.openableRelays,
-                sessionGate.boardRevision
+                sessionGate.boardRevision,
+                sessionGate.dkCloudEnabled
             )
         }
     }
@@ -377,6 +380,12 @@ fun StaffGateShell(
         }
     }
 
+    LaunchedEffect(vm) {
+        vm.jobFinishedRefreshEvents.collect {
+            onJobFinishedRefreshGate()
+        }
+    }
+
     LifecycleStartEffect(vm) {
         vm.setActive(true)
         onStopOrDispose {
@@ -384,18 +393,20 @@ fun StaffGateShell(
         }
     }
 
-    state.sendPreview?.let { sendPreview ->
+    state.sendConfirmation?.let { confirmation ->
         SendPreviewDialog(
-            preview = sendPreview,
+            preview = confirmation.preview,
             onConfirmSend = {
                 vm.clearJobActionError()
-                vm.startSend()
-                showJobDialog = true
+                vm.confirmSend(confirmation) { showJobDialog = true }
             },
             onDismiss = vm::dismissSendPreview,
             fullImageSync = state.capabilities.fullImageSync,
             writesEnabled = state.capabilities.writesEnabled,
-            systemFamily = state.capabilities.systemFamily
+            systemFamily = state.capabilities.systemFamily,
+            forceOverwrite = confirmation.forceOverwrite,
+            isCloudOverwrite = confirmation.isCloudOverwrite,
+            notice = confirmation.notice
         )
     }
 
@@ -405,7 +416,18 @@ fun StaffGateShell(
             isAdmin = isAdmin,
             onRefresh = vm::refreshJob,
             onPullResidents = { vm.startPull("residents", fromJobDialog = true) },
-            onForceOverwriteSend = { conflictKey -> vm.sendForceOverwrite(conflictKey) },
+            onRequestOverwrite = if (isAdmin) {
+                { conflictKey, isCloud ->
+                    vm.loadSendPreview(
+                        forceOverwrite = true,
+                        expectedConflictGeneration = conflictKey,
+                        isCloudOverwrite = isCloud
+                    )
+                }
+            } else {
+                null
+            },
+            onRetrySend = if (isAdmin) ({ vm.loadSendPreview() }) else null,
             onDismiss = {
                 vm.clearJobActionError()
                 showJobDialog = false
@@ -518,13 +540,15 @@ fun StaffGateShell(
                 onToggleRelay = vm::toggleRelay,
                 onCancelTimer = vm::cancelRelayTimer,
                 onRenameRelay = vm::updateRelayLabel,
+                onPrepareRelayRename = vm::prepareRelayRename,
+                onClearRelayRename = vm::clearRelayRenameBase,
                 onClose = { showRelaysSheet = false }
             )
         }
     }
 
     val gateTitle = session?.gate?.siteName?.ifBlank { gatePhone } ?: gatePhone
-    val hasEdits = state.residentsReply?.cache?.edited == true
+    val hasEdits = hasPendingSend(state.residentsReply?.cache)
     val hasOwnPortalUnit = remember(
         session?.hasPortalUnit,
         session?.user,
@@ -844,6 +868,7 @@ fun StaffGateShell(
                                         systemFamily = sessionGate?.systemFamily ?: state.capabilities.systemFamily,
                                         capabilities = sessionGate?.capabilities ?: state.capabilities,
                                         openableRelays = sessionGate?.openableRelays ?: state.openableRelays,
+                                        gateEventRevision = state.gateEventRevision,
                                         onDraftChange = { draftActions = it },
                                         onMessage = ::showMessage,
                                         onSavedToWorkingCopy = { vm.loadAll(initial = false) },
@@ -883,6 +908,7 @@ fun StaffGateShell(
                                                 capabilities = capabilities,
                                                 boardRevision = boardRevision
                                             )
+                                            vm.loadAll(initial = false)
                                             onGateConnTypeChanged(connType, capabilities, boardRevision)
                                         },
                                         transports = session?.transports,
@@ -892,6 +918,7 @@ fun StaffGateShell(
                                         capabilities = state.capabilities,
                                         initialConnType = state.connType,
                                         initialBoardRevision = state.boardRevision,
+                                        gateEventRevision = state.gateEventRevision,
                                         onDeletedGate = onSwitchGate,
                                         onReloadGate = { vm.loadAll(initial = false) }
                                     )
@@ -1255,7 +1282,8 @@ private fun StaffJobProgressHost(
     isAdmin: Boolean,
     onRefresh: () -> Unit,
     onPullResidents: () -> Unit,
-    onForceOverwriteSend: (Long) -> Unit,
+    onRequestOverwrite: ((Long, Boolean) -> Unit)?,
+    onRetrySend: (() -> Unit)?,
     onDismiss: () -> Unit
 ) {
     val live by liveStateFlow.collectAsStateWithLifecycle()
@@ -1269,7 +1297,8 @@ private fun StaffJobProgressHost(
         actionError = live.jobActionError,
         onRefresh = onRefresh,
         onPullResidents = onPullResidents,
-        onForceOverwriteSend = onForceOverwriteSend,
+        onRequestOverwrite = onRequestOverwrite,
+        onRetrySend = onRetrySend,
         onDismiss = onDismiss
     )
 }
@@ -1313,6 +1342,8 @@ private fun StaffLiveRelaysSheetHost(
     onToggleRelay: (relay: Int, holdOpen: Boolean, holdMinutes: Int) -> Unit,
     onCancelTimer: (relay: Int) -> Unit,
     onRenameRelay: (relay: Int, newName: String) -> Unit,
+    onPrepareRelayRename: (relay: Int) -> Unit = {},
+    onClearRelayRename: () -> Unit = {},
     onClose: () -> Unit
 ) {
     val live by liveStateFlow.collectAsStateWithLifecycle()
@@ -1331,6 +1362,8 @@ private fun StaffLiveRelaysSheetHost(
         onToggleRelay = onToggleRelay,
         onCancelTimer = onCancelTimer,
         onRenameRelay = onRenameRelay,
+        onPrepareRelayRename = onPrepareRelayRename,
+        onClearRelayRename = onClearRelayRename,
         onClose = onClose
     )
 }

@@ -40,6 +40,7 @@ import com.doorking.gate.core.network.BridgeAdminLockRegistry
 import com.doorking.gate.core.network.BridgeDeviceInfo
 import com.doorking.gate.core.network.BridgeRegisterRequest
 import com.doorking.gate.core.network.BridgeRenameRequest
+import com.doorking.gate.core.network.BridgeReply
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateLoginUpdateRequest
@@ -108,7 +109,20 @@ fun GateBridgesSectionContent(
     bridgeHost: String? = null,
     gateConnType: String? = null,
     onMessage: (String) -> Unit,
-    onGateChanged: suspend () -> Unit = {}
+    onGateChanged: suspend () -> Unit = {},
+    loginRevision: String? = null,
+    bridgeListReloadSeq: Long = 0L,
+    onActivateBridge: ((bridgeId: String, bridgeLabel: String, basedOn: String?) -> Unit)? = null,
+    onRegisterAssignedBridge: (
+        (
+            deviceId: String?,
+            name: String?,
+            claimCode: String?,
+            basedOn: String?,
+            onConflict: (String) -> Unit,
+            onDone: (BridgeReply?) -> Unit
+        ) -> Unit
+    )? = null
 ) {
     // One app-wide registry so every bridge WebSocket call shares the same per-bridge lock.
     val context = LocalContext.current
@@ -129,6 +143,7 @@ fun GateBridgesSectionContent(
     var forgetTarget by remember { mutableStateOf<BridgeDeviceInfo?>(null) }
     var adminTarget by remember { mutableStateOf<AdminSheetTarget?>(null) }
     var useTarget by remember { mutableStateOf<BridgeDeviceInfo?>(null) }
+    var useTargetRevision by remember { mutableStateOf<String?>(null) }
     var oneClickPrompt by remember { mutableStateOf<OneClickUpdatePrompt?>(null) }
     var updatingBridgeId by remember { mutableStateOf<String?>(null) }
     val lanServerHost = remember(bridgeHost) { defaultBridgeServerHost(bridgeHost) }
@@ -145,25 +160,23 @@ fun GateBridgesSectionContent(
         loading = false
     }
 
-    suspend fun useForGate(target: BridgeDeviceInfo) {
-        val res = bridgeCall({ error = it }) {
-            api.updateGateLogin(
-                gatePhone,
-                GateLoginUpdateRequest(connType = GateConnTypes.SERIAL_BRIDGE, bridgeDevice = target.id)
-            )
-        } ?: return
-        if (!res.isSuccessful) {
-            error = res.parseApiError("Request failed")
+    fun useForGate(target: BridgeDeviceInfo, basedOn: String?) {
+        val label = target.name.ifBlank { target.id }
+        val activate = onActivateBridge
+        if (activate != null) {
+            activate(target.id, label, basedOn)
             return
         }
-        onMessage("Gate now uses ${target.name.ifBlank { target.id }}.")
-        reload()
-        onGateChanged()
+        error = "Gate connection settings are not loaded yet. Reload and try again."
     }
 
     LaunchedEffect(gatePhone) {
         reload()
         latest = bridgeCall({}) { api.getGithubBridgeOtaLatest() }
+    }
+
+    LaunchedEffect(bridgeListReloadSeq) {
+        if (bridgeListReloadSeq > 0L) reload()
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -204,12 +217,11 @@ fun GateBridgesSectionContent(
                     }
                 },
                 onUse = {
-                    if (gateConnType ==
-                        GateConnTypes.SERIAL_BRIDGE
-                    ) {
-                        scope.launch { useForGate(bridge) }
+                    if (gateConnType == GateConnTypes.SERIAL_BRIDGE) {
+                        useForGate(bridge, loginRevision)
                     } else {
                         useTarget = bridge
+                        useTargetRevision = loginRevision
                     }
                 },
                 onRename = { renameTarget = bridge }
@@ -219,12 +231,25 @@ fun GateBridgesSectionContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Button(onClick = {
-                claimPrefill = null
-                showClaim = true
-            }) { Text("Claim bridge") }
-            OutlinedButton(onClick = { showProvision = true }) { Text("Provision Bridge") }
+            Button(
+                enabled = !loading,
+                onClick = {
+                    claimPrefill = null
+                    showClaim = true
+                }
+            ) { Text("Claim bridge") }
+            OutlinedButton(onClick = {
+                showProvision = true
+            }) { Text("Provision Bridge") }
             OutlinedButton(onClick = { showConsoleApprove = true }) { Text("Approve console sign-in") }
+        }
+    }
+
+    LaunchedEffect(useTarget, loginRevision, useTargetRevision) {
+        if (useTarget != null && useTargetRevision != null && loginRevision != useTargetRevision) {
+            useTarget = null
+            useTargetRevision = null
+            onMessage("Connection settings changed. Review them and try again.")
         }
     }
 
@@ -232,20 +257,51 @@ fun GateBridgesSectionContent(
         ClaimBridgeDialog(
             prefill = claimPrefill,
             defaultAssign = gateConnType == GateConnTypes.SERIAL_BRIDGE && bridges.none { it.active },
-            onDismiss = { showClaim = false },
-            onClaim = { deviceId, name, code, assign ->
-                scope.launch {
-                    val res = bridgeCall({ error = it }) {
-                        api.registerBridge(
-                            gatePhone,
-                            BridgeRegisterRequest(deviceId = deviceId, name = name, claimCode = code, assign = assign)
+            loginRevision = loginRevision,
+            onDismiss = {
+                showClaim = false
+            },
+            onClaim = { deviceId, name, code, assignBaseRevision ->
+                if (assignBaseRevision != null) {
+                    val registerAssigned = onRegisterAssignedBridge
+                    if (registerAssigned == null) {
+                        error = "Gate connection settings are not loaded yet. Reload and try again."
+                    } else {
+                        registerAssigned(
+                            deviceId,
+                            name,
+                            code,
+                            assignBaseRevision,
+                            { msg ->
+                                showClaim = false
+                                onMessage(msg)
+                            },
+                            { res ->
+                                if (res != null) {
+                                    showClaim = false
+                                    scope.launch { reload() }
+                                }
+                            }
                         )
                     }
-                    if (res != null) {
-                        showClaim = false
-                        onMessage(if (assign) "Bridge claimed and assigned to this gate." else "Bridge claimed.")
-                        reload()
-                        if (assign) onGateChanged()
+                } else {
+                    scope.launch {
+                        val res = bridgeCall({ error = it }) {
+                            api.registerBridge(
+                                gatePhone,
+                                BridgeRegisterRequest(
+                                    deviceId = deviceId,
+                                    name = name,
+                                    claimCode = code,
+                                    assign = false
+                                )
+                            )
+                        }
+                        if (res != null) {
+                            showClaim = false
+                            onMessage("Bridge claimed.")
+                            reload()
+                        }
                     }
                 }
             }
@@ -258,6 +314,7 @@ fun GateBridgesSectionContent(
             gatePhone = gatePhone,
             defaultServerHost = lanServerHost,
             defaultAssign = gateConnType == GateConnTypes.SERIAL_BRIDGE && bridges.none { it.active },
+            loginRevision = loginRevision,
             onDismiss = { showProvision = false },
             onClaimed = { _, assigned ->
                 showProvision = false
@@ -334,10 +391,15 @@ fun GateBridgesSectionContent(
             title = "Use ${target.name.ifBlank { target.id }}?",
             body = "This switches the gate's connection type to Serial Bridge and routes it through this bridge.",
             action = "Switch & use",
-            onDismiss = { useTarget = null },
-            onConfirm = {
+            onDismiss = {
                 useTarget = null
-                scope.launch { useForGate(target) }
+                useTargetRevision = null
+            },
+            onConfirm = {
+                val capturedRev = useTargetRevision
+                useTarget = null
+                useTargetRevision = null
+                useForGate(target, capturedRev)
             }
         )
     }
@@ -546,13 +608,24 @@ private fun BridgeRow(
 private fun ClaimBridgeDialog(
     prefill: ClaimPrefill?,
     defaultAssign: Boolean,
+    loginRevision: String?,
     onDismiss: () -> Unit,
-    onClaim: (deviceId: String, name: String, claimCode: String, assign: Boolean) -> Unit
+    onClaim: (deviceId: String, name: String, claimCode: String, assignBaseRevision: String?) -> Unit
 ) {
     var deviceId by remember(prefill) { mutableStateOf(prefill?.deviceId.orEmpty()) }
     var name by remember(prefill) { mutableStateOf("") }
     var code by remember(prefill) { mutableStateOf(prefill?.claimCode?.let(::formatClaimCodeInput).orEmpty()) }
-    var assign by remember(prefill, defaultAssign) { mutableStateOf(defaultAssign) }
+    var assignBaseRevision by remember(prefill) {
+        mutableStateOf(if (defaultAssign) loginRevision else null)
+    }
+    var assignNotice by remember(prefill) { mutableStateOf<String?>(null) }
+    LaunchedEffect(loginRevision) {
+        val captured = assignBaseRevision
+        if (captured != null && captured != loginRevision) {
+            assignBaseRevision = null
+            assignNotice = "Connection settings changed. Assignment was turned off — review and tick again if needed."
+        }
+    }
     val cleanId = normalizeBridgeDeviceId(deviceId)
     val formatted = formatClaimCode(code)
     val nameOk = name.trim().length in 1..BRIDGE_NAME_MAX
@@ -585,9 +658,20 @@ private fun ClaimBridgeDialog(
                 )
                 SwitchRow(
                     title = "Assign to this gate",
-                    checked = assign,
-                    onCheckedChange = { assign = it }
+                    checked = assignBaseRevision != null,
+                    enabled = loginRevision != null,
+                    onCheckedChange = { checked ->
+                        assignBaseRevision = if (checked) loginRevision else null
+                        if (!checked) assignNotice = null
+                    }
                 )
+                assignNotice?.let { notice ->
+                    Text(
+                        text = notice,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         },
         confirmButton = {
@@ -595,7 +679,7 @@ private fun ClaimBridgeDialog(
                 enabled = cleanId != null && formatted != null && nameOk,
                 onClick = {
                     if (cleanId != null && formatted != null) {
-                        onClaim(cleanId, name.trim(), formatted, assign)
+                        onClaim(cleanId, name.trim(), formatted, assignBaseRevision)
                     }
                 }
             ) { Text("Claim") }
