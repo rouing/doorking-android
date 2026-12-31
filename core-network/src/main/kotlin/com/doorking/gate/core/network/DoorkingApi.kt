@@ -17,7 +17,7 @@ import retrofit2.http.Streaming
 import retrofit2.http.Url
 
 /**
- * Retrofit contract mirroring the `webapp/` Fastify REST API (`docs/openapi.json` + `web/routes/`).
+ * Retrofit contract mirroring the `webapp/` Fastify REST API (`docs7/openapi.json` + `web/routes/`).
  */
 interface DoorkingApi {
 
