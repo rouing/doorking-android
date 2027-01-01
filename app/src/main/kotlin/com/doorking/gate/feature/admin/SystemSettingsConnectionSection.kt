@@ -65,11 +65,11 @@ import com.doorking.gate.core.ui.components.ConnTypeDropdown
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.formatLocalDateTime
 import com.doorking.gate.core.ui.isAsciiDigit
-import com.doorking.gate.feature.gates.CompactDropdown
 import com.doorking.gate.feature.gates.DkCloudDiscoveryState
 import com.doorking.gate.feature.gates.DkCloudEntrySystemSection
 import com.doorking.gate.feature.gates.DksSystemPhoneField
 import com.doorking.gate.feature.gates.NetworkTargetFields
+import com.doorking.gate.feature.gates.SerialBaudDropdown
 import com.doorking.gate.feature.gates.SerialTargetFields
 import com.doorking.gate.feature.gates.preselectMatchedDkCloudSystem
 import kotlinx.coroutines.CancellationException
@@ -308,21 +308,12 @@ internal data class GateConnectionForm(
 
     private fun parsedNetPort(): Int? = netPort.trim().toIntOrNull()?.takeIf { it in 1..65535 }
 
-    internal fun needsSerialBaudCorrection(): Boolean =
-        (connType == GateConnTypes.RS232 || connType == GateConnTypes.LOCAL_SERIAL) &&
-            serialBaud > 0 &&
-            serialBaud != storedSerialBaud
-
     private fun shouldSendSerialBaud(previousConnType: String?, snapshot: Map<GateLoginField, Any?>?): Boolean {
-        val profileOrTypeChanged =
-            connType != previousConnType ||
-                boardModel != storedBoardModel ||
-                boardRevision != storedBoardRevision ||
-                memPlus != storedMemPlus
-        return snapshot == null ||
-            GateLoginField.SERIAL_BAUD in snapshot ||
-            profileOrTypeChanged ||
-            serialBaud != storedSerialBaud
+        if (snapshot == null) {
+            return serialBaud != storedSerialBaud || (connType != previousConnType && storedSerialBaud <= 0)
+        }
+        if (GateLoginField.SERIAL_BAUD in snapshot) return true
+        return connType != previousConnType && storedSerialBaud <= 0
     }
 
     companion object {
@@ -330,11 +321,10 @@ internal data class GateConnectionForm(
             val allowedBauds = login?.capabilities?.serialBauds.orEmpty()
             val defaultBaud = allowedBauds.maxOrNull() ?: GateConnTypes.DEFAULT_SERIAL_BAUD
             val rawBaud = login?.serialBaud ?: defaultBaud
-            val effectiveBaud = if (rawBaud in allowedBauds) rawBaud else allowedBauds.maxOrNull() ?: 0
             val normalized = normalizeBoardProfile(
                 boardModel = login?.boardModel,
                 boardRevision = login?.boardRevision,
-                memPlus = if (login?.capabilities?.supportsMemPlus == true) login.memPlus else null
+                memPlus = login?.memPlus
             )
             return GateConnectionForm(
                 connType = login?.connType ?: GateConnTypes.DEFAULT,
@@ -344,8 +334,8 @@ internal data class GateConnectionForm(
                 netHost = login?.netHost.orEmpty(),
                 netPort = (login?.netPort ?: defaultNetPortFor(login?.systemFamily)).toString(),
                 serialDevice = login?.serialDevice.orEmpty(),
-                serialBaud = effectiveBaud,
-                storedSerialBaud = rawBaud,
+                serialBaud = rawBaud,
+                storedSerialBaud = login?.serialBaud ?: 0,
                 bridgeDevice = login?.bridge?.id.orEmpty(),
                 bridgeDeviceSaved = login?.bridge?.id.orEmpty(),
                 boardModel = normalized.boardModel,
@@ -625,10 +615,6 @@ internal data class EditGateDkCloudState(
     val loginReloadError: String? get() = lifecycle.reloadError
     val edits: Map<GateLoginField, Any?> get() = lifecycle.edits
 
-    /** True when the effective serial baud differs from the raw stored rate and must be saved. */
-    val hasSerialBaudCorrection: Boolean
-        get() = effectiveForm.needsSerialBaudCorrection()
-
     /** Complete key for the current effective connection/profile target. */
     val targetCapabilitiesKey: TargetCapabilitiesKey?
         get() {
@@ -667,11 +653,10 @@ internal data class EditGateDkCloudState(
             (targetCapabilitiesState as? TargetCapabilitiesState.Failed)?.takeIf { it.key == key }?.message
         }
 
-    /** True when there is at least one edit, implicit DK Cloud disable, or serial baud correction to save. */
+    /** True when there is at least one edit or implicit DK Cloud disable to save. */
     val hasPendingConnectionSave: Boolean
         get() = lifecycle.edits.isNotEmpty() ||
-            (savedEnabled && resolvedTargetCapabilities?.supportsDkCloud == false) ||
-            hasSerialBaudCorrection
+            (savedEnabled && resolvedTargetCapabilities?.supportsDkCloud == false)
 
     private fun rawEffectiveForm(
         savedLogin: GateLoginDto?,
@@ -733,13 +718,9 @@ internal data class EditGateDkCloudState(
             val l = lifecycle
             val allowedTargetBauds = (resolvedTargetCapabilities ?: savedLogin?.capabilities)?.serialBauds.orEmpty()
             val defaultTargetBaud = allowedTargetBauds.maxOrNull() ?: GateConnTypes.DEFAULT_SERIAL_BAUD
-            val storedBaud = savedLogin?.serialBaud ?: defaultTargetBaud
-            val rawOrEditedBaud = (l.effectiveValue(GateLoginField.SERIAL_BAUD) as? Int) ?: storedBaud
-            val effectiveBaud = if (allowedTargetBauds.isEmpty() || rawOrEditedBaud in allowedTargetBauds) {
-                rawOrEditedBaud
-            } else {
-                allowedTargetBauds.maxOrNull() ?: 0
-            }
+            val storedBaud = savedLogin?.serialBaud ?: 0
+            val effectiveBaud = (l.effectiveValue(GateLoginField.SERIAL_BAUD) as? Int)
+                ?: (savedLogin?.serialBaud ?: defaultTargetBaud)
             return saved.copy(
                 connType = (l.effectiveValue(GateLoginField.CONN_TYPE) as? String) ?: saved.connType,
                 masterCode = (l.effectiveValue(GateLoginField.MASTER_CODE) as? String) ?: "",
@@ -1457,11 +1438,7 @@ internal class EditGateDkCloudViewModel : ViewModel() {
         }
         val formForRequest = cur.effectiveForm
         val (submittedState, snapshot) = cur.lifecycle.submit()
-        if (
-            snapshot.isEmpty() &&
-            !(cur.savedEnabled && !supportsDkCloud) &&
-            !formForRequest.needsSerialBaudCorrection()
-        ) {
+        if (snapshot.isEmpty() && !(cur.savedEnabled && !supportsDkCloud)) {
             return
         }
         val request = formForRequest.toRequest(
@@ -2069,16 +2046,11 @@ internal fun GateLoginSectionContent(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                 )
             }
-            CompactDropdown(
-                label = "Baud rate",
-                value = if (form.serialBaud in allowedBauds) form.serialBaud.toString() else "",
-                options = allowedBauds.map(Int::toString),
-                onSelect = { selected ->
-                    selected.toIntOrNull()?.let { nextBaud ->
-                        dkCloudVm.editField(GateLoginField.SERIAL_BAUD, nextBaud)
-                    }
-                },
-                enabled = !busy && login != null && allowedBauds.isNotEmpty(),
+            SerialBaudDropdown(
+                baud = form.serialBaud,
+                bauds = allowedBauds,
+                onBaudChange = { nextBaud -> dkCloudVm.editField(GateLoginField.SERIAL_BAUD, nextBaud) },
+                enabled = !busy && login != null,
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -2121,6 +2093,18 @@ internal fun GateLoginSectionContent(
         onMemPlusChange = { nextMem -> dkCloudVm.editField(GateLoginField.MEM_PLUS, nextMem) },
         modifier = Modifier.fillMaxWidth()
     )
+    if (login?.memPlus != null && !targetCaps.supportsMemPlus) {
+        val memLabel = when (login.memPlus?.trim()?.uppercase()) {
+            "Y" -> "On"
+            "N" -> "Off"
+            else -> login.memPlus
+        }
+        Text(
+            text = "Stored MemPLUS ($memLabel) is not used by this board profile.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
 
     if (showDkCloud) {
         DkCloudEntrySystemSection(

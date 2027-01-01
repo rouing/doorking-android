@@ -889,12 +889,6 @@ private fun AddGateSheetContent(
         if (serialBaud !in allowedBauds) {
             serialBaud = allowedBauds.maxOrNull() ?: 0
         }
-        if (!capabilities.supportsApb && antiPassBack != "N") {
-            antiPassBack = "N"
-        }
-        if (!capabilities.supportsMemPlus && memPlus != null) {
-            memPlus = null
-        }
     }
 
     val form = AddGateForm(
@@ -914,7 +908,7 @@ private fun AddGateSheetContent(
         bridgeName = bridgeName,
         boardModel = boardModel,
         boardRevision = if (boardModel == null) null else boardRevision,
-        memPlus = if (capabilities.supportsMemPlus) memPlus else null,
+        memPlus = memPlus,
         dkCloudEnabled = dkCloudAllowed && dkCloudEnabled,
         dkCloudEntrySystemId = if (dkCloudAllowed && dkCloudEnabled) dkCloudDiscovery.selectedSystemId else null,
         gateConfig = GateConfigDto(
@@ -1257,6 +1251,39 @@ internal fun NetworkTargetFields(
     }
 }
 
+/** Serial baud rate dropdown with an advisory note when a stored baud is outside the active profile. */
+@Composable
+internal fun SerialBaudDropdown(
+    baud: Int,
+    bauds: List<Int>,
+    onBaudChange: (Int) -> Unit,
+    enabled: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        CompactDropdown(
+            label = "Baud rate",
+            value = when {
+                baud in bauds -> baud.toString()
+                baud > 0 -> "$baud (out of profile)"
+                else -> ""
+            },
+            options = bauds.map(Int::toString),
+            onSelect = { selected -> selected.toIntOrNull()?.let(onBaudChange) },
+            enabled = enabled && bauds.isNotEmpty(),
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (baud > 0 && bauds.isNotEmpty() && baud !in bauds) {
+            Text(
+                text = "Stored baud rate $baud is outside this board profile (${bauds.joinToString(" / ")}). " +
+                    "Choose one to save.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
 /** Serial device and baud rate for an `rs232` gate. */
 @Composable
 internal fun SerialTargetFields(
@@ -1278,12 +1305,11 @@ internal fun SerialTargetFields(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
             modifier = Modifier.weight(1.6f)
         )
-        CompactDropdown(
-            label = "Baud rate",
-            value = if (baud in bauds) baud.toString() else "",
-            options = bauds.map(Int::toString),
-            onSelect = { selected -> selected.toIntOrNull()?.let(onBaudChange) },
-            enabled = enabled && bauds.isNotEmpty(),
+        SerialBaudDropdown(
+            baud = baud,
+            bauds = bauds,
+            onBaudChange = onBaudChange,
+            enabled = enabled,
             modifier = Modifier.weight(1f)
         )
     }

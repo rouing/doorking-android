@@ -18,9 +18,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -319,6 +321,14 @@ fun SchemaSettingFieldCard(
 
             "device" -> {
                 val parsed = parseDevice1812(value)
+                var stashedDeviceNumber by rememberSaveable(setting.key) { mutableStateOf(parsed.deviceNumber) }
+                LaunchedEffect(parsed.devType, parsed.deviceNumber, dirty) {
+                    if (parsed.devType.isNotBlank()) {
+                        stashedDeviceNumber = parsed.deviceNumber
+                    } else if (!dirty) {
+                        stashedDeviceNumber = ""
+                    }
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SchemaOptionDropdown(
                         options = DEV_TYPE_OPTIONS_WITH_NONE_1812,
@@ -329,7 +339,16 @@ fun SchemaSettingFieldCard(
                         placeholder = "Device type",
                         onSelect = { nextType ->
                             applyTransform { cur ->
-                                applyDeviceTypeSelection1812(nextType, parseDevice1812(cur).deviceNumber)
+                                val currentParsed = parseDevice1812(cur)
+                                if (currentParsed.devType.isNotBlank()) {
+                                    stashedDeviceNumber = currentParsed.deviceNumber
+                                }
+                                val deviceNum = if (currentParsed.devType.isBlank() && nextType.isNotBlank()) {
+                                    stashedDeviceNumber
+                                } else {
+                                    currentParsed.deviceNumber
+                                }
+                                applyDeviceTypeSelection1812(nextType, deviceNum)
                             }
                         }
                     )
@@ -337,6 +356,7 @@ fun SchemaSettingFieldCard(
                         value = parsed.deviceNumber,
                         onValueChange = { raw ->
                             val digits = raw.filter(Char::isAsciiDigit)
+                            stashedDeviceNumber = digits
                             applyTransform { cur ->
                                 formatDevice1812(parseDevice1812(cur).devType, digits)
                             }

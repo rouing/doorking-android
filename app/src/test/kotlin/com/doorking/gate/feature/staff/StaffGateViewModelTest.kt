@@ -2161,4 +2161,246 @@ class StaffGateViewModelTest {
         assertEquals(0, postHits.get())
         job.cancel()
     }
+
+    @Test
+    fun buildSeries30ResidentPatchEmitsOnlyChangedCapableFields() {
+        val fullCaps = GateCapabilities.EMPTY_RESTRICTED.copy(
+            supportsAreaCodes = true,
+            supportsHiddenDirectory = true,
+            supportsCards = true,
+            supportsSecurityLevels = true
+        )
+        val manyCards = (1..26).map { it.toString().padStart(5, '0') }
+        val existing = ResidentRowDto(
+            directoryCode = "001",
+            name = "Alice",
+            areaCode = "",
+            areaCodeIndex = 7,
+            phone = "555-0100",
+            entryCode = "1234",
+            securityLevel = kotlinx.serialization.json.JsonPrimitive("31"),
+            hidden = false,
+            cards = manyCards
+        )
+        val unchanged = buildSeries30ResidentPatch(
+            existing = existing,
+            isVendor = false,
+            directoryCode = "001",
+            name = "Alice",
+            areaCode = "",
+            phone = "555-0100",
+            entryCode = "1234",
+            securityLevel = 31,
+            hidden = false,
+            cards = manyCards,
+            portalEnabled = false,
+            portalEmail = "",
+            capabilities = fullCaps
+        )
+        assertTrue(unchanged.isEmpty())
+
+        val stripped = buildSeries30ResidentPatch(
+            existing = existing,
+            isVendor = false,
+            directoryCode = "001",
+            name = "Alice B",
+            areaCode = "214",
+            phone = "555-0100",
+            entryCode = "1234",
+            securityLevel = 5,
+            hidden = true,
+            cards = listOf("00001"),
+            portalEnabled = false,
+            portalEmail = "",
+            capabilities = GateCapabilities.EMPTY_RESTRICTED
+        )
+        assertEquals(setOf("name"), stripped.keys)
+    }
+
+    @Test
+    fun build1812ResidentPatchOmitsDormantPhoneAndUnchangedFields() {
+        val existing = ResidentRowDto(
+            directoryCode = "10",
+            name = "Bob",
+            phone = "555-0199",
+            devType = "card",
+            deviceNumber = "42",
+            timeZones = listOf(1, 2),
+            relayMode = "momentary"
+        )
+        val patch = build1812ResidentPatch(
+            existing = existing,
+            directoryCode = "10",
+            name = "Bob Jr",
+            phone = "",
+            deviceOnly = false,
+            devType = null,
+            deviceNumber = null,
+            timeZones = listOf(1, 2),
+            relayMode = "momentary",
+            portalEnabled = false,
+            portalEmail = "",
+            entryCodeDigits = 5
+        )
+        assertEquals(setOf("name"), patch.keys)
+
+        val devOnly = ResidentRowDto(directoryCode = "dev-51", name = "Tag", phone = "555-0123", deviceOnly = true)
+        val devPatch = build1812ResidentPatch(
+            existing = devOnly,
+            directoryCode = "dev-51",
+            name = "Tag 2",
+            phone = "",
+            deviceOnly = true,
+            devType = null,
+            deviceNumber = null,
+            timeZones = null,
+            relayMode = devOnly.relayMode,
+            portalEnabled = null,
+            portalEmail = null,
+            entryCodeDigits = 5
+        )
+        assertEquals(setOf("name"), devPatch.keys)
+
+        val unknownMode = ResidentRowDto(
+            directoryCode = "dev-52",
+            name = "Tag",
+            deviceOnly = true,
+            relayMode = "latch"
+        )
+        val unknownModePatch = build1812ResidentPatch(
+            existing = unknownMode,
+            directoryCode = "dev-52",
+            name = "Tag 2",
+            phone = "",
+            deviceOnly = true,
+            devType = null,
+            deviceNumber = null,
+            timeZones = null,
+            relayMode = unknownMode.relayMode,
+            portalEnabled = null,
+            portalEmail = null,
+            entryCodeDigits = 5
+        )
+        assertEquals(setOf("name"), unknownModePatch.keys)
+    }
+
+    @Test
+    fun saveResidentSkipsRequestWhenUnchangedAndSavesOnlyNoteWhenNoteChanged() = runOnMain(mainThread) {
+        val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val failNote = AtomicBoolean(false)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                requests += "${request.method} $path"
+                return when {
+                    path == "/api/gates/2145550100/residents" ->
+                        json(
+                            200,
+                            """{"rows":[{"directoryCode":"001","name":"Alice","phone":"555-0100",""" +
+                                """"entryCode":"1234","note":"old note"}],""" +
+                                """"cache":{"exists":true,"edited":false,"conflicts":[]}}"""
+                        )
+
+                    path.startsWith("/api/gates/2145550100/data") ->
+                        json(200, """{"transactions":{"updated":"2026-11-22T00:00:00Z","rows":[],"next":null}}""")
+
+                    path == "/api/gates/2145550100/prefs" -> json(200, """{}""")
+
+                    path == "/api/gates/2145550100/cameras" -> json(200, """{"settings":{"enabled":false}}""")
+
+                    path == "/api/gates/2145550100/snapshots" -> json(200, """{"snapshots":{}}""")
+
+                    path == "/api/gates/2145550100/job" -> json(200, """{"state":"idle","log":[]}""")
+
+                    request.method == "PUT" && path.endsWith("/residents/001/note") -> {
+                        if (failNote.get()) {
+                            json(
+                                500,
+                                """{"error":"note save failed"}"""
+                            )
+                        } else {
+                            json(200, """{"ok":true}""")
+                        }
+                    }
+
+                    else -> json(404, """{"error":"not found"}""")
+                }
+            }
+        }
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"c".repeat(64)}")
+        val api = ApiClientFactory.createApi(ApiClientFactory.createOkHttp(storage, AuthEventBus()), "$baseUrl/")
+        val vm = StaffGateViewModel("2145550100", api, storage).also { activeViewModels += it }
+        vm.setGateCapabilities(GateConnTypes.NETWORK_TCP, enabledSeries30Caps)
+        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+        requests.clear()
+
+        val existing = ResidentRowDto(
+            directoryCode = "001",
+            name = "Alice",
+            phone = "555-0100",
+            entryCode = "1234",
+            note = "old note"
+        )
+
+        // 1. Untouched save sends no request, calls onSaved, and sets no banner.
+        val untouchedSaved = CompletableDeferred<Unit>()
+        vm.saveResident(
+            existing = existing,
+            isVendor = false,
+            directoryCode = "001",
+            name = "Alice",
+            areaCode = "",
+            phone = "555-0100",
+            entryCode = "1234",
+            note = "old note",
+            onSaved = { untouchedSaved.complete(Unit) }
+        )
+        withTimeout(5_000) { untouchedSaved.await() }
+        withTimeout(5_000) { vm.uiState.first { !it.editBusy } }
+        assertTrue(requests.isEmpty())
+        assertNull(vm.uiState.value.bannerMessage)
+        assertNull(vm.uiState.value.error)
+
+        // 2. Note-only save sends only the note request and calls onSaved.
+        val noteSaved = CompletableDeferred<Unit>()
+        vm.saveResident(
+            existing = existing,
+            isVendor = false,
+            directoryCode = "001",
+            name = "Alice",
+            areaCode = "",
+            phone = "555-0100",
+            entryCode = "1234",
+            note = "new note",
+            onSaved = { noteSaved.complete(Unit) }
+        )
+        withTimeout(5_000) { noteSaved.await() }
+        withTimeout(5_000) { vm.uiState.first { !it.editBusy } }
+        assertEquals(listOf("PUT /api/gates/2145550100/residents/001/note"), requests.toList())
+        assertEquals("new note", vm.uiState.value.residentsReply?.rows?.single()?.note)
+
+        // 3. Failed note-only save does not call onSaved, sets error, and does not show "Saved entry".
+        vm.clearBanner()
+        requests.clear()
+        failNote.set(true)
+        val failedOnSavedCalled = AtomicBoolean(false)
+        vm.saveResident(
+            existing = existing,
+            isVendor = false,
+            directoryCode = "001",
+            name = "Alice",
+            areaCode = "",
+            phone = "555-0100",
+            entryCode = "1234",
+            note = "broken note",
+            onSaved = { failedOnSavedCalled.set(true) }
+        )
+        val errState = withTimeout(5_000) { vm.uiState.first { !it.editBusy && it.error != null } }
+        assertFalse(failedOnSavedCalled.get())
+        assertEquals("note save failed", errState.error)
+        assertNull(errState.bannerMessage)
+        assertEquals("new note", errState.residentsReply?.rows?.single()?.note)
+        assertEquals(listOf("PUT /api/gates/2145550100/residents/001/note"), requests.toList())
+    }
 }

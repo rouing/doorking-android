@@ -322,6 +322,60 @@ class AdminFeaturesTest {
     }
 
     @Test
+    fun scheduleActionsAndRowPillsPreserveExistingAndPartialRows() {
+        val existing = com.doorking.gate.core.network.ScheduleDto(
+            id = "s1",
+            days = listOf(1, 2),
+            time = "02:00",
+            actions = listOf("send", "transactions"),
+            enabled = true
+        )
+        assertEquals(setOf("send", "transactions"), initialScheduleActions(existing, supportsServerInitiated = false))
+        assertEquals(setOf("snapshots"), initialScheduleActions(null, supportsServerInitiated = false))
+        assertEquals(setOf("transactions"), initialScheduleActions(null, supportsServerInitiated = true))
+        assertFalse(isScheduleActionSupported("send", supportsServerInitiated = true, writesEnabled = false))
+        assertFalse(isScheduleActionSupported("transactions", supportsServerInitiated = false, writesEnabled = true))
+        assertTrue(isScheduleActionSupported("snapshots", supportsServerInitiated = false, writesEnabled = false))
+
+        assertEquals(
+            "Stored, not in use" to com.doorking.gate.core.ui.components.PillTone.NEUTRAL,
+            scheduleRowStatusPill(dirty = false, pending = false, active = false, hasAnyData = true)
+        )
+        assertEquals(
+            "Active" to com.doorking.gate.core.ui.components.PillTone.SUCCESS,
+            scheduleRowStatusPill(dirty = false, pending = false, active = true, hasAnyData = true)
+        )
+        assertEquals(
+            "Unsaved" to com.doorking.gate.core.ui.components.PillTone.PRIMARY,
+            scheduleRowStatusPill(dirty = true, pending = true, active = true, hasAnyData = true)
+        )
+        assertEquals(
+            "Not sent" to com.doorking.gate.core.ui.components.PillTone.SUCCESS,
+            scheduleRowStatusPill(dirty = false, pending = true, active = false, hasAnyData = true)
+        )
+    }
+
+    @Test
+    fun addGateFormProjectsApbAndMemPlusByCapabilities() {
+        val form = com.doorking.gate.feature.gates.AddGateForm(
+            systemFamily = GateSystemFamilies.SERIES30,
+            connType = GateConnTypes.NETWORK_TCP,
+            netHost = "192.0.2.1",
+            memPlus = "Y",
+            gateConfig = com.doorking.gate.core.network.GateConfigDto(antiPassBack = "Y")
+        )
+        val restricted = GateCapabilities.EMPTY_RESTRICTED.copy(supportsApb = false, supportsMemPlus = false)
+        val restrictedReq = form.toRequest(restricted)
+        assertEquals("N", restrictedReq.gateConfig.antiPassBack)
+        assertNull(restrictedReq.memPlus)
+
+        val full = GateCapabilities.EMPTY_RESTRICTED.copy(supportsApb = true, supportsMemPlus = true)
+        val fullReq = form.toRequest(full)
+        assertEquals("Y", fullReq.gateConfig.antiPassBack)
+        assertEquals("Y", fullReq.memPlus)
+    }
+
+    @Test
     fun cameraFormStateDefaultsAndRestoresSavedChannels() {
         val emptyState = cameraFormStateFrom(null)
         assertEquals(4, emptyState.channels.size)
@@ -350,6 +404,13 @@ class AdminFeaturesTest {
         assertEquals(1, restored.channels.size)
         assertEquals("2", restored.channels[0].channel)
         assertEquals(listOf(0, 1), restored.channels[0].relays)
+
+        val unknownModeEvents = cameraFormStateFrom(saved.copy(mode = "timelapse", events = "motion"))
+        assertEquals("timelapse", unknownModeEvents.mode)
+        assertEquals("motion", unknownModeEvents.events)
+        val blankModeEvents = cameraFormStateFrom(saved.copy(mode = "", events = " "))
+        assertEquals("snapshots", blankModeEvents.mode)
+        assertEquals("access", blankModeEvents.events)
     }
 
     @Test
@@ -1287,7 +1348,7 @@ class AdminFeaturesTest {
         assertNotNull(localSerial.copy(masterCode = "4321").validationError(localSerialLogin.capabilities))
         val localSerialUpdate = localSerial.toRequest(previousConnType = GateConnTypes.LOCAL_SERIAL)
         assertNull(localSerialUpdate.connType)
-        assertEquals(9600, localSerialUpdate.serialBaud)
+        assertNull(localSerialUpdate.serialBaud)
 
         val noBaudLogin = ApiClientFactory.json.decodeFromString<GateLoginDto>(
             """{"connType":"rs232","systemFamily":"series30","serialBaud":9600,"capabilities":${capsJson(
@@ -1295,7 +1356,7 @@ class AdminFeaturesTest {
             )},"serialDevice":"/dev/ttyS0"}"""
         )
         val noBaudForm = GateConnectionForm.from(noBaudLogin)
-        assertEquals(0, noBaudForm.serialBaud)
+        assertEquals(9600, noBaudForm.serialBaud)
         assertEquals(
             "No serial baud rate is available for this gate.",
             noBaudForm.validationError(noBaudLogin.capabilities)
@@ -1307,11 +1368,12 @@ class AdminFeaturesTest {
         val defaults = GateConnectionForm.from(null)
         assertEquals(GateConnTypes.DEFAULT, defaults.connType)
         assertEquals("1040", defaults.netPort)
-        assertEquals(0, defaults.serialBaud)
+        assertEquals(GateConnTypes.DEFAULT_SERIAL_BAUD, defaults.serialBaud)
+        assertEquals(0, defaults.storedSerialBaud)
     }
 
     @Test
-    fun gateConnectionFormCoercesLocalSerialBaudAndDiffsProfileInputs() {
+    fun gateConnectionFormPreservesLocalSerialBaudAndDiffsProfileInputs() {
         val login = ApiClientFactory.json.decodeFromString<GateLoginDto>(
             """{"connType":"local_serial","systemFamily":"series4e","serialBaud":19200,"boardModel":"1803PC","boardRevision":"A","memPlus":"Y","capabilities":${capsJson(
                 systemFamily = GateSystemFamilies.SERIES4E,
@@ -1321,16 +1383,29 @@ class AdminFeaturesTest {
             )}}"""
         )
         val form = GateConnectionForm.from(login)
-        assertEquals(9600, form.serialBaud)
-        assertNull(form.validationError(login.capabilities))
-        assertNotNull(form.copy(serialBaud = 19200).validationError(login.capabilities))
+        assertEquals(19200, form.serialBaud)
+        assertEquals("Choose a baud rate of 9600.", form.validationError(login.capabilities))
+        assertNotNull(form.copy(serialBaud = 38400).validationError(login.capabilities))
 
-        // Unchanged profile inputs serialize as null (omitted)
+        // Unchanged profile inputs and untouched raw serialBaud serialize as null (omitted)
         val unchanged = form.toRequest(previousConnType = GateConnTypes.LOCAL_SERIAL, supportsMemPlus = true)
         assertNull(unchanged.boardModel)
         assertNull(unchanged.boardRevision)
         assertNull(unchanged.memPlus)
-        assertEquals(9600, unchanged.serialBaud)
+        assertNull(unchanged.serialBaud)
+
+        // Dormant memPlus is preserved in GateConnectionForm.from even when supportsMemPlus is false.
+        val dormantMemLogin = ApiClientFactory.json.decodeFromString<GateLoginDto>(
+            """{"connType":"rs232","systemFamily":"series30","memPlus":"Y","capabilities":${capsJson(
+                supportsMemPlus = false
+            )},"serialDevice":"/dev/ttyS0"}"""
+        )
+        assertEquals("Y", GateConnectionForm.from(dormantMemLogin).memPlus)
+        assertNull(
+            GateConnectionForm.from(dormantMemLogin)
+                .toRequest(previousConnType = GateConnTypes.RS232, supportsMemPlus = false)
+                .memPlus
+        )
 
         // Clearing model also clears stored revision to ""
         val clearedModel = form.copy(boardModel = null, boardRevision = "A").toRequest(
@@ -1812,5 +1887,63 @@ class AdminFeaturesTest {
         assertEquals("South", relaysAfter2.saved[1])
         assertFalse(0 in relaysAfter2.edits)
         assertEquals("West", relaysAfter2.edits[1])
+    }
+
+    @Test
+    fun saveableListSaversPreserveEmptyAndNonEmptyLists() {
+        val stringSaver = com.doorking.gate.core.ui.StringListSaver
+        val intSaver = com.doorking.gate.core.ui.IntListSaver
+        val scope = androidx.compose.runtime.saveable.SaverScope { true }
+
+        val savedEmptyStrings = with(stringSaver) { scope.save(emptyList()) }
+        assertNotNull(savedEmptyStrings)
+        assertEquals(emptyList<String>(), stringSaver.restore(requireNotNull(savedEmptyStrings)))
+
+        val savedStrings = with(stringSaver) { scope.save(listOf("1234", "5678")) }
+        assertNotNull(savedStrings)
+        assertEquals(listOf("1234", "5678"), stringSaver.restore(requireNotNull(savedStrings)))
+
+        val savedEmptyInts = with(intSaver) { scope.save(emptyList()) }
+        assertNotNull(savedEmptyInts)
+        assertEquals(emptyList<Int>(), intSaver.restore(requireNotNull(savedEmptyInts)))
+
+        val savedInts = with(intSaver) { scope.save(listOf(0, 3, 6)) }
+        assertNotNull(savedInts)
+        assertEquals(listOf(0, 3, 6), intSaver.restore(requireNotNull(savedInts)))
+    }
+
+    @Test
+    fun scheduleActionDraftStateFlagsRemovedUnsupportedDraftActionsAndAllowsCleanup() {
+        // Fresh server row only has "snapshots", but restored draft still selects "send" (unsupported) and "custom_old".
+        val mismatch = scheduleActionDraftState(
+            existingActions = listOf("snapshots"),
+            selectedActions = listOf("snapshots", "send", "custom_old"),
+            supportsServerInitiated = false,
+            writesEnabled = false
+        )
+        val displayedIds = mismatch.displayedOptions.map { it.first }
+        assertTrue("snapshots" in displayedIds)
+        assertTrue("send" in displayedIds)
+        assertTrue("custom_old" in displayedIds)
+        assertEquals(setOf("custom_old", "send"), mismatch.staleUnsupportedActions)
+
+        // Pre-existing unsupported action still on server row is allowed (not flagged stale).
+        val preExisting = scheduleActionDraftState(
+            existingActions = listOf("snapshots", "send"),
+            selectedActions = listOf("snapshots", "send"),
+            supportsServerInitiated = false,
+            writesEnabled = false
+        )
+        assertTrue(preExisting.staleUnsupportedActions.isEmpty())
+
+        // After unchecking the removed unsupported actions, save is unblocked and they disappear from options.
+        val cleaned = scheduleActionDraftState(
+            existingActions = listOf("snapshots"),
+            selectedActions = listOf("snapshots"),
+            supportsServerInitiated = false,
+            writesEnabled = false
+        )
+        assertTrue(cleaned.staleUnsupportedActions.isEmpty())
+        assertEquals(listOf("snapshots"), cleaned.displayedOptions.map { it.first })
     }
 }

@@ -115,11 +115,11 @@ internal fun cameraFormStateFrom(saved: CameraSettingsDto?): CameraFormState = i
         username = saved.username,
         password = "",
         clockOffset = saved.clockOffset.toString(),
-        mode = if (saved.mode == "video") "video" else "snapshots",
+        mode = saved.mode.ifBlank { "snapshots" },
         frames = saved.frames,
         framesAfter = saved.framesAfter,
         clipTries = saved.clipTries,
-        events = if (saved.events == "all") "all" else "access",
+        events = saved.events.ifBlank { "access" },
         keepDays = saved.keepDays,
         backfillHours = saved.backfillHours.toString(),
         channels = defaultCameraChannelRows(saved)
@@ -415,6 +415,13 @@ internal fun CameraSettingsSection(
                 )
             }
         }
+        if (CAMERA_MODE_OPTIONS.none { it.first == form.mode }) {
+            Text(
+                text = "Stored mode: ${form.mode}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 
     if (!isVideo) {
@@ -498,6 +505,13 @@ internal fun CameraSettingsSection(
                     label = { Text(label) }
                 )
             }
+        }
+        if (CAMERA_EVENT_OPTIONS.none { it.first == form.events }) {
+            Text(
+                text = "Stored events: ${form.events}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 

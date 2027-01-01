@@ -177,10 +177,15 @@ data class AddGateForm(
             boardRevision = boardRevision,
             memPlus = if (capabilities?.supportsMemPlus == true) memPlus else null
         )
+        val effectiveGateConfig = if (capabilities?.supportsApb == false) {
+            gateConfig.copy(antiPassBack = "N")
+        } else {
+            gateConfig
+        }
         val base = AddGateRequest(
             phoneNumber = phoneNumber.trim().ifBlank { null },
             masterCode = masterCode.trim(),
-            gateConfig = gateConfig,
+            gateConfig = effectiveGateConfig,
             connType = connType,
             systemFamily = GateSystemFamilies.normalize(systemFamily) ?: GateSystemFamilies.SERIES30,
             boardModel = profile.boardModel,

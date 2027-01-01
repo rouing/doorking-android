@@ -167,6 +167,9 @@ data class BridgeAdminUiState(
     val adminOk: Boolean
         get() = bridge.online && !revoked && "admin" in features
 
+    val effectiveConfigDraft: BridgeAdminConfig?
+        get() = configDraft?.let { if (useMdnsOverride) it else it.copy(mdnsHostname = "") }
+
     val detectedRadio: UsbRadioKind?
         get() = detectUsbRadioKind(status?.serial)
 
@@ -567,22 +570,18 @@ class BridgeAdminStateHolder(
 
     fun setMdnsOverrideEnabled(enabled: Boolean) {
         _state.update { cur ->
-            val draft = cur.configDraft
-            cur.copy(
-                useMdnsOverride = enabled,
-                configDraft = if (!enabled && draft != null) draft.copy(mdnsHostname = "") else draft
-            )
+            cur.copy(useMdnsOverride = enabled)
         }
     }
 
     suspend fun saveConfig(): Boolean {
         val cur = _state.value
         val baseline = cur.config ?: return false
-        val draft = cur.configDraft ?: return false
+        val effectiveDraft = cur.effectiveConfigDraft ?: return false
         if (cur.writesDisabled || cur.configSaving) return false
-        val errors = validateBridgeConfigDraft(draft)
+        val errors = validateBridgeConfigDraft(effectiveDraft)
         if (errors.isNotEmpty()) return false
-        val diff = buildBridgeConfigDiff(baseline, draft)
+        val diff = buildBridgeConfigDiff(baseline, effectiveDraft)
         if (diff.isEmpty()) return false
 
         _state.update { it.copy(configSaving = true, feedback = null) }
@@ -612,8 +611,8 @@ class BridgeAdminStateHolder(
                 _state.update {
                     it.copy(
                         configSaving = false,
-                        config = draft,
-                        configDraft = draft,
+                        config = effectiveDraft,
+                        configDraft = effectiveDraft,
                         trial = null,
                         feedback = BridgeFeedback(
                             BridgeFeedbackSeverity.SUCCESS,

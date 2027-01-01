@@ -430,10 +430,6 @@ internal fun EditGateUserDialog(
                                 enabled = !busy,
                                 onClick = {
                                     selectedRole = role
-                                    if (role == "resident") {
-                                        selectedSsoMode = "off"
-                                        selectedSsoProviderId = null
-                                    }
                                 },
                                 label = { Text(gateRoleLabel(role)) }
                             )
@@ -486,10 +482,11 @@ internal fun EditGateUserDialog(
                                     enabled = !busy,
                                     onClick = {
                                         selectedSsoMode = modeKey
-                                        if (modeKey == "off") {
-                                            selectedSsoProviderId = null
-                                        } else if (selectedSsoProviderId.isNullOrBlank() ||
-                                            ssoProviders.none { it.id == selectedSsoProviderId }
+                                        if (modeKey != "off" &&
+                                            (
+                                                selectedSsoProviderId.isNullOrBlank() ||
+                                                    ssoProviders.none { it.id == selectedSsoProviderId }
+                                                )
                                         ) {
                                             selectedSsoProviderId =
                                                 ssoProviders.firstOrNull { it.defaultForNew && it.enabled }?.id

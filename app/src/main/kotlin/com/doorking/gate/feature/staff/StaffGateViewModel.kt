@@ -66,6 +66,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 
@@ -139,6 +140,193 @@ data class StaffGateUiState(
 
     val isManualRelayRefreshOnly: Boolean
         get() = capabilities.manualRelayRefreshOnly
+}
+
+/**
+ * Builds a `POST /residents` (when [existing] is null) or changed-only `PUT` payload for Series
+ * 30/4E residents and vendors, stripping keys whose [GateCapabilities] flag is false.
+ */
+internal fun buildSeries30ResidentPatch(
+    existing: ResidentRowDto?,
+    isVendor: Boolean,
+    directoryCode: String,
+    name: String,
+    areaCode: String,
+    phone: String,
+    entryCode: String,
+    securityLevel: Int?,
+    hidden: Boolean?,
+    cards: List<String>?,
+    portalEnabled: Boolean?,
+    portalEmail: String?,
+    capabilities: GateCapabilities
+): JsonObject = buildJsonObject {
+    val trimmedName = name.trim()
+    val trimmedPhone = phone.trim()
+    val digitsArea = areaCode.filter { ch -> ch in '0'..'9' }
+    val digitsEntry = entryCode.filter { ch -> ch in '0'..'9' }
+
+    if (existing == null) {
+        if (directoryCode.isNotBlank()) put("directoryCode", JsonPrimitive(directoryCode.trim()))
+        put("type", JsonPrimitive(if (isVendor) "Vendor" else "Resident"))
+        put("name", JsonPrimitive(trimmedName))
+        if (!isVendor) {
+            if (capabilities.supportsAreaCodes) put("areaCode", JsonPrimitive(digitsArea))
+            put("phone", JsonPrimitive(trimmedPhone))
+            if (capabilities.supportsHiddenDirectory && hidden != null) put("hidden", JsonPrimitive(hidden))
+            val trimmedEmail = portalEmail?.trim()
+            if (!trimmedEmail.isNullOrEmpty()) put("email", JsonPrimitive(trimmedEmail))
+            if (portalEnabled == true) {
+                put("portalEnabled", JsonPrimitive(!trimmedEmail.isNullOrEmpty()))
+            }
+        }
+        put("entryCode", JsonPrimitive(digitsEntry))
+        if (capabilities.supportsSecurityLevels && securityLevel != null) {
+            put("securityLevel", JsonPrimitive(securityLevel.coerceIn(0, 30)))
+        }
+        if (capabilities.supportsCards && cards != null) {
+            put("cards", JsonArray(cards.map { JsonPrimitive(it.trim()) }))
+        }
+        return@buildJsonObject
+    }
+
+    if (trimmedName != existing.name.trim()) put("name", JsonPrimitive(trimmedName))
+    if (!isVendor) {
+        val existingArea = existing.areaCode.filter { ch -> ch in '0'..'9' }
+        if (capabilities.supportsAreaCodes && digitsArea != existingArea) {
+            put("areaCode", JsonPrimitive(digitsArea))
+        }
+        if (trimmedPhone != existing.phone.trim()) put("phone", JsonPrimitive(trimmedPhone))
+        if (capabilities.supportsHiddenDirectory && hidden != null && hidden != existing.hidden) {
+            put("hidden", JsonPrimitive(hidden))
+        }
+        val trimmedEmail = portalEmail?.trim()
+        val existingEmail = existing.email.orEmpty().trim()
+        if (trimmedEmail != null && trimmedEmail != existingEmail) {
+            put("email", JsonPrimitive(trimmedEmail))
+        }
+        if (portalEnabled != null) {
+            val nextEnabled = portalEnabled && !trimmedEmail.isNullOrEmpty()
+            if (nextEnabled != (existing.portalEnabled == true)) {
+                put("portalEnabled", JsonPrimitive(nextEnabled))
+            }
+        }
+    }
+    val existingEntry = existing.entryCode.filter { ch -> ch in '0'..'9' }
+    if (digitsEntry != existingEntry) put("entryCode", JsonPrimitive(digitsEntry))
+    if (capabilities.supportsSecurityLevels && securityLevel != null) {
+        val existingSecLevel = existing.securityLevel?.content?.toIntOrNull()
+        if (securityLevel != existingSecLevel) {
+            put("securityLevel", JsonPrimitive(securityLevel.coerceIn(0, 30)))
+        }
+    }
+    if (capabilities.supportsCards && cards != null) {
+        val nextCards = cards.map(::normalizeCardCode)
+        val existingCards = existing.cards.map(::normalizeCardCode)
+        if (nextCards != existingCards) {
+            put("cards", JsonArray(cards.map { JsonPrimitive(it.trim()) }))
+        }
+    }
+}
+
+/**
+ * Builds a `POST /residents` (when [existing] is null) or changed-only `PUT` payload for 1812
+ * slots. Never emits `phone` for directory codes 01..23 or device-only slots `dev-51..100`.
+ */
+internal fun build1812ResidentPatch(
+    existing: ResidentRowDto?,
+    directoryCode: String,
+    name: String,
+    phone: String,
+    deviceOnly: Boolean?,
+    devType: String?,
+    deviceNumber: String?,
+    timeZones: List<Int>?,
+    relayMode: String?,
+    portalEnabled: Boolean?,
+    portalEmail: String?,
+    entryCodeDigits: Int
+): JsonObject = buildJsonObject {
+    val slotKey = existing?.directoryCode ?: directoryCode.trim()
+    val effectiveDeviceOnly = deviceOnly ?: (existing?.deviceOnly == true)
+    val phoneAllowed = !effectiveDeviceOnly && phoneAllowedForSlot1812(slotKey)
+    val trimmedName = name.trim()
+    val trimmedPhone = phone.trim()
+
+    if (existing == null) {
+        if (directoryCode.isNotBlank()) put("directoryCode", JsonPrimitive(directoryCode.trim()))
+        put("name", JsonPrimitive(trimmedName))
+        put("type", JsonPrimitive(if (effectiveDeviceOnly) "Device" else "Resident"))
+        put("deviceOnly", JsonPrimitive(effectiveDeviceOnly))
+        if (phoneAllowed) put("phone", JsonPrimitive(trimmedPhone))
+        val trimmedDevType = devType?.trim().orEmpty()
+        val trimmedDevNum = deviceNumber?.trim().orEmpty()
+        if (trimmedDevType.isNotEmpty() && trimmedDevNum.isNotEmpty()) {
+            val formatted = formatDeviceNumber1812(trimmedDevType, trimmedDevNum, entryCodeDigits)
+            put("devType", JsonPrimitive(trimmedDevType))
+            put("deviceNumber", JsonPrimitive(formatted))
+            if (trimmedDevType == "access_code") put("entryCode", JsonPrimitive(formatted))
+            if (trimmedDevType == "card") put("cards", JsonArray(listOf(JsonPrimitive(formatted))))
+        } else {
+            put("devType", JsonPrimitive(""))
+            put("deviceNumber", JsonPrimitive(""))
+        }
+        if (timeZones != null) put("timeZones", JsonArray(timeZones.map { JsonPrimitive(it) }))
+        if (!relayMode.isNullOrBlank()) put("relayMode", JsonPrimitive(relayMode))
+        if (!effectiveDeviceOnly) {
+            val trimmedEmail = portalEmail?.trim()
+            if (!trimmedEmail.isNullOrEmpty()) put("email", JsonPrimitive(trimmedEmail))
+            if (portalEnabled == true) {
+                put("portalEnabled", JsonPrimitive(!trimmedEmail.isNullOrEmpty()))
+            }
+        }
+        return@buildJsonObject
+    }
+
+    if (trimmedName != existing.name.trim()) put("name", JsonPrimitive(trimmedName))
+    if (deviceOnly != null && deviceOnly != (existing.deviceOnly == true)) {
+        put("deviceOnly", JsonPrimitive(deviceOnly))
+    }
+    if (phoneAllowed && trimmedPhone != existing.phone.trim()) {
+        put("phone", JsonPrimitive(trimmedPhone))
+    }
+    if (devType != null || deviceNumber != null) {
+        val existingDevType = existing.devType?.trim().orEmpty()
+        val existingDevNum = existing.deviceNumber?.trim().orEmpty()
+        val trimmedDevType = devType?.trim().orEmpty()
+        val trimmedDevNum = deviceNumber?.trim().orEmpty()
+        if (trimmedDevType.isNotEmpty() && trimmedDevNum.isNotEmpty()) {
+            val formatted = formatDeviceNumber1812(trimmedDevType, trimmedDevNum, entryCodeDigits)
+            if (trimmedDevType != existingDevType || formatted != existingDevNum) {
+                put("devType", JsonPrimitive(trimmedDevType))
+                put("deviceNumber", JsonPrimitive(formatted))
+                if (trimmedDevType == "access_code") put("entryCode", JsonPrimitive(formatted))
+                if (trimmedDevType == "card") put("cards", JsonArray(listOf(JsonPrimitive(formatted))))
+            }
+        } else if (trimmedDevType != existingDevType || trimmedDevNum != existingDevNum) {
+            put("devType", JsonPrimitive(""))
+            put("deviceNumber", JsonPrimitive(""))
+        }
+    }
+    if (timeZones != null && timeZones.sorted() != existing.timeZones.orEmpty().sorted()) {
+        put("timeZones", JsonArray(timeZones.map { JsonPrimitive(it) }))
+    }
+    if (!relayMode.isNullOrBlank() && relayMode != existing.relayMode) {
+        put("relayMode", JsonPrimitive(relayMode))
+    }
+    if (!effectiveDeviceOnly) {
+        val trimmedEmail = portalEmail?.trim()
+        val existingEmail = existing.email.orEmpty().trim()
+        if (trimmedEmail != null && trimmedEmail != existingEmail) {
+            put("email", JsonPrimitive(trimmedEmail))
+        }
+        if (portalEnabled != null) {
+            val nextEnabled = portalEnabled && !trimmedEmail.isNullOrEmpty()
+            if (nextEnabled != (existing.portalEnabled == true)) {
+                put("portalEnabled", JsonPrimitive(nextEnabled))
+            }
+        }
+    }
 }
 
 class StaffGateViewModel(
@@ -1322,73 +1510,76 @@ class StaffGateViewModel(
         val caps = currentState.capabilities
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(editBusy = true, error = null)
-            val effectiveDeviceOnly = deviceOnly ?: (existing?.deviceOnly == true)
-            val payload = buildJsonObject {
-                if (existing == null &&
-                    directoryCode.isNotBlank()
-                ) {
-                    put("directoryCode", JsonPrimitive(directoryCode.trim()))
+            val payload = if (is1812) {
+                build1812ResidentPatch(
+                    existing = existing,
+                    directoryCode = directoryCode,
+                    name = name,
+                    phone = phone,
+                    deviceOnly = deviceOnly,
+                    devType = devType,
+                    deviceNumber = deviceNumber,
+                    timeZones = timeZones,
+                    relayMode = relayMode,
+                    portalEnabled = portalEnabled,
+                    portalEmail = portalEmail,
+                    entryCodeDigits = caps.entryCodeDigits
+                )
+            } else {
+                buildSeries30ResidentPatch(
+                    existing = existing,
+                    isVendor = isVendor,
+                    directoryCode = directoryCode,
+                    name = name,
+                    areaCode = areaCode,
+                    phone = phone,
+                    entryCode = entryCode,
+                    securityLevel = securityLevel,
+                    hidden = hidden,
+                    cards = cards,
+                    portalEnabled = portalEnabled,
+                    portalEmail = portalEmail,
+                    capabilities = caps
+                )
+            }
+            val noteChanged = note.trim() != existing?.note.orEmpty().trim()
+            if (existing != null && payload.isEmpty()) {
+                val targetCode = existing.directoryCode.trim()
+                if (!noteChanged || targetCode.isBlank()) {
+                    _uiState.value = _uiState.value.copy(editBusy = false)
+                    onSaved()
+                    return@launch
                 }
-                put("name", JsonPrimitive(name.trim()))
-                if (is1812) {
-                    if (existing == null) {
-                        put("type", JsonPrimitive(if (effectiveDeviceOnly) "Device" else "Resident"))
-                    }
-                    put("deviceOnly", JsonPrimitive(effectiveDeviceOnly))
-                    if (!effectiveDeviceOnly) {
-                        put("phone", JsonPrimitive(phone.trim()))
-                    }
-                    val trimmedDevType = devType?.trim().orEmpty()
-                    val trimmedDevNum = deviceNumber?.trim().orEmpty()
-                    if (trimmedDevType.isNotEmpty() && trimmedDevNum.isNotEmpty()) {
-                        val formatted = formatDeviceNumber1812(trimmedDevType, trimmedDevNum, caps.entryCodeDigits)
-                        put("devType", JsonPrimitive(trimmedDevType))
-                        put("deviceNumber", JsonPrimitive(formatted))
-                        if (trimmedDevType == "access_code") put("entryCode", JsonPrimitive(formatted))
-                        if (trimmedDevType == "card") put("cards", JsonArray(listOf(JsonPrimitive(formatted))))
-                    } else {
-                        put("devType", JsonPrimitive(""))
-                        put("deviceNumber", JsonPrimitive(""))
-                    }
-                    if (timeZones != null) {
-                        put("timeZones", JsonArray(timeZones.map { JsonPrimitive(it) }))
-                    }
-                    if (!relayMode.isNullOrBlank()) {
-                        put("relayMode", JsonPrimitive(relayMode))
-                    }
-                    if (!effectiveDeviceOnly) {
-                        val trimmedEmail = portalEmail?.trim()
-                        if (trimmedEmail != null && (trimmedEmail.isNotEmpty() || !existing?.email.isNullOrBlank())) {
-                            put("email", JsonPrimitive(trimmedEmail))
-                        }
-                        if (portalEnabled != null && (portalEnabled || existing?.portalEnabled == true)) {
-                            put("portalEnabled", JsonPrimitive(portalEnabled && !trimmedEmail.isNullOrEmpty()))
-                        }
-                    }
-                } else {
-                    if (existing == null) put("type", JsonPrimitive(if (isVendor) "Vendor" else "Resident"))
-                    if (!isVendor) {
-                        if (caps.supportsAreaCodes) {
-                            put("areaCode", JsonPrimitive(areaCode.filter { ch -> ch in '0'..'9' }))
-                        }
-                        put("phone", JsonPrimitive(phone.trim()))
-                        if (caps.supportsHiddenDirectory && hidden != null) put("hidden", JsonPrimitive(hidden))
-                        val trimmedEmail = portalEmail?.trim()
-                        if (trimmedEmail != null && (trimmedEmail.isNotEmpty() || !existing?.email.isNullOrBlank())) {
-                            put("email", JsonPrimitive(trimmedEmail))
-                        }
-                        if (portalEnabled != null && (portalEnabled || existing?.portalEnabled == true)) {
-                            put("portalEnabled", JsonPrimitive(portalEnabled && !trimmedEmail.isNullOrEmpty()))
-                        }
-                    }
-                    put("entryCode", JsonPrimitive(entryCode.filter { ch -> ch in '0'..'9' }))
-                    if (securityLevel != null) {
-                        put("securityLevel", JsonPrimitive(securityLevel.coerceIn(0, 30)))
-                    }
-                    if (cards != null) {
-                        put("cards", JsonArray(cards.map { JsonPrimitive(it.trim()) }))
-                    }
+                val trimmedNote = note.trim()
+                runCatchingNonFatal {
+                    api.saveResidentNote(gatePhone, targetCode, ResidentNoteRequest(trimmedNote))
                 }
+                    .onSuccess {
+                        val updatedReply = _uiState.value.residentsReply?.let { reply ->
+                            reply.copy(
+                                rows = reply.rows.map { row ->
+                                    if (row.directoryCode.trim() == targetCode) {
+                                        row.copy(note = trimmedNote.ifEmpty { null })
+                                    } else {
+                                        row
+                                    }
+                                }
+                            )
+                        }
+                        _uiState.value = _uiState.value.copy(
+                            editBusy = false,
+                            residentsReply = updatedReply,
+                            bannerMessage = "Saved local note."
+                        )
+                        onSaved()
+                    }
+                    .onFailure { err ->
+                        _uiState.value = _uiState.value.copy(
+                            editBusy = false,
+                            error = ApiClientFactory.parseErrorMessage(err, "Could not save local note")
+                        )
+                    }
+                return@launch
             }
             runCatchingNonFatal {
                 if (existing == null) {
@@ -1397,7 +1588,7 @@ class StaffGateViewModel(
                     api.updateResident(gatePhone, existing.directoryCode, payload)
                 }
                 val targetCode = existing?.directoryCode ?: directoryCode.trim()
-                val noteFailure = if (targetCode.isNotBlank() && note.trim() != existing?.note.orEmpty().trim()) {
+                val noteFailure = if (targetCode.isNotBlank() && noteChanged) {
                     runCatchingNonFatal {
                         api.saveResidentNote(gatePhone, targetCode, ResidentNoteRequest(note.trim()))
                     }.exceptionOrNull()

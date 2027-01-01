@@ -54,6 +54,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,6 +100,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal const val DEVICE_ASSOC_KEY = "devices"
+
+internal fun scheduleRowStatusPill(
+    dirty: Boolean,
+    pending: Boolean,
+    active: Boolean,
+    hasAnyData: Boolean
+): Pair<String, PillTone> = when {
+    dirty -> "Unsaved" to PillTone.PRIMARY
+    pending -> "Not sent" to PillTone.SUCCESS
+    active -> "Active" to PillTone.SUCCESS
+    hasAnyData -> "Stored, not in use" to PillTone.NEUTRAL
+    else -> "Unused" to PillTone.NEUTRAL
+}
 
 /**
  * Single lock function for board settings.
@@ -1157,14 +1171,14 @@ fun BoardSettingsScreen(
             }
         }
     }
-    var section by remember(initialSection) { mutableStateOf(initialSection) }
+    var section by rememberSaveable(initialSection) { mutableStateOf(initialSection) }
     val activeSection = if (section in visibleSections) section else visibleSections.first()
     val groups1812 = remember(visibleFields) {
         val present = visibleFields.map { it.group }.toSet()
         val ordered = SERIES1812_SETTING_GROUPS.filter { it in present }
         ordered + present.filter { it !in ordered }
     }
-    var activeGroup1812 by remember(gatePhone) { mutableStateOf(SERIES1812_SETTING_GROUPS.first()) }
+    var activeGroup1812 by rememberSaveable(gatePhone) { mutableStateOf(SERIES1812_SETTING_GROUPS.first()) }
     val resolvedGroup1812 = if (activeGroup1812 in groups1812) activeGroup1812 else groups1812.firstOrNull().orEmpty()
     val fwNotices = remember(boardInfo) { boardInfo?.notices.orEmpty().map { it.message } }
     val loading = draftState.loading
@@ -1176,11 +1190,11 @@ fun BoardSettingsScreen(
         ?: nonEmptyDeviceRanges(prefs.deviceAssociation)
     val deviceStates = draftState.devices.effectiveValue(DEVICE_ASSOC_KEY) ?: loadedDeviceBaseline
     val savingDevices = draftState.devices.saving
-    var securityLevel by remember { mutableIntStateOf(2) }
+    var securityLevel by rememberSaveable { mutableIntStateOf(2) }
     var securityMenuOpen by remember { mutableStateOf(false) }
-    var displayMode by remember { mutableStateOf(DisplayLayoutMode.TWO_LINE) }
-    var displayModeInitialized by remember(gatePhone) { mutableStateOf(false) }
-    var holidayYear by remember { mutableIntStateOf(LocalDate.now().year) }
+    var displayMode by rememberSaveable { mutableStateOf(DisplayLayoutMode.TWO_LINE) }
+    var displayModeInitialized by rememberSaveable(gatePhone) { mutableStateOf(false) }
+    var holidayYear by rememberSaveable { mutableIntStateOf(LocalDate.now().year) }
     val loadError = draftState.loadError
     val saveError = draftState.saveError
     val scope = rememberCoroutineScope()
@@ -2086,13 +2100,18 @@ fun BoardSettingsScreen(
                                         savedValue(end) != end.gate ||
                                         savedValue(days) != days.gate ||
                                         savedValue(relays) != relays.gate
-                                val active = beginVal.isNotBlank() || endVal.isNotBlank()
-                                val (pillText, pillTone) = when {
-                                    dirty -> "Unsaved" to PillTone.PRIMARY
-                                    pending -> "Not sent" to PillTone.SUCCESS
-                                    active -> "Active" to PillTone.SUCCESS
-                                    else -> "Unused" to PillTone.NEUTRAL
-                                }
+                                val hasTimes = beginVal.isNotBlank() && endVal.isNotBlank()
+                                val hasDays = daysVal.contains('1')
+                                val hasRelays = relaysBits.contains('1')
+                                val active = hasTimes && hasDays && hasRelays
+                                val hasAnyData =
+                                    beginVal.isNotBlank() || endVal.isNotBlank() || hasDays || hasRelays
+                                val (pillText, pillTone) = scheduleRowStatusPill(
+                                    dirty = dirty,
+                                    pending = pending,
+                                    active = active,
+                                    hasAnyData = hasAnyData
+                                )
                                 BubbleCard {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -2156,6 +2175,16 @@ fun BoardSettingsScreen(
                                                 )
                                             }
                                         }
+                                        val extraRelays = relaysBits.indices.filter { r ->
+                                            relaysBits[r] == '1' && r !in availableRelays
+                                        }
+                                        if (extraRelays.isNotEmpty()) {
+                                            Text(
+                                                text = "Also stored on relays ${extraRelays.joinToString(", ")}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -2163,6 +2192,9 @@ fun BoardSettingsScreen(
                     }
 
                     BoardSection.HOLD_OPEN -> {
+                        val holdOpenRelayFields = byKey.entries
+                            .filter { it.key.startsWith("holdOpenRelay") }
+                            .map { it.value }
                         itemsIndexed(HOLD_OPEN_LABELS, key = { _, lbl ->
                             "ho-$lbl"
                         }, contentType = { _, _ -> "hold_open_row" }) { rowIndex, lbl ->
@@ -2173,7 +2205,32 @@ fun BoardSettingsScreen(
                                 val beginVal = current(begin)
                                 val endVal = current(end)
                                 val daysVal = current(days)
-                                val active = beginVal.isNotBlank() || endVal.isNotBlank()
+                                val relayDirty = holdOpenRelayFields.any { f ->
+                                    f.key in edits &&
+                                        edits[f.key]?.getOrNull(rowIndex) != savedValue(f).getOrNull(rowIndex)
+                                }
+                                val relayPending = holdOpenRelayFields.any { f ->
+                                    savedValue(f).getOrNull(rowIndex) != f.gate.getOrNull(rowIndex)
+                                }
+                                val dirty =
+                                    begin.key in edits || end.key in edits || days.key in edits || relayDirty
+                                val pending =
+                                    savedValue(begin) != begin.gate ||
+                                        savedValue(end) != end.gate ||
+                                        savedValue(days) != days.gate ||
+                                        relayPending
+                                val hasTimes = beginVal.isNotBlank() && endVal.isNotBlank()
+                                val hasDays = daysVal.contains('1')
+                                val hasRelays = holdOpenRelayFields.any { f -> current(f).getOrNull(rowIndex) == '1' }
+                                val active = hasTimes && hasDays && hasRelays
+                                val hasAnyData =
+                                    beginVal.isNotBlank() || endVal.isNotBlank() || hasDays || hasRelays
+                                val (pillText, pillTone) = scheduleRowStatusPill(
+                                    dirty = dirty,
+                                    pending = pending,
+                                    active = active,
+                                    hasAnyData = hasAnyData
+                                )
                                 BubbleCard {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -2181,19 +2238,10 @@ fun BoardSettingsScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         StatusPill(
-                                            if (lbl ==
-                                                "Hol"
-                                            ) {
-                                                "HOL"
-                                            } else {
-                                                "Row #$lbl"
-                                            },
+                                            if (lbl == "Hol") "HOL" else "Row #$lbl",
                                             tone = if (active) PillTone.PRIMARY else PillTone.NEUTRAL
                                         )
-                                        StatusPill(
-                                            if (active) "Active" else "Unused",
-                                            tone = if (active) PillTone.SUCCESS else PillTone.NEUTRAL
-                                        )
+                                        StatusPill(pillText, tone = pillTone)
                                     }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -2251,6 +2299,18 @@ fun BoardSettingsScreen(
                                                     )
                                                 }
                                             }
+                                        }
+                                        val extraRelays = holdOpenRelayFields.mapNotNull { f ->
+                                            f.key.removePrefix("holdOpenRelay").toIntOrNull()?.takeIf {
+                                                it !in availableRelays && current(f).getOrNull(rowIndex) == '1'
+                                            }
+                                        }.sorted()
+                                        if (extraRelays.isNotEmpty()) {
+                                            Text(
+                                                text = "Also stored on relays ${extraRelays.joinToString(", ")}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         }
                                     }
                                 }
@@ -2696,6 +2756,15 @@ fun BoardSettingsScreen(
                                         space = 2.dp
                                     ) {
                                         DisplayLayoutMode.entries.forEachIndexed { idx, mode ->
+                                            val modeFields = visibleFields.filter { it.group == mode.groupName }
+                                            val modeDirty = modeFields.any { it.key in edits }
+                                            val modePending = modeFields.any { savedValue(it) != it.gate }
+                                            val showOtherBadge = mode != displayMode && (modeDirty || modePending)
+                                            val badgeDesc = when {
+                                                modeDirty -> "unsaved changes"
+                                                modePending -> "unsent changes"
+                                                else -> null
+                                            }
                                             SegmentedButton(
                                                 selected = displayMode == mode,
                                                 onClick = { displayMode = mode },
@@ -2710,7 +2779,19 @@ fun BoardSettingsScreen(
                                                     activeBorderColor = Color.Transparent,
                                                     inactiveBorderColor = Color.Transparent
                                                 ),
-                                                label = { Text(mode.label, maxLines = 1) }
+                                                label = {
+                                                    Text(
+                                                        text = if (showOtherBadge) "${mode.label} •" else mode.label,
+                                                        maxLines = 1,
+                                                        modifier = if (showOtherBadge && badgeDesc != null) {
+                                                            Modifier.semantics {
+                                                                contentDescription = "${mode.label}, $badgeDesc"
+                                                            }
+                                                        } else {
+                                                            Modifier
+                                                        }
+                                                    )
+                                                }
                                             )
                                         }
                                     }

@@ -259,6 +259,14 @@ class BridgeAdminHelpersTest {
         assertEquals("", alreadyStaticCleared.gw)
         assertEquals("", alreadyStaticCleared.dns)
         assertNull(alreadyStaticCleared.netMode)
+
+        // Effective draft projects "" for mDNS override off without discarding draft.mdnsHostname
+        val mdnsCurrent = current.copy(mdnsHostname = "old-host")
+        val mdnsDraft = mdnsCurrent.copy(mdnsHostname = "new-host")
+        val mdnsOffDiff = buildBridgeConfigDiff(mdnsCurrent, mdnsDraft.copy(mdnsHostname = ""))
+        assertEquals("", mdnsOffDiff.mdnsHostname)
+        val mdnsOnDiff = buildBridgeConfigDiff(mdnsCurrent, mdnsDraft)
+        assertEquals("new-host", mdnsOnDiff.mdnsHostname)
     }
 
     @Test

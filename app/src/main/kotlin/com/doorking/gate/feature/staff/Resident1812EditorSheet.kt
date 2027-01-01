@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.ResidentRowDto
+import com.doorking.gate.core.ui.IntListSaver
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
@@ -71,26 +73,28 @@ fun Resident1812EditorSheet(
     val writesEnabled = capabilities.writesEnabled
     val scope = rememberCoroutineScope()
     var suggestingCode by remember { mutableStateOf(false) }
-    var directoryCode by remember(existing) {
+    var directoryCode by rememberSaveable {
         mutableStateOf(existing?.directoryCode ?: emptySlots.firstOrNull().orEmpty())
     }
     var slotMenuOpen by remember { mutableStateOf(false) }
-    var name by remember(existing) { mutableStateOf(existing?.name.orEmpty()) }
-    var phone by remember(existing) { mutableStateOf(existing?.phone.orEmpty()) }
-    var devType by remember(existing) { mutableStateOf(existing?.devType.orEmpty()) }
+    var name by rememberSaveable { mutableStateOf(existing?.name.orEmpty()) }
+    var phone by rememberSaveable { mutableStateOf(existing?.phone.orEmpty()) }
+    var devType by rememberSaveable { mutableStateOf(existing?.devType.orEmpty()) }
     var devTypeMenuOpen by remember { mutableStateOf(false) }
-    var deviceNumber by remember(existing) { mutableStateOf(existing?.deviceNumber.orEmpty()) }
-    var relayMode by remember(existing) {
-        mutableStateOf(existing?.relayMode?.takeIf { it in RELAY_MODES_1812 } ?: "momentary")
+    var deviceNumber by rememberSaveable { mutableStateOf(existing?.deviceNumber.orEmpty()) }
+    var relayMode by rememberSaveable {
+        mutableStateOf(if (existing == null) "momentary" else existing.relayMode)
     }
-    var timeZones by remember(existing) { mutableStateOf(existing?.timeZones.orEmpty().sorted()) }
-    var portalEnabled by remember(existing?.directoryCode, existing?.email, existing?.portalEnabled) {
+    var timeZones by rememberSaveable(stateSaver = IntListSaver) {
+        mutableStateOf(existing?.timeZones.orEmpty().sorted())
+    }
+    var portalEnabled by rememberSaveable {
         mutableStateOf(existing?.portalEnabled ?: false)
     }
-    var portalEmail by remember(existing?.directoryCode, existing?.email, existing?.portalEnabled) {
+    var portalEmail by rememberSaveable {
         mutableStateOf(existing?.email.orEmpty())
     }
-    var note by remember(existing) { mutableStateOf(existing?.note.orEmpty()) }
+    var note by rememberSaveable { mutableStateOf(existing?.note.orEmpty()) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
     val deviceOnly = existing?.deviceOnly == true || isDeviceOnlySlot1812(directoryCode)
@@ -177,7 +181,6 @@ fun Resident1812EditorSheet(
                                 directoryCode = key
                                 slotMenuOpen = false
                                 validationError = null
-                                if (!phoneAllowedForSlot1812(key)) phone = ""
                             }
                         )
                     }
@@ -211,16 +214,26 @@ fun Resident1812EditorSheet(
                 label = { Text("Phone") },
                 supportingText = {
                     Text(
-                        if (phoneAllowed) {
-                            "Up to $PHONE_MAX_LENGTH_1812 chars: digits and * # , - ( )"
-                        } else {
-                            "Phone numbers require directory codes $PHONE_MIN_DIR_CODE_1812..$RESIDENT_DIR_SLOTS_1812."
+                        when {
+                            phoneAllowed -> "Up to $PHONE_MAX_LENGTH_1812 chars: digits and * # , - ( )"
+
+                            existing?.phone?.isNotBlank() == true ->
+                                "Stored on board, not dialed on directory codes 01–23"
+
+                            else ->
+                                "Phone numbers require directory codes $PHONE_MIN_DIR_CODE_1812..$RESIDENT_DIR_SLOTS_1812."
                         }
                     )
                 },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 modifier = Modifier.fillMaxWidth()
+            )
+        } else if (existing?.phone?.isNotBlank() == true) {
+            Text(
+                text = "Stored phone (${existing.phone}) on board, not dialed on device-only slots",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
@@ -247,7 +260,6 @@ fun Resident1812EditorSheet(
                     text = { Text("None") },
                     onClick = {
                         devType = ""
-                        deviceNumber = ""
                         devTypeMenuOpen = false
                         validationError = null
                     }
@@ -322,6 +334,14 @@ fun Resident1812EditorSheet(
                     )
                 }
             }
+            val currentRelayMode = relayMode
+            if (!currentRelayMode.isNullOrBlank() && currentRelayMode !in RELAY_MODES_1812) {
+                Text(
+                    text = "Stored mode: $currentRelayMode",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -387,7 +407,7 @@ fun Resident1812EditorSheet(
                         null
                     }
                     val nameErr = validateName1812(name, deviceOnly)
-                    val phoneErr = if (deviceOnly) null else validatePhone1812(phone, directoryCode)
+                    val phoneErr = if (!phoneAllowed) null else validatePhone1812(phone, directoryCode)
                     val devErr = validateDeviceNumber1812(devType, deviceNumber)
                     val blankDevOnlyErr = if (
                         deviceOnly && name.isBlank() && (devType.isBlank() || deviceNumber.isBlank())
@@ -407,6 +427,10 @@ fun Resident1812EditorSheet(
                     } else {
                         ""
                     }
+                    val nextDevType = if (formattedDevice.isNotEmpty()) devType else ""
+                    val deviceUnchanged = existing != null &&
+                        devType == existing.devType.orEmpty() &&
+                        deviceNumber == existing.deviceNumber.orEmpty()
                     onSave(
                         ResidentSaveInput(
                             existing = existing,
@@ -414,22 +438,14 @@ fun Resident1812EditorSheet(
                             name = name.trim(),
                             areaCode = "",
                             phone = if (phoneAllowed) phone.trim() else "",
-                            entryCode = if (devType == "access_code") formattedDevice else "",
+                            entryCode = "",
                             note = note,
-                            hidden = null,
-                            cards = if (devType == "card" &&
-                                formattedDevice.isNotEmpty()
-                            ) {
-                                listOf(formattedDevice)
-                            } else {
-                                null
-                            },
                             portalEnabled = if (deviceOnly) null else portalEnabled,
                             portalEmail = if (deviceOnly) null else portalEmail,
                             deviceOnly = deviceOnly,
-                            devType = if (formattedDevice.isNotEmpty()) devType else "",
-                            deviceNumber = formattedDevice,
-                            timeZones = timeZones,
+                            devType = if (deviceUnchanged) null else nextDevType,
+                            deviceNumber = if (deviceUnchanged) null else formattedDevice,
+                            timeZones = timeZones.toList(),
                             relayMode = relayMode
                         )
                     )

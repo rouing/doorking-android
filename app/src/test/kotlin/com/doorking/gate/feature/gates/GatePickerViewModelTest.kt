@@ -540,7 +540,7 @@ class GatePickerViewModelTest {
         assertEquals("1803PC", req.boardModel)
         assertEquals("B", req.boardRevision)
         assertEquals("Y", req.memPlus)
-        assertEquals("Y", req.gateConfig.antiPassBack)
+        assertEquals("N", req.gateConfig.antiPassBack)
 
         val json = ApiClientFactory.json.encodeToString(AddGateRequest.serializer(), req)
         assertTrue(json.contains(""""systemFamily":"series4e""""))

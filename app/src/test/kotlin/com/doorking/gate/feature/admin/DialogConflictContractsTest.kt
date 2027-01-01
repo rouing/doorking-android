@@ -1578,11 +1578,14 @@ class DialogConflictContractsTest {
         GateResourcesRegistry.forGate(gatePhone).login.adoptSaveAnswer(stored, "r1")
         vm.applyLoadedLogin(stored, fromOwnAction = true)
 
-        assertTrue(vm.state.value.hasSerialBaudCorrection)
-        assertTrue(vm.state.value.hasPendingConnectionSave)
-        assertEquals(9600, vm.state.value.effectiveForm.serialBaud)
+        assertFalse(vm.state.value.hasPendingConnectionSave)
+        assertEquals(19200, vm.state.value.effectiveForm.serialBaud)
         assertEquals(19200, vm.state.value.effectiveForm.storedSerialBaud)
+        assertEquals("Choose a baud rate of 9600.", vm.state.value.effectiveForm.validationError(revLCaps))
 
+        // Selecting the allowed baud clears the validation error and sends serialBaud: 9600.
+        vm.editField(GateLoginField.SERIAL_BAUD, 9600)
+        assertNull(vm.state.value.effectiveForm.validationError(revLCaps))
         vm.saveConnection(api, gatePhone, "Saved")
         var tries = 0
         while (vm.state.value.saving && tries < 200) {
@@ -1629,7 +1632,7 @@ class DialogConflictContractsTest {
             systemFamily = GateSystemFamilies.SERIES30,
             netHost = "192.0.2.10",
             netPort = 10001,
-            serialBaud = 9600,
+            serialBaud = null,
             boardModel = "1835",
             boardRevision = "L",
             revision = "r1",
@@ -1656,7 +1659,7 @@ class DialogConflictContractsTest {
         }
         assertEquals(1, putBodies.size)
         val json = ApiClientFactory.json.parseToJsonElement(putBodies.single()).jsonObject
-        assertEquals("9600", json["serialBaud"]?.jsonPrimitive?.content)
+        assertEquals("19200", json["serialBaud"]?.jsonPrimitive?.content)
     }
 
     @Test
@@ -1897,7 +1900,6 @@ class DialogConflictContractsTest {
         GateResourcesRegistry.forGate(gatePhone).login.adoptSaveAnswer(storedNullBaudAndPort, "r1")
         vm.applyLoadedLogin(storedNullBaudAndPort, fromOwnAction = true)
 
-        assertFalse(vm.state.value.hasSerialBaudCorrection)
         assertFalse(vm.state.value.hasPendingConnectionSave)
 
         vm.editField(GateLoginField.MASTER_CODE, "9999")
@@ -1917,10 +1919,9 @@ class DialogConflictContractsTest {
     @Test
     fun buildResidentPortalPatchKeepsAbsentAndEmptyBuzzRelaysDistinct() {
         val openable = listOf(1, 2)
-        // Missing (null): shows first openable relay; Buzz on sends it (or [] when no openable relay).
+        // Missing (null): displays first openable relay, but Buzz/Portal toggles do not invent/persist buzzRelays.
         assertEquals(listOf(1), effectiveBuzzRelays(stored = null, openableRelays = openable))
-        assertEquals(
-            listOf(1),
+        assertNull(
             buildResidentPortalPatch(
                 current = com.doorking.gate.core.network.ResidentPortalPrefsDto(
                     enabled = true,
@@ -1931,8 +1932,7 @@ class DialogConflictContractsTest {
                 buzzEnabled = true
             ).buzzRelays
         )
-        assertEquals(
-            emptyList<Int>(),
+        assertNull(
             buildResidentPortalPatch(
                 current = com.doorking.gate.core.network.ResidentPortalPrefsDto(
                     enabled = true,
@@ -1943,8 +1943,7 @@ class DialogConflictContractsTest {
                 buzzEnabled = true
             ).buzzRelays
         )
-        assertEquals(
-            listOf(1),
+        assertNull(
             buildResidentPortalPatch(
                 current = com.doorking.gate.core.network.ResidentPortalPrefsDto(
                     enabled = false,

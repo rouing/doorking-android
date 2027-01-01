@@ -69,10 +69,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,10 +96,12 @@ import coil3.request.ImageRequest
 import coil3.size.Precision
 import com.doorking.gate.core.media.MediaItemEntry
 import com.doorking.gate.core.media.MediaViewerDialog
+import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.DeviceRangeDto
 import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.ResidentRowDto
 import com.doorking.gate.core.network.TransactionRowDto
+import com.doorking.gate.core.ui.StringListSaver
 import com.doorking.gate.core.ui.components.AccessCredentialsSection
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
@@ -113,6 +118,17 @@ import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
 private val DIR_MP4_EXT_REGEX = Regex("\\.mp4$", RegexOption.IGNORE_CASE)
+
+private val residentRowSaver = Saver<ResidentRowDto?, String>(
+    save = { row ->
+        row?.let { ApiClientFactory.json.encodeToString(ResidentRowDto.serializer(), it) }.orEmpty()
+    },
+    restore = { encoded ->
+        encoded.takeIf { it.isNotEmpty() }?.let {
+            ApiClientFactory.json.decodeFromString(ResidentRowDto.serializer(), it)
+        }
+    }
+)
 
 private fun normalizeDirCode(code: String): String = code.trim().trimStart('0').ifEmpty { code.trim() }
 
@@ -162,6 +178,12 @@ private fun securityLevelLabel(level: Int): String = when (level) {
     0 -> "00 · Disabled"
     1 -> "01 · Enabled (Always)"
     else -> "${level.toString().padStart(2, '0')} · Level ${level.toString().padStart(2, '0')}"
+}
+
+internal fun normalizeCardCode(raw: String): String {
+    val digits = raw.filter(Char::isAsciiDigit)
+    val n = digits.toIntOrNull()
+    return if (n != null && n in 0..65405) n.toString().padStart(5, '0') else raw.trim()
 }
 
 internal fun parseCardInputTokens(raw: String): List<String> = raw.split(CARD_SPLIT_REGEX)
@@ -440,92 +462,95 @@ fun DirectoryTab(
                     (0 until RESIDENT_SLOT_COUNT_1812).map(::slotKey1812).filter { it.lowercase() !in used }
                 }
             }
-            if (state.isSeries1812) {
-                Resident1812EditorSheet(
-                    existing = editingTarget,
-                    emptySlots = empty1812Slots,
-                    capabilities = state.capabilities,
-                    busy = state.editBusy,
-                    error = state.error,
-                    onSuggestEntryCode = onSuggestEntryCode,
-                    onSave = { input ->
-                        val onDone = {
+            key(isVendor, editingTarget?.directoryCode ?: "__new__") {
+                val base by rememberSaveable(stateSaver = residentRowSaver) { mutableStateOf(editingTarget) }
+                if (state.isSeries1812) {
+                    Resident1812EditorSheet(
+                        existing = base,
+                        emptySlots = empty1812Slots,
+                        capabilities = state.capabilities,
+                        busy = state.editBusy,
+                        error = state.error,
+                        onSuggestEntryCode = onSuggestEntryCode,
+                        onSave = { input ->
+                            val onDone = {
+                                onRequestEdit(null)
+                                onDismissAdd()
+                            }
+                            if (onSaveDetailed != null) {
+                                onSaveDetailed(input, onDone)
+                            } else {
+                                onSave(
+                                    input.existing,
+                                    input.directoryCode,
+                                    input.name,
+                                    input.areaCode,
+                                    input.phone,
+                                    input.entryCode,
+                                    input.note,
+                                    onDone
+                                )
+                            }
+                        },
+                        onCancel = {
                             onRequestEdit(null)
                             onDismissAdd()
                         }
-                        if (onSaveDetailed != null) {
-                            onSaveDetailed(input, onDone)
-                        } else {
-                            onSave(
-                                input.existing,
-                                input.directoryCode,
-                                input.name,
-                                input.areaCode,
-                                input.phone,
-                                input.entryCode,
-                                input.note,
-                                onDone
-                            )
-                        }
-                    },
-                    onCancel = {
-                        onRequestEdit(null)
-                        onDismissAdd()
-                    }
-                )
-            } else {
-                ResidentEditorSheet(
-                    existing = editingTarget,
-                    isVendor = isVendor,
-                    devices = devices,
-                    busy = state.editBusy,
-                    error = state.error,
-                    capabilities = state.capabilities,
-                    onSuggestEntryCode = onSuggestEntryCode,
-                    onSave = {
-                            code,
-                            name,
-                            area,
-                            phone,
-                            entryCode,
-                            note,
-                            secLevel,
-                            hidden,
-                            cards,
-                            portalEnabled,
-                            portalEmail
-                        ->
-                        val onDone = {
+                    )
+                } else {
+                    ResidentEditorSheet(
+                        existing = base,
+                        isVendor = isVendor,
+                        devices = devices,
+                        busy = state.editBusy,
+                        error = state.error,
+                        capabilities = state.capabilities,
+                        onSuggestEntryCode = onSuggestEntryCode,
+                        onSave = {
+                                code,
+                                name,
+                                area,
+                                phone,
+                                entryCode,
+                                note,
+                                secLevel,
+                                hidden,
+                                cards,
+                                portalEnabled,
+                                portalEmail
+                            ->
+                            val onDone = {
+                                onRequestEdit(null)
+                                onDismissAdd()
+                            }
+                            if (onSaveDetailed != null) {
+                                onSaveDetailed(
+                                    ResidentSaveInput(
+                                        existing = base,
+                                        directoryCode = code,
+                                        name = name,
+                                        areaCode = area,
+                                        phone = phone,
+                                        entryCode = entryCode,
+                                        note = note,
+                                        securityLevel = secLevel,
+                                        hidden = hidden,
+                                        cards = cards,
+                                        portalEnabled = portalEnabled,
+                                        portalEmail = portalEmail
+                                    ),
+                                    onDone
+                                )
+                            } else {
+                                onSave(base, code, name, area, phone, entryCode, note, onDone)
+                            }
+                        },
+                        onCancel = {
                             onRequestEdit(null)
                             onDismissAdd()
                         }
-                        if (onSaveDetailed != null) {
-                            onSaveDetailed(
-                                ResidentSaveInput(
-                                    existing = editingTarget,
-                                    directoryCode = code,
-                                    name = name,
-                                    areaCode = area,
-                                    phone = phone,
-                                    entryCode = entryCode,
-                                    note = note,
-                                    securityLevel = secLevel,
-                                    hidden = hidden,
-                                    cards = cards,
-                                    portalEnabled = portalEnabled,
-                                    portalEmail = portalEmail
-                                ),
-                                onDone
-                            )
-                        } else {
-                            onSave(editingTarget, code, name, area, phone, entryCode, note, onDone)
-                        }
-                    },
-                    onCancel = {
-                        onRequestEdit(null)
-                        onDismissAdd()
-                    }
-                )
+                    )
+                }
             }
         }
     }
@@ -1211,40 +1236,40 @@ private fun ResidentEditorSheet(
     ) -> Unit,
     onCancel: () -> Unit
 ) {
-    var directoryCode by remember(existing) { mutableStateOf(existing?.directoryCode.orEmpty()) }
-    var name by remember(existing) { mutableStateOf(existing?.name.orEmpty()) }
-    var areaCode by remember(existing) { mutableStateOf(existing?.areaCode.orEmpty()) }
-    var phone by remember(existing) { mutableStateOf(existing?.phone.orEmpty()) }
-    var entryCode by remember(existing) { mutableStateOf(existing?.entryCode.orEmpty()) }
-    var securityLevel by remember(existing) {
-        mutableIntStateOf((existing?.securityLevel?.content?.toIntOrNull() ?: 1).coerceIn(0, 30))
+    var directoryCode by rememberSaveable { mutableStateOf(existing?.directoryCode.orEmpty()) }
+    var name by rememberSaveable { mutableStateOf(existing?.name.orEmpty()) }
+    var areaCode by rememberSaveable { mutableStateOf(existing?.areaCode.orEmpty()) }
+    var phone by rememberSaveable { mutableStateOf(existing?.phone.orEmpty()) }
+    var entryCode by rememberSaveable { mutableStateOf(existing?.entryCode.orEmpty()) }
+    var securityLevel by rememberSaveable {
+        mutableStateOf(existing?.securityLevel?.content?.toIntOrNull() ?: if (existing == null) 1 else null)
     }
     var securityMenuOpen by remember { mutableStateOf(false) }
-    var hidden by remember(existing) { mutableStateOf(existing?.hidden ?: false) }
-    var cards by remember(existing) {
-        mutableStateOf(
-            existing?.cards.orEmpty().map { c ->
-                val digits = c.filter(Char::isAsciiDigit)
-                val n = digits.toIntOrNull()
-                if (n != null && n in 0..65405) n.toString().padStart(5, '0') else c
-            }
-        )
+    var hidden by rememberSaveable { mutableStateOf(existing?.hidden ?: false) }
+    var cards by rememberSaveable(stateSaver = StringListSaver) {
+        mutableStateOf(existing?.cards.orEmpty().map(::normalizeCardCode))
     }
-    var cardInput by remember(existing) { mutableStateOf("") }
-    var portalEnabled by remember(existing?.directoryCode, existing?.email, existing?.portalEnabled) {
+    var cardsDirty by rememberSaveable { mutableStateOf(false) }
+    var cardInput by rememberSaveable { mutableStateOf("") }
+    var portalEnabled by rememberSaveable {
         mutableStateOf(existing?.portalEnabled ?: false)
     }
-    var portalEmail by remember(existing?.directoryCode, existing?.email, existing?.portalEnabled) {
+    var portalEmail by rememberSaveable {
         mutableStateOf(existing?.email.orEmpty())
     }
-    var note by remember(existing) { mutableStateOf(existing?.note.orEmpty()) }
+    var note by rememberSaveable { mutableStateOf(existing?.note.orEmpty()) }
     val scope = rememberCoroutineScope()
     var suggestingCode by remember { mutableStateOf(false) }
     var suggestError by remember { mutableStateOf<String?>(null) }
     fun addCardsFromInput() {
         val parsed = parseCardInputTokens(cardInput)
         if (parsed.isNotEmpty()) {
-            cards = (cards + parsed).distinct().take(MAX_CARDS_PER_ENTRY)
+            val merged = (cards + parsed).distinct()
+            val next = if (cards.size < MAX_CARDS_PER_ENTRY) merged.take(MAX_CARDS_PER_ENTRY) else merged
+            if (next != cards) {
+                cards = next
+                cardsDirty = true
+            }
             cardInput = ""
         }
     }
@@ -1360,7 +1385,7 @@ private fun ResidentEditorSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 TextField(
-                    value = securityLevelLabel(securityLevel),
+                    value = securityLevel?.let(::securityLevelLabel) ?: "Not set",
                     onValueChange = {},
                     readOnly = true,
                     label = { Text("Security level") },
@@ -1410,18 +1435,35 @@ private fun ResidentEditorSheet(
                             val devName = deviceLabelForCard(devices, card)
                             InputChip(
                                 selected = true,
-                                onClick = { cards = cards.filterNot { it == card } },
+                                enabled = capabilities.supportsCards,
+                                onClick = {
+                                    if (capabilities.supportsCards) {
+                                        cards = cards.filterNot { it == card }
+                                        cardsDirty = true
+                                    }
+                                },
                                 label = { Text("#$card · $devName") },
-                                trailingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Remove card $card",
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                                trailingIcon = if (capabilities.supportsCards) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Remove card $card",
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                } else {
+                                    null
                                 }
                             )
                         }
                     }
+                }
+                if (!capabilities.supportsCards && cards.isNotEmpty()) {
+                    Text(
+                        text = "Stored on the gate, not used by this board profile.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 if (capabilities.supportsCards && cards.size < MAX_CARDS_PER_ENTRY) {
                     Row(
@@ -1493,12 +1535,13 @@ private fun ResidentEditorSheet(
             }
             Button(
                 onClick = {
-                    val finalCards = if (capabilities.supportsCards) {
-                        (cards + parseCardInputTokens(cardInput)).distinct().take(MAX_CARDS_PER_ENTRY)
+                    val pendingTokens = if (capabilities.supportsCards) parseCardInputTokens(cardInput) else emptyList()
+                    val finalCards = if (!capabilities.supportsCards || (!cardsDirty && pendingTokens.isEmpty())) {
+                        null
                     } else {
-                        cards
+                        val merged = (cards + pendingTokens).distinct()
+                        if (cards.size < MAX_CARDS_PER_ENTRY) merged.take(MAX_CARDS_PER_ENTRY) else merged
                     }
-                    val finalSecurityLevel = if (capabilities.supportsSecurityLevels) securityLevel else null
                     onSave(
                         directoryCode,
                         name,
@@ -1506,8 +1549,8 @@ private fun ResidentEditorSheet(
                         phone,
                         entryCode,
                         note,
-                        finalSecurityLevel,
-                        if (isVendor) null else hidden,
+                        securityLevel,
+                        hidden,
                         finalCards,
                         if (isVendor) null else portalEnabled,
                         if (isVendor) null else portalEmail

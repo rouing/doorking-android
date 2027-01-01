@@ -1048,7 +1048,6 @@ fun SystemSettingsScreen(
                         val autoSendReroll = portalCfg?.autoSendReroll == true
                         val autoSendVisibility = portalCfg?.autoSendVisibility == true
                         val allowSocialLogin = portalCfg?.allowSocialLogin != false
-                        val portalPatch = buildResidentPortalPatch(portalCfg, gateRelays)
 
                         SwitchRow(
                             title = "Enable Resident Portal",
@@ -1134,7 +1133,9 @@ fun SystemSettingsScreen(
                                 title = "Auto-send on code regeneration",
                                 checked = autoSendReroll,
                                 enabled = portalControlsEnabled,
-                                onCheckedChange = { savePortalPatch(portalPatch.copy(autoSendReroll = it)) }
+                                onCheckedChange = {
+                                    savePortalPatch(ResidentPortalPrefsPatchDto(autoSendReroll = it))
+                                }
                             )
                             if (effectiveCaps.supportsHiddenDirectory) {
                                 SwitchRow(
@@ -1142,7 +1143,7 @@ fun SystemSettingsScreen(
                                     checked = autoSendVisibility,
                                     enabled = portalControlsEnabled,
                                     onCheckedChange = {
-                                        savePortalPatch(portalPatch.copy(autoSendVisibility = it))
+                                        savePortalPatch(ResidentPortalPrefsPatchDto(autoSendVisibility = it))
                                     }
                                 )
                             }
@@ -1151,7 +1152,7 @@ fun SystemSettingsScreen(
                                 checked = allowSocialLogin,
                                 enabled = portalControlsEnabled,
                                 onCheckedChange = {
-                                    savePortalPatch(portalPatch.copy(allowSocialLogin = it))
+                                    savePortalPatch(ResidentPortalPrefsPatchDto(allowSocialLogin = it))
                                 }
                             )
                         }
@@ -1566,8 +1567,8 @@ internal fun effectiveBuzzRelays(stored: List<Int>?, openableRelays: List<Int>):
 
 /**
  * Builds a sparse [ResidentPortalPrefsPatchDto] keeping absent (`null`) and explicit empty (`[]`)
- * `buzzRelays` distinct. Sends `buzzRelays` only when it was never stored and Buzz is on in the
- * resulting values (including `[]` if no relay is openable), or when toggling a relay explicitly.
+ * `buzzRelays` distinct. Sends `buzzRelays` only when toggling a relay explicitly so turning Buzz
+ * on never invents and persists a default relay list.
  */
 internal fun buildResidentPortalPatch(
     current: ResidentPortalPrefsDto?,
@@ -1577,22 +1578,16 @@ internal fun buildResidentPortalPatch(
     toggleRelay: Int? = null
 ): ResidentPortalPrefsPatchDto {
     val storedRelays = current?.buzzRelays
-    val effective = effectiveBuzzRelays(storedRelays, openableRelays)
-    val nextBuzz = buzzEnabled ?: (current?.buzzEnabled == true)
-    val nextRelays = when {
-        toggleRelay != null -> {
-            val base = effective
-            val updated = if (toggleRelay in base) {
-                base.filterNot { it == toggleRelay }
-            } else {
-                base + toggleRelay
-            }
-            updated.distinct().sorted()
+    val nextRelays = if (toggleRelay != null) {
+        val base = effectiveBuzzRelays(storedRelays, openableRelays)
+        val updated = if (toggleRelay in base) {
+            base.filterNot { it == toggleRelay }
+        } else {
+            base + toggleRelay
         }
-
-        storedRelays == null && nextBuzz -> effective
-
-        else -> null
+        updated.distinct().sorted()
+    } else {
+        null
     }
     return ResidentPortalPrefsPatchDto(
         enabled = enabled,

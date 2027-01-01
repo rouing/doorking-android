@@ -40,9 +40,11 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +57,8 @@ import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.ScheduleDto
 import com.doorking.gate.core.network.ScheduleInputDto
+import com.doorking.gate.core.ui.IntListSaver
+import com.doorking.gate.core.ui.StringListSaver
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
@@ -101,12 +105,13 @@ fun SchedulesScreen(
     var loading by remember { mutableStateOf(true) }
     var refreshing by remember { mutableStateOf(false) }
     var schedules by remember { mutableStateOf<List<ScheduleDto>>(emptyList()) }
-    var editing by remember { mutableStateOf<ScheduleDto?>(null) }
+    var editingScheduleId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteTarget by remember { mutableStateOf<ScheduleDto?>(null) }
-    var showCreate by remember { mutableStateOf(false) }
+    var showCreate by rememberSaveable { mutableStateOf(false) }
     var submitting by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val editing = editingScheduleId?.let { id -> schedules.find { it.id == id } }
 
     suspend fun load(initial: Boolean = false) {
         if (initial) loading = true else refreshing = true
@@ -114,6 +119,9 @@ fun SchedulesScreen(
         runCatchingNonFatal { api.getSchedules(gatePhone).schedules }
             .onSuccess {
                 schedules = it
+                if (editingScheduleId != null && it.none { sch -> sch.id == editingScheduleId }) {
+                    editingScheduleId = null
+                }
                 loading = false
                 refreshing = false
             }
@@ -163,52 +171,54 @@ fun SchedulesScreen(
 
     if (showCreate || editing != null) {
         val sheetState = rememberExpandedModalSheetState()
-        var sheetError by remember(editing, showCreate) { mutableStateOf<String?>(null) }
+        var sheetError by remember(editingScheduleId, showCreate) { mutableStateOf<String?>(null) }
         ModalBottomSheet(
             onDismissRequest = {
                 if (!submitting) {
                     showCreate = false
-                    editing = null
+                    editingScheduleId = null
                 }
             },
             sheetState = sheetState
         ) {
-            ScheduleEditorSheet(
-                existing = editing,
-                supportsServerInitiated = supportsServerInitiated,
-                writesEnabled = writesEnabled,
-                saving = submitting,
-                saveError = sheetError,
-                onSave = { input ->
-                    if (submitting) return@ScheduleEditorSheet
-                    val target = editing
-                    submitting = true
-                    sheetError = null
-                    scope.launch {
-                        runCatchingNonFatal {
-                            saveScheduleChecked(api, gatePhone, target?.id, input)
+            key(editingScheduleId ?: "__new__") {
+                ScheduleEditorSheet(
+                    existing = editing,
+                    supportsServerInitiated = supportsServerInitiated,
+                    writesEnabled = writesEnabled,
+                    saving = submitting,
+                    saveError = sheetError,
+                    onSave = { input ->
+                        if (submitting) return@ScheduleEditorSheet
+                        val target = editing
+                        submitting = true
+                        sheetError = null
+                        scope.launch {
+                            runCatchingNonFatal {
+                                saveScheduleChecked(api, gatePhone, target?.id, input)
+                            }
+                                .onSuccess {
+                                    showCreate = false
+                                    editingScheduleId = null
+                                    onMessage("Schedule saved.")
+                                    load()
+                                }
+                                .onFailure {
+                                    val msg = ApiClientFactory.parseErrorMessage(it)
+                                    sheetError = msg
+                                    error = msg
+                                }
+                            submitting = false
                         }
-                            .onSuccess {
-                                showCreate = false
-                                editing = null
-                                onMessage("Schedule saved.")
-                                load()
-                            }
-                            .onFailure {
-                                val msg = ApiClientFactory.parseErrorMessage(it)
-                                sheetError = msg
-                                error = msg
-                            }
-                        submitting = false
+                    },
+                    onCancel = {
+                        if (!submitting) {
+                            showCreate = false
+                            editingScheduleId = null
+                        }
                     }
-                },
-                onCancel = {
-                    if (!submitting) {
-                        showCreate = false
-                        editing = null
-                    }
-                }
-            )
+                )
+            }
         }
     }
 
@@ -286,7 +296,13 @@ fun SchedulesScreen(
 
             if (isAdmin) {
                 item(key = "add", contentType = "add_button") {
-                    Button(onClick = { showCreate = true }, modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = {
+                            editingScheduleId = null
+                            showCreate = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Icon(Icons.Rounded.Add, contentDescription = null)
                         Text("Add schedule", modifier = Modifier.padding(start = 6.dp))
                     }
@@ -308,7 +324,7 @@ fun SchedulesScreen(
                 items(schedules, key = { it.id }, contentType = { "schedule_card" }) { sch ->
                     BubbleCard(
                         onClick = if (isAdmin) {
-                            { editing = sch }
+                            { editingScheduleId = sch.id }
                         } else {
                             null
                         }
@@ -407,6 +423,50 @@ fun SchedulesScreen(
     }
 }
 
+internal fun initialScheduleActions(existing: ScheduleDto?, supportsServerInitiated: Boolean): Set<String> = when {
+    existing != null -> existing.actions.toSet()
+    supportsServerInitiated -> setOf("transactions")
+    else -> setOf("snapshots")
+}
+
+internal fun isScheduleActionSupported(
+    action: String,
+    supportsServerInitiated: Boolean,
+    writesEnabled: Boolean
+): Boolean = when (action) {
+    "send" -> supportsServerInitiated && writesEnabled
+    "snapshots" -> true
+    else -> supportsServerInitiated && ACTION_OPTIONS.any { it.first == action }
+}
+
+internal data class ScheduleActionDraftState(
+    val displayedOptions: List<Pair<String, String>>,
+    val staleUnsupportedActions: Set<String>
+)
+
+internal fun scheduleActionDraftState(
+    existingActions: Collection<String>,
+    selectedActions: Collection<String>,
+    supportsServerInitiated: Boolean,
+    writesEnabled: Boolean
+): ScheduleActionDraftState {
+    val existingSet = existingActions.toSet()
+    val selectedSet = selectedActions.toSet()
+    val allActionIds = existingSet + selectedSet
+    val base = ACTION_OPTIONS.filter { (id, _) ->
+        supportsServerInitiated || id == "snapshots" || id in allActionIds
+    }
+    val knownIds = ACTION_OPTIONS.map { it.first }.toSet()
+    val extra = allActionIds.filterNot { it in knownIds }.sorted().map { it to it }
+    val staleUnsupported = selectedSet.filterTo(sortedSetOf()) { id ->
+        !isScheduleActionSupported(id, supportsServerInitiated, writesEnabled) && id !in existingSet
+    }
+    return ScheduleActionDraftState(
+        displayedOptions = base + extra,
+        staleUnsupportedActions = staleUnsupported
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ScheduleEditorSheet(
@@ -418,21 +478,26 @@ private fun ScheduleEditorSheet(
     onSave: (ScheduleInputDto) -> Unit,
     onCancel: () -> Unit
 ) {
-    val allowedOptions = remember(supportsServerInitiated) {
-        if (supportsServerInitiated) ACTION_OPTIONS else ACTION_OPTIONS.filter { it.first == "snapshots" }
+    var time by rememberSaveable { mutableStateOf(existing?.time ?: "02:00") }
+    var enabled by rememberSaveable { mutableStateOf(existing?.enabled ?: true) }
+    var days by rememberSaveable(stateSaver = IntListSaver) {
+        mutableStateOf(existing?.days ?: listOf(0, 1, 2, 3, 4, 5, 6))
     }
-    var time by remember(existing) { mutableStateOf(existing?.time ?: "02:00") }
-    var enabled by remember(existing) { mutableStateOf(existing?.enabled ?: true) }
-    var days by remember(existing) { mutableStateOf((existing?.days ?: listOf(0, 1, 2, 3, 4, 5, 6)).toSet()) }
-    var actions by remember(existing, supportsServerInitiated, writesEnabled) {
-        val raw = if (supportsServerInitiated) {
-            existing?.actions ?: listOf("transactions")
-        } else {
-            listOf("snapshots")
-        }
-        val initial = if (writesEnabled) raw else raw.filterNot { it == "send" }
-        mutableStateOf(initial.toSet())
+    var actions by rememberSaveable(stateSaver = StringListSaver) {
+        mutableStateOf(initialScheduleActions(existing, supportsServerInitiated).toList())
     }
+    val actionSet = actions.toSet()
+    val existingActionSet = remember(existing?.actions) { existing?.actions.orEmpty().toSet() }
+    val actionDraftState = remember(existingActionSet, actionSet, supportsServerInitiated, writesEnabled) {
+        scheduleActionDraftState(
+            existingActions = existingActionSet,
+            selectedActions = actionSet,
+            supportsServerInitiated = supportsServerInitiated,
+            writesEnabled = writesEnabled
+        )
+    }
+    val displayedOptions = actionDraftState.displayedOptions
+    val staleUnsupportedActions = actionDraftState.staleUnsupportedActions
 
     Column(
         modifier = Modifier
@@ -478,7 +543,9 @@ private fun ScheduleEditorSheet(
                 val active = idx in days
                 FilterChip(
                     selected = active,
-                    onClick = { days = if (active) days - idx else days + idx },
+                    onClick = {
+                        days = if (active) days.filterNot { it == idx } else (days + idx).distinct()
+                    },
                     label = { Text(label) }
                 )
             }
@@ -500,20 +567,41 @@ private fun ScheduleEditorSheet(
             )
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            allowedOptions.forEach { (id, label) ->
-                val disabled = id == "send" && !writesEnabled
-                val active = !disabled && id in actions
+            displayedOptions.forEach { (id, label) ->
+                val supported = isScheduleActionSupported(id, supportsServerInitiated, writesEnabled)
+                val active = id in actionSet
+                val isPreExistingUnsupported = !supported && id in existingActionSet
+                val isStaleUnsupported = !supported && active && id !in existingActionSet
+                val enabledChip = supported || isPreExistingUnsupported || isStaleUnsupported
                 FilterChip(
                     selected = active,
-                    enabled = !disabled,
+                    enabled = enabledChip,
                     onClick = {
-                        if (!disabled) {
-                            actions = if (active) actions - id else actions + id
+                        if (active && (supported || isPreExistingUnsupported || isStaleUnsupported)) {
+                            actions = actions.filterNot { it == id }
+                        } else if (!active && (supported || isPreExistingUnsupported)) {
+                            actions = (actions + id).distinct()
                         }
                     },
-                    label = { Text(label) }
+                    label = {
+                        Text(
+                            when {
+                                isStaleUnsupported -> "$label (Removed)"
+                                isPreExistingUnsupported -> "$label (Inactive)"
+                                else -> label
+                            }
+                        )
+                    }
                 )
             }
+        }
+        if (staleUnsupportedActions.isNotEmpty()) {
+            val staleList = staleUnsupportedActions.joinToString(", ")
+            Text(
+                text = "Remove unsupported transfer(s) no longer on the schedule before saving: $staleList.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
         }
 
         saveError?.let { ErrorBanner(it) }
@@ -524,7 +612,11 @@ private fun ScheduleEditorSheet(
                 modifier = Modifier.weight(1f)
             ) { Text("Cancel") }
             Button(
-                enabled = !saving && HHMM_REGEX.matches(time) && days.isNotEmpty() && actions.isNotEmpty(),
+                enabled = !saving &&
+                    HHMM_REGEX.matches(time) &&
+                    days.isNotEmpty() &&
+                    actions.isNotEmpty() &&
+                    staleUnsupportedActions.isEmpty(),
                 modifier = Modifier.weight(1.4f),
                 onClick = {
                     onSave(

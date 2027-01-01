@@ -431,6 +431,21 @@ internal fun GateOutboundEmailSectionContent(
         }
 
         if (form.mode == "default") {
+            if (emailReply.mode.equals("smtp", ignoreCase = true)) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = LocalDoorkingColors.current.warningContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Saving Platform default will clear the stored custom SMTP credentials and host " +
+                            "settings for this gate.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LocalDoorkingColors.current.onWarningContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
             if (!emailReply.platformEmailEnabled) {
                 Surface(
                     shape = MaterialTheme.shapes.small,

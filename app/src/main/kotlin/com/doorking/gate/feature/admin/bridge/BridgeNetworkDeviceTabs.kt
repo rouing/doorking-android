@@ -93,9 +93,10 @@ internal fun BridgeNetworkTabContent(
 
     val baseline = state.config
     val draft = state.configDraft
-    if (baseline != null && draft != null) {
-        val errors = remember(draft) { validateBridgeConfigDraft(draft) }
-        val diff = remember(baseline, draft) { buildBridgeConfigDiff(baseline, draft) }
+    val effectiveDraft = state.effectiveConfigDraft
+    if (baseline != null && draft != null && effectiveDraft != null) {
+        val errors = remember(effectiveDraft) { validateBridgeConfigDraft(effectiveDraft) }
+        val diff = remember(baseline, effectiveDraft) { buildBridgeConfigDiff(baseline, effectiveDraft) }
         val hasChanges = !diff.isEmpty()
         val hasErrors = errors.isNotEmpty()
         val needsRestart = configDiffNeedsRestart(diff)
