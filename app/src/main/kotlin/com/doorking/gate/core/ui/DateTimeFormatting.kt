@@ -12,7 +12,8 @@ import java.util.concurrent.ConcurrentHashMap
 private data class LocaleDateTimeFormatters(
     val sameYearDateTime: DateTimeFormatter,
     val otherYearDateTime: DateTimeFormatter,
-    val localDate: DateTimeFormatter
+    val localDate: DateTimeFormatter,
+    val localTime: DateTimeFormatter
 )
 
 private val formattersByLocale = ConcurrentHashMap<Locale, LocaleDateTimeFormatters>()
@@ -22,12 +23,19 @@ private fun formattersFor(locale: Locale): LocaleDateTimeFormatters =
         LocaleDateTimeFormatters(
             sameYearDateTime = DateTimeFormatter.ofPattern("MMM d, h:mm a", loc),
             otherYearDateTime = DateTimeFormatter.ofPattern("MMM d, yyyy · h:mm a", loc),
-            localDate = DateTimeFormatter.ofPattern("MMM d, yyyy", loc)
+            localDate = DateTimeFormatter.ofPattern("MMM d, yyyy", loc),
+            localTime = DateTimeFormatter.ofPattern("h:mm a", loc)
         )
     }
 
 private fun parseIsoInstant(raw: String): Instant? = runCatchingNonFatal { Instant.parse(raw) }.getOrNull()
     ?: runCatchingNonFatal { OffsetDateTime.parse(raw).toInstant() }.getOrNull()
+
+internal fun formatLocalTime(
+    instant: Instant,
+    zone: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault()
+): String = instant.atZone(zone).format(formattersFor(locale).localTime)
 
 /**
  * Formats a server ISO-8601 UTC/offset timestamp into the device's local timezone.

@@ -759,14 +759,18 @@ class ApiModelsTest {
         assertFalse(emptyPreview.portalReconcilePending)
         assertFalse(emptyPreview.nonBinaryPending)
         assertFalse(emptyPreview.clockWarning)
+        assertFalse(emptyPreview.checkGateFirst)
+        assertNull(emptyPreview.accountFenceUntil)
 
         val unknownSourcePreview = json.decodeFromString<SendPreviewDto>(
-            """{"sendBlockers":[{"source":"future_source","code":"X","message":"Blocked"}],"portalReconcilePending":true,"nonBinaryPending":true,"clockWarning":true}"""
+            """{"sendBlockers":[{"source":"future_source","code":"X","message":"Blocked"}],"portalReconcilePending":true,"nonBinaryPending":true,"clockWarning":true,"checkGateFirst":true,"accountFenceUntil":"2027-01-01T23:32:00Z"}"""
         )
         assertEquals(SendBlockerSource.UNKNOWN, unknownSourcePreview.sendBlockers.single().source)
         assertTrue(unknownSourcePreview.portalReconcilePending)
         assertTrue(unknownSourcePreview.nonBinaryPending)
         assertTrue(unknownSourcePreview.clockWarning)
+        assertTrue(unknownSourcePreview.checkGateFirst)
+        assertEquals("2027-01-01T23:32:00Z", unknownSourcePreview.accountFenceUntil)
 
         val emptyCache = json.decodeFromString<WorkingCopyCacheDto>("{}")
         assertFalse(emptyCache.portalReconcilePending)
@@ -779,12 +783,15 @@ class ApiModelsTest {
 
         val emptyJob = json.decodeFromString<JobDto>("{}")
         assertNull(emptyJob.recovery)
+        assertNull(emptyJob.sendResult)
+        assertNull(emptyJob.accountFenceUntil)
         assertTrue(emptyJob.conflicts.isEmpty())
         val cloudJob = json.decodeFromString<JobDto>(
-            """{"state":"failed","errorCode":"CLOUD_STATE_CONFLICT","recovery":"overwrite","conflicts":[{"kind":"resident","directoryCode":"101","fields":["name"]}]}"""
+            """{"state":"failed","errorCode":"CLOUD_STATE_CONFLICT","recovery":"overwrite","accountFenceUntil":"2027-01-01T23:32:00Z","conflicts":[{"kind":"resident","directoryCode":"101","fields":["name"]}]}"""
         )
         assertEquals(JobErrorCode.CLOUD_STATE_CONFLICT, cloudJob.errorCode)
         assertEquals(CloudRecoveryAction.OVERWRITE, cloudJob.recovery)
+        assertEquals("2027-01-01T23:32:00Z", cloudJob.accountFenceUntil)
         assertEquals(listOf("name"), cloudJob.conflicts.single().fields)
         assertEquals(
             JobErrorCode.CLOUD_PARTIAL_APPLY,
@@ -797,6 +804,26 @@ class ApiModelsTest {
         assertEquals(
             CloudRecoveryAction.UNKNOWN,
             json.decodeFromString<JobDto>("""{"recovery":"future_recovery"}""").recovery
+        )
+        assertEquals(
+            JobSendResult.SENT,
+            json.decodeFromString<JobDto>("""{"sendResult":"sent"}""").sendResult
+        )
+        assertEquals(
+            JobSendResult.EARLIER_SEND_ARRIVED,
+            json.decodeFromString<JobDto>("""{"sendResult":"earlierSendArrived"}""").sendResult
+        )
+        assertEquals(
+            JobSendResult.EARLIER_SEND_ARRIVED_CHANGES_LEFT,
+            json.decodeFromString<JobDto>("""{"sendResult":"earlierSendArrivedChangesLeft"}""").sendResult
+        )
+        assertEquals(
+            JobSendResult.STOPPED_BEFORE_SEND,
+            json.decodeFromString<JobDto>("""{"sendResult":"stoppedBeforeSend"}""").sendResult
+        )
+        assertEquals(
+            JobSendResult.UNKNOWN,
+            json.decodeFromString<JobDto>("""{"sendResult":"future_result"}""").sendResult
         )
 
         val emptyCaps = json.decodeFromString<GateCapabilities>("{}")

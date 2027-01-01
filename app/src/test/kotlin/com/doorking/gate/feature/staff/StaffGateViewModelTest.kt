@@ -12,8 +12,11 @@ import com.doorking.gate.core.network.GateStreamEvent
 import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.JobDto
 import com.doorking.gate.core.network.JobErrorCode
+import com.doorking.gate.core.network.JobSendResult
 import com.doorking.gate.core.network.PortalStatusReply
 import com.doorking.gate.core.network.ResidentRowDto
+import com.doorking.gate.core.network.SendBlockerDto
+import com.doorking.gate.core.network.SendBlockerSource
 import com.doorking.gate.core.network.SendPreviewDto
 import com.doorking.gate.core.network.SseHttpException
 import com.doorking.gate.core.network.TransactionRowDto
@@ -22,6 +25,10 @@ import com.doorking.gate.fakes.FakeSessionStorage
 import com.doorking.gate.fakes.awaitOnIo
 import com.doorking.gate.fakes.runOnMain
 import java.io.IOException
+import java.time.Instant
+import java.time.ZoneId
+import java.util.Locale
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -40,6 +47,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -48,6 +56,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.Dispatcher
@@ -206,15 +215,43 @@ class StaffGateViewModelTest {
         assertEquals("Receive Tran", mid.statusLabel)
         assertFalse(mid.isComplete)
 
-        val completeByLog = parseJobProgress(
+        val runningWithSuccessLog = parseJobProgress(
             JobDto(
                 state = "running",
                 what = "transactions",
                 log = listOf("5:25:10 PM  Receive Tran: 94% complete", "5:25:15 PM  Session Complete: Success")
             )
         )
-        assertEquals(100, completeByLog.percent)
-        assertTrue(completeByLog.isComplete)
+        assertEquals(94, runningWithSuccessLog.percent)
+        assertEquals("Receive Tran", runningWithSuccessLog.statusLabel)
+        assertFalse(runningWithSuccessLog.isComplete)
+
+        val runningSendWithPriorSuccess = JobDto(
+            state = "running",
+            what = "send",
+            log = listOf("5:25:10 PM  Read residents: 94% complete", "5:25:15 PM  Session Complete: Success")
+        )
+        val runningSendInfo = parseJobProgress(runningSendWithPriorSuccess)
+        assertEquals(94, runningSendInfo.percent)
+        assertFalse(runningSendInfo.isComplete)
+        assertEquals(
+            "Sending to gate",
+            formatJobTitle(
+                what = runningSendWithPriorSuccess.what,
+                state = runningSendWithPriorSuccess.state,
+                sendResult = runningSendWithPriorSuccess.sendResult
+            )
+        )
+
+        val done = parseJobProgress(
+            JobDto(
+                state = "done",
+                what = "send",
+                log = listOf("5:25:10 PM  Write residents: 94% complete")
+            )
+        )
+        assertEquals(100, done.percent)
+        assertTrue(done.isComplete)
     }
 
     @Test
@@ -1689,44 +1726,62 @@ class StaffGateViewModelTest {
 
     @Test
     fun parseJobProgressBranchesOnCloudRecoveryAndPreservesOutOfBand() {
-        val outOfBand = parseJobProgress(
-            JobDto(state = "failed", errorCode = JobErrorCode.BOARD_CHANGED_OUT_OF_BAND)
+        val outOfBandJob = JobDto(state = "failed", errorCode = JobErrorCode.BOARD_CHANGED_OUT_OF_BAND)
+        assertTrue(parseJobProgress(outOfBandJob).isOutOfBandConflict)
+        assertNull(resolveJobRecovery(outOfBandJob, isAdmin = true))
+
+        val overwriteJob = JobDto(
+            state = "failed",
+            errorCode = JobErrorCode.CLOUD_STATE_CONFLICT,
+            recovery = CloudRecoveryAction.OVERWRITE
         )
-        assertTrue(outOfBand.isOutOfBandConflict)
-        assertNull(outOfBand.recoveryAction)
+        assertFalse(parseJobProgress(overwriteJob).isOutOfBandConflict)
+        assertTrue(requireNotNull(resolveJobRecovery(overwriteJob, isAdmin = true)).showOverwrite)
 
-        for (action in listOf(
-            CloudRecoveryAction.OVERWRITE,
-            CloudRecoveryAction.RETRY,
-            CloudRecoveryAction.REPAIR_IN_PORTAL,
-            CloudRecoveryAction.CHECK_PULL
-        )) {
-            val info = parseJobProgress(
-                JobDto(state = "failed", errorCode = JobErrorCode.CLOUD_STATE_CONFLICT, recovery = action)
-            )
-            assertFalse(info.isOutOfBandConflict)
-            assertEquals(action, info.recoveryAction)
-        }
+        val retryJob = overwriteJob.copy(recovery = CloudRecoveryAction.RETRY)
+        assertFalse(parseJobProgress(retryJob).isOutOfBandConflict)
+        assertTrue(requireNotNull(resolveJobRecovery(retryJob, isAdmin = true)).showRetry)
 
-        val unknown = parseJobProgress(
+        val portalJob = overwriteJob.copy(recovery = CloudRecoveryAction.REPAIR_IN_PORTAL)
+        assertFalse(parseJobProgress(portalJob).isOutOfBandConflict)
+        assertTrue(requireNotNull(resolveJobRecovery(portalJob, isAdmin = true)).showPortalLink)
+
+        val checkPullJob = overwriteJob.copy(recovery = CloudRecoveryAction.CHECK_PULL)
+        assertFalse(parseJobProgress(checkPullJob).isOutOfBandConflict)
+        assertTrue(requireNotNull(resolveJobRecovery(checkPullJob, isAdmin = true)).showPull)
+
+        val unknownJob = overwriteJob.copy(recovery = CloudRecoveryAction.UNKNOWN)
+        assertFalse(parseJobProgress(unknownJob).isOutOfBandConflict)
+        assertNull(resolveJobRecovery(unknownJob, isAdmin = true))
+
+        val outOfBandWithUnknownRecoveryJob = JobDto(
+            state = "failed",
+            errorCode = JobErrorCode.BOARD_CHANGED_OUT_OF_BAND,
+            recovery = CloudRecoveryAction.UNKNOWN
+        )
+        assertFalse(parseJobProgress(outOfBandWithUnknownRecoveryJob).isOutOfBandConflict)
+        assertNull(resolveJobRecovery(outOfBandWithUnknownRecoveryJob, isAdmin = true))
+
+        val stoppedOverwrite = parseJobProgress(
             JobDto(
                 state = "failed",
-                errorCode = JobErrorCode.CLOUD_STATE_CONFLICT,
-                recovery = CloudRecoveryAction.UNKNOWN
+                sendResult = JobSendResult.STOPPED_BEFORE_SEND,
+                recovery = CloudRecoveryAction.OVERWRITE
             )
         )
-        assertFalse(unknown.isOutOfBandConflict)
-        assertNull(unknown.recoveryAction)
+        assertEquals("Values changed in DK Cloud since your last sync.", stoppedOverwrite.statusLabel)
 
-        val outOfBandWithUnknownRecovery = parseJobProgress(
+        val stoppedCheckPull = parseJobProgress(
             JobDto(
                 state = "failed",
-                errorCode = JobErrorCode.BOARD_CHANGED_OUT_OF_BAND,
-                recovery = CloudRecoveryAction.UNKNOWN
+                sendResult = JobSendResult.STOPPED_BEFORE_SEND,
+                recovery = CloudRecoveryAction.CHECK_PULL
             )
         )
-        assertFalse(outOfBandWithUnknownRecovery.isOutOfBandConflict)
-        assertNull(outOfBandWithUnknownRecovery.recoveryAction)
+        assertEquals(
+            "Unable to confirm whether the gate received the change. Pull to check.",
+            stoppedCheckPull.statusLabel
+        )
     }
 
     @Test
@@ -2402,5 +2457,549 @@ class StaffGateViewModelTest {
         assertNull(errState.bannerMessage)
         assertEquals("new note", errState.residentsReply?.rows?.single()?.note)
         assertEquals(listOf("PUT /api/gates/2145550100/residents/001/note"), requests.toList())
+    }
+
+    @Test
+    fun formatsAllFourSendResultTitles() {
+        assertEquals("Sent to gate", formatJobTitle("send", "done"))
+        assertEquals("Sent to gate", formatJobTitle("send", "done", JobSendResult.SENT))
+        assertEquals(
+            "The last send had arrived. Nothing more to send.",
+            formatJobTitle("send", "done", JobSendResult.EARLIER_SEND_ARRIVED)
+        )
+        assertEquals(
+            "The last send had arrived. Changes are still waiting.",
+            formatJobTitle("send", "failed", JobSendResult.EARLIER_SEND_ARRIVED_CHANGES_LEFT)
+        )
+        assertEquals(
+            "Nothing was sent",
+            formatJobTitle("send", "failed", JobSendResult.STOPPED_BEFORE_SEND)
+        )
+    }
+
+    @Test
+    fun resolvesJobRecoveryForSendResultsAndAccountFenceStates() {
+        val chicago = ZoneId.of("America/Chicago")
+        val fenceIso = "2027-01-01T23:32:00Z" // 5:32 PM CST
+        val beforeFenceMs = Instant.parse("2027-01-01T23:30:00Z").toEpochMilli()
+        val afterFenceMs = Instant.parse("2027-01-01T23:32:00Z").toEpochMilli()
+
+        // earlierSendArrivedChangesLeft: admin gets Send again only; non-admin gets instruction.
+        val changesLeft = JobDto(
+            state = "failed",
+            what = "send",
+            sendResult = JobSendResult.EARLIER_SEND_ARRIVED_CHANGES_LEFT,
+            recovery = CloudRecoveryAction.CHECK_PULL
+        )
+        val changesLeftAdmin = requireNotNull(resolveJobRecovery(changesLeft, isAdmin = true, nowMs = beforeFenceMs))
+        assertTrue(changesLeftAdmin.showRetry)
+        assertFalse(changesLeftAdmin.showPull)
+        assertFalse(changesLeftAdmin.showOverwrite)
+        assertFalse(changesLeftAdmin.showPortalLink)
+        assertEquals("", changesLeftAdmin.instruction)
+        val changesLeftStaff = requireNotNull(resolveJobRecovery(changesLeft, isAdmin = false, nowMs = beforeFenceMs))
+        assertFalse(changesLeftStaff.showRetry)
+        assertEquals(
+            "Ask a gate admin to check the remaining changes and send again.",
+            changesLeftStaff.instruction
+        )
+
+        // stoppedBeforeSend without recovery: no spurious buttons.
+        val stopped = JobDto(
+            state = "failed",
+            what = "send",
+            sendResult = JobSendResult.STOPPED_BEFORE_SEND,
+            error = "Preflight rejected"
+        )
+        assertNull(resolveJobRecovery(stopped, isAdmin = true, nowMs = beforeFenceMs))
+        assertFalse(parseJobProgress(stopped).isOutOfBandConflict)
+
+        // Failed read-first sends carrying a prior "Session Complete: Success" read log stay failed.
+        val failedWithPriorSuccess = JobDto(
+            state = "failed",
+            what = "send",
+            sendResult = JobSendResult.EARLIER_SEND_ARRIVED_CHANGES_LEFT,
+            log = listOf("5:30:00 PM  Session Complete: Success", "5:30:05 PM  Changes remain")
+        )
+        val failedInfo = parseJobProgress(failedWithPriorSuccess)
+        assertFalse(failedInfo.isComplete)
+        assertEquals(
+            "The last send had arrived. Changes are still waiting.",
+            formatJobTitle(
+                what = failedWithPriorSuccess.what,
+                state = if (failedInfo.isComplete) "done" else failedWithPriorSuccess.state,
+                sendResult = failedWithPriorSuccess.sendResult
+            )
+        )
+        val stoppedWithPriorSuccess = failedWithPriorSuccess.copy(sendResult = JobSendResult.STOPPED_BEFORE_SEND)
+        val stoppedInfo = parseJobProgress(stoppedWithPriorSuccess)
+        assertFalse(stoppedInfo.isComplete)
+        assertEquals(
+            "Nothing was sent",
+            formatJobTitle(
+                what = stoppedWithPriorSuccess.what,
+                state = if (stoppedInfo.isComplete) "done" else stoppedWithPriorSuccess.state,
+                sendResult = stoppedWithPriorSuccess.sendResult
+            )
+        )
+
+        // check_pull with CLOUD_PARTIAL_APPLY: Pull enabled, no Send again.
+        val partial = JobDto(
+            state = "failed",
+            what = "send",
+            errorCode = JobErrorCode.CLOUD_PARTIAL_APPLY,
+            recovery = CloudRecoveryAction.CHECK_PULL,
+            accountFenceUntil = fenceIso
+        )
+        val partialView = requireNotNull(
+            resolveJobRecovery(partial, isAdmin = true, nowMs = beforeFenceMs, zone = chicago, locale = Locale.US)
+        )
+        assertTrue(partialView.showPull)
+        assertFalse(partialView.pullDisabled)
+        assertFalse(partialView.showRetry)
+        assertEquals("Pull residents to check what the gate holds before sending.", partialView.instruction)
+
+        // check_pull with active fence: both Pull and (admin) Send again disabled.
+        val fenced = JobDto(
+            state = "failed",
+            what = "send",
+            errorCode = JobErrorCode.CLOUD_TRANSMIT_UNKNOWN,
+            recovery = CloudRecoveryAction.CHECK_PULL,
+            accountFenceUntil = fenceIso
+        )
+        val activeAdmin = requireNotNull(
+            resolveJobRecovery(fenced, isAdmin = true, nowMs = beforeFenceMs, zone = chicago, locale = Locale.US)
+        )
+        assertTrue(activeAdmin.showPull)
+        assertTrue(activeAdmin.pullDisabled)
+        assertTrue(activeAdmin.showRetry)
+        assertTrue(activeAdmin.retryDisabled)
+        assertEquals(
+            "The last send may still be running. You can send again or pull residents at 5:32 PM.",
+            activeAdmin.instruction
+        )
+        val activeStaff = requireNotNull(
+            resolveJobRecovery(fenced, isAdmin = false, nowMs = beforeFenceMs, zone = chicago, locale = Locale.US)
+        )
+        assertTrue(activeStaff.showPull)
+        assertTrue(activeStaff.pullDisabled)
+        assertFalse(activeStaff.showRetry)
+
+        // check_pull with expired fence: both enabled with read-first instruction for admin.
+        val expiredAdmin = requireNotNull(
+            resolveJobRecovery(fenced, isAdmin = true, nowMs = afterFenceMs, zone = chicago, locale = Locale.US)
+        )
+        assertTrue(expiredAdmin.showPull)
+        assertFalse(expiredAdmin.pullDisabled)
+        assertTrue(expiredAdmin.showRetry)
+        assertFalse(expiredAdmin.retryDisabled)
+        assertEquals(
+            "It is not known whether the gate received the change. Send again reads the gate first, or pull residents to check what the gate holds.",
+            expiredAdmin.instruction
+        )
+        val expiredStaff = requireNotNull(
+            resolveJobRecovery(fenced, isAdmin = false, nowMs = afterFenceMs, zone = chicago, locale = Locale.US)
+        )
+        assertTrue(expiredStaff.showPull)
+        assertFalse(expiredStaff.pullDisabled)
+        assertFalse(expiredStaff.showRetry)
+        assertEquals(
+            "It is not known whether the gate received the change. Pull residents to check what the gate holds.",
+            expiredStaff.instruction
+        )
+
+        // check_pull with missing or invalid fence: Pull enabled, no Send again.
+        val missingFence = fenced.copy(accountFenceUntil = null)
+        val missingView = requireNotNull(resolveJobRecovery(missingFence, isAdmin = true, nowMs = afterFenceMs))
+        assertTrue(missingView.showPull)
+        assertFalse(missingView.pullDisabled)
+        assertFalse(missingView.showRetry)
+    }
+
+    @Test
+    fun resolvesSendDialogFenceStrippingOnlyWithValidTimestampAndFormatsSummaryCopy() {
+        val chicago = ZoneId.of("America/Chicago")
+        val fenceIso = "2027-01-01T23:32:00Z" // 5:32 PM CST
+        val beforeMs = Instant.parse("2027-01-01T23:30:00Z").toEpochMilli()
+        val afterMs = Instant.parse("2027-01-01T23:32:00Z").toEpochMilli()
+        val fencedBlocker = SendBlockerDto(
+            source = SendBlockerSource.DK_CLOUD,
+            code = CLOUD_OPERATION_FENCED,
+            message = "Fenced"
+        )
+        val otherBlocker = SendBlockerDto(
+            source = SendBlockerSource.DK_CLOUD,
+            code = "PORTAL_BLOCKED",
+            message = "Portal blocked"
+        )
+
+        // Valid active fence strips CLOUD_OPERATION_FENCED, keeps other blockers, disables via fence.
+        val activePreview = SendPreviewDto(
+            sendBlockers = listOf(fencedBlocker),
+            accountFenceUntil = fenceIso
+        )
+        val activeState = resolveSendDialogFence(activePreview, nowMs = beforeMs, zone = chicago, locale = Locale.US)
+        assertEquals("5:32 PM", activeState.fenceLabel)
+        assertTrue(activeState.sendBlockers.isEmpty())
+        assertTrue(activeState.actionDisabled)
+
+        // Valid expired fence unlocks when no other blockers exist.
+        val expiredState = resolveSendDialogFence(activePreview, nowMs = afterMs, zone = chicago, locale = Locale.US)
+        assertNull(expiredState.fenceLabel)
+        assertTrue(expiredState.sendBlockers.isEmpty())
+        assertFalse(expiredState.actionDisabled)
+
+        // Other blockers stay intact even with valid fence.
+        val mixedState = resolveSendDialogFence(
+            activePreview.copy(sendBlockers = listOf(fencedBlocker, otherBlocker)),
+            nowMs = afterMs,
+            zone = chicago,
+            locale = Locale.US
+        )
+        assertEquals(listOf(otherBlocker), mixedState.sendBlockers)
+        assertTrue(mixedState.actionDisabled)
+
+        // Missing or invalid fence fails closed: CLOUD_OPERATION_FENCED stays and blocks sending.
+        val missingState = resolveSendDialogFence(
+            SendPreviewDto(sendBlockers = listOf(fencedBlocker), accountFenceUntil = null),
+            nowMs = afterMs,
+            zone = chicago,
+            locale = Locale.US
+        )
+        assertNull(missingState.fenceLabel)
+        assertEquals(listOf(fencedBlocker), missingState.sendBlockers)
+        assertTrue(missingState.actionDisabled)
+
+        val invalidState = resolveSendDialogFence(
+            SendPreviewDto(sendBlockers = listOf(fencedBlocker), accountFenceUntil = "not-an-iso"),
+            nowMs = afterMs,
+            zone = chicago,
+            locale = Locale.US
+        )
+        assertNull(invalidState.fenceLabel)
+        assertEquals(listOf(fencedBlocker), invalidState.sendBlockers)
+        assertTrue(invalidState.actionDisabled)
+
+        val normalCopy = sendSummaryCopy(checkGateFirst = false)
+        assertEquals("This send is a full transfer and will also set the gate's clock.", normalCopy.clockWarning)
+        assertEquals("This changes the physical gate.", normalCopy.physicalGate)
+        assertEquals(
+            "A residents pull runs afterwards to verify the gate holds these changes.",
+            normalCopy.postSendCheck
+        )
+        assertEquals("This override is recorded in History.", normalCopy.overrideHistory)
+        assertEquals("Overwriting replaces those changes with this app's copy.", normalCopy.cloudOverwrite)
+
+        val conditionalCopy = sendSummaryCopy(checkGateFirst = true)
+        assertEquals(
+            "If the changes are sent, this is a full transfer and will also set the gate's clock.",
+            conditionalCopy.clockWarning
+        )
+        assertEquals("If the changes are sent, this changes the physical gate.", conditionalCopy.physicalGate)
+        assertEquals(
+            "If the changes are sent, a residents pull runs afterwards to verify the gate holds these changes.",
+            conditionalCopy.postSendCheck
+        )
+        assertEquals("If the changes are sent, this override is recorded in History.", conditionalCopy.overrideHistory)
+        assertEquals(
+            "If the changes are sent, overwriting replaces those changes with this app's copy.",
+            conditionalCopy.cloudOverwrite
+        )
+    }
+
+    @Test
+    fun parseFenceEpochMsEnforcesStrictRfc3339() {
+        val expectedUtc = Instant.parse("2027-01-01T23:32:00Z").toEpochMilli()
+        assertEquals(expectedUtc, parseFenceEpochMs("2027-01-01T23:32:00Z"))
+        assertEquals(expectedUtc, parseFenceEpochMs("  2027-01-01t23:32:00z  "))
+        assertEquals(
+            Instant.parse("2027-01-01T18:02:00Z").toEpochMilli(),
+            parseFenceEpochMs("2027-01-01T23:32:00+05:30")
+        )
+        assertEquals(expectedUtc, parseFenceEpochMs("2027-01-01T17:32:00-06:00"))
+        assertEquals(
+            Instant.parse("2027-01-01T23:32:00.250Z").toEpochMilli(),
+            parseFenceEpochMs("2027-01-01T23:32:00.250Z")
+        )
+        assertEquals(
+            Instant.parse("2024-02-29T12:00:00Z").toEpochMilli(),
+            parseFenceEpochMs("2024-02-29T12:00:00Z")
+        )
+
+        for (invalid in listOf(
+            null,
+            "",
+            "   ",
+            "not-an-iso",
+            "2027-01-01T23:32:00",
+            "2027-01-01 23:32:00Z",
+            "2027-01-01T23:32:00+01:00:30",
+            "2027-01-01T23:32:00+0100",
+            "2027-01-01T23:32:00+19:00",
+            "2027-02-30T12:00:00Z",
+            "2027-02-29T12:00:00Z",
+            "2027-04-31T12:00:00Z",
+            "2027-01-01T24:00:00Z",
+            "2027-01-01T23:60:00Z",
+            "2027-01-01T23:32:60Z",
+            "10000-01-01T00:00:00Z",
+            "+999999999-12-31T23:59:59Z",
+            "2027-01-01T23:32:00Z trailing"
+        )) {
+            assertNull("Expected null for '$invalid'", parseFenceEpochMs(invalid))
+        }
+    }
+
+    @Test
+    fun startPullBlocksResidentsDuringActiveCheckPullFenceOnly() = runOnMain(mainThread) {
+        val futureFence = Instant.now().plusSeconds(180).toString()
+        val pastFence = Instant.now().minusSeconds(180).toString()
+        val pullBodies = CopyOnWriteArrayList<String>()
+        val pullCount = MutableStateFlow(0)
+        val jobJson = AtomicReference(
+            """{"state":"failed","what":"send","errorCode":"CLOUD_TRANSMIT_UNKNOWN",""" +
+                """"recovery":"check_pull","accountFenceUntil":"$futureFence","log":[]}"""
+        )
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/gates/2145550100/pull" -> {
+                        pullBodies += request.body.readUtf8()
+                        pullCount.value = pullBodies.size
+                        json(202, """{"ok":true}""")
+                    }
+
+                    path == "/api/gates/2145550100/residents" ->
+                        json(200, """{"rows":[],"cache":{"exists":true}}""")
+
+                    path == "/api/gates/2145550100/job" -> json(200, jobJson.get())
+
+                    path == "/api/gates/2145550100/transactions?limit=500" ->
+                        json(200, """{"rows":[],"hasMore":false}""")
+
+                    path == "/api/gates/2145550100/prefs" -> json(200, """{}""")
+
+                    path == "/api/gates/2145550100/cameras" -> json(200, """{"cameras":[]}""")
+
+                    path == "/api/gates/2145550100/snapshots" -> json(200, """{"minutes":{}}""")
+
+                    else -> json(404, """{"error":"not found"}""")
+                }
+            }
+        }
+        val sseEvents = MutableSharedFlow<GateStreamEvent>(extraBufferCapacity = 16)
+        val sseClient = object : GateEventStream {
+            override fun streamGateEvents(phone: String): Flow<GateStreamEvent> = sseEvents
+            override fun streamPortalEvents(phone: String): Flow<PortalStatusReply> = emptyFlow()
+        }
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"8".repeat(64)}")
+        val api = ApiClientFactory.createApi(
+            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+            baseUrl = "$baseUrl/"
+        )
+        val vm = StaffGateViewModel("2145550100", api, storage, sseClient = sseClient, pollIntervalMs = 20L)
+            .also { activeViewModels += it }
+        vm.setGateCapabilities(GateConnTypes.DKS_CELLULAR, enabledSeries30Caps)
+        vm.setActive(true)
+        withTimeout(5_000) { sseEvents.subscriptionCount.first { it > 0 } }
+        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+
+        // Active CHECK_PULL fence blocks Pull residents (both sheet and dialog) without calling API.
+        vm.startPull("residents", fromJobDialog = false)
+        assertTrue(vm.uiState.value.error.orEmpty().contains("The last send may still be running."))
+        vm.startPull("residents", fromJobDialog = true)
+        assertTrue(vm.liveState.value.jobActionError.orEmpty().contains("The last send may still be running."))
+        assertTrue(pullBodies.isEmpty())
+
+        // Pull transactions stays allowed during active fence.
+        vm.startPull("transactions")
+        withTimeout(5_000) { pullCount.first { it == 1 } }
+        assertTrue(pullBodies.last().contains("transactions"))
+
+        // CLOUD_PARTIAL_APPLY is not fenced even with a future accountFenceUntil.
+        val partialJob = JobDto(
+            state = "failed",
+            what = "send",
+            errorCode = JobErrorCode.CLOUD_PARTIAL_APPLY,
+            recovery = CloudRecoveryAction.CHECK_PULL,
+            accountFenceUntil = futureFence
+        )
+        sseEvents.emit(GateStreamEvent.JobUpdate(partialJob))
+        withTimeout(5_000) { vm.liveState.first { it.job?.errorCode == JobErrorCode.CLOUD_PARTIAL_APPLY } }
+        vm.startPull("residents")
+        withTimeout(5_000) { pullCount.first { it == 2 } }
+        assertTrue(pullBodies.last().contains("residents"))
+
+        // EARLIER_SEND_ARRIVED_CHANGES_LEFT is not fenced even with a future accountFenceUntil.
+        val changesLeftJob = JobDto(
+            state = "failed",
+            what = "send",
+            sendResult = JobSendResult.EARLIER_SEND_ARRIVED_CHANGES_LEFT,
+            recovery = CloudRecoveryAction.CHECK_PULL,
+            accountFenceUntil = futureFence
+        )
+        sseEvents.emit(GateStreamEvent.JobUpdate(changesLeftJob))
+        withTimeout(5_000) {
+            vm.liveState.first { it.job?.sendResult == JobSendResult.EARLIER_SEND_ARRIVED_CHANGES_LEFT }
+        }
+        vm.startPull("residents")
+        withTimeout(5_000) { pullCount.first { it == 3 } }
+        assertTrue(pullBodies.last().contains("residents"))
+
+        // Expired CHECK_PULL fence allows Pull residents.
+        val expiredJob = JobDto(
+            state = "failed",
+            what = "send",
+            errorCode = JobErrorCode.CLOUD_TRANSMIT_UNKNOWN,
+            recovery = CloudRecoveryAction.CHECK_PULL,
+            accountFenceUntil = pastFence
+        )
+        sseEvents.emit(GateStreamEvent.JobUpdate(expiredJob))
+        withTimeout(5_000) { vm.liveState.first { it.job?.accountFenceUntil == pastFence } }
+        vm.startPull("residents")
+        withTimeout(5_000) { pullCount.first { it == 4 } }
+        assertTrue(pullBodies.last().contains("residents"))
+        assertEquals(4, pullBodies.size)
+    }
+
+    @Test
+    fun confirmSendBlocksFailClosedWhenPreviewFenceIsActiveOrInvalid() = runOnMain(mainThread) {
+        val sendHits = AtomicInteger(0)
+        val futureFence = Instant.now().plusSeconds(300).toString()
+        val hash = "d".repeat(64)
+        val previewJson = AtomicReference(
+            """{"diffHash":"$hash","changes":[],"checkGateFirst":true,"accountFenceUntil":"$futureFence","sendBlockers":[{"source":"dk_cloud","code":"CLOUD_OPERATION_FENCED","message":"Fenced"}]}"""
+        )
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/gates/2145550100/residents" ->
+                        json(200, """{"rows":[],"cache":{"exists":true,"edited":true,"conflicts":[]}}""")
+
+                    path == "/api/gates/2145550100/send" && request.method == "GET" ->
+                        json(200, previewJson.get())
+
+                    path == "/api/gates/2145550100/send" && request.method == "POST" -> {
+                        sendHits.incrementAndGet()
+                        json(200, """{"ok":true}""")
+                    }
+
+                    path.startsWith("/api/gates/2145550100/data") ->
+                        json(200, """{"transactions":{"updated":"2026-12-30T00:00:00Z","rows":[],"next":null}}""")
+
+                    path == "/api/gates/2145550100/prefs" -> json(200, """{}""")
+
+                    path == "/api/gates/2145550100/cameras" -> json(200, """{"settings":{"enabled":false}}""")
+
+                    path == "/api/gates/2145550100/snapshots" -> json(200, """{"snapshots":{}}""")
+
+                    path == "/api/gates/2145550100/job" -> json(200, """{"state":"idle","log":[]}""")
+
+                    else -> json(404, """{"error":"not found"}""")
+                }
+            }
+        }
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val storage = FakeSessionStorage(initialServerUrl = baseUrl, initialToken = "dks_${"c".repeat(64)}")
+        val api = ApiClientFactory.createApi(
+            ApiClientFactory.createOkHttp(storage, AuthEventBus()),
+            baseUrl = "$baseUrl/"
+        )
+        val vm = StaffGateViewModel(
+            gatePhone = "2145550100",
+            api = api,
+            sessionStorage = storage,
+            sseClient = object : GateEventStream {
+                override fun streamGateEvents(phone: String): Flow<GateStreamEvent> = emptyFlow()
+                override fun streamPortalEvents(phone: String): Flow<PortalStatusReply> = emptyFlow()
+            }
+        ).also { activeViewModels += it }
+        vm.setGateCapabilities(
+            GateConnTypes.DKS_CELLULAR,
+            GateCapabilities.EMPTY_RESTRICTED.copy(
+                systemFamily = GateSystemFamilies.SERIES30,
+                serverInitiated = true,
+                writesEnabled = true,
+                supportsDkCloud = true
+            ),
+            dkCloudEnabled = true
+        )
+        vm.setActive(true)
+        withTimeout(5_000) { vm.uiState.first { !it.loading } }
+
+        vm.loadSendPreview()
+        val activeConf = requireNotNull(
+            withTimeout(5_000) { vm.uiState.first { it.sendConfirmation != null } }.sendConfirmation
+        )
+        vm.confirmSend(activeConf)
+        assertEquals(0, sendHits.get())
+        assertTrue(vm.uiState.value.error.orEmpty().contains("The last send may still be running."))
+        assertNotNull(vm.uiState.value.sendConfirmation)
+
+        // Invalid fence timestamp with CLOUD_OPERATION_FENCED fails closed.
+        previewJson.set(
+            """{"diffHash":"$hash","changes":[],"accountFenceUntil":"bad-ts","sendBlockers":[{"source":"dk_cloud","code":"CLOUD_OPERATION_FENCED","message":"Fenced"}]}"""
+        )
+        vm.loadSendPreview()
+        val invalidConf = requireNotNull(
+            withTimeout(5_000) {
+                vm.uiState.first { it.sendConfirmation?.preview?.accountFenceUntil == "bad-ts" }
+            }.sendConfirmation
+        )
+        vm.confirmSend(invalidConf)
+        assertEquals(0, sendHits.get())
+        assertEquals("Fenced", vm.uiState.value.error)
+    }
+
+    @Test
+    fun awaitFenceExpiryCancelsStaleSleepDelayAndUnlocksAtWallDeadlineOnResume() = runTest {
+        val deadlineMs = 120_000L
+        var wallMs = 0L
+        val requestedWaits = mutableListOf<Long>()
+        val firstWaitStarted = CompletableDeferred<Unit>()
+        val firstWaitRelease = CompletableDeferred<Unit>()
+
+        // Initial launch before sleep requests ~120s based on wall time 0.
+        val firstJob = launch {
+            awaitFenceExpiry(
+                targetMs = deadlineMs,
+                clockMs = { wallMs },
+                wait = { ms ->
+                    requestedWaits += ms
+                    firstWaitStarted.complete(Unit)
+                    firstWaitRelease.await()
+                }
+            )
+        }
+        firstWaitStarted.await()
+        assertEquals(listOf(120_050L), requestedWaits)
+
+        // Simulate 90s deep sleep (wall clock advances while uptime delay paused), then resume BEFORE expiry.
+        wallMs = 90_000L
+        firstJob.cancelAndJoin()
+        val resumedWaits = mutableListOf<Long>()
+        val settledAt = awaitFenceExpiry(
+            targetMs = deadlineMs,
+            clockMs = { wallMs },
+            wait = { ms ->
+                resumedWaits += ms
+                wallMs += ms
+            }
+        )
+        assertEquals(listOf(30_050L), resumedWaits)
+        assertTrue(settledAt >= deadlineMs)
+
+        // Already-expired boundary (composition preceded expiry, effect starts after deadline) returns immediately.
+        val immediateWaits = mutableListOf<Long>()
+        val boundaryNow = awaitFenceExpiry(
+            targetMs = deadlineMs,
+            clockMs = { deadlineMs + 10L },
+            wait = { ms -> immediateWaits += ms }
+        )
+        assertTrue(immediateWaits.isEmpty())
+        assertEquals(deadlineMs + 10L, boundaryNow)
     }
 }

@@ -45,10 +45,12 @@ import com.doorking.gate.core.network.relayNameSettingKey
 import com.doorking.gate.core.push.FirebaseHelper
 import com.doorking.gate.core.push.PerfTraceHandle
 import com.doorking.gate.core.ui.components.PartialLoadState
+import com.doorking.gate.core.ui.formatLocalTime
 import com.doorking.gate.feature.admin.GateResourcesRegistry
 import com.doorking.gate.feature.admin.ResourceLoadResult
 import com.doorking.gate.feature.admin.ResourceSaveResult
 import com.doorking.gate.feature.admin.isSettingsChangedConflict
+import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -630,7 +632,8 @@ class StaffGateViewModel(
     private fun terminalJobKey(job: JobDto): String? {
         if (job.state != "done" && job.state != "failed") return null
         return "${job.what.orEmpty()}:${job.state}:${job.startedAt.orEmpty()}:${job.finishedAt.orEmpty()}:" +
-            "${job.errorCode?.name.orEmpty()}:${job.error.orEmpty()}"
+            "${job.errorCode?.name.orEmpty()}:${job.sendResult?.wireValue.orEmpty()}:" +
+            "${job.accountFenceUntil.orEmpty()}:${job.error.orEmpty()}"
     }
 
     private fun maybeReloadForTerminalJob(incoming: JobDto) {
@@ -720,16 +723,29 @@ class StaffGateViewModel(
 
     fun startPull(what: String, fromJobDialog: Boolean = false) {
         if (fromJobDialog && (_liveState.value.jobActionBusy || _liveState.value.jobAwaitingReplacement)) return
-        if (!_uiState.value.supportsServerInitiated) {
-            val msg = GateConnTypes.LOCAL_SERIAL_SYNC_BANNER
+        val blockedMsg = when {
+            !_uiState.value.supportsServerInitiated -> GateConnTypes.LOCAL_SERIAL_SYNC_BANNER
+
+            what == "residents" -> {
+                val fenceMs = fencedCheckPullUntil(_liveState.value.job)?.let(::parseFenceEpochMs)
+                if (fenceMs != null && fenceMs > System.currentTimeMillis()) {
+                    accountFenceMessage(formatLocalTime(Instant.ofEpochMilli(fenceMs)))
+                } else {
+                    null
+                }
+            }
+
+            else -> null
+        }
+        if (blockedMsg != null) {
             if (fromJobDialog) {
                 _liveState.value = _liveState.value.copy(
                     jobActionBusy = false,
                     jobAwaitingReplacement = false,
-                    jobActionError = msg
+                    jobActionError = blockedMsg
                 )
             } else {
-                _uiState.value = _uiState.value.copy(error = msg)
+                _uiState.value = _uiState.value.copy(error = blockedMsg)
             }
             return
         }
@@ -911,6 +927,19 @@ class StaffGateViewModel(
                 error = message,
                 bannerMessage = message
             )
+            _liveState.value = _liveState.value.copy(
+                jobActionBusy = false,
+                jobAwaitingReplacement = false,
+                jobActionError = message
+            )
+            return
+        }
+        val previewFence = resolveSendDialogFence(confirmation.preview)
+        if (previewFence.actionDisabled) {
+            val message = previewFence.fenceLabel?.let(::accountFenceMessage)
+                ?: previewFence.sendBlockers.firstOrNull()?.message?.takeIf { it.isNotBlank() }
+                ?: "Send is currently blocked. Review the issues before sending."
+            _uiState.value = _uiState.value.copy(error = message, bannerMessage = message)
             _liveState.value = _liveState.value.copy(
                 jobActionBusy = false,
                 jobAwaitingReplacement = false,

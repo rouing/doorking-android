@@ -1012,6 +1012,29 @@ object CloudRecoveryActionSerializer : KSerializer<CloudRecoveryAction> {
     override fun serialize(encoder: Encoder, value: CloudRecoveryAction) = encoder.encodeString(value.wireValue)
 }
 
+@Serializable(with = JobSendResultSerializer::class)
+enum class JobSendResult(val wireValue: String) {
+    SENT("sent"),
+    EARLIER_SEND_ARRIVED("earlierSendArrived"),
+    EARLIER_SEND_ARRIVED_CHANGES_LEFT("earlierSendArrivedChangesLeft"),
+    STOPPED_BEFORE_SEND("stoppedBeforeSend"),
+    UNKNOWN("unknown")
+}
+
+object JobSendResultSerializer : KSerializer<JobSendResult> {
+    override val descriptor = PrimitiveSerialDescriptor("JobSendResult", PrimitiveKind.STRING)
+
+    override fun deserialize(decoder: Decoder): JobSendResult = when (decoder.decodeString()) {
+        "sent" -> JobSendResult.SENT
+        "earlierSendArrived" -> JobSendResult.EARLIER_SEND_ARRIVED
+        "earlierSendArrivedChangesLeft" -> JobSendResult.EARLIER_SEND_ARRIVED_CHANGES_LEFT
+        "stoppedBeforeSend" -> JobSendResult.STOPPED_BEFORE_SEND
+        else -> JobSendResult.UNKNOWN
+    }
+
+    override fun serialize(encoder: Encoder, value: JobSendResult) = encoder.encodeString(value.wireValue)
+}
+
 @Serializable
 data class CloudConflictItemDto(
     val kind: String = "",
@@ -1032,6 +1055,8 @@ data class JobDto(
     val error: String? = null,
     val errorCode: JobErrorCode? = null,
     val recovery: CloudRecoveryAction? = null,
+    val sendResult: JobSendResult? = null,
+    val accountFenceUntil: String? = null,
     val conflicts: List<CloudConflictItemDto> = emptyList(),
     val adding: Boolean = false,
     val busyElsewhere: Boolean = false,
@@ -1148,7 +1173,9 @@ data class SendPreviewDto(
     val diffHash: String? = null,
     val portalReconcilePending: Boolean = false,
     val nonBinaryPending: Boolean = false,
-    val clockWarning: Boolean = false
+    val clockWarning: Boolean = false,
+    val checkGateFirst: Boolean = false,
+    val accountFenceUntil: String? = null
 )
 
 @Serializable

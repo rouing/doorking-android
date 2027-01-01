@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -57,8 +58,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.CloudConflictItemDto
 import com.doorking.gate.core.network.CloudRecoveryAction
@@ -68,7 +73,9 @@ import com.doorking.gate.core.network.GateRelayFilter
 import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.JobDto
 import com.doorking.gate.core.network.JobErrorCode
+import com.doorking.gate.core.network.JobSendResult
 import com.doorking.gate.core.network.RelayStateCodes
+import com.doorking.gate.core.network.SendBlockerDto
 import com.doorking.gate.core.network.SendPreviewDto
 import com.doorking.gate.core.network.WorkingCopyCacheDto
 import com.doorking.gate.core.network.isUnknownRelay
@@ -78,9 +85,15 @@ import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
+import com.doorking.gate.core.ui.formatLocalTime
 import com.doorking.gate.core.ui.theme.LocalDoorkingColors
 import com.doorking.gate.feature.admin.SERIES1812_TCP_EMAIL_PAUSE_NOTE
 import com.doorking.gate.feature.admin.SettingsDraftActions
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.util.Locale
+import kotlinx.coroutines.delay
 
 internal fun hasPendingSend(cache: WorkingCopyCacheDto?): Boolean =
     cache?.edited == true || cache?.portalReconcilePending == true || cache?.nonBinaryPending == true
@@ -107,6 +120,11 @@ fun GateControlSheetContent(
     val hasPendingSend = hasPendingSend(cache)
     val semantic = LocalDoorkingColors.current
     var confirmReset by remember { mutableStateOf(false) }
+    val activePullFenceUntil = fencedCheckPullUntil(state.job)
+    val fenceClockMs = rememberFenceClockMs(activePullFenceUntil)
+    val pullResidentsFenceMs = remember(activePullFenceUntil, fenceClockMs) {
+        parseFenceEpochMs(activePullFenceUntil)?.takeIf { it > fenceClockMs }
+    }
 
     if (confirmReset) {
         val resetNote = if (cache?.portalReconcilePending == true || cache?.nonBinaryPending == true) {
@@ -312,12 +330,19 @@ fun GateControlSheetContent(
                 onPull("residents")
                 onClose()
             },
-            enabled = serverInitiated && !running,
+            enabled = serverInitiated && !running && pullResidentsFenceMs == null,
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Rounded.People, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(ButtonDefaults.IconSpacing))
             Text("Pull residents")
+        }
+        if (pullResidentsFenceMs != null) {
+            Text(
+                text = accountFenceMessage(formatLocalTime(Instant.ofEpochMilli(pullResidentsFenceMs))),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         FilledTonalButton(
@@ -376,6 +401,236 @@ fun GateControlSheetContent(
     }
 }
 
+internal const val CLOUD_OPERATION_FENCED = "CLOUD_OPERATION_FENCED"
+internal const val CHECK_GATE_FIRST_INFO =
+    "The last send was not completed. The gate is read first; your changes are sent only if they are still missing."
+
+internal data class SendSummaryCopy(
+    val clockWarning: String,
+    val physicalGate: String,
+    val postSendCheck: String,
+    val overrideHistory: String,
+    val cloudOverwrite: String
+)
+
+internal data class SendDialogFenceState(
+    val fenceLabel: String?,
+    val sendBlockers: List<SendBlockerDto>,
+    val actionDisabled: Boolean
+)
+
+internal data class JobRecoveryView(
+    val showOverwrite: Boolean = false,
+    val showRetry: Boolean = false,
+    val retryDisabled: Boolean = false,
+    val showPortalLink: Boolean = false,
+    val showPull: Boolean = false,
+    val pullDisabled: Boolean = false,
+    val instruction: String = ""
+)
+
+private val STRICT_RFC3339_REGEX = Regex(
+    """^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})$"""
+)
+
+internal fun parseFenceEpochMs(raw: String?): Long? {
+    val trimmed = raw?.trim().orEmpty()
+    if (!STRICT_RFC3339_REGEX.matches(trimmed)) return null
+    return runCatchingNonFatal {
+        OffsetDateTime.parse(trimmed).toInstant().toEpochMilli()
+    }.getOrNull()
+}
+
+internal fun fencedCheckPullUntil(job: JobDto?): String? {
+    if (job == null || job.state != "failed") return null
+    if (job.sendResult == JobSendResult.EARLIER_SEND_ARRIVED_CHANGES_LEFT) return null
+    if (job.recovery != CloudRecoveryAction.CHECK_PULL) return null
+    if (job.errorCode == JobErrorCode.CLOUD_PARTIAL_APPLY) return null
+    return job.accountFenceUntil
+}
+
+internal suspend fun awaitFenceExpiry(
+    targetMs: Long,
+    clockMs: () -> Long = System::currentTimeMillis,
+    wait: suspend (Long) -> Unit = { delay(it) }
+): Long {
+    var now = clockMs()
+    while (now < targetMs) {
+        wait((targetMs - now + 50L).coerceAtLeast(50L))
+        now = clockMs()
+    }
+    return now
+}
+
+@Composable
+private fun rememberFenceClockMs(accountFenceUntil: String?): Long {
+    val fenceMs = remember(accountFenceUntil) { parseFenceEpochMs(accountFenceUntil) }
+    var nowMs by remember(fenceMs) { mutableLongStateOf(System.currentTimeMillis()) }
+    var resumeTick by remember(fenceMs) { mutableIntStateOf(0) }
+    LaunchedEffect(fenceMs, resumeTick) {
+        val targetMs = fenceMs ?: return@LaunchedEffect
+        nowMs = awaitFenceExpiry(targetMs)
+    }
+    LifecycleResumeEffect(fenceMs) {
+        if (fenceMs != null) {
+            nowMs = System.currentTimeMillis()
+            resumeTick += 1
+        }
+        onPauseOrDispose {}
+    }
+    return nowMs
+}
+
+internal fun accountFenceMessage(localTime: String): String =
+    "The last send may still be running. You can send again or pull residents at $localTime."
+
+internal fun sendSummaryCopy(checkGateFirst: Boolean = false): SendSummaryCopy = if (checkGateFirst) {
+    SendSummaryCopy(
+        clockWarning = "If the changes are sent, this is a full transfer and will also set the gate's clock.",
+        physicalGate = "If the changes are sent, this changes the physical gate.",
+        postSendCheck = "If the changes are sent, a residents pull runs afterwards to verify the gate holds " +
+            "these changes.",
+        overrideHistory = "If the changes are sent, this override is recorded in History.",
+        cloudOverwrite = "If the changes are sent, overwriting replaces those changes with this app's copy."
+    )
+} else {
+    SendSummaryCopy(
+        clockWarning = "This send is a full transfer and will also set the gate's clock.",
+        physicalGate = "This changes the physical gate.",
+        postSendCheck = "A residents pull runs afterwards to verify the gate holds these changes.",
+        overrideHistory = "This override is recorded in History.",
+        cloudOverwrite = "Overwriting replaces those changes with this app's copy."
+    )
+}
+
+/**
+ * Evaluates a `SendPreviewDto`'s timed DK Cloud account fence.
+ * Strips `CLOUD_OPERATION_FENCED` only when `accountFenceUntil` is a valid ISO timestamp so the
+ * timed notice drives disabling and auto-unlocks at expiry; fails closed otherwise.
+ */
+internal fun resolveSendDialogFence(
+    preview: SendPreviewDto,
+    nowMs: Long = System.currentTimeMillis(),
+    zone: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault()
+): SendDialogFenceState {
+    val fenceMs = parseFenceEpochMs(preview.accountFenceUntil)
+    val fenceLabel = if (fenceMs != null && fenceMs > nowMs) {
+        formatLocalTime(Instant.ofEpochMilli(fenceMs), zone, locale)
+    } else {
+        null
+    }
+    val sendBlockers = if (fenceMs != null) {
+        preview.sendBlockers.filterNot { it.code == CLOUD_OPERATION_FENCED }
+    } else {
+        preview.sendBlockers
+    }
+    val bridgeUnsafe = !preview.bridgeUnsafeSection.isNullOrBlank()
+    return SendDialogFenceState(
+        fenceLabel = fenceLabel,
+        sendBlockers = sendBlockers,
+        actionDisabled = bridgeUnsafe || sendBlockers.isNotEmpty() || fenceLabel != null
+    )
+}
+
+internal fun resolveJobRecovery(
+    job: JobDto,
+    isAdmin: Boolean,
+    nowMs: Long = System.currentTimeMillis(),
+    zone: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault()
+): JobRecoveryView? {
+    if (job.state != "failed") return null
+    if (job.sendResult == JobSendResult.EARLIER_SEND_ARRIVED_CHANGES_LEFT) {
+        return JobRecoveryView(
+            showRetry = isAdmin,
+            instruction = if (isAdmin) "" else "Ask a gate admin to check the remaining changes and send again."
+        )
+    }
+    val recovery = job.recovery?.takeIf { it != CloudRecoveryAction.UNKNOWN } ?: return null
+    return when (recovery) {
+        CloudRecoveryAction.OVERWRITE -> JobRecoveryView(
+            showOverwrite = isAdmin,
+            instruction = if (isAdmin) {
+                "Changes were made in DK Cloud. Overwriting replaces them and sets the gate clock."
+            } else {
+                "Changes were made in DK Cloud. Ask a gate admin to review and overwrite if needed."
+            }
+        )
+
+        CloudRecoveryAction.RETRY -> JobRecoveryView(
+            showRetry = isAdmin,
+            instruction = if (isAdmin) {
+                "Send again to finish applying the changes."
+            } else {
+                "Ask a gate admin to send again."
+            }
+        )
+
+        CloudRecoveryAction.REPAIR_IN_PORTAL -> JobRecoveryView(
+            showPortalLink = true,
+            instruction = "Fix this item in DK Cloud, then send again. There is no overwrite option."
+        )
+
+        CloudRecoveryAction.CHECK_PULL -> {
+            if (job.errorCode == JobErrorCode.CLOUD_PARTIAL_APPLY) {
+                return JobRecoveryView(
+                    showPull = true,
+                    instruction = "Pull residents to check what the gate holds before sending."
+                )
+            }
+            val fenceMs = parseFenceEpochMs(job.accountFenceUntil)
+            if (fenceMs != null && fenceMs > nowMs) {
+                return JobRecoveryView(
+                    showRetry = isAdmin,
+                    retryDisabled = true,
+                    showPull = true,
+                    pullDisabled = true,
+                    instruction = accountFenceMessage(formatLocalTime(Instant.ofEpochMilli(fenceMs), zone, locale))
+                )
+            }
+            val fenceOver = fenceMs != null && fenceMs <= nowMs
+            JobRecoveryView(
+                showRetry = isAdmin && fenceOver,
+                showPull = true,
+                instruction = if (isAdmin && fenceOver) {
+                    "It is not known whether the gate received the change. Send again reads the gate first, or pull residents to check what the gate holds."
+                } else {
+                    "It is not known whether the gate received the change. Pull residents to check what the gate holds."
+                }
+            )
+        }
+
+        CloudRecoveryAction.UNKNOWN -> null
+    }
+}
+
+@Composable
+private fun NoticeBanner(message: String, isWarning: Boolean) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        color = if (isWarning) {
+            MaterialTheme.colorScheme.tertiaryContainer
+        } else {
+            MaterialTheme.colorScheme.secondaryContainer
+        },
+        contentColor = if (isWarning) {
+            MaterialTheme.colorScheme.onTertiaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSecondaryContainer
+        },
+        shape = MaterialTheme.shapes.small
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+        )
+    }
+}
+
 @Composable
 fun SendPreviewDialog(
     preview: SendPreviewDto,
@@ -388,8 +643,10 @@ fun SendPreviewDialog(
     isCloudOverwrite: Boolean = false,
     notice: String? = null
 ) {
+    val nowMs = rememberFenceClockMs(preview.accountFenceUntil)
     val bridgeUnsafe = preview.bridgeUnsafeSection?.takeIf { it.isNotBlank() }
-    val hasSendBlockers = preview.sendBlockers.isNotEmpty()
+    val fenceState = remember(preview, nowMs) { resolveSendDialogFence(preview, nowMs) }
+    val copy = remember(preview.checkGateFirst) { sendSummaryCopy(preview.checkGateFirst) }
     val hasDiffHash = !preview.diffHash.isNullOrBlank()
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -410,16 +667,21 @@ fun SendPreviewDialog(
                 if (!notice.isNullOrBlank()) {
                     ErrorBanner(notice)
                 }
+                if (preview.checkGateFirst) {
+                    NoticeBanner(CHECK_GATE_FIRST_INFO, isWarning = false)
+                }
+                if (fenceState.fenceLabel != null) {
+                    NoticeBanner(accountFenceMessage(fenceState.fenceLabel), isWarning = true)
+                }
                 if (forceOverwrite) {
                     ErrorBanner(
                         if (isCloudOverwrite) {
                             "Values were changed in DK Cloud since your last sync. " +
-                                "Overwriting replaces those values and sets the gate's clock. " +
-                                "This override is recorded in History."
+                                "${copy.cloudOverwrite} ${copy.overrideHistory}"
                         } else {
                             "This system was programmed from another PC since the last pull. " +
                                 "Overwriting sends this app's copy over what is currently on the board. " +
-                                "This override is recorded in History."
+                                copy.overrideHistory
                         }
                     )
                 }
@@ -431,9 +693,9 @@ fun SendPreviewDialog(
                         "This change touches the $bridgeUnsafe section, which cannot be sent safely through the serial bridge. Send is disabled."
                     )
                 }
-                if (hasSendBlockers) {
+                if (fenceState.sendBlockers.isNotEmpty()) {
                     ErrorBanner("Resolve these issues before sending.")
-                    preview.sendBlockers.forEach { blocker ->
+                    fenceState.sendBlockers.forEach { blocker ->
                         BubbleCard {
                             val change = blocker.change
                             Text(
@@ -470,9 +732,9 @@ fun SendPreviewDialog(
                         }
                     }
                 }
-                if (preview.clockWarning && !(forceOverwrite && isCloudOverwrite)) {
+                if (preview.clockWarning) {
                     Text(
-                        text = "The next DK Cloud send runs a full transfer and also sets the gate's clock.",
+                        text = copy.clockWarning,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.tertiary
                     )
@@ -484,6 +746,11 @@ fun SendPreviewDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                Text(
+                    text = "${copy.physicalGate} ${copy.postSendCheck}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 if (preview.changes.isEmpty()) {
                     val blocks = preview.changedBlocks.keys.joinToString(", ")
                     Text(
@@ -531,7 +798,7 @@ fun SendPreviewDialog(
         confirmButton = {
             Button(
                 onClick = onConfirmSend,
-                enabled = writesEnabled && bridgeUnsafe == null && !hasSendBlockers && hasDiffHash,
+                enabled = writesEnabled && !fenceState.actionDisabled && hasDiffHash,
                 colors = if (forceOverwrite) {
                     ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
@@ -552,8 +819,7 @@ data class JobProgressInfo(
     val percent: Int?,
     val statusLabel: String,
     val isComplete: Boolean = false,
-    val isOutOfBandConflict: Boolean = false,
-    val recoveryAction: CloudRecoveryAction? = null
+    val isOutOfBandConflict: Boolean = false
 )
 
 private val LOG_PERCENT_REGEX = Regex("""(\d{1,3})\s*%""")
@@ -561,12 +827,11 @@ private val LOG_TIMESTAMP_PREFIX = Regex("""^\s*\d{1,2}:\d{2}:\d{2}\s*(?:AM|PM)?
 
 /**
  * Analyzes DKS Cloud job log lines to extract progress percentage and current phase.
- * "Session Complete: Success" (or state == "done") resolves to 100%.
+ * Only `state == "done"` resolves to 100% completion.
  */
 fun parseJobProgress(job: JobDto): JobProgressInfo {
     val lines = job.log
-    val hasSessionSuccess = lines.any { it.contains("Session Complete: Success", ignoreCase = true) }
-    if (job.state == "done" || hasSessionSuccess) {
+    if (job.state == "done") {
         return JobProgressInfo(percent = 100, statusLabel = "Session Complete: Success", isComplete = true)
     }
 
@@ -583,9 +848,14 @@ fun parseJobProgress(job: JobDto): JobProgressInfo {
     }
 
     if (job.state == "failed") {
-        val outOfBand = job.recovery == null && job.errorCode == JobErrorCode.BOARD_CHANGED_OUT_OF_BAND
+        val outOfBand = job.sendResult != JobSendResult.EARLIER_SEND_ARRIVED_CHANGES_LEFT &&
+            job.recovery == null &&
+            job.errorCode == JobErrorCode.BOARD_CHANGED_OUT_OF_BAND
         val recovery = job.recovery?.takeIf { it != CloudRecoveryAction.UNKNOWN }
         val fallbackLabel = when {
+            job.sendResult == JobSendResult.EARLIER_SEND_ARRIVED_CHANGES_LEFT ->
+                "The last send had arrived. Changes are still waiting."
+
             outOfBand -> "The gate was changed outside this app since your last pull."
 
             recovery == CloudRecoveryAction.OVERWRITE -> "Values changed in DK Cloud since your last sync."
@@ -597,14 +867,16 @@ fun parseJobProgress(job: JobDto): JobProgressInfo {
             recovery == CloudRecoveryAction.CHECK_PULL ->
                 "Unable to confirm whether the gate received the change. Pull to check."
 
+            job.sendResult == JobSendResult.STOPPED_BEFORE_SEND ->
+                "Nothing was sent"
+
             else -> "Job failed"
         }
         return JobProgressInfo(
             percent = latestPercent,
             statusLabel = job.error?.takeIf { it.isNotBlank() } ?: fallbackLabel,
             isComplete = false,
-            isOutOfBandConflict = outOfBand,
-            recoveryAction = recovery
+            isOutOfBandConflict = outOfBand
         )
     }
 
@@ -656,12 +928,41 @@ private fun CloudConflictsSummary(conflicts: List<CloudConflictItemDto>) {
     }
 }
 
-private fun formatJobTitle(what: String?): String = when (what?.lowercase()) {
-    "transactions" -> "Pulling transactions"
-    "residents" -> "Pulling residents"
-    "send" -> "Sending to gate"
-    null, "" -> "Gate job"
-    else -> "Gate job ($what)"
+internal fun formatJobTitle(what: String?, state: String, sendResult: JobSendResult? = null): String {
+    val w = what?.lowercase().orEmpty()
+    if (state == "done") {
+        return when (w) {
+            "transactions" -> "Transactions pulled"
+
+            "residents" -> "Residents pulled"
+
+            "send" -> if (sendResult == JobSendResult.EARLIER_SEND_ARRIVED) {
+                "The last send had arrived. Nothing more to send."
+            } else {
+                "Sent to gate"
+            }
+
+            else -> "Gate job complete"
+        }
+    }
+    if (state == "failed") {
+        when (sendResult) {
+            JobSendResult.EARLIER_SEND_ARRIVED_CHANGES_LEFT ->
+                return "The last send had arrived. Changes are still waiting."
+
+            JobSendResult.STOPPED_BEFORE_SEND ->
+                return "Nothing was sent"
+
+            else -> Unit
+        }
+    }
+    return when (w) {
+        "transactions" -> "Pulling transactions"
+        "residents" -> "Pulling residents"
+        "send" -> "Sending to gate"
+        "" -> "Gate job"
+        else -> "Gate job ($what)"
+    }
 }
 
 @Composable
@@ -679,11 +980,14 @@ fun JobProgressDialog(
     onDismiss: () -> Unit
 ) {
     val uriHandler = LocalUriHandler.current
-    val progressInfo = remember(job.state, job.errorCode, job.recovery, job.log, job.error) { parseJobProgress(job) }
+    val nowMs = rememberFenceClockMs(fencedCheckPullUntil(job))
+    val progressInfo = remember(job.state, job.errorCode, job.recovery, job.sendResult, job.log, job.error) {
+        parseJobProgress(job)
+    }
+    val recoveryView = remember(job, isAdmin, nowMs) { resolveJobRecovery(job, isAdmin, nowMs) }
     var showRawLog by remember { mutableStateOf(false) }
-    var openLinkError by remember(job.recovery) { mutableStateOf<String?>(null) }
-    val canOverwrite = progressInfo.isOutOfBandConflict || progressInfo.recoveryAction == CloudRecoveryAction.OVERWRITE
-    val isCloudOverwrite = progressInfo.recoveryAction == CloudRecoveryAction.OVERWRITE
+    var openLinkError by remember(job.recovery, job.sendResult) { mutableStateOf<String?>(null) }
+    val canOverwrite = progressInfo.isOutOfBandConflict || recoveryView?.showOverwrite == true
     val activeConflictGen = if (canOverwrite) conflictGeneration else null
     val actionsDisabled = actionBusy || awaitingReplacement
     val logScroll = rememberScrollState()
@@ -696,16 +1000,11 @@ fun JobProgressDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = if (progressInfo.isComplete) {
-                    when (job.what?.lowercase()) {
-                        "transactions" -> "Transactions pulled"
-                        "residents" -> "Residents pulled"
-                        "send" -> "Sent to gate"
-                        else -> "Gate job complete"
-                    }
-                } else {
-                    formatJobTitle(job.what)
-                }
+                text = formatJobTitle(
+                    what = job.what,
+                    state = job.state,
+                    sendResult = job.sendResult
+                )
             )
         },
         text = {
@@ -716,8 +1015,17 @@ fun JobProgressDialog(
                 val jobError = job.error?.takeIf { it.isNotBlank() }
                 if (jobError != null) {
                     ErrorBanner(jobError)
-                } else if (progressInfo.isOutOfBandConflict || progressInfo.recoveryAction != null) {
+                } else if (progressInfo.isOutOfBandConflict) {
                     ErrorBanner(progressInfo.statusLabel)
+                }
+                if (recoveryView != null &&
+                    recoveryView.instruction.isNotBlank() &&
+                    recoveryView.instruction != jobError
+                ) {
+                    NoticeBanner(
+                        message = recoveryView.instruction,
+                        isWarning = recoveryView.pullDisabled || recoveryView.retryDisabled
+                    )
                 }
                 if (!actionError.isNullOrBlank()) {
                     ErrorBanner(actionError)
@@ -725,7 +1033,7 @@ fun JobProgressDialog(
                 if (!openLinkError.isNullOrBlank()) {
                     ErrorBanner(openLinkError.orEmpty())
                 }
-                if (job.conflicts.isNotEmpty()) {
+                if (job.conflicts.isNotEmpty() && job.sendResult != JobSendResult.EARLIER_SEND_ARRIVED_CHANGES_LEFT) {
                     CloudConflictsSummary(job.conflicts)
                 }
                 if (actionBusy || awaitingReplacement) {
@@ -766,8 +1074,8 @@ fun JobProgressDialog(
                         }
                     }
 
-                    progressInfo.recoveryAction == CloudRecoveryAction.OVERWRITE -> {
-                        if (isAdmin && onRequestOverwrite != null) {
+                    recoveryView != null -> {
+                        if (recoveryView.showOverwrite && onRequestOverwrite != null) {
                             Button(
                                 enabled = !actionsDisabled && activeConflictGen != null,
                                 onClick = {
@@ -783,41 +1091,48 @@ fun JobProgressDialog(
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text("Overwrite") }
                         }
-                    }
-
-                    progressInfo.recoveryAction == CloudRecoveryAction.RETRY -> {
-                        if (isAdmin && onRetrySend != null) {
+                        val pullAction = onPullResidents.takeIf { recoveryView.showPull }
+                        val retryAction = onRetrySend.takeIf { recoveryView.showRetry }
+                        val pullButton: @Composable (Modifier) -> Unit = { mod ->
                             FilledTonalButton(
-                                enabled = !actionsDisabled,
+                                enabled = !actionsDisabled && !recoveryView.pullDisabled,
+                                onClick = { pullAction?.invoke() },
+                                modifier = mod
+                            ) { Text("Pull residents") }
+                        }
+                        val retryButton: @Composable (Modifier) -> Unit = { mod ->
+                            FilledTonalButton(
+                                enabled = !actionsDisabled && !recoveryView.retryDisabled,
                                 onClick = {
                                     onDismiss()
-                                    onRetrySend()
+                                    retryAction?.invoke()
+                                },
+                                modifier = mod
+                            ) { Text("Send again") }
+                        }
+                        if (pullAction != null && retryAction != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                pullButton(Modifier.weight(1f))
+                                retryButton(Modifier.weight(1f))
+                            }
+                        } else {
+                            if (pullAction != null) pullButton(Modifier.fillMaxWidth())
+                            if (retryAction != null) retryButton(Modifier.fillMaxWidth())
+                        }
+                        if (recoveryView.showPortalLink) {
+                            FilledTonalButton(
+                                onClick = {
+                                    runCatchingNonFatal { uriHandler.openUri(GateConnTypes.DK_CLOUD_PORTAL_URL) }
+                                        .onFailure {
+                                            openLinkError =
+                                                "No browser found. Open ${GateConnTypes.DK_CLOUD_PORTAL_URL} directly."
+                                        }
                                 },
                                 modifier = Modifier.fillMaxWidth()
-                            ) { Text("Retry send") }
-                        }
-                    }
-
-                    progressInfo.recoveryAction == CloudRecoveryAction.REPAIR_IN_PORTAL -> {
-                        FilledTonalButton(
-                            onClick = {
-                                runCatchingNonFatal { uriHandler.openUri(GateConnTypes.DK_CLOUD_PORTAL_URL) }
-                                    .onFailure {
-                                        openLinkError =
-                                            "No browser found. Open ${GateConnTypes.DK_CLOUD_PORTAL_URL} directly."
-                                    }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Open DK Cloud") }
-                    }
-
-                    progressInfo.recoveryAction == CloudRecoveryAction.CHECK_PULL -> {
-                        if (onPullResidents != null) {
-                            FilledTonalButton(
-                                enabled = !actionsDisabled,
-                                onClick = onPullResidents,
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text("Pull") }
+                            ) { Text("Open DK Cloud") }
                         }
                     }
                 }
