@@ -1,4 +1,4 @@
-• Preserves existing hidden or inactive gate, resident, camera, and connection settings when saving unrelated changes.
-• Shows confirmed DK Cloud send results, including whether an earlier send arrived or nothing was sent.
-• Checks the gate first before retrying an interrupted send, and locks send/pull actions until the shown retry time while a previous send may still be running.
-• Keeps visible directory entries untouched during unrelated edits and improves TalkBack announcements.
+• Marks inactive settings "Stored, not in use" across Board, Directory, 1812, Email, Send Preview, and History, keeping hidden values intact.
+• Adds Gate Configuration (name, memory, area codes, APB, 1816), Tracker, Features, and floor/elevator editors.
+• Expands Resident Portal controls: buzz pulse, reroll limit, auto-send, request access, and buzz-relay removal.
+• Adds 5-slot APB Re-Sync editing, safer Clear, raw mask protection, and clearer DK Cloud send-repair guidance.
