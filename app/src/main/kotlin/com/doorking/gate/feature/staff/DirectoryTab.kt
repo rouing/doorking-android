@@ -98,12 +98,15 @@ import com.doorking.gate.core.media.MediaItemEntry
 import com.doorking.gate.core.media.MediaViewerDialog
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.DeviceRangeDto
+import com.doorking.gate.core.network.DormantNoteDto
 import com.doorking.gate.core.network.GateCapabilities
+import com.doorking.gate.core.network.GateFeaturesDto
 import com.doorking.gate.core.network.ResidentRowDto
 import com.doorking.gate.core.network.TransactionRowDto
 import com.doorking.gate.core.ui.StringListSaver
 import com.doorking.gate.core.ui.components.AccessCredentialsSection
 import com.doorking.gate.core.ui.components.BubbleCard
+import com.doorking.gate.core.ui.components.DormantValuesNote
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.SearchPillBar
@@ -115,6 +118,7 @@ import com.doorking.gate.core.ui.copySensitiveText
 import com.doorking.gate.core.ui.isAsciiDigit
 import com.doorking.gate.feature.gates.formatUsPhone
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.contentOrNull
 import okhttp3.OkHttpClient
 
 private val DIR_MP4_EXT_REGEX = Regex("\\.mp4$", RegexOption.IGNORE_CASE)
@@ -194,6 +198,77 @@ internal fun parseCardInputTokens(raw: String): List<String> = raw.split(CARD_SP
         if (n != null && n in 0..65405) n.toString().padStart(5, '0') else null
     }
 
+/**
+ * Identifies stored values on [row] that are currently hidden or unsupported under [capabilities],
+ * [features], and [isSeries1812], so operators know they remain stored and intact when saving.
+ */
+internal fun residentDormantMessages(
+    row: ResidentRowDto,
+    capabilities: GateCapabilities,
+    features: GateFeaturesDto?,
+    isSeries1812: Boolean
+): List<String> = buildList {
+    if (isSeries1812) {
+        val deviceOnly = row.deviceOnly == true || isDeviceOnlySlot1812(row.directoryCode)
+        val phone = row.phone.trim()
+        if (phone.isNotEmpty() && (deviceOnly || !phoneAllowedForSlot1812(row.directoryCode))) {
+            add("Stored phone $phone is not used on this slot and is kept intact when saving.")
+        }
+        val email = row.email.orEmpty().trim()
+        if (deviceOnly && email.isNotEmpty()) {
+            add("Stored email $email is hidden on this device-only slot and kept intact when saving.")
+        }
+        return@buildList
+    }
+    val vendor = row.type.equals("Vendor", ignoreCase = true)
+    val floorText = row.floor?.contentOrNull?.trim().orEmpty()
+    if (floorText.isNotEmpty() && (vendor || !capabilities.supportsElevators || features?.floors == false)) {
+        add("Floor $floorText is hidden here and kept intact when saving.")
+    }
+    val elevText = row.elevatorRef?.contentOrNull?.trim().orEmpty()
+    if (
+        elevText.isNotEmpty() &&
+        elevText != "0" &&
+        elevText != "1" &&
+        (vendor || !capabilities.supportsElevators || features?.elevators == false)
+    ) {
+        add("Elevator reference $elevText is hidden here and kept intact when saving.")
+    }
+    val secText = row.securityLevel?.contentOrNull?.trim().orEmpty()
+    if (secText.isNotEmpty() && secText != "0" && secText != "1" && !capabilities.supportsSecurityLevels) {
+        add("Security level $secText is not supported by this board profile and is kept intact when saving.")
+    }
+    if (row.cards.isNotEmpty() && !capabilities.supportsCards) {
+        val label = if (row.cards.size == 1) "1 assigned card" else "${row.cards.size} assigned cards"
+        add("$label not supported by this board profile and kept intact when saving.")
+    }
+    val areaText = row.areaCode.trim()
+    if (areaText.isNotEmpty()) {
+        if (vendor) {
+            add("Area code $areaText is hidden here and kept intact when saving.")
+        } else if (!capabilities.supportsAreaCodes) {
+            add("Area code $areaText is not supported by this board profile and is kept intact when saving.")
+        }
+    }
+    val phoneText = row.phone.trim()
+    if (vendor && phoneText.isNotEmpty()) {
+        add("Phone $phoneText is hidden here and kept intact when saving.")
+    }
+    if (!vendor && row.hidden && !capabilities.supportsHiddenDirectory) {
+        add("Hidden directory flag is not supported by this board profile and is kept intact when saving.")
+    }
+}
+
+internal fun List<String>.toDormantNotes(): List<DormantNoteDto> = map { message ->
+    DormantNoteDto(
+        scope = "resident",
+        code = "",
+        key = "",
+        label = "",
+        message = message
+    )
+}
+
 data class ResidentSaveInput(
     val existing: ResidentRowDto?,
     val directoryCode: String,
@@ -203,6 +278,8 @@ data class ResidentSaveInput(
     val entryCode: String,
     val note: String,
     val securityLevel: Int? = null,
+    val floor: String? = null,
+    val elevatorRef: String? = null,
     val hidden: Boolean? = null,
     val cards: List<String>? = null,
     val portalEnabled: Boolean? = null,
@@ -505,6 +582,7 @@ fun DirectoryTab(
                         busy = state.editBusy,
                         error = state.error,
                         capabilities = state.capabilities,
+                        features = state.prefs.features,
                         onSuggestEntryCode = onSuggestEntryCode,
                         onSave = {
                                 code,
@@ -514,6 +592,8 @@ fun DirectoryTab(
                                 entryCode,
                                 note,
                                 secLevel,
+                                floor,
+                                elevatorRef,
                                 hidden,
                                 cards,
                                 portalEnabled,
@@ -534,6 +614,8 @@ fun DirectoryTab(
                                         entryCode = entryCode,
                                         note = note,
                                         securityLevel = secLevel,
+                                        floor = floor,
+                                        elevatorRef = elevatorRef,
                                         hidden = hidden,
                                         cards = cards,
                                         portalEnabled = portalEnabled,
@@ -823,6 +905,20 @@ fun DirectoryTab(
                                     )
                                 }
                             }
+                            if (!isVendor && !state.isSeries1812 && state.capabilities.supportsElevators) {
+                                if (state.prefs.features?.floors != false) {
+                                    val floorVal = row.floor?.contentOrNull?.trim().orEmpty()
+                                    if (floorVal.isNotEmpty()) {
+                                        StatusPill(text = "Floor $floorVal", tone = PillTone.NEUTRAL)
+                                    }
+                                }
+                                if (state.prefs.features?.elevators != false) {
+                                    val elevVal = row.elevatorRef?.contentOrNull?.trim().orEmpty()
+                                    if (elevVal.isNotEmpty() && elevVal != "0") {
+                                        StatusPill(text = "Elev $elevVal", tone = PillTone.NEUTRAL)
+                                    }
+                                }
+                            }
                             if (state.isSeries1812) {
                                 if (row.deviceOnly == true || isDeviceOnlySlot1812(row.directoryCode)) {
                                     StatusPill(text = "Device-only", tone = PillTone.NEUTRAL)
@@ -882,6 +978,22 @@ fun DirectoryTab(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                            val dormantNotes = remember(
+                                row,
+                                state.capabilities,
+                                state.prefs.features,
+                                state.isSeries1812
+                            ) {
+                                residentDormantMessages(
+                                    row = row,
+                                    capabilities = state.capabilities,
+                                    features = state.prefs.features,
+                                    isSeries1812 = state.isSeries1812
+                                ).toDormantNotes()
+                            }
+                            if (dormantNotes.isNotEmpty()) {
+                                DormantValuesNote(notes = dormantNotes)
+                            }
                             val recentTransactions = remember(state.transactions, row.directoryCode) {
                                 val targetKey = normalizeDirCode(row.directoryCode)
                                 state.transactions
@@ -902,7 +1014,9 @@ fun DirectoryTab(
                                 canOpenMedia = okHttpClient != null,
                                 onOpenMedia = { tx, items -> viewingMedia = tx to items },
                                 onRequestSnapshot = onRequestSnapshot,
-                                showTopDivider = row.cards.isNotEmpty() || !row.note.isNullOrBlank()
+                                showTopDivider = row.cards.isNotEmpty() ||
+                                    !row.note.isNullOrBlank() ||
+                                    dormantNotes.isNotEmpty()
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1220,6 +1334,7 @@ private fun ResidentEditorSheet(
     busy: Boolean,
     error: String? = null,
     capabilities: GateCapabilities = GateCapabilities.EMPTY_RESTRICTED,
+    features: GateFeaturesDto? = null,
     onSuggestEntryCode: (suspend () -> Result<String>)? = null,
     onSave: (
         directoryCode: String,
@@ -1229,6 +1344,8 @@ private fun ResidentEditorSheet(
         entryCode: String,
         note: String,
         securityLevel: Int?,
+        floor: String,
+        elevatorRef: String,
         hidden: Boolean?,
         cards: List<String>?,
         portalEnabled: Boolean?,
@@ -1236,6 +1353,9 @@ private fun ResidentEditorSheet(
     ) -> Unit,
     onCancel: () -> Unit
 ) {
+    val existingFloor = existing?.floor?.contentOrNull?.trim().orEmpty()
+    val showFloor = !isVendor && capabilities.supportsElevators && (features?.floors != false)
+    val showElevatorRef = !isVendor && capabilities.supportsElevators && (features?.elevators != false)
     var directoryCode by rememberSaveable { mutableStateOf(existing?.directoryCode.orEmpty()) }
     var name by rememberSaveable { mutableStateOf(existing?.name.orEmpty()) }
     var areaCode by rememberSaveable { mutableStateOf(existing?.areaCode.orEmpty()) }
@@ -1245,6 +1365,13 @@ private fun ResidentEditorSheet(
         mutableStateOf(existing?.securityLevel?.content?.toIntOrNull() ?: if (existing == null) 1 else null)
     }
     var securityMenuOpen by remember { mutableStateOf(false) }
+    var floor by rememberSaveable { mutableStateOf(existingFloor) }
+    var elevatorRef by rememberSaveable {
+        mutableStateOf(
+            existing?.elevatorRef?.contentOrNull?.trim().orEmpty().takeUnless { it == "0" }.orEmpty()
+        )
+    }
+    var elevatorMenuOpen by remember { mutableStateOf(false) }
     var hidden by rememberSaveable { mutableStateOf(existing?.hidden ?: false) }
     var cards by rememberSaveable(stateSaver = StringListSaver) {
         mutableStateOf(existing?.cards.orEmpty().map(::normalizeCardCode))
@@ -1275,6 +1402,21 @@ private fun ResidentEditorSheet(
     }
 
     val portalEmailMissing = !isVendor && portalEnabled && portalEmail.trim().isEmpty()
+    val trimmedFloor = floor.trim()
+    val floorInvalid = showFloor &&
+        trimmedFloor.isNotEmpty() &&
+        trimmedFloor != existingFloor &&
+        (!trimmedFloor.all(Char::isAsciiDigit) || trimmedFloor.toIntOrNull() !in 1..64)
+    val dormantNotes = remember(existing, capabilities, features) {
+        existing?.let {
+            residentDormantMessages(
+                row = it,
+                capabilities = capabilities,
+                features = features,
+                isSeries1812 = false
+            ).toDormantNotes()
+        }.orEmpty()
+    }
 
     Column(
         modifier = Modifier
@@ -1293,6 +1435,9 @@ private fun ResidentEditorSheet(
             style = MaterialTheme.typography.titleLarge
         )
         if (error != null) ErrorBanner(error)
+        if (dormantNotes.isNotEmpty()) {
+            DormantValuesNote(notes = dormantNotes)
+        }
         if (existing == null) {
             TextField(
                 value = directoryCode,
@@ -1404,6 +1549,56 @@ private fun ResidentEditorSheet(
                             onClick = {
                                 securityLevel = lvl
                                 securityMenuOpen = false
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showFloor) {
+            TextField(
+                value = floor,
+                onValueChange = { floor = it },
+                label = { Text("Floor (1–64, blank = none)") },
+                singleLine = true,
+                isError = floorInvalid,
+                supportingText = if (floorInvalid) {
+                    { Text("Enter a floor from 1 to 64, or leave blank") }
+                } else {
+                    null
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        if (showElevatorRef) {
+            ExposedDropdownMenuBox(
+                expanded = elevatorMenuOpen,
+                onExpandedChange = { elevatorMenuOpen = it },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                TextField(
+                    value = elevatorRef.takeIf { it.isNotEmpty() }?.let { "Elevator $it" } ?: "Not set",
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Elevator reference") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = elevatorMenuOpen) },
+                    modifier = Modifier
+                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                        .fillMaxWidth()
+                )
+                ExposedDropdownMenu(
+                    expanded = elevatorMenuOpen,
+                    onDismissRequest = { elevatorMenuOpen = false }
+                ) {
+                    (1..8).forEach { ref ->
+                        DropdownMenuItem(
+                            text = { Text("Elevator $ref") },
+                            onClick = {
+                                elevatorRef = ref.toString()
+                                elevatorMenuOpen = false
                             }
                         )
                     }
@@ -1550,13 +1745,15 @@ private fun ResidentEditorSheet(
                         entryCode,
                         note,
                         securityLevel,
+                        floor.trim(),
+                        elevatorRef.trim(),
                         hidden,
                         finalCards,
                         if (isVendor) null else portalEnabled,
                         if (isVendor) null else portalEmail
                     )
                 },
-                enabled = !busy && name.isNotBlank() && !portalEmailMissing,
+                enabled = !busy && name.isNotBlank() && !portalEmailMissing && !floorInvalid,
                 modifier = Modifier.weight(1.4f)
             ) {
                 Text(if (busy) "Saving…" else "Save to working copy")

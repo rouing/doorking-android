@@ -32,14 +32,33 @@ import com.doorking.gate.core.network.BoardInfoDto
 import com.doorking.gate.core.network.GateSettingOptionDto
 import com.doorking.gate.core.network.GateSettingRowDto
 import com.doorking.gate.core.network.SERIES1812_RELAY_COUNT
+import com.doorking.gate.core.network.SettingDormancyDto
 import com.doorking.gate.core.network.settingFirmwareNotice
 import com.doorking.gate.core.ui.components.BubbleCard
+import com.doorking.gate.core.ui.components.DormantValuesNote
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
 import com.doorking.gate.core.ui.components.SwitchRow
 import com.doorking.gate.core.ui.components.TimePickerField
 import com.doorking.gate.core.ui.isAsciiDigit
+
+internal data class SchemaFieldSupportNotes(
+    val help: String? = null,
+    val note: String? = null,
+    val dormantReason: String? = null
+)
+
+internal fun schemaFieldSupportNotes(
+    help: String?,
+    note: String?,
+    dormant: SettingDormancyDto?
+): SchemaFieldSupportNotes {
+    val cleanHelp = help?.trim()?.takeIf { it.isNotEmpty() }
+    val cleanNote = note?.trim()?.takeIf { it.isNotEmpty() && it != cleanHelp }
+    val cleanDormant = dormant?.reason?.trim()?.takeIf { it.isNotEmpty() }
+    return SchemaFieldSupportNotes(help = cleanHelp, note = cleanNote, dormantReason = cleanDormant)
+}
 
 // Render a single schema-driven 1812 setting row keyed on GateSettingRowDto.kind.
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -52,6 +71,7 @@ fun SchemaSettingFieldCard(
     boardInfo: BoardInfoDto? = null,
     maxRelays: Int = SERIES1812_RELAY_COUNT,
     relayLabels: Map<String, String> = emptyMap(),
+    dormant: SettingDormancyDto?,
     onValueChange: (String) -> Unit,
     onTransformValue: (((String) -> String) -> Unit)? = null
 ) {
@@ -64,6 +84,9 @@ fun SchemaSettingFieldCard(
     }
     val disabled = readOnly || !setting.editable
     val fwNotice = settingFirmwareNotice(setting.minFwRev, setting.maxFwRev, boardInfo)
+    val supportNotes = remember(setting.help, setting.note, dormant) {
+        schemaFieldSupportNotes(setting.help, setting.note, dormant)
+    }
     val validationError = remember(setting, value, maxRelays) {
         if (disabled) null else validateSettingValue1812(setting, value, maxRelays)
     }
@@ -76,10 +99,16 @@ fun SchemaSettingFieldCard(
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(setting.name, style = MaterialTheme.typography.titleSmall)
-                val helpText = setting.help?.takeIf { it.isNotBlank() } ?: setting.note?.takeIf { it.isNotBlank() }
-                if (helpText != null) {
+                if (supportNotes.help != null) {
                     Text(
-                        text = helpText,
+                        text = supportNotes.help,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (supportNotes.note != null) {
+                    Text(
+                        text = supportNotes.note,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -98,6 +127,10 @@ fun SchemaSettingFieldCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.tertiary
             )
+        }
+
+        if (supportNotes.dormantReason != null) {
+            DormantValuesNote(message = supportNotes.dormantReason, label = "Stored, not in use")
         }
 
         when (setting.kind) {

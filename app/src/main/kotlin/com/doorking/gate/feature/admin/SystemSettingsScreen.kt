@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -21,8 +22,14 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +37,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -44,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -53,11 +62,15 @@ import com.doorking.gate.core.network.ApiKeyInfoDto
 import com.doorking.gate.core.network.BoardModelOptionDto
 import com.doorking.gate.core.network.CameraSettingsDto
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.DormantNoteDto
 import com.doorking.gate.core.network.GateCapabilities
+import com.doorking.gate.core.network.GateConfigDto
+import com.doorking.gate.core.network.GateConfigPatchDto
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateDomainReply
 import com.doorking.gate.core.network.GateEmailSettingsReply
 import com.doorking.gate.core.network.GateEmailTestReply
+import com.doorking.gate.core.network.GateFeaturesPatchDto
 import com.doorking.gate.core.network.GateLoginDto
 import com.doorking.gate.core.network.GatePrefsDto
 import com.doorking.gate.core.network.GatePrefsPatchDto
@@ -65,6 +78,7 @@ import com.doorking.gate.core.network.GateRelayFilter
 import com.doorking.gate.core.network.GateShareInvite
 import com.doorking.gate.core.network.GateSsoListReply
 import com.doorking.gate.core.network.GateSystemFamilies
+import com.doorking.gate.core.network.GateTrackerPatchDto
 import com.doorking.gate.core.network.GateUserDto
 import com.doorking.gate.core.network.ResidentPortalPrefsDto
 import com.doorking.gate.core.network.ResidentPortalPrefsPatchDto
@@ -78,6 +92,7 @@ import com.doorking.gate.core.network.WebhookInfoDto
 import com.doorking.gate.core.network.parseApiError
 import com.doorking.gate.core.ui.components.BubbleCard
 import com.doorking.gate.core.ui.components.CollapsibleSectionCard
+import com.doorking.gate.core.ui.components.DormantValuesNote
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
 import com.doorking.gate.core.ui.components.GateBrandingState
@@ -174,6 +189,7 @@ fun SystemSettingsScreen(
     var openDomain by remember { mutableStateOf(false) }
     var openUsers by remember { mutableStateOf(false) }
     var openSso by remember { mutableStateOf(false) }
+    var openGateConfig by remember { mutableStateOf(false) }
     var openPortal by remember { mutableStateOf(false) }
     var openEmail by remember { mutableStateOf(false) }
     var openAlerts by remember { mutableStateOf(false) }
@@ -227,9 +243,6 @@ fun SystemSettingsScreen(
         prefsVm.bindGate(gatePhone)
         dkCloudVm.bindGate(gatePhone)
     }
-    LaunchedEffect(prefsState.reloadGateSeq) {
-        if (prefsState.reloadGateSeq > 0L) onReloadGate()
-    }
     // Collect login/bridge messages at screen level so collapsed sections never hide errors.
     LaunchedEffect(dkCloudState.saveError) {
         dkCloudState.saveError?.let {
@@ -263,9 +276,36 @@ fun SystemSettingsScreen(
     val gateRelays = remember(effectiveCaps, openableRelays) {
         GateRelayFilter.filter(effectiveCaps, openableRelays.orEmpty())
     }
+    val showExtendedGateConfig = showsExtendedGateConfig(effectiveFamily)
+    val showGateConfigBlock = showsSiteNameConfig(effectiveFamily)
+    val gateConfigNotes = remember(prefs.notes, prefs.gateConfig, effectiveCaps) {
+        gateConfigDormantNotesToDisplay(prefs.notes, prefs.gateConfig, effectiveCaps)
+    }
+    val trackerNotes = remember(prefs.notes) {
+        prefs.notes.filter { it.scope == "tracker" }
+    }
+    val showGateConfigSection = showGateConfigBlock ||
+        gateConfigNotes.isNotEmpty() ||
+        effectiveCaps.supportsTracker ||
+        trackerNotes.isNotEmpty() ||
+        effectiveCaps.supportsElevators
 
     suspend fun refreshLogin(fromOwnAction: Boolean = false): GateLoginDto? =
         dkCloudVm.loadLogin(api, gatePhone, fromOwnAction = fromOwnAction)
+
+    fun savePrefsPatch(patch: GatePrefsPatchDto, onDone: (ResourceSaveResult<GatePrefsDto>) -> Unit = {}) {
+        if (!prefsState.hasBaseline || prefsState.saving) return
+        prefsVm.launchSavePatch(
+            api = api,
+            gatePhone = gatePhone,
+            patch = patch,
+            basedOn = prefsState.revision,
+            onDone = { res ->
+                if (res is ResourceSaveResult.Ok) onReloadGate()
+                onDone(res)
+            }
+        )
+    }
 
     LaunchedEffect(gateEventRevision) {
         if (gateEventRevision > 0L) {
@@ -666,7 +706,8 @@ fun SystemSettingsScreen(
             title = { Text("Delete all stored gate data?") },
             text = {
                 Text(
-                    "Permanently removes this gate, history, snapshots, and all user access from this server. Nothing on the physical gate changes."
+                    "Permanently removes this gate, history, snapshots, and all user access from this server. " +
+                        "Nothing on the physical gate changes."
                 )
             },
             confirmButton = {
@@ -996,6 +1037,269 @@ fun SystemSettingsScreen(
                     }
                 }
 
+                // 2b. Gate Configuration, Tracker & Directory Features
+                if (showGateConfigSection) {
+                    item(key = "gate-config", contentType = "section_gate_config") {
+                        val prefsControlsEnabled = prefsState.hasBaseline && !prefsState.saving
+                        CollapsibleSection(
+                            title = "Gate Configuration",
+                            expanded = openGateConfig,
+                            onToggle = { openGateConfig = !openGateConfig },
+                            helpText = if (showExtendedGateConfig) {
+                                "Site identity, memory size, area codes, Tracker expansion, " +
+                                    "and directory feature toggles stored in gate preferences."
+                            } else {
+                                "Display name shown in the app header and gate picker."
+                            }
+                        ) {
+                            if (!prefsState.hasBaseline && prefsState.loadError != null) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = prefsState.loadError.orEmpty(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(onClick = { scope.launch { prefsVm.load(api, gatePhone) } }) {
+                                        Text("Retry")
+                                    }
+                                }
+                            }
+
+                            if (showGateConfigBlock) {
+                                val cfg = prefs.gateConfig
+                                val savedSiteName = cfg?.siteName.orEmpty()
+                                var siteNameText by remember(gatePhone, savedSiteName) {
+                                    mutableStateOf(savedSiteName)
+                                }
+                                val normalizedDraft = normalizeSiteNameForSave(siteNameText)
+                                val siteNameDirty = normalizedDraft != normalizeSiteNameForSave(savedSiteName)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    TextField(
+                                        value = siteNameText,
+                                        onValueChange = { siteNameText = it.take(SITE_NAME_MAX_LENGTH) },
+                                        label = { Text("Site Name") },
+                                        supportingText = { Text("${siteNameText.length}/$SITE_NAME_MAX_LENGTH") },
+                                        singleLine = true,
+                                        enabled = prefsControlsEnabled,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Button(
+                                        enabled = prefsControlsEnabled && siteNameDirty,
+                                        onClick = {
+                                            savePrefsPatch(
+                                                patch = buildGateConfigPatch(siteName = normalizedDraft),
+                                                onDone = { res ->
+                                                    if (res is ResourceSaveResult.Ok) {
+                                                        siteNameText = res.data.gateConfig?.siteName.orEmpty()
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    ) { Text("Save") }
+                                }
+
+                                if (showExtendedGateConfig) {
+                                    val storedMemory = cfg?.memorySize.orEmpty()
+                                    var memoryExpanded by remember(gatePhone) { mutableStateOf(false) }
+                                    val memoryLabel = optionLabelWithStoredFallback(
+                                        storedMemory,
+                                        GATE_MEMORY_SIZE_OPTIONS
+                                    ).ifBlank { "Not set" }
+                                    ExposedDropdownMenuBox(
+                                        expanded = memoryExpanded,
+                                        onExpandedChange = {
+                                            if (prefsControlsEnabled) memoryExpanded = !memoryExpanded
+                                        }
+                                    ) {
+                                        TextField(
+                                            value = memoryLabel,
+                                            onValueChange = {},
+                                            readOnly = true,
+                                            enabled = prefsControlsEnabled,
+                                            singleLine = true,
+                                            label = { Text("Memory Size") },
+                                            trailingIcon = {
+                                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = memoryExpanded)
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .menuAnchor(
+                                                    ExposedDropdownMenuAnchorType.PrimaryNotEditable,
+                                                    enabled = prefsControlsEnabled
+                                                )
+                                        )
+                                        ExposedDropdownMenu(
+                                            expanded = memoryExpanded,
+                                            onDismissRequest = { memoryExpanded = false }
+                                        ) {
+                                            GATE_MEMORY_SIZE_OPTIONS.forEach { opt ->
+                                                DropdownMenuItem(
+                                                    text = { Text(opt) },
+                                                    onClick = {
+                                                        memoryExpanded = false
+                                                        if (opt != storedMemory) {
+                                                            savePrefsPatch(buildGateConfigPatch(memorySize = opt))
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    if (effectiveCaps.supportsAreaCodes) {
+                                        val areaOptions = remember(effectiveCaps.areaCodeModes) {
+                                            areaCodeOptionsForModes(effectiveCaps.areaCodeModes)
+                                        }
+                                        val storedArea = cfg?.areaCodes.orEmpty()
+                                        var areaExpanded by remember(gatePhone) { mutableStateOf(false) }
+                                        val areaLabel = optionLabelWithStoredFallback(
+                                            storedArea,
+                                            areaOptions
+                                        ).ifBlank { "Not set" }
+                                        ExposedDropdownMenuBox(
+                                            expanded = areaExpanded,
+                                            onExpandedChange = {
+                                                if (prefsControlsEnabled && areaOptions.isNotEmpty()) {
+                                                    areaExpanded = !areaExpanded
+                                                }
+                                            }
+                                        ) {
+                                            TextField(
+                                                value = areaLabel,
+                                                onValueChange = {},
+                                                readOnly = true,
+                                                enabled = prefsControlsEnabled && areaOptions.isNotEmpty(),
+                                                singleLine = true,
+                                                label = { Text("Area Codes") },
+                                                trailingIcon = {
+                                                    ExposedDropdownMenuDefaults.TrailingIcon(
+                                                        expanded = areaExpanded
+                                                    )
+                                                },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .menuAnchor(
+                                                        ExposedDropdownMenuAnchorType.PrimaryNotEditable,
+                                                        enabled = prefsControlsEnabled && areaOptions.isNotEmpty()
+                                                    )
+                                            )
+                                            ExposedDropdownMenu(
+                                                expanded = areaExpanded,
+                                                onDismissRequest = { areaExpanded = false }
+                                            ) {
+                                                areaOptions.forEach { opt ->
+                                                    DropdownMenuItem(
+                                                        text = { Text(opt) },
+                                                        onClick = {
+                                                            areaExpanded = false
+                                                            if (opt != storedArea) {
+                                                                savePrefsPatch(buildGateConfigPatch(areaCodes = opt))
+                                                            }
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (effectiveCaps.supportsApb) {
+                                        SwitchRow(
+                                            title = "Anti-Pass Back",
+                                            checked = cfg?.antiPassBack.equals("Y", ignoreCase = true),
+                                            enabled = prefsControlsEnabled,
+                                            onCheckedChange = { next ->
+                                                savePrefsPatch(
+                                                    buildGateConfigPatch(antiPassBack = if (next) "Y" else "N")
+                                                )
+                                            }
+                                        )
+                                    }
+
+                                    SwitchRow(
+                                        title = "1816 Interface",
+                                        checked = cfg?.interface1816.equals("Y", ignoreCase = true),
+                                        enabled = prefsControlsEnabled,
+                                        onCheckedChange = { next ->
+                                            savePrefsPatch(
+                                                buildGateConfigPatch(interface1816 = if (next) "Y" else "N")
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+
+                            DormantValuesNote(notes = gateConfigNotes)
+
+                            if (effectiveCaps.supportsTracker || trackerNotes.isNotEmpty()) {
+                                HorizontalDivider()
+                                Text("Tracker Expansion", style = MaterialTheme.typography.titleSmall)
+                                if (effectiveCaps.supportsTracker) {
+                                    val trackerCfg = prefs.tracker
+                                    val trackerEnabled = trackerCfg?.enabled == true
+                                    SwitchRow(
+                                        title = "Enable Tracker expansion",
+                                        checked = trackerEnabled,
+                                        enabled = prefsControlsEnabled,
+                                        onCheckedChange = { next ->
+                                            savePrefsPatch(buildTrackerTogglePatch(enabled = next))
+                                        }
+                                    )
+                                    if (trackerEnabled) {
+                                        SwitchRow(
+                                            title = "Tracker 1 (Relays 11–18; locks Relay 1 strike time to 0s)",
+                                            checked = trackerCfg.tracker1,
+                                            enabled = prefsControlsEnabled,
+                                            onCheckedChange = { next ->
+                                                savePrefsPatch(buildTrackerTogglePatch(tracker1 = next))
+                                            }
+                                        )
+                                        SwitchRow(
+                                            title = "Tracker 2 (Relays 3–10; locks Relay 2 strike time to 0s)",
+                                            checked = trackerCfg.tracker2,
+                                            enabled = prefsControlsEnabled,
+                                            onCheckedChange = { next ->
+                                                savePrefsPatch(buildTrackerTogglePatch(tracker2 = next))
+                                            }
+                                        )
+                                    }
+                                }
+                                DormantValuesNote(notes = trackerNotes)
+                            }
+
+                            if (effectiveCaps.supportsElevators) {
+                                HorizontalDivider()
+                                Text("Directory Features", style = MaterialTheme.typography.titleSmall)
+                                val featuresCfg = prefs.features
+                                SwitchRow(
+                                    title = "Floors",
+                                    checked = featuresCfg?.floors ?: true,
+                                    enabled = prefsControlsEnabled,
+                                    onCheckedChange = { next ->
+                                        savePrefsPatch(buildFeaturesPatch(floors = next))
+                                    }
+                                )
+                                SwitchRow(
+                                    title = "Elevators",
+                                    checked = featuresCfg?.elevators ?: true,
+                                    enabled = prefsControlsEnabled,
+                                    onCheckedChange = { next ->
+                                        savePrefsPatch(buildFeaturesPatch(elevators = next))
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // 3. Security, Portal & Review Queues
                 item(key = "portal", contentType = "section_portal") {
                     val pendingCount = pendingRequests.size + openReports.size
@@ -1005,11 +1309,6 @@ fun SystemSettingsScreen(
                         onToggle = { openPortal = !openPortal }
                     ) {
                         val portalControlsEnabled = prefsState.hasBaseline && !prefsState.saving
-                        fun savePrefsPatch(patch: GatePrefsPatchDto) {
-                            if (!portalControlsEnabled) return
-                            prefsVm.launchSavePatch(api, gatePhone, patch, basedOn = prefsState.revision)
-                        }
-
                         fun savePortalPatch(patch: ResidentPortalPrefsPatchDto) {
                             savePrefsPatch(GatePrefsPatchDto(residentPortal = patch))
                         }
@@ -1047,7 +1346,15 @@ fun SystemSettingsScreen(
                         val activeBuzzRelays = effectiveBuzzRelays(portalCfg?.buzzRelays, gateRelays)
                         val autoSendReroll = portalCfg?.autoSendReroll == true
                         val autoSendVisibility = portalCfg?.autoSendVisibility == true
+                        val showSnapshots = portalCfg?.showSnapshots == true
+                        val allowRequests = portalCfg?.allowRequests != false
+                        val requirePasskeyForBuzz = portalCfg?.requirePasskeyForBuzz == true
                         val allowSocialLogin = portalCfg?.allowSocialLogin != false
+                        val savedPulseSeconds = portalCfg?.pulseSeconds ?: DEFAULT_PORTAL_PULSE_SECONDS
+                        val savedMaxRerolls = portalCfg?.maxRerollsPerDay ?: DEFAULT_PORTAL_MAX_REROLLS
+                        val portalDormantNotes = remember(prefs.notes) {
+                            prefs.notes.filter { it.scope == "portal" }
+                        }
 
                         SwitchRow(
                             title = "Enable Resident Portal",
@@ -1103,13 +1410,28 @@ fun SystemSettingsScreen(
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                        if (portalCfg.buzzRelays == null) {
+                                            Text(
+                                                text = absentBuzzRelaysLabel(gateRelays),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                         FlowRow(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                             verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
-                                            gateRelays.forEach { relay ->
+                                            val displayRelays = (gateRelays + portalCfg.buzzRelays.orEmpty())
+                                                .distinct()
+                                                .sorted()
+                                            displayRelays.forEach { relay ->
                                                 val selected = relay in activeBuzzRelays
-                                                val label = relayDisplayName(prefs.relayLabels, relay)
+                                                val baseLabel = relayDisplayName(prefs.relayLabels, relay)
+                                                val label = if (relay !in gateRelays) {
+                                                    "$baseLabel (not openable)"
+                                                } else {
+                                                    baseLabel
+                                                }
                                                 FilterChip(
                                                     selected = selected,
                                                     enabled = portalControlsEnabled,
@@ -1129,6 +1451,81 @@ fun SystemSettingsScreen(
                                     }
                                 }
                             }
+
+                            var pulseText by remember(gatePhone, savedPulseSeconds) {
+                                mutableStateOf(savedPulseSeconds.toString())
+                            }
+                            val parsedPulse = pulseText.toIntOrNull()
+                            val pulseValid = parsedPulse != null &&
+                                parsedPulse in PORTAL_PULSE_MIN_SECONDS..PORTAL_PULSE_MAX_SECONDS
+                            val pulseDirty = parsedPulse != savedPulseSeconds
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TextField(
+                                    value = pulseText,
+                                    onValueChange = { raw ->
+                                        pulseText = raw.filter { it in '0'..'9' }.take(2)
+                                    },
+                                    label = {
+                                        Text(
+                                            "Pulse seconds ($PORTAL_PULSE_MIN_SECONDS–$PORTAL_PULSE_MAX_SECONDS)"
+                                        )
+                                    },
+                                    singleLine = true,
+                                    enabled = portalControlsEnabled,
+                                    isError = pulseText.isNotEmpty() && !pulseValid,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Button(
+                                    enabled = portalControlsEnabled && pulseValid && pulseDirty,
+                                    onClick = {
+                                        val value = parsedPulse ?: return@Button
+                                        savePortalPatch(ResidentPortalPrefsPatchDto(pulseSeconds = value))
+                                    }
+                                ) { Text("Save") }
+                            }
+
+                            var rerollsText by remember(gatePhone, savedMaxRerolls) {
+                                mutableStateOf(savedMaxRerolls.toString())
+                            }
+                            val parsedRerolls = rerollsText.toIntOrNull()
+                            val rerollsValid = parsedRerolls != null &&
+                                parsedRerolls in PORTAL_REROLLS_MIN..PORTAL_REROLLS_MAX
+                            val rerollsDirty = parsedRerolls != savedMaxRerolls
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TextField(
+                                    value = rerollsText,
+                                    onValueChange = { raw ->
+                                        rerollsText = raw.filter { it in '0'..'9' }.take(2)
+                                    },
+                                    label = {
+                                        Text(
+                                            "Max rerolls per day ($PORTAL_REROLLS_MIN–$PORTAL_REROLLS_MAX)"
+                                        )
+                                    },
+                                    singleLine = true,
+                                    enabled = portalControlsEnabled,
+                                    isError = rerollsText.isNotEmpty() && !rerollsValid,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Button(
+                                    enabled = portalControlsEnabled && rerollsValid && rerollsDirty,
+                                    onClick = {
+                                        val value = parsedRerolls ?: return@Button
+                                        savePortalPatch(ResidentPortalPrefsPatchDto(maxRerollsPerDay = value))
+                                    }
+                                ) { Text("Save") }
+                            }
+
                             SwitchRow(
                                 title = "Auto-send on code regeneration",
                                 checked = autoSendReroll,
@@ -1148,6 +1545,30 @@ fun SystemSettingsScreen(
                                 )
                             }
                             SwitchRow(
+                                title = "Show gate snapshots",
+                                checked = showSnapshots,
+                                enabled = portalControlsEnabled,
+                                onCheckedChange = {
+                                    savePortalPatch(ResidentPortalPrefsPatchDto(showSnapshots = it))
+                                }
+                            )
+                            SwitchRow(
+                                title = "Allow resident requests",
+                                checked = allowRequests,
+                                enabled = portalControlsEnabled,
+                                onCheckedChange = {
+                                    savePortalPatch(ResidentPortalPrefsPatchDto(allowRequests = it))
+                                }
+                            )
+                            SwitchRow(
+                                title = "Require passkey for Buzz Me In",
+                                checked = requirePasskeyForBuzz,
+                                enabled = portalControlsEnabled,
+                                onCheckedChange = {
+                                    savePortalPatch(ResidentPortalPrefsPatchDto(requirePasskeyForBuzz = it))
+                                }
+                            )
+                            SwitchRow(
                                 title = "Allow resident social sign-in",
                                 checked = allowSocialLogin,
                                 enabled = portalControlsEnabled,
@@ -1156,6 +1577,8 @@ fun SystemSettingsScreen(
                                 }
                             )
                         }
+
+                        DormantValuesNote(notes = portalDormantNotes)
                     }
                 }
                 if (openPortal) {
@@ -1520,7 +1943,8 @@ fun SystemSettingsScreen(
                             "is untouched."
                     ) {
                         Text(
-                            "Removes all locally stored data, history, snapshots, and user access for this gate. Nothing on the physical gate changes.",
+                            "Removes all locally stored data, history, snapshots, and user access for this gate. " +
+                                "Nothing on the physical gate changes.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1558,17 +1982,104 @@ private fun CollapsibleSection(
     }
 }
 
+internal val GATE_MEMORY_SIZE_OPTIONS = listOf("1000", "2000", "3000")
+internal const val DEFAULT_PORTAL_PULSE_SECONDS = 4
+internal const val DEFAULT_PORTAL_MAX_REROLLS = 2
+internal const val PORTAL_PULSE_MIN_SECONDS = 2
+internal const val PORTAL_PULSE_MAX_SECONDS = 15
+internal const val PORTAL_REROLLS_MIN = 0
+internal const val PORTAL_REROLLS_MAX = 10
+
+internal fun areaCodeOptionsForModes(modes: List<Int>): List<String> =
+    modes.distinct().sorted().map { "$it Area Codes" }
+
+internal fun optionLabelWithStoredFallback(value: String, knownOptions: List<String>): String =
+    if (value.isNotBlank() && value !in knownOptions) "$value (stored)" else value
+
+internal fun buildGateConfigPatch(
+    siteName: String? = null,
+    memorySize: String? = null,
+    areaCodes: String? = null,
+    antiPassBack: String? = null,
+    interface1816: String? = null
+): GatePrefsPatchDto = GatePrefsPatchDto(
+    gateConfig = GateConfigPatchDto(
+        siteName = siteName,
+        memorySize = memorySize,
+        areaCodes = areaCodes,
+        antiPassBack = antiPassBack,
+        interface1816 = interface1816
+    )
+)
+
+internal fun buildTrackerTogglePatch(
+    enabled: Boolean? = null,
+    tracker1: Boolean? = null,
+    tracker2: Boolean? = null
+): GatePrefsPatchDto = GatePrefsPatchDto(
+    tracker = GateTrackerPatchDto(
+        enabled = enabled,
+        tracker1 = tracker1,
+        tracker2 = tracker2
+    )
+)
+
+internal const val SITE_NAME_MAX_LENGTH = 40
+
+internal fun normalizeSiteNameForSave(raw: String): String = raw.trim().take(SITE_NAME_MAX_LENGTH).trim()
+
+internal fun showsExtendedGateConfig(systemFamily: String?): Boolean =
+    systemFamily == GateSystemFamilies.SERIES30 || systemFamily == GateSystemFamilies.SERIES4E
+
+internal fun showsSiteNameConfig(systemFamily: String?): Boolean =
+    showsExtendedGateConfig(systemFamily) || systemFamily == GateSystemFamilies.SERIES1812
+
+internal fun buildFeaturesPatch(floors: Boolean? = null, elevators: Boolean? = null): GatePrefsPatchDto =
+    GatePrefsPatchDto(
+        features = GateFeaturesPatchDto(
+            floors = floors,
+            elevators = elevators
+        )
+    )
+
+internal fun gateConfigDormantNotesToDisplay(
+    notes: List<DormantNoteDto>,
+    gateConfig: GateConfigDto?,
+    capabilities: GateCapabilities
+): List<DormantNoteDto> {
+    val remote = notes.filter { it.scope == "gateConfig" }
+    val storedArea = gateConfig?.areaCodes.orEmpty().trim()
+    val areaNote = if (!capabilities.supportsAreaCodes &&
+        storedArea.isNotBlank() &&
+        remote.none { it.key == "areaCodes" }
+    ) {
+        DormantNoteDto(
+            scope = "gateConfig",
+            code = "CAPABILITY_UNSUPPORTED",
+            key = "areaCodes",
+            label = "Area Codes",
+            message = "Area Codes ($storedArea) is saved, but this gate profile does not support it."
+        )
+    } else {
+        null
+    }
+    return if (areaNote != null) remote + areaNote else remote
+}
+
 /**
- * Returns the resident-portal buzz relay list to display and persist when none is stored:
- * the first openable relay (e.g. relay 1 on 1834/1818 where relay 0 is unavailable).
+ * Returns the resident-portal buzz relay list matching server runtime resolution when none is
+ * stored: Relay 0 if openable, otherwise none (never falling back to an arbitrary relay).
  */
 internal fun effectiveBuzzRelays(stored: List<Int>?, openableRelays: List<Int>): List<Int> =
-    stored ?: listOfNotNull(openableRelays.firstOrNull())
+    stored ?: if (0 in openableRelays) listOf(0) else emptyList()
+
+internal fun absentBuzzRelaysLabel(openableRelays: List<Int>): String =
+    if (0 in openableRelays) "Default: Relay 0" else "None until saved"
 
 /**
  * Builds a sparse [ResidentPortalPrefsPatchDto] keeping absent (`null`) and explicit empty (`[]`)
  * `buzzRelays` distinct. Sends `buzzRelays` only when toggling a relay explicitly so turning Buzz
- * on never invents and persists a default relay list.
+ * on never invents and persists a default relay list, and preserves non-openable stored relays.
  */
 internal fun buildResidentPortalPatch(
     current: ResidentPortalPrefsDto?,

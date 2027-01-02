@@ -49,10 +49,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.doorking.gate.core.network.DormantNoteDto
 import com.doorking.gate.core.network.GateEmailSettingsReply
 import com.doorking.gate.core.network.GateEmailTestReply
 import com.doorking.gate.core.network.GateSmtpWriteRequest
 import com.doorking.gate.core.network.UpdateGateEmailRequest
+import com.doorking.gate.core.ui.components.DormantValuesNote
 import com.doorking.gate.core.ui.components.NO_BORDER
 import com.doorking.gate.core.ui.components.PasswordOutlinedField
 import com.doorking.gate.core.ui.components.PillTone
@@ -272,6 +274,41 @@ internal fun buildUpdateGateEmailRequest(form: GateEmailFormState): UpdateGateEm
     )
 }
 
+internal fun pausedSmtpDormantNote(reply: GateEmailSettingsReply?, formMode: String): DormantNoteDto? {
+    val smtp = reply?.smtp ?: return null
+    val defaultActive = formMode.equals("default", ignoreCase = true) ||
+        reply.mode.equals("default", ignoreCase = true)
+    if (!defaultActive) return null
+    val summary = listOf(smtp.host.trim(), smtp.fromAddress.trim())
+        .filter { it.isNotBlank() }
+        .joinToString(" · ")
+    val message = if (summary.isNotBlank()) {
+        "Saved custom SMTP settings ($summary) are paused while Platform default is active. " +
+            "Use Reset to remove them."
+    } else {
+        "Saved custom SMTP settings are paused while Platform default is active. " +
+            "Use Reset to remove them."
+    }
+    return DormantNoteDto(
+        scope = "email",
+        code = "MODE_INACTIVE",
+        key = "smtp",
+        label = "Custom SMTP",
+        message = message
+    )
+}
+
+internal fun emailDormantNotesToDisplay(reply: GateEmailSettingsReply?, formMode: String): List<DormantNoteDto> {
+    val local = pausedSmtpDormantNote(reply, formMode)
+    val remote = reply?.notes.orEmpty().filterNot { note ->
+        local != null && note.code == "MODE_INACTIVE" && note.key == "smtp"
+    }
+    return buildList {
+        if (local != null) add(local)
+        addAll(remote)
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun GateOutboundEmailSectionContent(
@@ -430,22 +467,12 @@ internal fun GateOutboundEmailSectionContent(
             }
         }
 
+        val emailDormantNotes = remember(emailReply, form.mode) {
+            emailDormantNotesToDisplay(emailReply, form.mode)
+        }
+        DormantValuesNote(notes = emailDormantNotes)
+
         if (form.mode == "default") {
-            if (emailReply.mode.equals("smtp", ignoreCase = true)) {
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = LocalDoorkingColors.current.warningContainer,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "Saving Platform default will clear the stored custom SMTP credentials and host " +
-                            "settings for this gate.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = LocalDoorkingColors.current.onWarningContainer,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                    )
-                }
-            }
             if (!emailReply.platformEmailEnabled) {
                 Surface(
                     shape = MaterialTheme.shapes.small,

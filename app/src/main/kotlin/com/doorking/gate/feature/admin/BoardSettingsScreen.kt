@@ -75,15 +75,19 @@ import com.doorking.gate.core.network.BoardInfoDto
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GatePrefsDto
-import com.doorking.gate.core.network.GateRelayFilter
 import com.doorking.gate.core.network.GateSettingRowDto
 import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.GateTrackerDto
 import com.doorking.gate.core.network.SERIES1812_RELAY_COUNT
+import com.doorking.gate.core.network.SettingDormancyContext
 import com.doorking.gate.core.network.SettingsReply
 import com.doorking.gate.core.network.SettingsSaveReply
+import com.doorking.gate.core.network.boardAvailableRelays
+import com.doorking.gate.core.network.collectSettingDormancyNotes
 import com.doorking.gate.core.network.relayNameMaxLength
+import com.doorking.gate.core.network.settingDormancy
 import com.doorking.gate.core.ui.components.BubbleCard
+import com.doorking.gate.core.ui.components.DormantValuesNote
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
 import com.doorking.gate.core.ui.components.HelpIconButton
@@ -120,8 +124,6 @@ internal fun scheduleRowStatusPill(
  * Setting-to-setting dependencies (facility codes, APB fields) are NOT locked: instead,
  * the UI keeps any dependent field with an unsaved edit visible.
  */
-private val RELAY_ELEVATOR_KEY_REGEX = Regex("""^relay(\d+)Elevators$""")
-
 private fun trackerLockedRelayKeys(tracker: GateTrackerDto?): Set<String> {
     if (tracker == null || !tracker.enabled) return emptySet()
     val lockedRelays = buildList {
@@ -346,7 +348,7 @@ internal class BoardSettingsDraftViewModel : ViewModel() {
         val lockedKeys = lockedKeysForBoardSettings(
             fields = loadedSettings.fields,
             capabilities = boundCapabilities,
-            elevatorsEnabled = latestPrefs?.features?.elevators ?: cur.elevatorsEnabled,
+            elevatorsEnabled = latestPrefs?.let { it.features?.elevators != false } ?: cur.elevatorsEnabled,
             tracker = latestPrefs?.tracker ?: cur.tracker,
             availableRelays = boundAvailableRelays
         )
@@ -458,6 +460,14 @@ internal class BoardSettingsDraftViewModel : ViewModel() {
                 relays.remove(relay)
             }
             relays.sorted().joinToString(",")
+        }
+    }
+
+    /** Sets one Re-Sync slot on the CURRENT effective list of [key]; an unrecognized list is left as stored. */
+    fun setResyncSlot(key: String, defaultValue: String, index: Int, device: String) {
+        editField(key, defaultValue) { current ->
+            val slots = parseResyncSlots(current) ?: return@editField current
+            formatResyncSlots(slots.toMutableList().apply { set(index, device) })
         }
     }
 
@@ -616,15 +626,15 @@ internal class BoardSettingsDraftViewModel : ViewModel() {
         )
     }
 
-    private data class AdoptedPrefs(
+    internal data class AdoptedPrefs(
         val relays: EditLifecycleState<Int, String>,
         val devices: EditLifecycleState<String, List<DeviceRangeFormState>>,
         val labels: Map<String, String>,
-        val elevators: Boolean?,
+        val elevators: Boolean,
         val tracker: GateTrackerDto?
     )
 
-    private fun adoptPrefs(
+    internal fun adoptPrefs(
         loadedPrefs: GatePrefsDto,
         allNamedRelays: List<Int>,
         currentRelays: EditLifecycleState<Int, String>,
@@ -645,7 +655,7 @@ internal class BoardSettingsDraftViewModel : ViewModel() {
             relays = nextRelays,
             devices = nextDevices,
             labels = loadedPrefs.relayLabels,
-            elevators = loadedPrefs.features?.elevators,
+            elevators = loadedPrefs.features?.elevators != false,
             tracker = loadedPrefs.tracker
         )
     }
@@ -1102,10 +1112,8 @@ fun BoardSettingsScreen(
     relayLabels: Map<String, String> = emptyMap(),
     tracker: GateTrackerDto? = null,
     prefs: GatePrefsDto = GatePrefsDto(),
-    elevatorsEnabled: Boolean = false,
     systemFamily: String = GateSystemFamilies.SERIES30,
     capabilities: GateCapabilities = GateCapabilities.EMPTY_RESTRICTED,
-    openableRelays: List<Int>? = null,
     gateEventRevision: Long = 0L,
     onDraftChange: (SettingsDraftActions?) -> Unit,
     onMessage: (String) -> Unit = {},
@@ -1144,9 +1152,11 @@ fun BoardSettingsScreen(
     val visibleFields = remember(fields, capabilities) {
         fields.filter { capabilities.supportsRequirement(it.requires) }
     }
-    val availableRelays = remember(capabilities, openableRelays) {
-        GateRelayFilter.filter(capabilities, openableRelays.orEmpty())
+    val effectiveTracker = draftState.tracker ?: tracker ?: prefs.tracker
+    val availableRelays = remember(capabilities, effectiveTracker) {
+        boardAvailableRelays(capabilities, effectiveTracker)
     }
+    val availableRelaySet = remember(availableRelays) { availableRelays.toSet() }
     val allNamedRelays = remember(availableRelays, is1812, effectiveMaxRelays, capabilities) {
         val raw = if (is1812) {
             (0 until effectiveMaxRelays).toList()
@@ -1155,7 +1165,7 @@ fun BoardSettingsScreen(
         }
         capabilities.filterRelays(raw)
     }
-    val showElevators = draftState.elevatorsEnabled ?: elevatorsEnabled
+    val showElevators = draftState.elevatorsEnabled ?: (prefs.features?.elevators != false)
     val visibleSections = remember(showElevators, capabilities) {
         BoardSection.entries.filter { sec ->
             when (sec) {
@@ -1227,8 +1237,8 @@ fun BoardSettingsScreen(
         )
     }
 
-    LaunchedEffect(gatePhone, allNamedRelays, capabilities, availableRelays) {
-        draftVm.bindGate(gatePhone, allNamedRelays, capabilities, availableRelays.toSet())
+    LaunchedEffect(gatePhone, allNamedRelays, capabilities, availableRelaySet) {
+        draftVm.bindGate(gatePhone, allNamedRelays, capabilities, availableRelaySet)
     }
 
     LaunchedEffect(gatePhone, gateEventRevision) {
@@ -1252,6 +1262,10 @@ fun BoardSettingsScreen(
     fun editRelayCsv(f: GateSettingRowDto, relay: Int, on: Boolean) {
         if (controlsReadOnly || !f.editable) return
         draftVm.setRelayInCsv(f.key, savedValue(f), relay, on)
+    }
+    fun editResyncSlot(f: GateSettingRowDto, index: Int, device: String) {
+        if (controlsReadOnly || !f.editable) return
+        draftVm.setResyncSlot(f.key, f.value, index, device)
     }
 
     val visibleEntryCodeRelays = remember(visibleFields) {
@@ -1348,55 +1362,76 @@ fun BoardSettingsScreen(
     val holidaysForSecurityField =
         remember(visibleFields) { visibleFields.firstOrNull { it.key == "holidaysForSecurity" } }
     val holOn = holidaysForSecurityField?.let { current(it) == "Yes" } ?: false
+    val draftValues = remember(fields, is1812, draftState.settings) {
+        buildDormancyDraftValues(
+            fields = fields,
+            isSeries1812 = is1812,
+            editedKeys = edits.keys,
+            valueOf = ::current
+        )
+    }
+    val dormancyCtx = remember(effectiveFamily, draftValues, capabilities, effectiveTracker) {
+        SettingDormancyContext(
+            systemFamily = effectiveFamily ?: GateSystemFamilies.SERIES30,
+            settings = draftValues,
+            capabilities = capabilities,
+            tracker = effectiveTracker
+        )
+    }
+    val allFieldsByKey = remember(fields) { fields.associateBy { it.key } }
+    val allSectionGroupKeys = remember(fields, activeSection, displayMode) {
+        val targetGroup = if (activeSection == BoardSection.DISPLAY) displayMode.groupName else activeSection.group
+        fields.filter { it.group == targetGroup }.map { it.key }
+    }
     val apbModeField = remember(byKey) { byKey["apbMode"] }
-    val apbOn = activeSection == BoardSection.APB && apbModeField != null && current(apbModeField) != "Off"
-    val apbResyncAllField = remember(byKey) { byKey["apbResyncAll"] }
-    val resyncAllOn = activeSection == BoardSection.APB && apbResyncAllField != null &&
-        current(apbResyncAllField) == "Yes"
-    val visibleApbFields = remember(activeSection, sectionFields, apbOn, resyncAllOn, edits) {
+    val apbOn = activeSection == BoardSection.APB && apbModeField != null && isApbModeOn(current(apbModeField))
+    val visibleApbFields = remember(activeSection, sectionFields, apbOn, edits) {
         if (activeSection != BoardSection.APB) {
             emptyList()
         } else {
-            sectionFields.filter { setting ->
-                when (setting.key) {
-                    "apbMode" -> true
-
-                    "apbScheduleDays", "apbScheduleTime" -> false
-
-                    // rendered inside combined apbScheduleEnabled card
-                    "apbResyncList" -> (apbOn && resyncAllOn) || setting.key in edits
-
-                    "apbScheduleEnabled" ->
-                        apbOn || "apbScheduleEnabled" in edits || "apbScheduleDays" in edits ||
-                            "apbScheduleTime" in edits
-
-                    else -> apbOn || setting.key in edits
-                }
+            sectionFields.filter { setting -> isApbFieldVisible(setting.key, apbOn, edits.keys) }
+        }
+    }
+    val visibleApbKeySet = remember(visibleApbFields) { visibleApbFields.map { it.key }.toSet() }
+    val sectionDormantNotes = remember(
+        activeSection,
+        displayMode,
+        fields,
+        byKey,
+        draftValues,
+        dormancyCtx,
+        allSectionGroupKeys,
+        visibleApbKeySet,
+        securityLevel,
+        availableRelays,
+        visibleSections
+    ) {
+        val liveKeys = liveDormancyKeysForSection(
+            activeSection = activeSection,
+            allFields = fields,
+            allSectionGroupKeys = allSectionGroupKeys,
+            renderedKeys = byKey.keys,
+            availableRelays = availableRelaySet,
+            visibleSections = visibleSections.toSet(),
+            visibleApbKeySet = visibleApbKeySet,
+            securityLevel = securityLevel
+        )
+        buildList {
+            if (activeSection == BoardSection.DISPLAY) {
+                unselectedDisplayTabDormantNote(displayMode, fields) { key -> draftValues[key].orEmpty() }
+                    ?.let(::add)
             }
+            addAll(collectSettingDormancyNotes(dormancyCtx, liveKeys))
         }
     }
 
-    fun clearTarget(f: GateSettingRowDto): String? = when (activeSection) {
-        BoardSection.FACILITY -> if (f.key == "facilityEnabled") "No" else ""
-
-        BoardSection.HOLIDAYS -> if (f.key == "holidaysForSecurity") null else ""
-
-        BoardSection.HOLD_OPEN -> when {
-            f.key.endsWith("Begin") || f.key.endsWith("End") || f.key.endsWith("Days") -> ""
-            f.key.startsWith("holdOpenRelay") -> "00000000"
-            else -> null
-        }
-
-        BoardSection.ELEVATOR_REF -> when {
-            f.key.endsWith("Elevators") -> "00000000"
-            f.key.endsWith("Time") -> ""
-            else -> null
-        }
-
-        BoardSection.RELAY_ELEVATOR -> if (f.key.endsWith("Elevators")) "00000000" else null
-
-        else -> null
-    }
+    fun clearTarget(f: GateSettingRowDto): String? = boardClearTarget(
+        section = activeSection,
+        field = f,
+        availableRelays = availableRelaySet,
+        lockedKeys = draftState.settings.lockedKeys,
+        facilityEnabled = facilityEnabled
+    )
 
     val supportsClear = activeSection in CLEARABLE_BOARD_SECTIONS
     val canClear = !readOnly && supportsClear && sectionFields.any { f ->
@@ -1412,6 +1447,12 @@ fun BoardSettingsScreen(
     if (is1812) {
         val groupFields = remember(visibleFields, resolvedGroup1812) {
             visibleFields.filter { it.group == resolvedGroup1812 }
+        }
+        val groupAllKeys = remember(fields, resolvedGroup1812) {
+            fields.filter { it.group == resolvedGroup1812 }.map { it.key }
+        }
+        val groupDormantNotes = remember(dormancyCtx, groupAllKeys) {
+            collectSettingDormancyNotes(dormancyCtx, groupAllKeys)
         }
         Column(modifier = Modifier.fillMaxSize()) {
             if (groups1812.isNotEmpty()) {
@@ -1505,6 +1546,12 @@ fun BoardSettingsScreen(
                         }
                     }
 
+                    if (groupDormantNotes.isNotEmpty()) {
+                        item(key = "dormant1812-$resolvedGroup1812", contentType = "dormant_notes") {
+                            DormantValuesNote(notes = groupDormantNotes)
+                        }
+                    }
+
                     items(groupFields, key = { it.key }, contentType = { "schema_setting" }) { setting ->
                         SchemaSettingFieldCard(
                             setting = setting,
@@ -1514,6 +1561,7 @@ fun BoardSettingsScreen(
                             boardInfo = boardInfo,
                             maxRelays = effectiveMaxRelays,
                             relayLabels = relayLabels,
+                            dormant = settingDormancy(setting.key, dormancyCtx),
                             onValueChange = { next -> edit(setting, next) },
                             onTransformValue = { transform ->
                                 if (!controlsReadOnly && setting.editable) {
@@ -1615,12 +1663,17 @@ fun BoardSettingsScreen(
                     }
                 }
 
+                if (sectionDormantNotes.isNotEmpty()) {
+                    item(key = "dormant-$activeSection-$displayMode", contentType = "dormant_notes") {
+                        DormantValuesNote(notes = sectionDormantNotes)
+                    }
+                }
+
                 when (activeSection) {
                     BoardSection.RELAYS -> {
                         val postalField = byKey["relayPostalSwitch"]
                         val rotaryField = byKey["relayRotaryDial9"]
 
-                        val effectiveTracker = draftState.tracker ?: tracker
                         items(allNamedRelays, key = {
                             "relay-card-$it"
                         }, contentType = { "relay_setting_card" }) { relay ->
@@ -1732,6 +1785,23 @@ fun BoardSettingsScreen(
                                 } else {
                                     val controlsEnabled = !readOnly && !isLocked
                                     if (timeField != null) {
+                                        if (isLocked && relay in 1..2) {
+                                            val liveStrikeDormancy = settingDormancy(timeField.key, dormancyCtx)
+                                            val storedStrike = liveStrikeDormancy?.storedValue
+                                            val strikeReason = when {
+                                                storedStrike != null ->
+                                                    "Relay $relay strike time (${storedStrike}s) is stored, " +
+                                                        "not in use while Tracker $relay locks it to 0s."
+
+                                                else -> liveStrikeDormancy?.reason
+                                            }
+                                            if (strikeReason != null) {
+                                                DormantValuesNote(
+                                                    message = strikeReason,
+                                                    label = "Relay $relay Strike Time"
+                                                )
+                                            }
+                                        }
                                         val timeVal = current(timeField)
                                         TextField(
                                             value = timeVal,
@@ -2028,11 +2098,10 @@ fun BoardSettingsScreen(
                     }
 
                     BoardSection.SECURITY -> {
-                        fun activeCountForLevel(lvl: Int): Int = (1..4).count { tz ->
-                            val b = byKey["sec${lvl}tz${tz}Begin"]?.let(::current).orEmpty()
-                            val e = byKey["sec${lvl}tz${tz}End"]?.let(::current).orEmpty()
-                            b.isNotBlank() || e.isNotBlank()
+                        val securityValueOf: (String) -> String = { key ->
+                            allFieldsByKey[key]?.let(::current).orEmpty()
                         }
+                        fun activeCountForLevel(lvl: Int): Int = activeSecurityRowCount(lvl, dormancyCtx)
                         fun levelDisplay(lvl: Int): String {
                             val active = activeCountForLevel(lvl)
                             val num = lvl.toString().padStart(2, '0')
@@ -2100,12 +2169,19 @@ fun BoardSettingsScreen(
                                         savedValue(end) != end.gate ||
                                         savedValue(days) != days.gate ||
                                         savedValue(relays) != relays.gate
-                                val hasTimes = beginVal.isNotBlank() && endVal.isNotBlank()
+                                val floorsVal = securityValueOf("sec${securityLevel}tz${tz}Floors")
                                 val hasDays = daysVal.contains('1')
                                 val hasRelays = relaysBits.contains('1')
-                                val active = hasTimes && hasDays && hasRelays
+                                val hasFloors = floorsVal.isNotBlank()
+                                val active = isScheduleRowActive("sec${securityLevel}tz$tz", dormancyCtx)
                                 val hasAnyData =
-                                    beginVal.isNotBlank() || endVal.isNotBlank() || hasDays || hasRelays
+                                    beginVal.isNotBlank() || endVal.isNotBlank() || hasDays || hasRelays || hasFloors
+                                val rowDormancy = settingDormancy(begin.key, dormancyCtx)
+                                    ?: settingDormancy(end.key, dormancyCtx)
+                                    ?: settingDormancy(days.key, dormancyCtx)
+                                    ?: settingDormancy(relays.key, dormancyCtx)
+                                    ?: allFieldsByKey["sec${securityLevel}tz${tz}Floors"]
+                                        ?.let { settingDormancy(it.key, dormancyCtx) }
                                 val (pillText, pillTone) = scheduleRowStatusPill(
                                     dirty = dirty,
                                     pending = pending,
@@ -2120,6 +2196,12 @@ fun BoardSettingsScreen(
                                     ) {
                                         StatusPill(tzLabel, tone = if (active) PillTone.PRIMARY else PillTone.NEUTRAL)
                                         StatusPill(pillText, tone = pillTone)
+                                    }
+                                    if (rowDormancy != null) {
+                                        DormantValuesNote(
+                                            message = rowDormancy.reason,
+                                            label = "Stored, not in use"
+                                        )
                                     }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -2219,12 +2301,14 @@ fun BoardSettingsScreen(
                                         savedValue(end) != end.gate ||
                                         savedValue(days) != days.gate ||
                                         relayPending
-                                val hasTimes = beginVal.isNotBlank() && endVal.isNotBlank()
                                 val hasDays = daysVal.contains('1')
                                 val hasRelays = holdOpenRelayFields.any { f -> current(f).getOrNull(rowIndex) == '1' }
-                                val active = hasTimes && hasDays && hasRelays
+                                val active = isScheduleRowActive("holdOpen$lbl", dormancyCtx)
                                 val hasAnyData =
                                     beginVal.isNotBlank() || endVal.isNotBlank() || hasDays || hasRelays
+                                val rowDormancy = settingDormancy(begin.key, dormancyCtx)
+                                    ?: settingDormancy(end.key, dormancyCtx)
+                                    ?: settingDormancy(days.key, dormancyCtx)
                                 val (pillText, pillTone) = scheduleRowStatusPill(
                                     dirty = dirty,
                                     pending = pending,
@@ -2242,6 +2326,12 @@ fun BoardSettingsScreen(
                                             tone = if (active) PillTone.PRIMARY else PillTone.NEUTRAL
                                         )
                                         StatusPill(pillText, tone = pillTone)
+                                    }
+                                    if (rowDormancy != null) {
+                                        DormantValuesNote(
+                                            message = rowDormancy.reason,
+                                            label = "Stored, not in use"
+                                        )
                                     }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -2403,6 +2493,19 @@ fun BoardSettingsScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
+                                val apbDormancy = settingDormancy(setting.key, dormancyCtx)
+                                if (apbDormancy != null) {
+                                    DormantValuesNote(
+                                        message = apbDormancy.reason,
+                                        label = "Stored, not in use"
+                                    )
+                                } else if (setting.key == "apbMode" && cur.startsWith("? (")) {
+                                    DormantValuesNote(
+                                        message = "Anti-Pass Back mode holds unrecognized raw value $cur; " +
+                                            "it is kept as stored until you choose a standard mode.",
+                                        label = "Unrecognized mode"
+                                    )
+                                }
                                 when (setting.key) {
                                     "apbMode" -> {
                                         FlowRow(
@@ -2505,20 +2608,44 @@ fun BoardSettingsScreen(
                                     }
 
                                     "apbResyncList" -> {
-                                        TextField(
-                                            value = cur,
-                                            onValueChange = {
-                                                edit(setting, it.filter { ch -> ch in '0'..'9' || ch == ',' })
-                                            },
-                                            placeholder = { Text("Up to 5 device IDs, comma-separated") },
-                                            singleLine = true,
-                                            enabled = !readOnly,
-                                            keyboardOptions = KeyboardOptions(
-                                                keyboardType = KeyboardType.Ascii,
-                                                autoCorrectEnabled = false
-                                            ),
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
+                                        val parsedSlots = parseResyncSlots(cur)
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            if (parsedSlots == null) {
+                                                val rawNote =
+                                                    "The Re-Sync List holds unrecognized raw value $cur; " +
+                                                        "it is kept as stored until you replace it."
+                                                DormantValuesNote(
+                                                    message = rawNote,
+                                                    label = "Unrecognized list"
+                                                )
+                                                OutlinedButton(
+                                                    onClick = { edit(setting, "") },
+                                                    enabled = !readOnly
+                                                ) {
+                                                    Text("Replace list")
+                                                }
+                                            } else {
+                                                parsedSlots.forEachIndexed { idx, slotValue ->
+                                                    TextField(
+                                                        value = slotValue,
+                                                        onValueChange = { raw ->
+                                                            val normalized =
+                                                                normalizeResyncSlotInput(raw.trim())
+                                                                    ?: return@TextField
+                                                            editResyncSlot(setting, idx, normalized)
+                                                        },
+                                                        label = { Text("Device ${idx + 1}") },
+                                                        placeholder = { Text("1–$APB_RESYNC_DEVICE_MAX") },
+                                                        singleLine = true,
+                                                        enabled = !readOnly,
+                                                        keyboardOptions = KeyboardOptions(
+                                                            keyboardType = KeyboardType.Number
+                                                        ),
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
 
                                     else -> if (setting.editable) {
@@ -2559,12 +2686,14 @@ fun BoardSettingsScreen(
                                 val dirty = elevsEdited != null || timeEdited != null
                                 val pending = savedValue(elevsField) != elevsField.gate ||
                                     savedValue(timeField) != timeField.gate
-                                val active = elevsBits.contains('1') || timeVal.isNotBlank()
+                                val status = elevatorRefStatus(elevsBits, timeVal)
+                                val active = status == "Active"
+                                val halfSet = status == "Stored, not in use"
                                 val (pillText, pillTone) = when {
                                     dirty -> "Unsaved" to PillTone.PRIMARY
                                     pending -> "Not sent" to PillTone.SUCCESS
                                     active -> "Active" to PillTone.SUCCESS
-                                    else -> "Unused" to PillTone.NEUTRAL
+                                    else -> status to PillTone.NEUTRAL
                                 }
                                 BubbleCard {
                                     Row(
@@ -2574,6 +2703,14 @@ fun BoardSettingsScreen(
                                     ) {
                                         StatusPill("ER$ref", tone = if (active) PillTone.PRIMARY else PillTone.NEUTRAL)
                                         StatusPill(pillText, tone = pillTone)
+                                    }
+                                    if (halfSet) {
+                                        val reason = if (!elevsBits.contains('1')) {
+                                            "Select at least one elevator for this reference to take effect."
+                                        } else {
+                                            "Set a floor button duration (seconds) for this reference to take effect."
+                                        }
+                                        DormantValuesNote(message = reason, label = "Stored, not in use")
                                     }
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(
@@ -2645,6 +2782,9 @@ fun BoardSettingsScreen(
                                             modifier = Modifier.weight(1f)
                                         )
                                         StatusPill(pillText, tone = pillTone)
+                                    }
+                                    settingDormancy(elevsField.key, dormancyCtx)?.let { dormant ->
+                                        DormantValuesNote(message = dormant.reason, label = "Stored, not in use")
                                     }
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(
@@ -2849,6 +2989,9 @@ fun BoardSettingsScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                }
+                                settingDormancy(setting.key, dormancyCtx)?.let { dormant ->
+                                    DormantValuesNote(message = dormant.reason, label = "Stored, not in use")
                                 }
                                 if (setting.editable) {
                                     when (setting.key) {

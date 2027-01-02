@@ -1942,19 +1942,34 @@ class SessionBootstrapViewModelTest {
                 (vm.bootstrap.value as BootstrapState.Ready).session?.gate?.openableRelays
             )
 
-            // Restricted 1834 [1, 2] -> unrestricted [0, 1, 2].
+            // Restricted 1834 [1, 2] -> unrestricted [0, 1, 2] with updated siteName.
             sessionReply.set(
-                """{"loggedIn":true,"user":"alice","isResidentOnly":false,"gate":{"phoneNumber":"2145550100","siteName":"Main","role":"admin","connType":"dks_cellular","boardModel":"1835","boardRevision":"F","openableRelays":[0,1,2],$minimalGateCapsFields}}"""
+                """
+                {
+                    "loggedIn": true,
+                    "user": "alice",
+                    "isResidentOnly": false,
+                    "gate": {
+                        "phoneNumber": "2145550100",
+                        "siteName": "Main North",
+                        "role": "admin",
+                        "connType": "dks_cellular",
+                        "boardModel": "1835",
+                        "boardRevision": "F",
+                        "openableRelays": [0, 1, 2],
+                        $minimalGateCapsFields
+                    }
+                }
+                """.trimIndent()
             )
             val caps = GateCapabilities.EMPTY_RESTRICTED.copy(serverInitiated = true, liveRelays = true)
             vm.updateActiveGateConnType("2145550100", GateConnTypes.DKS_CELLULAR, caps, "F")
             awaitBootstrap(vm) {
                 (it as? BootstrapState.Ready)?.session?.gate?.openableRelays == listOf(0, 1, 2)
             }
-            assertEquals(
-                "1835",
-                (vm.bootstrap.value as BootstrapState.Ready).session?.gate?.boardModel
-            )
+            val refreshedGate = (vm.bootstrap.value as BootstrapState.Ready).session?.gate
+            assertEquals("1835", refreshedGate?.boardModel)
+            assertEquals("Main North", refreshedGate?.siteName)
 
             // Unrestricted -> restricted [1, 2].
             sessionReply.set(

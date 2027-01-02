@@ -97,12 +97,15 @@ import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -111,6 +114,7 @@ import coil3.request.crossfade
 import coil3.size.Size
 import com.doorking.gate.core.auth.ThemeMode
 import com.doorking.gate.core.network.ConnTypeOption
+import com.doorking.gate.core.network.DormantNoteDto
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.ui.theme.LocalDoorkingColors
 import kotlin.math.roundToInt
@@ -500,6 +504,79 @@ fun PartialLoadBanner(state: PartialLoadState, modifier: Modifier = Modifier, on
             }
         }
     }
+}
+
+@Composable
+fun DormantValuesNote(notes: List<DormantNoteDto>, modifier: Modifier = Modifier) {
+    if (notes.isEmpty()) return
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = MaterialTheme.shapes.small
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = if (notes.size == 1) Alignment.CenterVertically else Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Info,
+                contentDescription = null
+            )
+            if (notes.size == 1) {
+                val note = notes.first()
+                Text(
+                    text = buildDormantNoteText(note, bullet = false),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    notes.forEach { note ->
+                        Text(
+                            text = buildDormantNoteText(note, bullet = true),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DormantValuesNote(message: String, modifier: Modifier = Modifier, label: String? = null) {
+    if (message.isBlank()) return
+    DormantValuesNote(
+        notes = listOf(
+            DormantNoteDto(
+                scope = "setting",
+                code = "",
+                key = "",
+                label = label.orEmpty(),
+                message = message
+            )
+        ),
+        modifier = modifier
+    )
+}
+
+private fun buildDormantNoteText(note: DormantNoteDto, bullet: Boolean) = buildAnnotatedString {
+    if (bullet) append("\u2022 ")
+    if (note.label.isNotBlank()) {
+        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
+            append("${note.label}: ")
+        }
+    }
+    append(note.message)
 }
 
 @Composable

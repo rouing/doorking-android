@@ -654,4 +654,38 @@ class FormLifecycleMatrixTest {
         assertEquals("s2", vm.state.value.settings.revision)
         assertEquals("new-a", vm.state.value.fields.firstOrNull { it.key == "fieldA" }?.value)
     }
+
+    @Test
+    fun launchSavePatchCallsOnDoneAfterResetWhileInFlight() = runOnMain(mainThread) {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                entered.countDown()
+                release.await(5, TimeUnit.SECONDS)
+                return json(200, """{"revision":"p2"}""")
+            }
+        }
+        prefsOwner().adoptSaveAnswer(basePrefs("p1"), "p1")
+        val vm = SystemSettingsPrefsViewModel()
+        vm.bindGate(phone)
+        waitUntil { vm.state.value.hasBaseline }
+
+        var doneResult: ResourceSaveResult<GatePrefsDto>? = null
+        vm.launchSavePatch(
+            api = api,
+            gatePhone = phone,
+            patch = GatePrefsPatchDto(),
+            basedOn = "p1",
+            successMessage = "Saved",
+            onDone = { doneResult = it }
+        )
+        assertTrue(awaitOnIo { entered.await(5, TimeUnit.SECONDS) })
+
+        vm.reset()
+        release.countDown()
+        waitUntil { doneResult != null }
+
+        assertTrue(doneResult is ResourceSaveResult.Ok)
+    }
 }

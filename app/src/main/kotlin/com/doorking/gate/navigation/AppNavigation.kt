@@ -388,7 +388,7 @@ fun DoorkingNavRoot(
                                 onGateConnTypeChanged = { connType, capabilities, boardRevision ->
                                     vm.updateActiveGateConnType(key.gatePhone, connType, capabilities, boardRevision)
                                 },
-                                onJobFinishedRefreshGate = {
+                                onRefreshGateSession = {
                                     vm.refreshActiveGateSession(key.gatePhone)
                                 },
                                 snackbarHostState = snackbarHostState

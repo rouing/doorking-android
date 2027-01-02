@@ -1196,6 +1196,7 @@ class SessionBootstrapViewModel(
             _bootstrap.value = latestState.copy(
                 session = latestSession.copy(
                     gate = latestGate.copy(
+                        siteName = refreshedGate.siteName,
                         connType = refreshedGate.connType,
                         capabilities = refreshedGate.capabilities,
                         openableRelays = refreshedGate.openableRelays,

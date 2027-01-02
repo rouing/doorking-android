@@ -1065,6 +1065,12 @@ internal class EditGateDkCloudViewModel : ViewModel() {
                     is ResourceSaveResult.Ok -> assignedRes.data
 
                     is ResourceSaveResult.Conflict -> {
+                        val snap = loginOwner.state.value
+                        val reloadedLogin = snap.data
+                        if (reloadedLogin != null && snap.seq != lastLoginSeq) {
+                            lastLoginSeq = snap.seq
+                            applyLoadedLogin(reloadedLogin, fromOwnAction = false)
+                        }
                         _state.value = _state.value.copy(saveError = assignedRes.message)
                         onConflict(assignedRes.message)
                         onResult(null)

@@ -30,8 +30,7 @@ internal data class SystemSettingsPrefsState(
     val loadError: String? = null,
     val saveError: String? = null,
     val saveMessage: String? = null,
-    val alertsLifecycle: EditLifecycleState<String, String> = EditLifecycleState(),
-    val reloadGateSeq: Long = 0L
+    val alertsLifecycle: EditLifecycleState<String, String> = EditLifecycleState()
 ) {
     /** Preferences writes require a loaded baseline and revision from the same server answer. */
     val hasBaseline: Boolean get() = prefs != null && revision != null
@@ -184,12 +183,11 @@ internal class SystemSettingsPrefsViewModel : ViewModel() {
         patch: GatePrefsPatchDto,
         basedOn: String?,
         successMessage: String? = null,
-        notifyGateReload: Boolean = true,
         onDone: (ResourceSaveResult<GatePrefsDto>) -> Unit = {}
     ) {
         if (_state.value.saving) return
         viewModelScope.launch {
-            val res = savePatch(api, gatePhone, patch, basedOn, successMessage, notifyGateReload)
+            val res = savePatch(api, gatePhone, patch, basedOn, successMessage)
             onDone(res)
         }
     }
@@ -200,8 +198,7 @@ internal class SystemSettingsPrefsViewModel : ViewModel() {
         gatePhone: String,
         patch: GatePrefsPatchDto,
         basedOn: String?,
-        successMessage: String? = null,
-        notifyGateReload: Boolean = true
+        successMessage: String? = null
     ): ResourceSaveResult<GatePrefsDto> {
         bindGate(gatePhone)
         val cur = _state.value
@@ -231,12 +228,7 @@ internal class SystemSettingsPrefsViewModel : ViewModel() {
                         adoptPrefs(result.data, result.revision, fromSave = true)
                     }
                     _state.value = _state.value.copy(
-                        saveMessage = successMessage ?: _state.value.saveMessage,
-                        reloadGateSeq = if (notifyGateReload) {
-                            _state.value.reloadGateSeq + 1L
-                        } else {
-                            _state.value.reloadGateSeq
-                        }
+                        saveMessage = successMessage ?: _state.value.saveMessage
                     )
                 }
 

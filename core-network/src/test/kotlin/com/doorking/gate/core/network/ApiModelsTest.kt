@@ -1170,4 +1170,95 @@ class ApiModelsTest {
         )
         assertEquals("mcp", omitted.clientType)
     }
+
+    @Test
+    fun dormancyDtosAndNotesDeserializeWithBackwardCompatibleOmission() {
+        val settingRow = json.decodeFromString<GateSettingRowDto>(
+            """
+            {
+              "key": "relay1Time",
+              "group": "Relays",
+              "name": "Relay 1 Time",
+              "offset": 10,
+              "size": 1,
+              "value": "5",
+              "gate": "0",
+              "editable": true,
+              "dormant": {
+                "code": "TRACKER_LOCKED",
+                "extent": "whole",
+                "controlledBy": "tracker.tracker1",
+                "reason": "Tracker 1 locks Relay 1 strike time to 0s.",
+                "storedValue": "5",
+                "dormantRelays": [1]
+              }
+            }
+            """.trimIndent()
+        )
+        assertEquals("TRACKER_LOCKED", settingRow.dormant?.code)
+        assertEquals("whole", settingRow.dormant?.extent)
+        assertEquals("5", settingRow.dormant?.storedValue)
+        assertEquals(listOf(1), settingRow.dormant?.dormantRelays)
+
+        val noteJson = """
+            {"scope":"setting","code":"PARENT_DISABLED","key":"apb",
+             "label":"Anti-Pass Back","message":"Off.","keys":["apbRelaysIn"]}
+        """.trimIndent()
+        val notesField = """"notes":[$noteJson]"""
+
+        val preview = json.decodeFromString<SendPreviewDto>("""{$notesField}""")
+        val settings = json.decodeFromString<SettingsReply>("""{$notesField}""")
+        val prefs = json.decodeFromString<GatePrefsDto>("""{$notesField}""")
+        val history = json.decodeFromString<HistoryEventDto>(
+            """{"id":"h1","time":"2026-12-01T00:00:00Z",$notesField}"""
+        )
+        val email = json.decodeFromString<GateEmailSettingsReply>("""{$notesField}""")
+
+        for (notes in listOf(preview.notes, settings.notes, prefs.notes, history.notes, email.notes)) {
+            assertEquals(1, notes.size)
+            assertEquals("apb", notes[0].key)
+            assertEquals(listOf("apbRelaysIn"), notes[0].keys)
+        }
+
+        val bareRow = json.decodeFromString<GateSettingRowDto>(
+            """{"key":"k","group":"g","name":"n","offset":0,"size":1,"value":"","gate":"","editable":false}"""
+        )
+        assertNull(bareRow.dormant)
+        assertTrue(json.decodeFromString<SendPreviewDto>("""{}""").notes.isEmpty())
+        assertTrue(json.decodeFromString<SettingsReply>("""{}""").notes.isEmpty())
+        assertTrue(json.decodeFromString<GatePrefsDto>("""{}""").notes.isEmpty())
+        assertTrue(
+            json.decodeFromString<HistoryEventDto>("""{"id":"h2","time":"2026-12-01T00:00:00Z"}""").notes.isEmpty()
+        )
+        assertTrue(json.decodeFromString<GateEmailSettingsReply>("""{}""").notes.isEmpty())
+    }
+
+    @Test
+    fun gatePrefsPatchDtoEncodesSparseTrackerAndFeaturesAndDefaultsAlign() {
+        val patch = GatePrefsPatchDto(tracker = GateTrackerPatchDto(enabled = false))
+        assertEquals(
+            """{"tracker":{"enabled":false}}""",
+            ApiClientFactory.patchJson.encodeToString(patch)
+        )
+
+        val featuresPatch = GatePrefsPatchDto(features = GateFeaturesPatchDto(elevators = false))
+        assertEquals(
+            """{"features":{"elevators":false}}""",
+            ApiClientFactory.patchJson.encodeToString(featuresPatch)
+        )
+
+        val features = GateFeaturesDto()
+        assertTrue(features.floors)
+        assertTrue(features.elevators)
+
+        val portalPrefs = ResidentPortalPrefsDto()
+        assertEquals(4, portalPrefs.pulseSeconds)
+        assertEquals(2, portalPrefs.maxRerollsPerDay)
+        assertFalse(portalPrefs.showSnapshots)
+
+        val portalCaps = PortalCapabilitiesDto()
+        assertEquals(4, portalCaps.pulseSeconds)
+        assertEquals(2, portalCaps.maxRerollsPerDay)
+        assertFalse(portalCaps.showSnapshots)
+    }
 }

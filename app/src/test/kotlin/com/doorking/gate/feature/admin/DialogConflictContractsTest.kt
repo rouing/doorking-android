@@ -4,12 +4,19 @@ import com.doorking.gate.core.network.AlertExtraRecipient
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.AuthEventBus
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.DormantNoteDto
 import com.doorking.gate.core.network.GateAlertSettings
 import com.doorking.gate.core.network.GateCapabilities
+import com.doorking.gate.core.network.GateConfigDto
 import com.doorking.gate.core.network.GateConnTypes
+import com.doorking.gate.core.network.GateEmailSettingsReply
 import com.doorking.gate.core.network.GateLoginDto
 import com.doorking.gate.core.network.GatePrefsDto
+import com.doorking.gate.core.network.GatePrefsPatchDto
+import com.doorking.gate.core.network.GateSmtpPublicInfo
 import com.doorking.gate.core.network.GateSystemFamilies
+import com.doorking.gate.core.network.ResidentPortalPrefsDto
+import com.doorking.gate.core.network.ResidentPortalPrefsPatchDto
 import com.doorking.gate.fakes.FakeSessionStorage
 import com.doorking.gate.fakes.awaitOnIo
 import com.doorking.gate.fakes.runOnMain
@@ -1919,11 +1926,14 @@ class DialogConflictContractsTest {
     @Test
     fun buildResidentPortalPatchKeepsAbsentAndEmptyBuzzRelaysDistinct() {
         val openable = listOf(1, 2)
-        // Missing (null): displays first openable relay, but Buzz/Portal toggles do not invent/persist buzzRelays.
-        assertEquals(listOf(1), effectiveBuzzRelays(stored = null, openableRelays = openable))
+        // Missing (null): runtime allows Relay 0 iff openable; Buzz/Portal toggles do not invent/persist buzzRelays.
+        assertEquals(listOf(0), effectiveBuzzRelays(stored = null, openableRelays = listOf(0, 1)))
+        assertEquals(emptyList<Int>(), effectiveBuzzRelays(stored = null, openableRelays = openable))
+        assertEquals("Default: Relay 0", absentBuzzRelaysLabel(listOf(0, 1)))
+        assertEquals("None until saved", absentBuzzRelaysLabel(openable))
         assertNull(
             buildResidentPortalPatch(
-                current = com.doorking.gate.core.network.ResidentPortalPrefsDto(
+                current = ResidentPortalPrefsDto(
                     enabled = true,
                     buzzEnabled = false,
                     buzzRelays = null
@@ -1934,7 +1944,7 @@ class DialogConflictContractsTest {
         )
         assertNull(
             buildResidentPortalPatch(
-                current = com.doorking.gate.core.network.ResidentPortalPrefsDto(
+                current = ResidentPortalPrefsDto(
                     enabled = true,
                     buzzEnabled = false,
                     buzzRelays = null
@@ -1945,7 +1955,7 @@ class DialogConflictContractsTest {
         )
         assertNull(
             buildResidentPortalPatch(
-                current = com.doorking.gate.core.network.ResidentPortalPrefsDto(
+                current = ResidentPortalPrefsDto(
                     enabled = false,
                     buzzEnabled = true,
                     buzzRelays = null
@@ -1959,7 +1969,7 @@ class DialogConflictContractsTest {
         assertEquals(emptyList<Int>(), effectiveBuzzRelays(stored = emptyList(), openableRelays = openable))
         assertNull(
             buildResidentPortalPatch(
-                current = com.doorking.gate.core.network.ResidentPortalPrefsDto(
+                current = ResidentPortalPrefsDto(
                     enabled = true,
                     buzzEnabled = false,
                     buzzRelays = emptyList()
@@ -1970,7 +1980,7 @@ class DialogConflictContractsTest {
         )
         assertNull(
             buildResidentPortalPatch(
-                current = com.doorking.gate.core.network.ResidentPortalPrefsDto(
+                current = ResidentPortalPrefsDto(
                     enabled = false,
                     buzzEnabled = true,
                     buzzRelays = emptyList()
@@ -1980,11 +1990,11 @@ class DialogConflictContractsTest {
             ).buzzRelays
         )
 
-        // Removing the last relay from [1] sends [] (no fallback to first openable relay).
+        // Removing the last relay from [1] sends [] (no fallback).
         assertEquals(
             emptyList<Int>(),
             buildResidentPortalPatch(
-                current = com.doorking.gate.core.network.ResidentPortalPrefsDto(
+                current = ResidentPortalPrefsDto(
                     enabled = true,
                     buzzEnabled = true,
                     buzzRelays = listOf(1)
@@ -1994,11 +2004,11 @@ class DialogConflictContractsTest {
             ).buzzRelays
         )
 
-        // Stored list with unavailable relays ([3, 11]) keeps them untouched when adding an openable relay.
+        // Stored list with unavailable relays ([3, 11]) keeps them untouched when toggling an openable relay.
         assertEquals(
             listOf(1, 3, 11),
             buildResidentPortalPatch(
-                current = com.doorking.gate.core.network.ResidentPortalPrefsDto(
+                current = ResidentPortalPrefsDto(
                     enabled = true,
                     buzzEnabled = true,
                     buzzRelays = listOf(3, 11)
@@ -2007,6 +2017,150 @@ class DialogConflictContractsTest {
                 toggleRelay = 1
             ).buzzRelays
         )
+        assertEquals(
+            listOf(3, 11),
+            buildResidentPortalPatch(
+                current = ResidentPortalPrefsDto(
+                    enabled = true,
+                    buzzEnabled = true,
+                    buzzRelays = listOf(1, 3, 11)
+                ),
+                openableRelays = openable,
+                toggleRelay = 1
+            ).buzzRelays
+        )
+
+        // Toggling a non-openable saved relay explicitly removes it while keeping remaining relays.
+        assertEquals(
+            listOf(1, 11),
+            buildResidentPortalPatch(
+                current = ResidentPortalPrefsDto(
+                    enabled = true,
+                    buzzEnabled = true,
+                    buzzRelays = listOf(1, 3, 11)
+                ),
+                openableRelays = openable,
+                toggleRelay = 3
+            ).buzzRelays
+        )
+    }
+
+    @Test
+    fun residentPortalExtraFieldsEncodeSparsely() {
+        fun encodePortal(patch: ResidentPortalPrefsPatchDto) = ApiClientFactory.patchJson.encodeToJsonElement(
+            GatePrefsPatchDto.serializer(),
+            GatePrefsPatchDto(residentPortal = patch)
+        ).jsonObject["residentPortal"]?.jsonObject ?: error("missing residentPortal")
+
+        assertEquals(setOf("pulseSeconds"), encodePortal(ResidentPortalPrefsPatchDto(pulseSeconds = 8)).keys)
+        assertEquals(setOf("maxRerollsPerDay"), encodePortal(ResidentPortalPrefsPatchDto(maxRerollsPerDay = 0)).keys)
+        assertEquals(setOf("showSnapshots"), encodePortal(ResidentPortalPrefsPatchDto(showSnapshots = true)).keys)
+        assertEquals(setOf("allowRequests"), encodePortal(ResidentPortalPrefsPatchDto(allowRequests = false)).keys)
+        assertEquals(
+            setOf("requirePasskeyForBuzz"),
+            encodePortal(ResidentPortalPrefsPatchDto(requirePasskeyForBuzz = true)).keys
+        )
+    }
+
+    @Test
+    fun gateConfigTrackerAndFeaturesPatchesEncodeSparselyAndSurfaceDormancy() {
+        fun encodePrefs(patch: GatePrefsPatchDto) =
+            ApiClientFactory.patchJson.encodeToJsonElement(GatePrefsPatchDto.serializer(), patch).jsonObject
+
+        val masterOff = encodePrefs(buildTrackerTogglePatch(enabled = false))
+        assertEquals(setOf("tracker"), masterOff.keys)
+        val trackerObj = masterOff["tracker"]?.jsonObject ?: error("missing tracker")
+        assertEquals(setOf("enabled"), trackerObj.keys)
+        assertEquals("false", trackerObj["enabled"]?.jsonPrimitive?.content)
+
+        val child1 = encodePrefs(buildTrackerTogglePatch(tracker1 = true))
+        assertEquals(setOf("tracker1"), child1["tracker"]?.jsonObject?.keys)
+
+        val featuresObj = encodePrefs(buildFeaturesPatch(elevators = false))["features"]?.jsonObject
+            ?: error("missing features")
+        assertEquals(setOf("elevators"), featuresObj.keys)
+        assertEquals("false", featuresObj["elevators"]?.jsonPrimitive?.content)
+
+        val configObj = encodePrefs(buildGateConfigPatch(memorySize = "2000"))["gateConfig"]?.jsonObject
+            ?: error("missing gateConfig")
+        assertEquals(setOf("memorySize"), configObj.keys)
+        assertEquals("2000", configObj["memorySize"]?.jsonPrimitive?.content)
+
+        assertEquals(listOf("10 Area Codes", "255 Area Codes"), areaCodeOptionsForModes(listOf(255, 10, 10)))
+        assertEquals("4000 (stored)", optionLabelWithStoredFallback("4000", GATE_MEMORY_SIZE_OPTIONS))
+        assertEquals("2000", optionLabelWithStoredFallback("2000", GATE_MEMORY_SIZE_OPTIONS))
+
+        val unsupportedCaps = GateCapabilities.EMPTY_RESTRICTED.copy(
+            supportsAreaCodes = false,
+            supportsApb = false
+        )
+        val cfgNotes = gateConfigDormantNotesToDisplay(
+            notes = emptyList(),
+            gateConfig = GateConfigDto(areaCodes = "255 Area Codes", antiPassBack = "Y"),
+            capabilities = unsupportedCaps
+        )
+        assertEquals(setOf("areaCodes"), cfgNotes.map { it.key }.toSet())
+
+        assertEquals(40, SITE_NAME_MAX_LENGTH)
+        assertEquals("a".repeat(40), normalizeSiteNameForSave("a".repeat(40)))
+        assertEquals("a".repeat(40), normalizeSiteNameForSave("a".repeat(41)))
+        assertEquals("a".repeat(38), normalizeSiteNameForSave("  ${"a".repeat(38)}   "))
+
+        assertTrue(showsSiteNameConfig(GateSystemFamilies.SERIES1812))
+        assertTrue(showsSiteNameConfig(GateSystemFamilies.SERIES30))
+        assertTrue(showsSiteNameConfig(GateSystemFamilies.SERIES4E))
+        assertFalse(showsExtendedGateConfig(GateSystemFamilies.SERIES1812))
+        assertTrue(showsExtendedGateConfig(GateSystemFamilies.SERIES30))
+        assertTrue(showsExtendedGateConfig(GateSystemFamilies.SERIES4E))
+    }
+
+    @Test
+    fun emailPausedSmtpDormantNoteTracksStoredSmtpAndDeduplicatesServerNote() {
+        val smtpInfo = GateSmtpPublicInfo(
+            host = "smtp.example.org",
+            port = 587,
+            security = "starttls",
+            username = "gate",
+            hasPassword = true,
+            fromAddress = "gate@example.org"
+        )
+        val defaultWithSmtp = GateEmailSettingsReply(mode = "default", smtp = smtpInfo)
+        val activeSmtp = GateEmailSettingsReply(mode = "smtp", smtp = smtpInfo)
+        val plainDefault = GateEmailSettingsReply(mode = "default", smtp = null)
+
+        assertNotNull(pausedSmtpDormantNote(defaultWithSmtp, formMode = "default"))
+        assertNotNull(pausedSmtpDormantNote(defaultWithSmtp, formMode = "smtp"))
+        assertNotNull(pausedSmtpDormantNote(activeSmtp, formMode = "default"))
+        assertTrue(
+            pausedSmtpDormantNote(defaultWithSmtp, formMode = "default")
+                ?.message
+                .orEmpty()
+                .contains("smtp.example.org")
+        )
+        assertNull(pausedSmtpDormantNote(activeSmtp, formMode = "smtp"))
+        assertNull(pausedSmtpDormantNote(plainDefault, formMode = "default"))
+
+        val remotePaused = DormantNoteDto(
+            scope = "email",
+            code = "MODE_INACTIVE",
+            key = "smtp",
+            label = "Custom SMTP",
+            message = "Server paused message"
+        )
+        val otherNote = DormantNoteDto(
+            scope = "email",
+            code = "OTHER",
+            key = "fromName",
+            label = "From Name",
+            message = "Other note"
+        )
+        val displayed = emailDormantNotesToDisplay(
+            defaultWithSmtp.copy(notes = listOf(remotePaused, otherNote)),
+            formMode = "default"
+        )
+        assertEquals(2, displayed.size)
+        assertEquals("smtp", displayed[0].key)
+        assertEquals("fromName", displayed[1].key)
     }
 
     @Test
@@ -2417,19 +2571,30 @@ class DialogConflictContractsTest {
                     value = "",
                     gate = "",
                     editable = true
+                ),
+                com.doorking.gate.core.network.GateSettingRowDto(
+                    key = "apbResyncList",
+                    name = "Re-Sync List",
+                    group = BoardSection.APB.group,
+                    offset = 28,
+                    size = 10,
+                    value = "10,20,,,",
+                    gate = "10,20,,,",
+                    editable = true
                 )
             )
         )
         vm.bindGate(gatePhone, emptyList(), capabilities = null, availableRelays = null)
         GateResourcesRegistry.forGate(gatePhone).settings.adoptSaveAnswer(initialSettings, "s1")
 
-        // B adds day 2, APB relay 3, and 1812 relay 4 via external update.
+        // B adds day 2, APB relay 3, 1812 relay 4, and changes Re-Sync slot 1 to 30 via external update.
         val afterB = initialSettings.copy(
             revision = "s2",
             fields = listOf(
                 initialSettings.fields[0].copy(value = "0010000"),
                 initialSettings.fields[1].copy(value = "3"),
-                initialSettings.fields[2].copy(value = "4")
+                initialSettings.fields[2].copy(value = "4"),
+                initialSettings.fields[3].copy(value = "10,30,,,")
             )
         )
         vm.updateSettings {
@@ -2437,7 +2602,8 @@ class DialogConflictContractsTest {
                 newSaved = mapOf(
                     "holdOpenDays1" to "0010000",
                     "apbRelaysIn" to "3",
-                    "schedRelays" to "4"
+                    "schedRelays" to "4",
+                    "apbResyncList" to "10,30,,,"
                 ),
                 newRevision = "s2"
             )
@@ -2447,10 +2613,28 @@ class DialogConflictContractsTest {
         vm.setFieldBit("holdOpenDays1", "0000000", index = 0, length = 7, on = true)
         vm.setRelayInCsv("apbRelaysIn", "", relay = 1, on = true)
         vm.editField("schedRelays", "") { cur -> setRelayMask1812(cur, relay = 1, maxRelays = 8, on = true) }
+        vm.setResyncSlot("apbResyncList", "10,20,,,", index = 0, device = "11")
 
         assertEquals("1010000", vm.state.value.settings.edits["holdOpenDays1"])
         assertEquals("1,3", vm.state.value.settings.edits["apbRelaysIn"])
         assertEquals("1,4", vm.state.value.settings.edits["schedRelays"])
+        assertEquals("11,30,,,", vm.state.value.settings.edits["apbResyncList"])
+
+        // Unrecognized raw list is preserved without creating an edit.
+        val rawList = "? (00000affff000000000000)"
+        vm.updateSettings {
+            it.dropKeys(setOf("apbResyncList")).reloaded(
+                newSaved = mapOf(
+                    "holdOpenDays1" to "0010000",
+                    "apbRelaysIn" to "3",
+                    "schedRelays" to "4",
+                    "apbResyncList" to rawList
+                ),
+                newRevision = "s3"
+            )
+        }
+        vm.setResyncSlot("apbResyncList", rawList, index = 0, device = "11")
+        assertNull(vm.state.value.settings.edits["apbResyncList"])
 
         // Two empty new rows: typing in the second row updates row 1 (index 1), not index 0.
         vm.updateDevices(emptyList())

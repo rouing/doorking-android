@@ -24,11 +24,16 @@ import com.doorking.gate.core.network.GateSmtpPublicInfo
 import com.doorking.gate.core.network.GateSsoApplyAllRequest
 import com.doorking.gate.core.network.GateSsoProviderDto
 import com.doorking.gate.core.network.GateSystemFamilies
+import com.doorking.gate.core.network.GateTrackerDto
 import com.doorking.gate.core.network.LogoUploadRequest
+import com.doorking.gate.core.network.SettingDormancyContext
+import com.doorking.gate.core.network.SettingDormancyDto
 import com.doorking.gate.core.network.StartSendRequest
 import com.doorking.gate.core.network.TransportsInfo
 import com.doorking.gate.core.network.UpdateGateUserReply
 import com.doorking.gate.core.network.UpdateGateUserRequest
+import com.doorking.gate.core.network.collectSettingDormancyNotes
+import com.doorking.gate.core.network.settingDormancy
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.formatTime12Hour
 import com.doorking.gate.fakes.FakeSessionStorage
@@ -1945,5 +1950,425 @@ class AdminFeaturesTest {
         )
         assertTrue(cleaned.staleUnsupportedActions.isEmpty())
         assertEquals(listOf("snapshots"), cleaned.displayedOptions.map { it.first })
+    }
+
+    @Test
+    fun activeSecurityRowCountUsesEvaluatorForCommandRelaysTrackerAndFloors() {
+        val caps = GateCapabilities.EMPTY_RESTRICTED.copy(
+            systemFamily = GateSystemFamilies.SERIES30,
+            maxRelays = 19,
+            supportsSecurityLevels = true,
+            supportsTracker = true
+        )
+        val values = mapOf(
+            // TZ1: floor-only row (Begin + End + Days + Floors, no relays) -> ACTIVE
+            "sec2tz1Begin" to "08:00",
+            "sec2tz1End" to "17:00",
+            "sec2tz1Days" to "0111110",
+            "sec2tz1Relays" to "0000000000000000000",
+            "sec2tz1Floors" to "1,2",
+            // TZ2: Relay 1 selected with Tracker 1 ON -> still ACTIVE (command relay)
+            "sec2tz2Begin" to "08:00",
+            "sec2tz2End" to "17:00",
+            "sec2tz2Days" to "1111111",
+            "sec2tz2Relays" to "0100000000000000000",
+            // TZ3: Relay 3 only (Tracker 2 relay) -> INACTIVE when Tracker 2 is off
+            "sec2tz3Begin" to "08:00",
+            "sec2tz3End" to "17:00",
+            "sec2tz3Days" to "1111111",
+            "sec2tz3Relays" to "0001000000000000000",
+            // TZ4: mixed Relay 1 + Relay 3 -> ACTIVE even when Tracker 2 is off
+            "sec2tz4Begin" to "08:00",
+            "sec2tz4End" to "17:00",
+            "sec2tz4Days" to "1111111",
+            "sec2tz4Relays" to "0101000000000000000"
+        )
+        val tracker1OnlyCtx = SettingDormancyContext(
+            systemFamily = GateSystemFamilies.SERIES30,
+            settings = values,
+            capabilities = caps,
+            tracker = GateTrackerDto(enabled = true, tracker1 = true, tracker2 = false)
+        )
+        assertTrue(isScheduleRowActive("sec2tz1", tracker1OnlyCtx))
+        assertTrue(isScheduleRowActive("sec2tz2", tracker1OnlyCtx))
+        assertFalse(isScheduleRowActive("sec2tz3", tracker1OnlyCtx))
+        assertTrue(isScheduleRowActive("sec2tz4", tracker1OnlyCtx))
+        assertEquals(3, activeSecurityRowCount(2, tracker1OnlyCtx))
+
+        val bothTrackersCtx = tracker1OnlyCtx.copy(
+            tracker = GateTrackerDto(enabled = true, tracker1 = true, tracker2 = true)
+        )
+        assertTrue(isScheduleRowActive("sec2tz3", bothTrackersCtx))
+        assertEquals(4, activeSecurityRowCount(2, bothTrackersCtx))
+    }
+
+    @Test
+    fun elevatorRefStatusDistinguishesActiveHalfSetAndEmpty() {
+        assertEquals("Active", elevatorRefStatus("10000000", "15"))
+        assertEquals("Stored, not in use", elevatorRefStatus("10000000", ""))
+        assertEquals("Stored, not in use", elevatorRefStatus("00000000", "15"))
+        assertEquals("Not set", elevatorRefStatus("00000000", ""))
+    }
+
+    @Test
+    fun apbRawZeroIsTreatedAsOffAndResyncListIsVisibleWhenApbOn() {
+        assertFalse(isApbModeOn("Off"))
+        assertFalse(isApbModeOn("? (0x0)"))
+        assertFalse(isApbModeOn(""))
+        assertTrue(isApbModeOn("Passive"))
+        assertTrue(isApbModeOn("Active"))
+        assertTrue(isApbModeOn("Trap"))
+
+        // apbResyncList is visible whenever APB is on (independent of apbResyncAll).
+        assertTrue(isApbFieldVisible("apbResyncList", apbOn = true, edits = emptySet()))
+        assertFalse(isApbFieldVisible("apbResyncList", apbOn = false, edits = emptySet()))
+        assertTrue(isApbFieldVisible("apbResyncList", apbOn = false, edits = setOf("apbResyncList")))
+        assertTrue(isApbFieldVisible("apbMode", apbOn = false, edits = emptySet()))
+        assertFalse(isApbFieldVisible("apbScheduleDays", apbOn = true, edits = emptySet()))
+    }
+
+    @Test
+    fun unselectedDisplayTabDormantNoteFlagsOnlyCustomizedTextOnHiddenTab() {
+        val fields = listOf(
+            GateSettingRowDto(
+                key = "systemMessage",
+                group = DisplayLayoutMode.TWO_LINE.groupName,
+                name = "System Message",
+                offset = 0,
+                size = 20,
+                value = "Welcome",
+                gate = "Welcome",
+                editable = true
+            ),
+            GateSettingRowDto(
+                key = "displayLine1",
+                group = DisplayLayoutMode.EIGHT_LINE.groupName,
+                name = "Line 1",
+                offset = 20,
+                size = 20,
+                value = "This Space is",
+                gate = "This Space is",
+                editable = true
+            ),
+            GateSettingRowDto(
+                key = "displayLine2",
+                group = DisplayLayoutMode.EIGHT_LINE.groupName,
+                name = "Line 2",
+                offset = 40,
+                size = 20,
+                value = "",
+                gate = "",
+                editable = true
+            )
+        )
+        // Factory default placeholder text on 8-line tab does not trigger a dormant note.
+        assertNull(unselectedDisplayTabDormantNote(DisplayLayoutMode.TWO_LINE, fields))
+
+        // Customized text on the unselected 8-line tab triggers a note referencing that line.
+        val draftNote = unselectedDisplayTabDormantNote(DisplayLayoutMode.TWO_LINE, fields) { key ->
+            if (key == "displayLine2") "Custom Lobby" else fields.firstOrNull { it.key == key }?.value.orEmpty()
+        }
+        assertNotNull(draftNote)
+        assertEquals("8-Line Display", draftNote?.label)
+        assertEquals(listOf("displayLine2"), draftNote?.keys)
+
+        // Switching to 8-line exposes the custom 2-line message as dormant.
+        val twoLineNote = unselectedDisplayTabDormantNote(DisplayLayoutMode.EIGHT_LINE, fields)
+        assertNotNull(twoLineNote)
+        assertEquals("2-Line Display", twoLineNote?.label)
+        assertEquals(listOf("systemMessage"), twoLineNote?.keys)
+    }
+
+    @Test
+    fun schemaFieldSupportNotesKeepsHelpNoteAndDormantReasonSeparate() {
+        val dormant = SettingDormancyDto(
+            code = "PARENT_DISABLED",
+            controlledBy = "callForwardMode",
+            reason = "Call forward is off."
+        )
+        val combined = schemaFieldSupportNotes(
+            help = "Phone number to forward calls to.",
+            note = "Stored in panel memory.",
+            dormant = dormant
+        )
+        assertEquals("Phone number to forward calls to.", combined.help)
+        assertEquals("Stored in panel memory.", combined.note)
+        assertEquals("Call forward is off.", combined.dormantReason)
+
+        // Identical note matching help is deduplicated; blank strings collapse to null.
+        val deduped = schemaFieldSupportNotes(help = "Same text", note = "Same text", dormant = null)
+        assertEquals("Same text", deduped.help)
+        assertNull(deduped.note)
+        assertNull(deduped.dormantReason)
+    }
+
+    @Test
+    fun adoptPrefsDefaultsAbsentAndEmptyFeaturesElevatorsToTrueAndHonorsFalse() {
+        val vm = BoardSettingsDraftViewModel()
+        val absent = ApiClientFactory.json.decodeFromString<GatePrefsDto>("""{"revision":"r1"}""")
+        val empty = ApiClientFactory.json.decodeFromString<GatePrefsDto>("""{"features":{},"revision":"r2"}""")
+        val disabled = ApiClientFactory.json.decodeFromString<GatePrefsDto>(
+            """{"features":{"elevators":false},"revision":"r3"}"""
+        )
+
+        assertTrue(vm.adoptPrefs(absent, listOf(1, 2), EditLifecycleState(), EditLifecycleState()).elevators)
+        assertTrue(vm.adoptPrefs(empty, listOf(1, 2), EditLifecycleState(), EditLifecycleState()).elevators)
+        assertFalse(vm.adoptPrefs(disabled, listOf(1, 2), EditLifecycleState(), EditLifecycleState()).elevators)
+    }
+
+    @Test
+    fun liveDormancyKeysIncludeInactiveTrackerElevatorAndHiddenSecuritySection() {
+        val relay18Row = GateSettingRowDto(
+            key = "relay18Elevators",
+            group = BoardSection.RELAY_ELEVATOR.group,
+            name = "Relay 18 Elevators",
+            offset = 0,
+            size = 1,
+            value = "10000000",
+            gate = "10000000",
+            editable = true
+        )
+        val secRow = GateSettingRowDto(
+            key = "sec2tz1Begin",
+            group = BoardSection.SECURITY.group,
+            name = "Sec 2 TZ1 Begin",
+            offset = 1,
+            size = 2,
+            value = "08:00",
+            gate = "08:00",
+            editable = true
+        )
+        val elevKeys = liveDormancyKeysForSection(
+            activeSection = BoardSection.RELAY_ELEVATOR,
+            allFields = listOf(relay18Row, secRow),
+            allSectionGroupKeys = listOf("relay18Elevators"),
+            renderedKeys = setOf("relay18Elevators"),
+            availableRelays = setOf(1, 2),
+            visibleSections = setOf(BoardSection.RELAYS, BoardSection.RELAY_ELEVATOR),
+            visibleApbKeySet = emptySet(),
+            securityLevel = 2
+        )
+        assertEquals(listOf("relay18Elevators"), elevKeys)
+
+        val relayKeys = liveDormancyKeysForSection(
+            activeSection = BoardSection.RELAYS,
+            allFields = listOf(relay18Row, secRow),
+            allSectionGroupKeys = listOf("relay1Time"),
+            renderedKeys = setOf("relay1Time"),
+            availableRelays = setOf(1, 2),
+            visibleSections = setOf(BoardSection.RELAYS),
+            visibleApbKeySet = emptySet(),
+            securityLevel = 2
+        )
+        assertTrue("sec2tz1Begin" in relayKeys)
+        val notes = collectSettingDormancyNotes(
+            SettingDormancyContext(
+                systemFamily = GateSystemFamilies.SERIES30,
+                settings = mapOf("sec2tz1Begin" to "08:00"),
+                capabilities = GateCapabilities.EMPTY_RESTRICTED.copy(
+                    systemFamily = GateSystemFamilies.SERIES30,
+                    supportsSecurityLevels = false
+                )
+            ),
+            relayKeys
+        )
+        assertEquals(listOf("security"), notes.map { it.key })
+    }
+
+    @Test
+    fun buildDormancyDraftValuesHandlesParentToggleErasedEmailAndStoredStrikeTime() {
+        val callFwdMode = GateSettingRowDto(
+            key = "callForwardMode",
+            group = "Call Forwarding",
+            name = "Call Forward Mode",
+            offset = 0,
+            size = 1,
+            value = "0",
+            gate = "0",
+            editable = true
+        )
+        val callFwdNumber = GateSettingRowDto(
+            key = "callForwardNumber",
+            group = "Call Forwarding",
+            name = "Call Forward Number",
+            offset = 1,
+            size = 10,
+            value = "5550100",
+            gate = "5550100",
+            editable = true
+        )
+        val emailDisabled = GateSettingRowDto(
+            key = "emailDisabled",
+            group = "Email",
+            name = "Email Disabled",
+            offset = 11,
+            size = 1,
+            value = "? (0xff)",
+            gate = "? (0xff)",
+            editable = true
+        )
+        val emailAddress = GateSettingRowDto(
+            key = "emailAddress",
+            group = "Email",
+            name = "Email Address",
+            offset = 12,
+            size = 32,
+            value = "ops@example.com",
+            gate = "ops@example.com",
+            editable = true
+        )
+        val relay1Time = GateSettingRowDto(
+            key = "relay1Time",
+            group = "Relays",
+            name = "Relay 1 Strike Time",
+            offset = 44,
+            size = 1,
+            value = "0",
+            gate = "0",
+            editable = true,
+            dormant = SettingDormancyDto(
+                code = "TRACKER_LOCKED",
+                controlledBy = "tracker.tracker1",
+                reason = "locked",
+                storedValue = "5"
+            )
+        )
+        val fields = listOf(callFwdMode, callFwdNumber, emailDisabled, emailAddress, relay1Time)
+        val caps1812 = GateCapabilities.EMPTY_RESTRICTED.copy(
+            systemFamily = GateSystemFamilies.SERIES1812,
+            supportsCallForward = true,
+            supportsBoardEmail = true
+        )
+
+        // Parent off -> child dormant; erased emailDisabled (? (0xff)) -> "1" -> emailAddress dormant;
+        // unedited relay1Time uses server storedValue "5".
+        val offValues = buildDormancyDraftValues(fields, isSeries1812 = true, editedKeys = emptySet()) { it.value }
+        assertEquals("1", offValues["emailDisabled"])
+        assertEquals("5", offValues["relay1Time"])
+        val offCtx = SettingDormancyContext(GateSystemFamilies.SERIES1812, offValues, caps1812)
+        assertNotNull(settingDormancy("callForwardNumber", offCtx))
+        assertNotNull(settingDormancy("emailAddress", offCtx))
+
+        // Parent off -> on makes child active; local edit on relay1Time wins over storedValue.
+        val edits = mapOf("callForwardMode" to "1", "relay1Time" to "9")
+        val onValues = buildDormancyDraftValues(fields, isSeries1812 = true, editedKeys = edits.keys) {
+            edits[it.key] ?: it.value
+        }
+        assertEquals("9", onValues["relay1Time"])
+        val onCtx = SettingDormancyContext(GateSystemFamilies.SERIES1812, onValues, caps1812)
+        assertNull(settingDormancy("callForwardNumber", onCtx))
+
+        // Parent on -> off makes child dormant again.
+        val backOffEdits = mapOf("callForwardMode" to "0")
+        val backOffValues = buildDormancyDraftValues(fields, isSeries1812 = true, editedKeys = backOffEdits.keys) {
+            backOffEdits[it.key] ?: it.value
+        }
+        val backOffCtx = SettingDormancyContext(GateSystemFamilies.SERIES1812, backOffValues, caps1812)
+        assertNotNull(settingDormancy("callForwardNumber", backOffCtx))
+
+        // Series 30 live evaluation sees projected storedValue "5" on Tracker-locked relay1Time.
+        val s30Values = buildDormancyDraftValues(listOf(relay1Time), isSeries1812 = false, editedKeys = emptySet()) {
+            it.value
+        }
+        val s30Ctx = SettingDormancyContext(
+            systemFamily = GateSystemFamilies.SERIES30,
+            settings = s30Values,
+            capabilities = GateCapabilities.EMPTY_RESTRICTED.copy(
+                systemFamily = GateSystemFamilies.SERIES30,
+                supportsTracker = true
+            ),
+            tracker = GateTrackerDto(enabled = true, tracker1 = true, tracker2 = false)
+        )
+        val strikeDormancy = settingDormancy("relay1Time", s30Ctx)
+        assertEquals("TRACKER_LOCKED", strikeDormancy?.code)
+        assertEquals("5", strikeDormancy?.storedValue)
+    }
+
+    @Test
+    fun resyncSlotHelpersRoundTripSparseListsClearAllBlankAndRejectInvalidNumbers() {
+        assertEquals(listOf("10", "", "300", "", ""), parseResyncSlots("10,,300,,"))
+        assertEquals("10,,300,,", formatResyncSlots(listOf("10", "", "300", "", "")))
+        assertEquals(listOf("1", "65534", "", "", ""), parseResyncSlots("001,65534,,,"))
+        assertEquals("", formatResyncSlots(listOf("", "", "", "", "")))
+        assertEquals(listOf("", "", "", "", ""), parseResyncSlots(""))
+        assertNull(parseResyncSlots("1,65535,,,"))
+        assertNull(parseResyncSlots("10, 20,,,"))
+        assertNull(parseResyncSlots("10,20"))
+        assertNull(parseResyncSlots("? (00000affff000000000000)"))
+
+        assertEquals("", normalizeResyncSlotInput(""))
+        assertEquals("42", normalizeResyncSlotInput("0042"))
+        assertEquals("65534", normalizeResyncSlotInput("65534"))
+        assertNull(normalizeResyncSlotInput("0"))
+        assertNull(normalizeResyncSlotInput("65535"))
+        assertNull(normalizeResyncSlotInput("65536"))
+        assertNull(normalizeResyncSlotInput("12a"))
+    }
+
+    @Test
+    fun boardClearTargetPreservesHiddenTrackerRelaysAndLockedFields() {
+        fun row(key: String, editable: Boolean = true) = GateSettingRowDto(
+            key = key,
+            name = key,
+            value = "10000000",
+            gate = "10000000",
+            group = BoardSection.HOLD_OPEN.group,
+            kind = "mask",
+            offset = 0,
+            size = 8,
+            editable = editable
+        )
+        val trackerOffRelays = setOf(0, 1, 2)
+
+        assertEquals("00000000", boardClearTarget(BoardSection.HOLD_OPEN, row("holdOpenRelay1"), trackerOffRelays))
+        assertNull(boardClearTarget(BoardSection.HOLD_OPEN, row("holdOpenRelay3"), trackerOffRelays))
+        assertNull(boardClearTarget(BoardSection.HOLD_OPEN, row("holdOpenRelay18"), trackerOffRelays))
+        assertEquals("", boardClearTarget(BoardSection.HOLD_OPEN, row("holdOpen1Begin"), trackerOffRelays))
+        assertEquals("", boardClearTarget(BoardSection.HOLD_OPEN, row("holdOpen1Days"), trackerOffRelays))
+
+        assertEquals(
+            "00000000",
+            boardClearTarget(BoardSection.RELAY_ELEVATOR, row("relay2Elevators"), trackerOffRelays)
+        )
+        assertNull(boardClearTarget(BoardSection.RELAY_ELEVATOR, row("relay3Elevators"), trackerOffRelays))
+        assertNull(boardClearTarget(BoardSection.RELAY_ELEVATOR, row("relay18Elevators"), trackerOffRelays))
+        assertNull(
+            boardClearTarget(
+                BoardSection.RELAY_ELEVATOR,
+                row("relay1Elevators"),
+                trackerOffRelays,
+                lockedKeys = setOf("relay1Elevators")
+            )
+        )
+        assertNull(boardClearTarget(BoardSection.RELAY_ELEVATOR, row("relay2Elevators", editable = false), setOf(2)))
+
+        // Facility Codes: when facilityEnabled is off, stored facilityCode* values must survive Clear.
+        assertEquals(
+            "No",
+            boardClearTarget(BoardSection.FACILITY, row("facilityEnabled"), trackerOffRelays, facilityEnabled = false)
+        )
+        assertNull(
+            boardClearTarget(BoardSection.FACILITY, row("facilityCode1"), trackerOffRelays, facilityEnabled = false)
+        )
+        assertNull(
+            boardClearTarget(BoardSection.FACILITY, row("facilityCode10"), trackerOffRelays, facilityEnabled = false)
+        )
+        // When facilityEnabled is on, Clear turns off the toggle and clears editable facility codes.
+        assertEquals(
+            "No",
+            boardClearTarget(BoardSection.FACILITY, row("facilityEnabled"), trackerOffRelays, facilityEnabled = true)
+        )
+        assertEquals(
+            "",
+            boardClearTarget(BoardSection.FACILITY, row("facilityCode1"), trackerOffRelays, facilityEnabled = true)
+        )
+        assertNull(
+            boardClearTarget(
+                BoardSection.FACILITY,
+                row("facilityCode1", editable = false),
+                trackerOffRelays,
+                facilityEnabled = true
+            )
+        )
     }
 }

@@ -60,6 +60,7 @@ import com.doorking.gate.core.network.OutboxEmailInfo
 import com.doorking.gate.core.network.PullArchiveDiffReply
 import com.doorking.gate.core.network.PullArchiveEntryDto
 import com.doorking.gate.core.ui.components.BubbleCard
+import com.doorking.gate.core.ui.components.DormantValuesNote
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.FullScreenLoading
 import com.doorking.gate.core.ui.components.PartialLoadBanner
@@ -674,6 +675,9 @@ fun HistoryScreen(
                                 Text("Revert")
                             }
                         }
+                    }
+                    if (entry.notes.isNotEmpty()) {
+                        DormantValuesNote(notes = entry.notes)
                     }
                     if (expanded) {
                         HorizontalDivider()

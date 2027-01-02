@@ -82,6 +82,7 @@ import com.doorking.gate.core.network.isUnknownRelay
 import com.doorking.gate.core.network.normalize1812RelayName
 import com.doorking.gate.core.network.relayNameMaxLength
 import com.doorking.gate.core.ui.components.BubbleCard
+import com.doorking.gate.core.ui.components.DormantValuesNote
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
@@ -731,6 +732,9 @@ fun SendPreviewDialog(
                             }
                         }
                     }
+                }
+                if (preview.notes.isNotEmpty()) {
+                    DormantValuesNote(notes = preview.notes)
                 }
                 if (preview.clockWarning) {
                     Text(

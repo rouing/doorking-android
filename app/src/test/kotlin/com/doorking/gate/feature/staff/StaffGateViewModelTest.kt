@@ -8,6 +8,7 @@ import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateEventStream
+import com.doorking.gate.core.network.GateFeaturesDto
 import com.doorking.gate.core.network.GateStreamEvent
 import com.doorking.gate.core.network.GateSystemFamilies
 import com.doorking.gate.core.network.JobDto
@@ -59,6 +60,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -2270,6 +2272,345 @@ class StaffGateViewModelTest {
             capabilities = GateCapabilities.EMPTY_RESTRICTED
         )
         assertEquals(setOf("name"), stripped.keys)
+    }
+
+    @Test
+    fun buildSeries30ResidentPatchHandlesFloorAndElevatorRefGatingAndClearing() {
+        val elevatorCaps = GateCapabilities.EMPTY_RESTRICTED.copy(supportsElevators = true)
+        val existing = ResidentRowDto(
+            directoryCode = "002",
+            name = "Carol",
+            phone = "555-0102",
+            entryCode = "2222",
+            floor = JsonPrimitive(12),
+            elevatorRef = JsonPrimitive(3)
+        )
+
+        // Untouched floor/elevatorRef are omitted even when stored values exist.
+        val untouched = buildSeries30ResidentPatch(
+            existing = existing,
+            isVendor = false,
+            directoryCode = "002",
+            name = "Carol",
+            areaCode = "",
+            phone = "555-0102",
+            entryCode = "2222",
+            securityLevel = null,
+            hidden = null,
+            cards = null,
+            portalEnabled = null,
+            portalEmail = null,
+            capabilities = elevatorCaps,
+            floor = "12",
+            elevatorRef = "3",
+            features = GateFeaturesDto(floors = true, elevators = true)
+        )
+        assertTrue(untouched.isEmpty())
+
+        // Disabled capability omits both floor and elevatorRef.
+        val noCap = buildSeries30ResidentPatch(
+            existing = existing,
+            isVendor = false,
+            directoryCode = "002",
+            name = "Carol",
+            areaCode = "",
+            phone = "555-0102",
+            entryCode = "2222",
+            securityLevel = null,
+            hidden = null,
+            cards = null,
+            portalEnabled = null,
+            portalEmail = null,
+            capabilities = GateCapabilities.EMPTY_RESTRICTED,
+            floor = "20",
+            elevatorRef = "5",
+            features = GateFeaturesDto(floors = true, elevators = true)
+        )
+        assertTrue(noCap.isEmpty())
+
+        // Disabled feature flags omit only the corresponding key.
+        val floorsOff = buildSeries30ResidentPatch(
+            existing = existing,
+            isVendor = false,
+            directoryCode = "002",
+            name = "Carol",
+            areaCode = "",
+            phone = "555-0102",
+            entryCode = "2222",
+            securityLevel = null,
+            hidden = null,
+            cards = null,
+            portalEnabled = null,
+            portalEmail = null,
+            capabilities = elevatorCaps,
+            floor = "20",
+            elevatorRef = "5",
+            features = GateFeaturesDto(floors = false, elevators = true)
+        )
+        assertEquals(setOf("elevatorRef"), floorsOff.keys)
+        assertEquals(JsonPrimitive(5), floorsOff["elevatorRef"])
+
+        val elevatorsOff = buildSeries30ResidentPatch(
+            existing = existing,
+            isVendor = false,
+            directoryCode = "002",
+            name = "Carol",
+            areaCode = "",
+            phone = "555-0102",
+            entryCode = "2222",
+            securityLevel = null,
+            hidden = null,
+            cards = null,
+            portalEnabled = null,
+            portalEmail = null,
+            capabilities = elevatorCaps,
+            floor = "20",
+            elevatorRef = "5",
+            features = GateFeaturesDto(floors = true, elevators = false)
+        )
+        assertEquals(setOf("floor"), elevatorsOff.keys)
+        assertEquals(JsonPrimitive(20), elevatorsOff["floor"])
+
+        // Clearing floor emits ""; blank elevatorRef is never emitted (API only accepts 1..8).
+        val cleared = buildSeries30ResidentPatch(
+            existing = existing,
+            isVendor = false,
+            directoryCode = "002",
+            name = "Carol",
+            areaCode = "",
+            phone = "555-0102",
+            entryCode = "2222",
+            securityLevel = null,
+            hidden = null,
+            cards = null,
+            portalEnabled = null,
+            portalEmail = null,
+            capabilities = elevatorCaps,
+            floor = "",
+            elevatorRef = "",
+            features = GateFeaturesDto(floors = true, elevators = true)
+        )
+        assertEquals(setOf("floor"), cleared.keys)
+        assertEquals(JsonPrimitive(""), cleared["floor"])
+
+        // Create with blank floor/elevatorRef omits both (never coerces to 1).
+        val createdBlank = buildSeries30ResidentPatch(
+            existing = null,
+            isVendor = false,
+            directoryCode = "003",
+            name = "Dan",
+            areaCode = "",
+            phone = "555-0103",
+            entryCode = "3333",
+            securityLevel = null,
+            hidden = null,
+            cards = null,
+            portalEnabled = null,
+            portalEmail = null,
+            capabilities = elevatorCaps,
+            floor = "",
+            elevatorRef = "",
+            features = GateFeaturesDto(floors = true, elevators = true)
+        )
+        assertFalse(createdBlank.containsKey("floor"))
+        assertFalse(createdBlank.containsKey("elevatorRef"))
+
+        // Create with valid floor/elevatorRef emits integers.
+        val createdSet = buildSeries30ResidentPatch(
+            existing = null,
+            isVendor = false,
+            directoryCode = "003",
+            name = "Dan",
+            areaCode = "",
+            phone = "555-0103",
+            entryCode = "3333",
+            securityLevel = null,
+            hidden = null,
+            cards = null,
+            portalEnabled = null,
+            portalEmail = null,
+            capabilities = elevatorCaps,
+            floor = "7",
+            elevatorRef = "4",
+            features = GateFeaturesDto(floors = true, elevators = true)
+        )
+        assertEquals(JsonPrimitive(7), createdSet["floor"])
+        assertEquals(JsonPrimitive(4), createdSet["elevatorRef"])
+    }
+
+    @Test
+    fun residentDormantMessagesFlagsHiddenStoredValuesOnly() {
+        val elevatorCaps = GateCapabilities.EMPTY_RESTRICTED.copy(
+            supportsElevators = true,
+            supportsSecurityLevels = true,
+            supportsCards = true,
+            supportsAreaCodes = true,
+            supportsHiddenDirectory = true
+        )
+        val row = ResidentRowDto(
+            directoryCode = "004",
+            name = "Eve",
+            areaCode = "214",
+            phone = "555-0104",
+            hidden = true,
+            securityLevel = JsonPrimitive(5),
+            elevatorRef = JsonPrimitive(3),
+            floor = JsonPrimitive(12),
+            cards = listOf("00042")
+        )
+
+        // All visible when supported and feature toggles are on.
+        assertTrue(
+            residentDormantMessages(
+                row = row,
+                capabilities = elevatorCaps,
+                features = GateFeaturesDto(floors = true, elevators = true),
+                isSeries1812 = false
+            ).isEmpty()
+        )
+
+        // Flags floor and elevatorRef when feature toggles turn them off.
+        val featuresOff = residentDormantMessages(
+            row = row,
+            capabilities = elevatorCaps,
+            features = GateFeaturesDto(floors = false, elevators = false),
+            isSeries1812 = false
+        )
+        assertEquals(2, featuresOff.size)
+        assertTrue(featuresOff.any { it.contains("Floor 12") })
+        assertTrue(featuresOff.any { it.contains("Elevator reference 3") })
+
+        // Flags all unsupported stored Series 30 fields.
+        val allUnsupported = residentDormantMessages(
+            row = row,
+            capabilities = GateCapabilities.EMPTY_RESTRICTED,
+            features = null,
+            isSeries1812 = false
+        )
+        assertEquals(6, allUnsupported.size)
+
+        // Unset 0xFF decodes (securityLevel=0, elevatorRef=0, floor="") produce no false positives.
+        val unsetRow = ResidentRowDto(
+            directoryCode = "005",
+            name = "Frank",
+            securityLevel = JsonPrimitive(0),
+            elevatorRef = JsonPrimitive(0),
+            floor = JsonPrimitive("")
+        )
+        assertTrue(
+            residentDormantMessages(
+                row = unsetRow,
+                capabilities = GateCapabilities.EMPTY_RESTRICTED,
+                features = null,
+                isSeries1812 = false
+            ).isEmpty()
+        )
+
+        // Default 1/1 values decode as unset and produce no dormancy notes.
+        val defaultOneRow = ResidentRowDto(
+            directoryCode = "006",
+            name = "Grace",
+            securityLevel = JsonPrimitive(1),
+            elevatorRef = JsonPrimitive(1)
+        )
+        assertTrue(
+            residentDormantMessages(
+                row = defaultOneRow,
+                capabilities = GateCapabilities.EMPTY_RESTRICTED,
+                features = null,
+                isSeries1812 = false
+            ).isEmpty()
+        )
+
+        // Series 30 vendor row flags hidden vendor fields without emitting hidden-directory or duplicates.
+        val vendorRow = ResidentRowDto(
+            directoryCode = "007",
+            type = "Vendor",
+            name = "Acme",
+            areaCode = "214",
+            phone = "555-0104",
+            hidden = true,
+            securityLevel = JsonPrimitive(5),
+            elevatorRef = JsonPrimitive(3),
+            floor = JsonPrimitive(12),
+            cards = listOf("00042")
+        )
+        val vendorSupported = residentDormantMessages(
+            row = vendorRow,
+            capabilities = elevatorCaps,
+            features = GateFeaturesDto(floors = true, elevators = true),
+            isSeries1812 = false
+        )
+        assertEquals(4, vendorSupported.size)
+        assertTrue(vendorSupported.any { it == "Floor 12 is hidden here and kept intact when saving." })
+        assertTrue(vendorSupported.any { it == "Elevator reference 3 is hidden here and kept intact when saving." })
+        assertTrue(vendorSupported.any { it == "Area code 214 is hidden here and kept intact when saving." })
+        assertTrue(vendorSupported.any { it == "Phone 555-0104 is hidden here and kept intact when saving." })
+        assertTrue(vendorSupported.none { it.contains("Hidden directory") })
+
+        val vendorRestricted = residentDormantMessages(
+            row = vendorRow,
+            capabilities = GateCapabilities.EMPTY_RESTRICTED,
+            features = null,
+            isSeries1812 = false
+        )
+        assertEquals(6, vendorRestricted.size)
+        assertTrue(vendorRestricted.none { it.contains("Hidden directory") })
+        assertEquals(1, vendorRestricted.count { it.startsWith("Floor ") })
+        assertEquals(1, vendorRestricted.count { it.startsWith("Elevator reference ") })
+        assertEquals(1, vendorRestricted.count { it.startsWith("Area code ") })
+        assertEquals(1, vendorRestricted.count { it.startsWith("Phone ") })
+
+        // 1812 device-only slot flags stored phone/email.
+        val deviceOnly1812 = ResidentRowDto(
+            directoryCode = "dev-51",
+            name = "Gate Card",
+            deviceOnly = true,
+            phone = "555-0199",
+            email = "eve@example.com"
+        )
+        val deviceDormant = residentDormantMessages(
+            row = deviceOnly1812,
+            capabilities = GateCapabilities.EMPTY_RESTRICTED,
+            features = null,
+            isSeries1812 = true
+        )
+        assertEquals(2, deviceDormant.size)
+        assertTrue(
+            deviceDormant.any {
+                it == "Stored phone 555-0199 is not used on this slot and is kept intact when saving."
+            }
+        )
+        assertTrue(deviceDormant.any { it.contains("eve@example.com") })
+
+        // 1812 device-only slot detected from slot key when deviceOnly is null.
+        val devSlotDormant = residentDormantMessages(
+            row = deviceOnly1812.copy(deviceOnly = null),
+            capabilities = GateCapabilities.EMPTY_RESTRICTED,
+            features = null,
+            isSeries1812 = true
+        )
+        assertEquals(2, devSlotDormant.size)
+        assertTrue(devSlotDormant.any { it.contains("555-0199") })
+        assertTrue(devSlotDormant.any { it.contains("eve@example.com") })
+
+        // 1812 directory codes 01..23 flag stored phone as unused on that slot.
+        val earlySlot1812 = ResidentRowDto(
+            directoryCode = "10",
+            name = "Hal",
+            phone = "555-0188",
+            email = "hal@example.com"
+        )
+        val earlyDormant = residentDormantMessages(
+            row = earlySlot1812,
+            capabilities = GateCapabilities.EMPTY_RESTRICTED,
+            features = null,
+            isSeries1812 = true
+        )
+        assertEquals(
+            listOf("Stored phone 555-0188 is not used on this slot and is kept intact when saving."),
+            earlyDormant
+        )
     }
 
     @Test

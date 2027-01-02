@@ -208,7 +208,7 @@ fun StaffGateShell(
         capabilities: GateCapabilities,
         boardRevision: String?
     ) -> Unit = { _, _, _ -> },
-    onJobFinishedRefreshGate: () -> Unit,
+    onRefreshGateSession: () -> Unit,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
 ) {
     val factory = remember(container, gatePhone) { StaffGateViewModel.factory(container, gatePhone) }
@@ -382,7 +382,7 @@ fun StaffGateShell(
 
     LaunchedEffect(vm) {
         vm.jobFinishedRefreshEvents.collect {
-            onJobFinishedRefreshGate()
+            onRefreshGateSession()
         }
     }
 
@@ -867,7 +867,6 @@ fun StaffGateShell(
                                         prefs = state.prefs,
                                         systemFamily = sessionGate?.systemFamily ?: state.capabilities.systemFamily,
                                         capabilities = sessionGate?.capabilities ?: state.capabilities,
-                                        openableRelays = sessionGate?.openableRelays ?: state.openableRelays,
                                         gateEventRevision = state.gateEventRevision,
                                         onDraftChange = { draftActions = it },
                                         onMessage = ::showMessage,
@@ -920,7 +919,10 @@ fun StaffGateShell(
                                         initialBoardRevision = state.boardRevision,
                                         gateEventRevision = state.gateEventRevision,
                                         onDeletedGate = onSwitchGate,
-                                        onReloadGate = { vm.loadAll(initial = false) }
+                                        onReloadGate = {
+                                            vm.loadAll(initial = false)
+                                            onRefreshGateSession()
+                                        }
                                     )
 
                                     MoreSubScreen.Account -> AccountSettingsScreen(
@@ -997,6 +999,8 @@ fun StaffGateShell(
                                                         entryCode = input.entryCode,
                                                         note = input.note,
                                                         securityLevel = input.securityLevel,
+                                                        floor = input.floor,
+                                                        elevatorRef = input.elevatorRef,
                                                         hidden = input.hidden,
                                                         cards = input.cards,
                                                         portalEnabled = input.portalEnabled,

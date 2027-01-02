@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.ResidentRowDto
 import com.doorking.gate.core.ui.IntListSaver
+import com.doorking.gate.core.ui.components.DormantValuesNote
 import com.doorking.gate.core.ui.components.ErrorBanner
 import com.doorking.gate.core.ui.components.PillTone
 import com.doorking.gate.core.ui.components.StatusPill
@@ -101,6 +102,16 @@ fun Resident1812EditorSheet(
     val phoneAllowed = !deviceOnly && phoneAllowedForSlot1812(directoryCode)
     val devMax = if (devType.isNotBlank()) deviceNumberMax1812(devType) else null
     val portalEmailMissing = !deviceOnly && portalEnabled && portalEmail.trim().isEmpty()
+    val dormantNotes = remember(existing, capabilities) {
+        existing?.let {
+            residentDormantMessages(
+                row = it,
+                capabilities = capabilities,
+                features = null,
+                isSeries1812 = true
+            ).toDormantNotes()
+        }.orEmpty()
+    }
 
     Column(
         modifier = Modifier
@@ -145,6 +156,9 @@ fun Resident1812EditorSheet(
         val shownError = error ?: validationError
         if (shownError != null) {
             ErrorBanner(shownError)
+        }
+        if (dormantNotes.isNotEmpty()) {
+            DormantValuesNote(notes = dormantNotes)
         }
 
         if (existing == null) {
@@ -214,26 +228,16 @@ fun Resident1812EditorSheet(
                 label = { Text("Phone") },
                 supportingText = {
                     Text(
-                        when {
-                            phoneAllowed -> "Up to $PHONE_MAX_LENGTH_1812 chars: digits and * # , - ( )"
-
-                            existing?.phone?.isNotBlank() == true ->
-                                "Stored on board, not dialed on directory codes 01–23"
-
-                            else ->
-                                "Phone numbers require directory codes $PHONE_MIN_DIR_CODE_1812..$RESIDENT_DIR_SLOTS_1812."
+                        if (phoneAllowed) {
+                            "Up to $PHONE_MAX_LENGTH_1812 chars: digits and * # , - ( )"
+                        } else {
+                            "Phone numbers require directory codes $PHONE_MIN_DIR_CODE_1812..$RESIDENT_DIR_SLOTS_1812."
                         }
                     )
                 },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 modifier = Modifier.fillMaxWidth()
-            )
-        } else if (existing?.phone?.isNotBlank() == true) {
-            Text(
-                text = "Stored phone (${existing.phone}) on board, not dialed on device-only slots",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 

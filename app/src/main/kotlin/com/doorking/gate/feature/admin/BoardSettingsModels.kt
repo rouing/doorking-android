@@ -7,8 +7,11 @@ import com.doorking.gate.core.coroutines.runCatchingNonFatal
 import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.DeviceRangeDto
 import com.doorking.gate.core.network.DoorkingApi
+import com.doorking.gate.core.network.DormantNoteDto
 import com.doorking.gate.core.network.GatePrefsDto
 import com.doorking.gate.core.network.GateSettingRowDto
+import com.doorking.gate.core.network.SettingDormancyContext
+import com.doorking.gate.core.network.settingDormancy
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.Month
@@ -97,6 +100,8 @@ internal val BOARD_FIELD_HELP = mapOf(
     "apbCounterEvery" to "Records how many cards are currently inside to the transaction log at the chosen interval.",
     "apbCounterReset" to "Resets the gate's inside-facility card counter to a specific number (0–65535).",
     "apbResyncAll" to "Clears the in/out state of cards so they can be used on any relay again.",
+    "apbResyncList" to
+        "Up to five device numbers to re-sync. Applies independently of Re-Sync All.",
     "talkTime" to "Maximum duration of a call from the entry panel to a resident, as minutes:seconds (up to 4:14).",
     "outsideLineDigit" to
         "Optional digit dialed before every phone number to reach an outside line (often 9). Leave blank if not needed."
@@ -308,11 +313,205 @@ internal suspend fun saveBoardDraft(
     )
 }
 
-private fun isCustomizedDisplayField(field: GateSettingRowDto): Boolean {
-    val norm = field.value.trim().lowercase().replace(WHITESPACE_REGEX, " ")
+private fun isCustomizedDisplayValue(key: String, value: String): Boolean {
+    val norm = value.trim().lowercase().replace(WHITESPACE_REGEX, " ")
     if (norm.isEmpty()) return false
-    val factoryDefault = FACTORY_DISPLAY_DEFAULTS[field.key]
+    val factoryDefault = FACTORY_DISPLAY_DEFAULTS[key]
     return factoryDefault == null || norm != factoryDefault
+}
+
+/**
+ * Returns a dormant note when the unselected LCD layout tab holds customized stored text,
+ * or `null` when it is empty or only contains factory placeholder text.
+ */
+internal fun unselectedDisplayTabDormantNote(
+    selectedMode: DisplayLayoutMode,
+    fields: List<GateSettingRowDto>,
+    valueOf: (String) -> String = { key -> fields.firstOrNull { it.key == key }?.value.orEmpty() }
+): DormantNoteDto? {
+    val otherMode = if (selectedMode == DisplayLayoutMode.TWO_LINE) {
+        DisplayLayoutMode.EIGHT_LINE
+    } else {
+        DisplayLayoutMode.TWO_LINE
+    }
+    val customKeys = fields
+        .filter { it.group == otherMode.groupName && isCustomizedDisplayValue(it.key, valueOf(it.key)) }
+        .map { it.key }
+    if (customKeys.isEmpty()) return null
+    val count = customKeys.size
+    val lineWord = if (count == 1) "line has" else "lines have"
+    return DormantNoteDto(
+        scope = "setting",
+        code = "UNSELECTED_LAYOUT",
+        key = "display_${otherMode.name.lowercase()}",
+        label = "${otherMode.label} Display",
+        message = "$count ${otherMode.label} $lineWord stored custom text not shown while " +
+            "${selectedMode.label} layout is selected.",
+        keys = customKeys
+    )
+}
+
+internal val RELAY_ELEVATOR_KEY_REGEX = Regex("""^relay(\d+)Elevators$""")
+private val DORMANT_SECRET_KEYS = setOf("masterCode", "password", "dslPassword")
+
+internal fun buildDormancyDraftValues(
+    fields: List<GateSettingRowDto>,
+    isSeries1812: Boolean,
+    editedKeys: Set<String>,
+    valueOf: (GateSettingRowDto) -> String
+): Map<String, String> = fields
+    .filterNot { it.secret || it.key in DORMANT_SECRET_KEYS }
+    .associate { field ->
+        val currentValue = valueOf(field)
+        val projected = when {
+            isSeries1812 && field.key == "emailDisabled" && currentValue == "? (0xff)" -> "1"
+            field.key !in editedKeys -> field.dormant?.storedValue ?: currentValue
+            else -> currentValue
+        }
+        field.key to projected
+    }
+
+internal fun liveDormancyKeysForSection(
+    activeSection: BoardSection,
+    allFields: List<GateSettingRowDto>,
+    allSectionGroupKeys: List<String>,
+    renderedKeys: Set<String>,
+    availableRelays: Set<Int>,
+    visibleSections: Set<BoardSection>,
+    visibleApbKeySet: Set<String>,
+    securityLevel: Int
+): List<String> = when (activeSection) {
+    BoardSection.RELAYS -> {
+        val ownKeys = allSectionGroupKeys.filterNot { it == "relay1Time" || it == "relay2Time" }
+        val hiddenGroups = BoardSection.entries
+            .filterNot { it in visibleSections }
+            .mapTo(mutableSetOf()) { it.group }
+        val hiddenKeys = allFields.filter { it.group in hiddenGroups }.map { it.key }
+        ownKeys + hiddenKeys
+    }
+
+    BoardSection.APB -> allSectionGroupKeys.filterNot { it in visibleApbKeySet }
+
+    BoardSection.SECURITY -> {
+        val curPrefix = "sec${securityLevel}tz"
+        allSectionGroupKeys.filterNot { it.startsWith(curPrefix) }
+    }
+
+    BoardSection.HOLD_OPEN -> allSectionGroupKeys.filter { it.startsWith("holdOpenRelay") }
+
+    BoardSection.RELAY_ELEVATOR -> allSectionGroupKeys.filterNot { key ->
+        val relay = RELAY_ELEVATOR_KEY_REGEX.matchEntire(key)?.groupValues?.get(1)?.toIntOrNull()
+        relay != null && relay in availableRelays && key in renderedKeys
+    }
+
+    BoardSection.SYSTEM -> allSectionGroupKeys.filterNot { it in renderedKeys }
+
+    else -> allSectionGroupKeys
+}
+
+internal fun isScheduleRowActive(rowPrefix: String, ctx: SettingDormancyContext): Boolean {
+    val key = "${rowPrefix}Begin"
+    return !ctx.settings[key].isNullOrEmpty() && settingDormancy(key, ctx) == null
+}
+
+internal fun activeSecurityRowCount(level: Int, ctx: SettingDormancyContext): Int =
+    SECURITY_TIME_ZONES.count { tz -> isScheduleRowActive("sec${level}tz$tz", ctx) }
+
+internal fun elevatorRefStatus(elevsBits: String, timeVal: String): String {
+    val hasElevators = elevsBits.contains('1')
+    val hasTime = timeVal.isNotBlank()
+    return when {
+        hasElevators && hasTime -> "Active"
+        hasElevators || hasTime -> "Stored, not in use"
+        else -> "Not set"
+    }
+}
+
+internal fun isApbModeOn(value: String): Boolean = value.isNotBlank() && value != "Off" && value != "? (0x0)"
+
+internal fun isApbFieldVisible(key: String, apbOn: Boolean, edits: Set<String>): Boolean = when (key) {
+    "apbMode" -> true
+
+    "apbScheduleDays", "apbScheduleTime" -> false
+
+    // rendered inside combined apbScheduleEnabled card
+    "apbResyncList" -> apbOn || key in edits
+
+    "apbScheduleEnabled" ->
+        apbOn || "apbScheduleEnabled" in edits ||
+            "apbScheduleDays" in edits || "apbScheduleTime" in edits
+
+    else -> apbOn || key in edits
+}
+
+internal const val APB_RESYNC_SLOT_COUNT = 5
+
+// 0xFFFF (65535) is the board's blank slot marker, so valid device IDs stop at 65534.
+internal const val APB_RESYNC_DEVICE_MAX = 65534
+
+internal fun normalizeResyncSlotInput(raw: String): String? {
+    if (raw.isEmpty()) return ""
+    if (!raw.all { it in '0'..'9' }) return null
+    val num = raw.toIntOrNull() ?: return null
+    return if (num in 1..APB_RESYNC_DEVICE_MAX) num.toString() else null
+}
+
+internal fun parseResyncSlots(value: String): List<String>? {
+    if (value.isBlank()) return List(APB_RESYNC_SLOT_COUNT) { "" }
+    val parts = value.split(",")
+    if (parts.size != APB_RESYNC_SLOT_COUNT) return null
+    return parts.map { part -> normalizeResyncSlotInput(part) ?: return null }
+}
+
+internal fun formatResyncSlots(slots: List<String>): String =
+    if (slots.all { it.isEmpty() }) "" else slots.joinToString(",")
+
+/**
+ * Computes the cleared value for [field] inside [section], returning `null` for fields that
+ * are non-editable, locked, parent-disabled (such as Facility Codes while `facilityEnabled`
+ * is off), or hidden behind an inactive Tracker relay so Clear never wipes dormant board values.
+ */
+internal fun boardClearTarget(
+    section: BoardSection,
+    field: GateSettingRowDto,
+    availableRelays: Set<Int>,
+    lockedKeys: Set<String> = emptySet(),
+    facilityEnabled: Boolean = false
+): String? {
+    if (!field.editable || field.key in lockedKeys) return null
+    return when (section) {
+        BoardSection.FACILITY -> when {
+            field.key == "facilityEnabled" -> "No"
+            facilityEnabled -> ""
+            else -> null
+        }
+
+        BoardSection.HOLIDAYS -> if (field.key == "holidaysForSecurity") null else ""
+
+        BoardSection.HOLD_OPEN -> when {
+            field.key.endsWith("Begin") || field.key.endsWith("End") || field.key.endsWith("Days") -> ""
+
+            field.key.startsWith("holdOpenRelay") -> {
+                val relay = field.key.removePrefix("holdOpenRelay").toIntOrNull()
+                if (relay != null && relay in availableRelays) "00000000" else null
+            }
+
+            else -> null
+        }
+
+        BoardSection.ELEVATOR_REF -> when {
+            field.key.endsWith("Elevators") -> "00000000"
+            field.key.endsWith("Time") -> ""
+            else -> null
+        }
+
+        BoardSection.RELAY_ELEVATOR -> {
+            val relay = RELAY_ELEVATOR_KEY_REGEX.matchEntire(field.key)?.groupValues?.get(1)?.toIntOrNull()
+            if (relay != null && relay in availableRelays) "00000000" else null
+        }
+
+        else -> null
+    }
 }
 
 /**
@@ -325,8 +524,8 @@ fun detectInitialDisplayLayout(fields: List<GateSettingRowDto>): DisplayLayoutMo
     val twoLineFields = fields.filter { it.group == DisplayLayoutMode.TWO_LINE.groupName }
     val eightLineFields = fields.filter { it.group == DisplayLayoutMode.EIGHT_LINE.groupName }
 
-    val twoLineCustom = twoLineFields.count(::isCustomizedDisplayField)
-    val eightLineCustom = eightLineFields.count(::isCustomizedDisplayField)
+    val twoLineCustom = twoLineFields.count { isCustomizedDisplayValue(it.key, it.value) }
+    val eightLineCustom = eightLineFields.count { isCustomizedDisplayValue(it.key, it.value) }
 
     return when {
         twoLineCustom > 0 && eightLineCustom == 0 -> DisplayLayoutMode.TWO_LINE

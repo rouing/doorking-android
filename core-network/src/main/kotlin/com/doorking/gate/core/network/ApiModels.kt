@@ -1175,7 +1175,8 @@ data class SendPreviewDto(
     val nonBinaryPending: Boolean = false,
     val clockWarning: Boolean = false,
     val checkGateFirst: Boolean = false,
-    val accountFenceUntil: String? = null
+    val accountFenceUntil: String? = null,
+    val notes: List<DormantNoteDto> = emptyList()
 )
 
 @Serializable
@@ -1220,11 +1221,11 @@ data class PortalCapabilitiesDto(
     val enabled: Boolean = false,
     val buzzEnabled: Boolean = false,
     val buzzRelays: List<Int> = emptyList(),
-    val pulseSeconds: Int = 2,
-    val maxRerollsPerDay: Int = 1,
+    val pulseSeconds: Int = 4,
+    val maxRerollsPerDay: Int = 2,
     val autoSendReroll: Boolean = false,
     val autoSendVisibility: Boolean = false,
-    val showSnapshots: Boolean = true,
+    val showSnapshots: Boolean = false,
     val allowRequests: Boolean = true,
     val requirePasskeyForBuzz: Boolean = false,
     val buzzRelayLabels: List<BuzzRelayLabelDto> = emptyList(),
@@ -1376,11 +1377,11 @@ data class ResidentPortalPrefsDto(
     val enabled: Boolean = false,
     val buzzEnabled: Boolean = false,
     val buzzRelays: List<Int>? = null,
-    val pulseSeconds: Int = 2,
-    val maxRerollsPerDay: Int = 1,
+    val pulseSeconds: Int = 4,
+    val maxRerollsPerDay: Int = 2,
     val autoSendReroll: Boolean = false,
     val autoSendVisibility: Boolean = false,
-    val showSnapshots: Boolean = true,
+    val showSnapshots: Boolean = false,
     val allowRequests: Boolean = true,
     val requirePasskeyForBuzz: Boolean = false,
     val allowSocialLogin: Boolean = true
@@ -1392,7 +1393,7 @@ typealias ResidentPortalPrefs = ResidentPortalPrefsDto
 data class GateTrackerDto(val enabled: Boolean = false, val tracker1: Boolean = false, val tracker2: Boolean = false)
 
 @Serializable
-data class GateFeaturesDto(val floors: Boolean = false, val elevators: Boolean = false)
+data class GateFeaturesDto(val floors: Boolean = true, val elevators: Boolean = true)
 
 @Serializable
 data class GatePrefsDto(
@@ -1405,7 +1406,8 @@ data class GatePrefsDto(
     val residentPortal: ResidentPortalPrefsDto? = null,
     val alerts: GateAlertSettings? = null,
     val features: GateFeaturesDto? = null,
-    val revision: String? = null
+    val revision: String? = null,
+    val notes: List<DormantNoteDto> = emptyList()
 )
 
 typealias GatePrefs = GatePrefsDto
@@ -1450,9 +1452,21 @@ data class GateAlertSettingsPatchDto(
 )
 
 @Serializable
+data class GateTrackerPatchDto(
+    val enabled: Boolean? = null,
+    val tracker1: Boolean? = null,
+    val tracker2: Boolean? = null
+)
+
+@Serializable
+data class GateFeaturesPatchDto(val floors: Boolean? = null, val elevators: Boolean? = null)
+
+@Serializable
 data class GatePrefsPatchDto(
     val relayLabels: Map<String, String>? = null,
     val gateConfig: GateConfigPatchDto? = null,
+    val tracker: GateTrackerPatchDto? = null,
+    val features: GateFeaturesPatchDto? = null,
     val adminPhone: String? = null,
     val requireStrongAdmin: Boolean? = null,
     val residentPortal: ResidentPortalPrefsPatchDto? = null,
@@ -1995,7 +2009,8 @@ data class HistoryEventDto(
     val error: String? = null,
     val details: List<HistoryDetailDto> = emptyList(),
     val revertible: Boolean = false,
-    val revertedBy: HistoryRevertedByDto? = null
+    val revertedBy: HistoryRevertedByDto? = null,
+    val notes: List<DormantNoteDto> = emptyList()
 )
 
 @Serializable
@@ -2021,6 +2036,26 @@ data class GateUserDto(
 data class HistoryReply(val events: List<HistoryEventDto> = emptyList(), val users: List<GateUserDto> = emptyList())
 
 @Serializable
+data class SettingDormancyDto(
+    val code: String,
+    val extent: String = "whole",
+    val controlledBy: String,
+    val reason: String,
+    val storedValue: String? = null,
+    val dormantRelays: List<Int> = emptyList()
+)
+
+@Serializable
+data class DormantNoteDto(
+    val scope: String,
+    val code: String,
+    val key: String,
+    val label: String,
+    val message: String,
+    val keys: List<String> = emptyList()
+)
+
+@Serializable
 data class GateSettingOptionDto(val value: String, val label: String)
 
 @Serializable
@@ -2043,7 +2078,8 @@ data class GateSettingRowDto(
     val minFwRev: Int? = null,
     val maxFwRev: Int? = null,
     val help: String? = null,
-    val requires: String? = null
+    val requires: String? = null,
+    val dormant: SettingDormancyDto? = null
 )
 
 @Serializable
@@ -2056,7 +2092,8 @@ data class SettingsReply(
     val fields: List<GateSettingRowDto> = emptyList(),
     val boardInfo: BoardInfoDto? = null,
     val systemFamily: String? = null,
-    val revision: String? = null
+    val revision: String? = null,
+    val notes: List<DormantNoteDto> = emptyList()
 )
 
 @Serializable
@@ -2415,7 +2452,8 @@ data class GateEmailSettingsReply(
     val updatedBy: String? = null,
     val updatedAt: String? = null,
     val platformEmailEnabled: Boolean = false,
-    val platformFromAddress: String? = null
+    val platformFromAddress: String? = null,
+    val notes: List<DormantNoteDto> = emptyList()
 )
 
 @Serializable

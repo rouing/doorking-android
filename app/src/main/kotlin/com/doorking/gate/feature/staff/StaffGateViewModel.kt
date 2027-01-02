@@ -17,6 +17,7 @@ import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GateConnTypes
 import com.doorking.gate.core.network.GateEventPayload
 import com.doorking.gate.core.network.GateEventStream
+import com.doorking.gate.core.network.GateFeaturesDto
 import com.doorking.gate.core.network.GatePrefsDto
 import com.doorking.gate.core.network.GateStreamEvent
 import com.doorking.gate.core.network.GateSystemFamilies
@@ -71,6 +72,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 
 data class StaffLiveState(
     val job: JobDto? = null,
@@ -161,12 +163,17 @@ internal fun buildSeries30ResidentPatch(
     cards: List<String>?,
     portalEnabled: Boolean?,
     portalEmail: String?,
-    capabilities: GateCapabilities
+    capabilities: GateCapabilities,
+    floor: String? = null,
+    elevatorRef: String? = null,
+    features: GateFeaturesDto? = null
 ): JsonObject = buildJsonObject {
     val trimmedName = name.trim()
     val trimmedPhone = phone.trim()
     val digitsArea = areaCode.filter { ch -> ch in '0'..'9' }
     val digitsEntry = entryCode.filter { ch -> ch in '0'..'9' }
+    val canWriteFloor = !isVendor && capabilities.supportsElevators && features?.floors != false
+    val canWriteElevatorRef = !isVendor && capabilities.supportsElevators && features?.elevators != false
 
     if (existing == null) {
         if (directoryCode.isNotBlank()) put("directoryCode", JsonPrimitive(directoryCode.trim()))
@@ -176,6 +183,14 @@ internal fun buildSeries30ResidentPatch(
             if (capabilities.supportsAreaCodes) put("areaCode", JsonPrimitive(digitsArea))
             put("phone", JsonPrimitive(trimmedPhone))
             if (capabilities.supportsHiddenDirectory && hidden != null) put("hidden", JsonPrimitive(hidden))
+            if (canWriteFloor && floor != null) {
+                val floorInt = floor.trim().toIntOrNull()
+                if (floorInt != null && floorInt in 1..64) put("floor", JsonPrimitive(floorInt))
+            }
+            if (canWriteElevatorRef && elevatorRef != null) {
+                val elevInt = elevatorRef.trim().toIntOrNull()
+                if (elevInt != null && elevInt in 1..8) put("elevatorRef", JsonPrimitive(elevInt))
+            }
             val trimmedEmail = portalEmail?.trim()
             if (!trimmedEmail.isNullOrEmpty()) put("email", JsonPrimitive(trimmedEmail))
             if (portalEnabled == true) {
@@ -201,6 +216,27 @@ internal fun buildSeries30ResidentPatch(
         if (trimmedPhone != existing.phone.trim()) put("phone", JsonPrimitive(trimmedPhone))
         if (capabilities.supportsHiddenDirectory && hidden != null && hidden != existing.hidden) {
             put("hidden", JsonPrimitive(hidden))
+        }
+        if (canWriteFloor && floor != null) {
+            val trimmedFloor = floor.trim()
+            val existingFloor = existing.floor?.contentOrNull?.trim().orEmpty()
+            val nextFloorInt = trimmedFloor.toIntOrNull()
+            val existingFloorInt = existingFloor.toIntOrNull()
+            when {
+                trimmedFloor.isEmpty() -> if (existingFloor.isNotEmpty()) put("floor", JsonPrimitive(""))
+
+                nextFloorInt != null && nextFloorInt in 1..64 -> {
+                    if (nextFloorInt != existingFloorInt) put("floor", JsonPrimitive(nextFloorInt))
+                }
+            }
+        }
+        if (canWriteElevatorRef && elevatorRef != null) {
+            val existingElevInt = existing.elevatorRef?.contentOrNull?.trim()?.toIntOrNull()?.takeIf { it in 1..8 }
+            val nextElevInt = elevatorRef.trim().toIntOrNull()
+            // Series 30 PUT/POST /residents rejects empty/null/0 elevatorRef; only integer 1..8 is valid.
+            if (nextElevInt != null && nextElevInt in 1..8 && nextElevInt != existingElevInt) {
+                put("elevatorRef", JsonPrimitive(nextElevInt))
+            }
         }
         val trimmedEmail = portalEmail?.trim()
         val existingEmail = existing.email.orEmpty().trim()
@@ -1522,6 +1558,8 @@ class StaffGateViewModel(
         entryCode: String,
         note: String,
         securityLevel: Int? = null,
+        floor: String? = null,
+        elevatorRef: String? = null,
         hidden: Boolean? = null,
         cards: List<String>? = null,
         portalEnabled: Boolean? = null,
@@ -1568,7 +1606,10 @@ class StaffGateViewModel(
                     cards = cards,
                     portalEnabled = portalEnabled,
                     portalEmail = portalEmail,
-                    capabilities = caps
+                    capabilities = caps,
+                    floor = floor,
+                    elevatorRef = elevatorRef,
+                    features = currentState.prefs.features
                 )
             }
             val noteChanged = note.trim() != existing?.note.orEmpty().trim()
