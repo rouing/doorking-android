@@ -13,10 +13,13 @@ import com.doorking.gate.core.network.GateEmailSettingsReply
 import com.doorking.gate.core.network.GateLoginDto
 import com.doorking.gate.core.network.GatePrefsDto
 import com.doorking.gate.core.network.GatePrefsPatchDto
+import com.doorking.gate.core.network.GateSettingRowDto
 import com.doorking.gate.core.network.GateSmtpPublicInfo
 import com.doorking.gate.core.network.GateSystemFamilies
+import com.doorking.gate.core.network.GateTrackerDto
 import com.doorking.gate.core.network.ResidentPortalPrefsDto
 import com.doorking.gate.core.network.ResidentPortalPrefsPatchDto
+import com.doorking.gate.core.network.SettingsReply
 import com.doorking.gate.fakes.FakeSessionStorage
 import com.doorking.gate.fakes.awaitOnIo
 import com.doorking.gate.fakes.runOnMain
@@ -33,6 +36,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.Dispatcher
@@ -1269,7 +1273,7 @@ class DialogConflictContractsTest {
             }
         }
         val vm = BoardSettingsDraftViewModel()
-        vm.bindGate(gatePhone, emptyList(), capabilities = null, availableRelays = null)
+        vm.bindGate(gatePhone, emptyList(), capabilities = null)
         vm.load(api, gatePhone, emptyList(), initial = true)
         assertEquals(listOf("prefs", "settings"), requestOrder)
     }
@@ -1354,7 +1358,7 @@ class DialogConflictContractsTest {
             }
         }
         val vm = BoardSettingsDraftViewModel()
-        vm.bindGate(gatePhone, emptyList(), capabilities = null, availableRelays = null)
+        vm.bindGate(gatePhone, emptyList(), capabilities = null)
         vm.load(api, gatePhone, emptyList(), initial = true)
         assertEquals(listOf("prefs"), getOrder)
     }
@@ -1433,7 +1437,7 @@ class DialogConflictContractsTest {
         }
         val resources = GateResourcesRegistry.forGate(gatePhone)
         val vm = BoardSettingsDraftViewModel()
-        vm.bindGate(gatePhone, emptyList(), capabilities = null, availableRelays = null)
+        vm.bindGate(gatePhone, emptyList(), capabilities = null)
 
         val boardLoad = async { vm.load(api, gatePhone, emptyList(), initial = true) }
         assertTrue(awaitOnIo { firstPrefsStarted.await(5, TimeUnit.SECONDS) })
@@ -1526,7 +1530,7 @@ class DialogConflictContractsTest {
             }
         }
         val vm = BoardSettingsDraftViewModel()
-        vm.bindGate(gatePhone, emptyList(), capabilities = null, availableRelays = null)
+        vm.bindGate(gatePhone, emptyList(), capabilities = null)
 
         val load1 = async { vm.load(api, gatePhone, emptyList(), initial = true) }
         assertTrue(awaitOnIo { s1Started.await(5, TimeUnit.SECONDS) })
@@ -2584,7 +2588,7 @@ class DialogConflictContractsTest {
                 )
             )
         )
-        vm.bindGate(gatePhone, emptyList(), capabilities = null, availableRelays = null)
+        vm.bindGate(gatePhone, emptyList(), capabilities = null)
         GateResourcesRegistry.forGate(gatePhone).settings.adoptSaveAnswer(initialSettings, "s1")
 
         // B adds day 2, APB relay 3, 1812 relay 4, and changes Re-Sync slot 1 to 30 via external update.
@@ -2678,7 +2682,7 @@ class DialogConflictContractsTest {
     fun deviceRowForeignChangeRejectsStaleCallbackWithNotice() = runOnMain(mainThread) {
         val gatePhone = "2145550181"
         val vm = BoardSettingsDraftViewModel()
-        vm.bindGate(gatePhone, emptyList(), capabilities = null, availableRelays = null)
+        vm.bindGate(gatePhone, emptyList(), capabilities = null)
         GateResourcesRegistry.forGate(gatePhone).prefs.adoptSaveAnswer(
             GatePrefsDto(
                 revision = "p1",
@@ -2820,5 +2824,893 @@ class DialogConflictContractsTest {
         assertEquals("1000000", setBitString("? (hex)", index = 0, length = 7, on = true))
         assertEquals("00000000", setBitString("? (hex)", index = 2, length = 8, on = false))
         assertEquals("01010", setBitString("01010111", index = 3, length = 5, on = true))
+    }
+
+    @Test
+    fun rawSecurityAndApbMasksIgnoreStaleCallbacksUntilExplicitlyReplaced() = runOnMain(mainThread) {
+        val gatePhone = "2145550183"
+        val rawSec = "? (000021)"
+        val rawApb = "? (ff)"
+        val vm = BoardSettingsDraftViewModel()
+        val settings = SettingsReply(
+            revision = "s1",
+            fields = listOf(
+                GateSettingRowDto(
+                    key = "sec1tz1Relays",
+                    name = "TZ1 Relays",
+                    group = BoardSection.SECURITY.group,
+                    offset = 0,
+                    size = 19,
+                    value = rawSec,
+                    gate = rawSec,
+                    editable = true
+                ),
+                GateSettingRowDto(
+                    key = "apbRelaysIn",
+                    name = "APB In",
+                    group = BoardSection.APB.group,
+                    offset = 19,
+                    size = 10,
+                    value = rawApb,
+                    gate = rawApb,
+                    editable = true
+                )
+            )
+        )
+        vm.bindGate(gatePhone, emptyList(), capabilities = null)
+        GateResourcesRegistry.forGate(gatePhone).settings.adoptSaveAnswer(settings, "s1")
+        withTimeout(2_000L) { vm.state.first { it.hasSettingsBaseline } }
+
+        vm.setFieldBit("sec1tz1Relays", rawSec, index = 1, length = 19, on = true)
+        vm.setRelayInCsv("apbRelaysIn", rawApb, relay = 1, on = true)
+        assertNull(vm.state.value.settings.edits["sec1tz1Relays"])
+        assertNull(vm.state.value.settings.edits["apbRelaysIn"])
+
+        vm.updateSettings { it.edit("sec1tz1Relays", "0".repeat(19)) }
+        vm.setFieldBit("sec1tz1Relays", rawSec, index = 1, length = 19, on = true)
+        assertEquals("01" + "0".repeat(17), vm.state.value.settings.edits["sec1tz1Relays"])
+    }
+
+    @Test
+    fun externalTrackerOffReconcilesHiddenRelaysAndSaveDraftOmitsThem() = runOnMain(mainThread) {
+        val gatePhone = "2145550184"
+        server.enqueue(json(200, """{"changedBlocks":[0],"revision":"s2"}"""))
+        val caps = GateCapabilities.EMPTY_RESTRICTED.copy(
+            systemFamily = GateSystemFamilies.SERIES30,
+            maxRelays = 19,
+            supportsRelay0 = true,
+            supportsTracker = true,
+            supportsSecurityLevels = true,
+            supportsApb = true
+        )
+        val zeroSec = "0".repeat(19)
+        val fields = listOf(
+            GateSettingRowDto(
+                key = "apbRelaysIn",
+                name = "APB In",
+                group = BoardSection.APB.group,
+                offset = 0,
+                size = 10,
+                value = "1",
+                gate = "1",
+                editable = true
+            ),
+            GateSettingRowDto(
+                key = "sec1tz1Relays",
+                name = "TZ1 Relays",
+                group = BoardSection.SECURITY.group,
+                offset = 10,
+                size = 19,
+                value = zeroSec,
+                gate = zeroSec,
+                editable = true
+            ),
+            GateSettingRowDto(
+                key = "holdOpenRelay3",
+                name = "Hold Open Relay 3",
+                group = BoardSection.HOLD_OPEN.group,
+                offset = 29,
+                size = 8,
+                value = "00000000",
+                gate = "00000000",
+                editable = true
+            ),
+            GateSettingRowDto(
+                key = "holdOpenRelay1",
+                name = "Hold Open Relay 1",
+                group = BoardSection.HOLD_OPEN.group,
+                offset = 37,
+                size = 8,
+                value = "00000000",
+                gate = "00000000",
+                editable = true
+            )
+        )
+        val resources = GateResourcesRegistry.forGate(gatePhone)
+        val vm = BoardSettingsDraftViewModel()
+        vm.bindGate(gatePhone, listOf(0, 1, 2, 3), capabilities = caps)
+        resources.prefs.adoptSaveAnswer(
+            GatePrefsDto(revision = "p1", tracker = GateTrackerDto(enabled = true, tracker1 = false, tracker2 = true)),
+            "p1"
+        )
+        resources.settings.adoptSaveAnswer(SettingsReply(revision = "s1", fields = fields), "s1")
+        withTimeout(2_000L) { vm.state.first { it.hasSettingsBaseline && it.prefsRevision == "p1" } }
+
+        vm.setRelayInCsv("apbRelaysIn", "1", relay = 0, on = true)
+        vm.setRelayInCsv("apbRelaysIn", "1", relay = 3, on = true)
+        vm.setFieldBit("sec1tz1Relays", zeroSec, index = 1, length = 19, on = true)
+        vm.setFieldBit("sec1tz1Relays", zeroSec, index = 3, length = 19, on = true)
+        vm.setFieldBit("holdOpenRelay3", "00000000", index = 0, length = 8, on = true)
+        vm.setFieldBit("holdOpenRelay1", "00000000", index = 0, length = 8, on = true)
+
+        resources.prefs.adoptSaveAnswer(
+            GatePrefsDto(
+                revision = "p2",
+                tracker = GateTrackerDto(enabled = false, tracker1 = false, tracker2 = false)
+            ),
+            "p2"
+        )
+        withTimeout(2_000L) { vm.state.first { it.prefsRevision == "p2" } }
+
+        assertNull(vm.state.value.settings.edits["holdOpenRelay3"])
+        assertEquals("10000000", vm.state.value.settings.edits["holdOpenRelay1"])
+        assertEquals("0,1", vm.state.value.settings.edits["apbRelaysIn"])
+        assertEquals("01" + "0".repeat(17), vm.state.value.settings.edits["sec1tz1Relays"])
+        assertEquals("Some edits can no longer be edited and were cleared.", vm.state.value.saveMessage)
+
+        // Inject mixed visible/hidden edits directly into draft to verify saveDraft's pre-submit guard too.
+        vm.updateSettings {
+            it.edit("apbRelaysIn", "0,1,3")
+                .edit("sec1tz1Relays", "0101" + "0".repeat(15))
+        }
+        vm.saveDraft(
+            api = api,
+            gatePhone = gatePhone,
+            allNamedRelays = listOf(0, 1, 2),
+            isSeries1812 = false,
+            effectiveMaxRelays = 19,
+            relayRangeErrors = emptyMap()
+        )
+        withTimeout(2_000L) { vm.state.first { it.settings.revision == "s2" && !it.settings.saving } }
+        val request = server.takeRequest(1, TimeUnit.SECONDS)
+        assertNotNull(request)
+        assertEquals("PUT", request?.method)
+        assertEquals("/api/gates/$gatePhone/settings", request?.path)
+        val body = Json.parseToJsonElement(request?.body?.readUtf8().orEmpty()).jsonObject
+        assertEquals("0,1", body["apbRelaysIn"]?.jsonPrimitive?.content)
+        assertEquals("01" + "0".repeat(17), body["sec1tz1Relays"]?.jsonPrimitive?.content)
+        assertEquals("10000000", body["holdOpenRelay1"]?.jsonPrimitive?.content)
+        assertFalse("holdOpenRelay3" in body)
+    }
+
+    @Test
+    fun trackerOffDuringSucceedingSaveReconcilesFollowUpDraftAgainstAdoptedSave() = runOnMain(mainThread) {
+        val gatePhone = "2145550185"
+        val putStarted = CountDownLatch(1)
+        val releasePut = CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    request.method == "PUT" && path.endsWith("/settings") -> {
+                        putStarted.countDown()
+                        releasePut.await(5, TimeUnit.SECONDS)
+                        json(200, """{"changedBlocks":[0],"revision":"s2"}""")
+                    }
+
+                    request.method == "GET" && path.endsWith("/prefs") ->
+                        json(500, """{"error":"prefs unavailable"}""")
+
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val caps = GateCapabilities.EMPTY_RESTRICTED.copy(
+            systemFamily = GateSystemFamilies.SERIES30,
+            maxRelays = 19,
+            supportsRelay0 = true,
+            supportsTracker = true,
+            supportsApb = true
+        )
+        val fields = listOf(
+            GateSettingRowDto(
+                key = "apbRelaysIn",
+                name = "APB In",
+                group = BoardSection.APB.group,
+                offset = 0,
+                size = 10,
+                value = "1",
+                gate = "1",
+                editable = true
+            )
+        )
+        val resources = GateResourcesRegistry.forGate(gatePhone)
+        val vm = BoardSettingsDraftViewModel()
+        vm.bindGate(gatePhone, listOf(0, 1, 2, 3), capabilities = caps)
+        resources.prefs.adoptSaveAnswer(
+            GatePrefsDto(revision = "p1", tracker = GateTrackerDto(enabled = true, tracker1 = false, tracker2 = true)),
+            "p1"
+        )
+        resources.settings.adoptSaveAnswer(SettingsReply(revision = "s1", fields = fields), "s1")
+        withTimeout(2_000L) { vm.state.first { it.hasSettingsBaseline && it.prefsRevision == "p1" } }
+
+        vm.setRelayInCsv("apbRelaysIn", "1", relay = 0, on = true)
+        vm.saveDraft(api, gatePhone, listOf(0, 1, 2, 3), false, 19, emptyMap())
+        assertTrue(awaitOnIo { putStarted.await(5, TimeUnit.SECONDS) })
+
+        vm.setRelayInCsv("apbRelaysIn", "1", relay = 0, on = false)
+        vm.setRelayInCsv("apbRelaysIn", "1", relay = 3, on = true)
+        resources.prefs.adoptSaveAnswer(
+            GatePrefsDto(
+                revision = "p2",
+                tracker = GateTrackerDto(enabled = false, tracker1 = false, tracker2 = false)
+            ),
+            "p2"
+        )
+        withTimeout(2_000L) { vm.state.first { it.prefsRevision == "p2" } }
+        releasePut.countDown()
+        withTimeout(2_000L) { vm.state.first { it.settings.revision == "s2" && !it.settings.saving } }
+
+        assertEquals("0,1", vm.state.value.settings.saved["apbRelaysIn"])
+        assertEquals("1", vm.state.value.settings.edits["apbRelaysIn"])
+        assertTrue(vm.state.value.saveMessage?.contains("Some edits can no longer be edited and were cleared.") == true)
+    }
+
+    @Test
+    fun trackerOffDuringFailedSaveReconcilesRestoredDraftWithNotice() = runOnMain(mainThread) {
+        val gatePhone = "2145550186"
+        val putStarted = CountDownLatch(1)
+        val releasePut = CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    request.method == "PUT" && path.endsWith("/settings") -> {
+                        putStarted.countDown()
+                        releasePut.await(5, TimeUnit.SECONDS)
+                        json(500, """{"error":"server error"}""")
+                    }
+
+                    request.method == "GET" && path.endsWith("/prefs") ->
+                        json(500, """{"error":"prefs unavailable"}""")
+
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val caps = GateCapabilities.EMPTY_RESTRICTED.copy(
+            systemFamily = GateSystemFamilies.SERIES30,
+            maxRelays = 19,
+            supportsRelay0 = true,
+            supportsTracker = true,
+            supportsApb = true
+        )
+        val fields = listOf(
+            GateSettingRowDto(
+                key = "apbRelaysIn",
+                name = "APB In",
+                group = BoardSection.APB.group,
+                offset = 0,
+                size = 10,
+                value = "1",
+                gate = "1",
+                editable = true
+            )
+        )
+        val resources = GateResourcesRegistry.forGate(gatePhone)
+        val vm = BoardSettingsDraftViewModel()
+        vm.bindGate(gatePhone, listOf(0, 1, 2, 3), capabilities = caps)
+        resources.prefs.adoptSaveAnswer(
+            GatePrefsDto(revision = "p1", tracker = GateTrackerDto(enabled = true, tracker1 = false, tracker2 = true)),
+            "p1"
+        )
+        resources.settings.adoptSaveAnswer(SettingsReply(revision = "s1", fields = fields), "s1")
+        withTimeout(2_000L) { vm.state.first { it.hasSettingsBaseline && it.prefsRevision == "p1" } }
+
+        vm.setRelayInCsv("apbRelaysIn", "1", relay = 0, on = true)
+        vm.setRelayInCsv("apbRelaysIn", "1", relay = 3, on = true)
+        vm.saveDraft(api, gatePhone, listOf(0, 1, 2, 3), false, 19, emptyMap())
+        assertTrue(awaitOnIo { putStarted.await(5, TimeUnit.SECONDS) })
+
+        resources.prefs.adoptSaveAnswer(
+            GatePrefsDto(
+                revision = "p2",
+                tracker = GateTrackerDto(enabled = false, tracker1 = false, tracker2 = false)
+            ),
+            "p2"
+        )
+        withTimeout(2_000L) { vm.state.first { it.prefsRevision == "p2" } }
+        releasePut.countDown()
+        withTimeout(2_000L) { vm.state.first { !it.settings.saving && it.saveError != null } }
+
+        assertEquals("0,1", vm.state.value.settings.edits["apbRelaysIn"])
+        assertEquals("Some edits can no longer be edited and were cleared.", vm.state.value.saveMessage)
+    }
+
+    @Test
+    fun saveWithOnlyHiddenEditSkipsPutClearsDraftAndShowsNotice() = runOnMain(mainThread) {
+        val gatePhone = "2145550187"
+        val caps = GateCapabilities.EMPTY_RESTRICTED.copy(
+            systemFamily = GateSystemFamilies.SERIES30,
+            maxRelays = 19,
+            supportsRelay0 = true,
+            supportsTracker = true,
+            supportsApb = true
+        )
+        val fields = listOf(
+            GateSettingRowDto(
+                key = "apbRelaysIn",
+                name = "APB In",
+                group = BoardSection.APB.group,
+                offset = 0,
+                size = 10,
+                value = "1",
+                gate = "1",
+                editable = true
+            )
+        )
+        val resources = GateResourcesRegistry.forGate(gatePhone)
+        val vm = BoardSettingsDraftViewModel()
+        vm.bindGate(gatePhone, listOf(0, 1, 2), capabilities = caps)
+        resources.prefs.adoptSaveAnswer(
+            GatePrefsDto(
+                revision = "p1",
+                tracker = GateTrackerDto(enabled = false, tracker1 = false, tracker2 = false)
+            ),
+            "p1"
+        )
+        resources.settings.adoptSaveAnswer(SettingsReply(revision = "s1", fields = fields), "s1")
+        withTimeout(2_000L) { vm.state.first { it.hasSettingsBaseline && it.prefsRevision == "p1" } }
+
+        vm.updateSettings { it.edit("apbRelaysIn", "1,3") }
+        vm.saveDraft(api, gatePhone, listOf(0, 1, 2), false, 19, emptyMap())
+
+        assertEquals(0, server.requestCount)
+        assertTrue(vm.state.value.settings.edits.isEmpty())
+        assertEquals("Some edits can no longer be edited and were cleared.", vm.state.value.saveMessage)
+    }
+
+    @Test
+    fun rawWeekdaySetFieldBitReplacesRawMaskWithBinaryDays() = runOnMain(mainThread) {
+        val gatePhone = "2145550188"
+        val rawDays = "? (0x1)"
+        val vm = BoardSettingsDraftViewModel()
+        val settings = SettingsReply(
+            revision = "s1",
+            fields = listOf(
+                GateSettingRowDto(
+                    key = "holdOpen1Days",
+                    name = "Days",
+                    group = BoardSection.HOLD_OPEN.group,
+                    offset = 0,
+                    size = 7,
+                    value = rawDays,
+                    gate = rawDays,
+                    editable = true
+                )
+            )
+        )
+        vm.bindGate(gatePhone, emptyList(), capabilities = null)
+        GateResourcesRegistry.forGate(gatePhone).settings.adoptSaveAnswer(settings, "s1")
+        withTimeout(2_000L) { vm.state.first { it.hasSettingsBaseline } }
+
+        vm.setFieldBit("holdOpen1Days", rawDays, index = 1, length = 7, on = true)
+        assertEquals("0100000", vm.state.value.settings.edits["holdOpen1Days"])
+    }
+
+    @Test
+    fun replaceRawFieldIgnoresStaleCallbackOnceValueIsReadable() = runOnMain(mainThread) {
+        val gatePhone = "2145550189"
+        val rawSec = "? (000021)"
+        val validMask = "01" + "0".repeat(17)
+        val resources = GateResourcesRegistry.forGate(gatePhone)
+        val vm = BoardSettingsDraftViewModel()
+        val row = GateSettingRowDto(
+            key = "sec2tz1Relays",
+            name = "TZ1 Relays",
+            group = BoardSection.SECURITY.group,
+            offset = 0,
+            size = 19,
+            value = rawSec,
+            gate = rawSec,
+            editable = true
+        )
+        vm.bindGate(gatePhone, emptyList(), capabilities = null)
+        resources.settings.adoptSaveAnswer(SettingsReply(revision = "s1", fields = listOf(row)), "s1")
+        withTimeout(2_000L) { vm.state.first { it.hasSettingsBaseline } }
+
+        resources.settings.adoptSaveAnswer(
+            SettingsReply(revision = "s2", fields = listOf(row.copy(value = validMask, gate = validMask))),
+            "s2"
+        )
+        withTimeout(2_000L) { vm.state.first { it.settings.revision == "s2" } }
+
+        vm.replaceRawField("sec2tz1Relays", rawSec, "0".repeat(19))
+        assertNull(vm.state.value.settings.edits["sec2tz1Relays"])
+    }
+
+    @Test
+    fun removingRelay0SupportRestoresPostalSwitchRelay0BitFromSaved() = runOnMain(mainThread) {
+        val gatePhone = "2145550190"
+        val capsWithRelay0 = GateCapabilities.EMPTY_RESTRICTED.copy(
+            systemFamily = GateSystemFamilies.SERIES30,
+            maxRelays = 3,
+            supportsRelay0 = true
+        )
+        val row = GateSettingRowDto(
+            key = "relayPostalSwitch",
+            name = "Postal Switch",
+            group = BoardSection.RELAYS.group,
+            offset = 0,
+            size = 8,
+            value = "00000000",
+            gate = "00000000",
+            editable = true
+        )
+        val resources = GateResourcesRegistry.forGate(gatePhone)
+        val vm = BoardSettingsDraftViewModel()
+        vm.bindGate(gatePhone, listOf(0, 1, 2), capabilities = capsWithRelay0)
+        resources.settings.adoptSaveAnswer(
+            SettingsReply(revision = "s1", fields = listOf(row), openableRelays = listOf(0, 1, 2)),
+            "s1"
+        )
+        withTimeout(2_000L) { vm.state.first { it.hasSettingsBaseline } }
+
+        vm.setFieldBit("relayPostalSwitch", "00000000", index = 0, length = 8, on = true)
+        vm.setFieldBit("relayPostalSwitch", "00000000", index = 1, length = 8, on = true)
+        assertEquals("11000000", vm.state.value.settings.edits["relayPostalSwitch"])
+
+        vm.bindGate(gatePhone, listOf(1, 2), capabilities = capsWithRelay0.copy(supportsRelay0 = false))
+        assertEquals("01000000", vm.state.value.settings.edits["relayPostalSwitch"])
+        assertEquals("Some edits can no longer be edited and were cleared.", vm.state.value.saveMessage)
+    }
+
+    @Test
+    fun settings409ReloadNarrowingOpenableRelaysBeforePrefsRefreshReconcilesBeforeResave() = runOnMain(mainThread) {
+        val gatePhone = "2145550191"
+        var putCalls = 0
+        val putBodies = mutableListOf<String>()
+        val zeroSec = "0".repeat(19)
+        val fields = listOf(
+            GateSettingRowDto(
+                key = "apbRelaysIn",
+                name = "APB In",
+                group = BoardSection.APB.group,
+                offset = 0,
+                size = 10,
+                value = "1",
+                gate = "1",
+                editable = true
+            ),
+            GateSettingRowDto(
+                key = "sec2tz1Relays",
+                name = "TZ1 Relays",
+                group = BoardSection.SECURITY.group,
+                offset = 10,
+                size = 19,
+                value = zeroSec,
+                gate = zeroSec,
+                editable = true
+            ),
+            GateSettingRowDto(
+                key = "holdOpenRelay3",
+                name = "Hold Open Relay 3",
+                group = BoardSection.HOLD_OPEN.group,
+                offset = 29,
+                size = 8,
+                value = "00000000",
+                gate = "00000000",
+                editable = true
+            ),
+            GateSettingRowDto(
+                key = "holdOpenRelay1",
+                name = "Hold Open Relay 1",
+                group = BoardSection.HOLD_OPEN.group,
+                offset = 37,
+                size = 8,
+                value = "00000000",
+                gate = "00000000",
+                editable = true
+            )
+        )
+        val fieldsJson = """[""" +
+            """{"key":"apbRelaysIn","name":"APB In","group":"Anti-Pass Back",""" +
+            """"offset":0,"size":10,"value":"1","gate":"1","editable":true},""" +
+            """{"key":"sec2tz1Relays","name":"TZ1 Relays","group":"Security Levels",""" +
+            """"offset":10,"size":19,"value":"$zeroSec","gate":"$zeroSec","editable":true},""" +
+            """{"key":"holdOpenRelay3","name":"Hold Open Relay 3","group":"Hold Open",""" +
+            """"offset":29,"size":8,"value":"00000000","gate":"00000000","editable":true},""" +
+            """{"key":"holdOpenRelay1","name":"Hold Open Relay 1","group":"Hold Open",""" +
+            """"offset":37,"size":8,"value":"00000000","gate":"00000000","editable":true}]"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    request.method == "PUT" && path.endsWith("/settings") -> {
+                        putCalls += 1
+                        putBodies += request.body.readUtf8()
+                        if (putCalls == 1) {
+                            json(409, """{"error":"changed","code":"SETTINGS_CHANGED"}""")
+                        } else {
+                            json(200, """{"changedBlocks":[0],"revision":"s3"}""")
+                        }
+                    }
+
+                    request.method == "GET" && path.endsWith("/prefs") ->
+                        json(
+                            200,
+                            """{"revision":"p1","tracker":{"enabled":true,"tracker1":false,"tracker2":true}}"""
+                        )
+
+                    request.method == "GET" && path.endsWith("/settings") ->
+                        json(200, """{"revision":"s2","openableRelays":[0,1,2],"fields":$fieldsJson}""")
+
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val caps = GateCapabilities.EMPTY_RESTRICTED.copy(
+            systemFamily = GateSystemFamilies.SERIES30,
+            maxRelays = 19,
+            supportsRelay0 = true,
+            supportsTracker = true,
+            supportsSecurityLevels = true,
+            supportsApb = true
+        )
+        val resources = GateResourcesRegistry.forGate(gatePhone)
+        val vm = BoardSettingsDraftViewModel()
+        vm.bindGate(gatePhone, listOf(0, 1, 2, 3), capabilities = caps)
+        resources.prefs.adoptSaveAnswer(
+            GatePrefsDto(revision = "p1", tracker = GateTrackerDto(enabled = true, tracker1 = false, tracker2 = true)),
+            "p1"
+        )
+        resources.settings.adoptSaveAnswer(
+            SettingsReply(revision = "s1", fields = fields, openableRelays = (0..10).toList()),
+            "s1"
+        )
+        withTimeout(2_000L) { vm.state.first { it.hasSettingsBaseline && it.prefsRevision == "p1" } }
+
+        vm.setRelayInCsv("apbRelaysIn", "1", relay = 2, on = true)
+        vm.setRelayInCsv("apbRelaysIn", "1", relay = 3, on = true)
+        vm.setFieldBit("sec2tz1Relays", zeroSec, index = 1, length = 19, on = true)
+        vm.setFieldBit("sec2tz1Relays", zeroSec, index = 3, length = 19, on = true)
+        vm.setFieldBit("holdOpenRelay3", "00000000", index = 0, length = 8, on = true)
+        vm.setFieldBit("holdOpenRelay1", "00000000", index = 0, length = 8, on = true)
+
+        vm.saveDraft(api, gatePhone, listOf(0, 1, 2, 3), false, 19, emptyMap())
+        withTimeout(2_000L) {
+            vm.state.first { it.settings.revision == "s2" && !it.settings.saving && !it.refreshing }
+        }
+
+        assertNull(vm.state.value.settings.edits["holdOpenRelay3"])
+        assertEquals("1,2", vm.state.value.settings.edits["apbRelaysIn"])
+        assertEquals("01" + "0".repeat(17), vm.state.value.settings.edits["sec2tz1Relays"])
+        assertEquals("10000000", vm.state.value.settings.edits["holdOpenRelay1"])
+        assertEquals("Some edits can no longer be edited and were cleared.", vm.state.value.saveMessage)
+
+        vm.saveDraft(api, gatePhone, listOf(0, 1, 2, 3), false, 19, emptyMap())
+        withTimeout(2_000L) { vm.state.first { it.settings.revision == "s3" && !it.settings.saving } }
+
+        assertEquals(2, putCalls)
+        val body = Json.parseToJsonElement(putBodies[1]).jsonObject
+        assertEquals("s2", body["expectedRevision"]?.jsonPrimitive?.content)
+        assertEquals("1,2", body["apbRelaysIn"]?.jsonPrimitive?.content)
+        assertEquals("01" + "0".repeat(17), body["sec2tz1Relays"]?.jsonPrimitive?.content)
+        assertEquals("10000000", body["holdOpenRelay1"]?.jsonPrimitive?.content)
+        assertFalse("holdOpenRelay3" in body)
+    }
+
+    @Test
+    fun settings409ReloadExcludingTrackerRelay2BeforePrefsRefreshDropsRelay2Edit() = runOnMain(mainThread) {
+        val gatePhone = "2145550192"
+        var putCalls = 0
+        val putBodies = mutableListOf<String>()
+        val fields = listOf(
+            GateSettingRowDto(
+                key = "relay1ToneHold",
+                name = "Relay 1 Hold Digit",
+                group = BoardSection.RELAYS.group,
+                offset = 0,
+                size = 1,
+                value = "1",
+                gate = "1",
+                editable = true
+            ),
+            GateSettingRowDto(
+                key = "relay2ToneHold",
+                name = "Relay 2 Hold Digit",
+                group = BoardSection.RELAYS.group,
+                offset = 1,
+                size = 1,
+                value = "2",
+                gate = "2",
+                editable = true
+            )
+        )
+        val fieldsJson = """[""" +
+            """{"key":"relay1ToneHold","name":"Relay 1 Hold Digit","group":"Relays",""" +
+            """"offset":0,"size":1,"value":"1","gate":"1","editable":true},""" +
+            """{"key":"relay2ToneHold","name":"Relay 2 Hold Digit","group":"Relays",""" +
+            """"offset":1,"size":1,"value":"2","gate":"2","editable":true}]"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    request.method == "PUT" && path.endsWith("/settings") -> {
+                        putCalls += 1
+                        putBodies += request.body.readUtf8()
+                        if (putCalls == 1) {
+                            json(409, """{"error":"changed","code":"SETTINGS_CHANGED"}""")
+                        } else {
+                            json(200, """{"changedBlocks":[0],"revision":"s3"}""")
+                        }
+                    }
+
+                    request.method == "GET" && path.endsWith("/prefs") ->
+                        json(
+                            200,
+                            """{"revision":"p1","tracker":{"enabled":false,"tracker1":false,"tracker2":false}}"""
+                        )
+
+                    request.method == "GET" && path.endsWith("/settings") ->
+                        json(
+                            200,
+                            """{"revision":"s2","openableRelays":[0,1,3,4,5,6,7,8,9,10],"fields":$fieldsJson}"""
+                        )
+
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val caps = GateCapabilities.EMPTY_RESTRICTED.copy(
+            systemFamily = GateSystemFamilies.SERIES30,
+            maxRelays = 19,
+            supportsRelay0 = true,
+            supportsTracker = true
+        )
+        val resources = GateResourcesRegistry.forGate(gatePhone)
+        val vm = BoardSettingsDraftViewModel()
+        vm.bindGate(gatePhone, listOf(0, 1, 2), capabilities = caps)
+        resources.prefs.adoptSaveAnswer(
+            GatePrefsDto(
+                revision = "p1",
+                tracker = GateTrackerDto(enabled = false, tracker1 = false, tracker2 = false)
+            ),
+            "p1"
+        )
+        resources.settings.adoptSaveAnswer(
+            SettingsReply(revision = "s1", fields = fields, openableRelays = listOf(0, 1, 2)),
+            "s1"
+        )
+        withTimeout(2_000L) { vm.state.first { it.hasSettingsBaseline && it.prefsRevision == "p1" } }
+
+        vm.updateSettings {
+            it.edit("relay1ToneHold", "4").edit("relay2ToneHold", "3")
+        }
+        vm.saveDraft(api, gatePhone, listOf(0, 1, 2), false, 19, emptyMap())
+        withTimeout(2_000L) {
+            vm.state.first { it.settings.revision == "s2" && !it.settings.saving && !it.refreshing }
+        }
+
+        assertTrue("relay2ToneHold" in vm.state.value.settings.lockedKeys)
+        assertNull(vm.state.value.settings.edits["relay2ToneHold"])
+        assertEquals("4", vm.state.value.settings.edits["relay1ToneHold"])
+        assertEquals("Some edits can no longer be edited and were cleared.", vm.state.value.saveMessage)
+
+        // Prefs catching up with Tracker 2 ON must not clear the settings reply's openableRelays.
+        val tracker2Excluded = listOf(0, 1, 3, 4, 5, 6, 7, 8, 9, 10)
+        resources.prefs.adoptSaveAnswer(
+            GatePrefsDto(
+                revision = "p2",
+                tracker = GateTrackerDto(enabled = true, tracker1 = false, tracker2 = true)
+            ),
+            "p2"
+        )
+        withTimeout(2_000L) { vm.state.first { it.prefsRevision == "p2" } }
+        assertEquals(tracker2Excluded, vm.state.value.replyOpenableRelays)
+        assertTrue("relay2ToneHold" in vm.state.value.settings.lockedKeys)
+
+        vm.saveDraft(api, gatePhone, listOf(0, 1, 2), false, 19, emptyMap())
+        withTimeout(2_000L) { vm.state.first { it.settings.revision == "s3" && !it.settings.saving } }
+
+        assertEquals(2, putCalls)
+        val body = Json.parseToJsonElement(putBodies[1]).jsonObject
+        assertEquals("s2", body["expectedRevision"]?.jsonPrimitive?.content)
+        assertEquals("4", body["relay1ToneHold"]?.jsonPrimitive?.content)
+        assertFalse("relay2ToneHold" in body)
+    }
+
+    @Test
+    fun trackerOffMidSaveKeepsReplyOpenableRelaysUntilFollowUpSettingsRefresh() = runOnMain(mainThread) {
+        val gatePhone = "2145550193"
+        val putStarted = CountDownLatch(1)
+        val releasePut = CountDownLatch(1)
+        val fieldsJson = """[""" +
+            """{"key":"apbRelaysIn","name":"APB In","group":"Anti-Pass Back",""" +
+            """"offset":0,"size":10,"value":"0,1","gate":"0,1","editable":true}]"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    request.method == "PUT" && path.endsWith("/settings") -> {
+                        putStarted.countDown()
+                        releasePut.await(5, TimeUnit.SECONDS)
+                        json(200, """{"changedBlocks":[0],"revision":"s2"}""")
+                    }
+
+                    request.method == "GET" && path.endsWith("/prefs") ->
+                        json(
+                            200,
+                            """{"revision":"p2","tracker":{"enabled":false,"tracker1":false,"tracker2":false}}"""
+                        )
+
+                    request.method == "GET" && path.endsWith("/settings") ->
+                        json(200, """{"revision":"s2","openableRelays":[0,1,2],"fields":$fieldsJson}""")
+
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val caps = GateCapabilities.EMPTY_RESTRICTED.copy(
+            systemFamily = GateSystemFamilies.SERIES30,
+            maxRelays = 19,
+            supportsRelay0 = true,
+            supportsTracker = true,
+            supportsApb = true
+        )
+        val fields = listOf(
+            GateSettingRowDto(
+                key = "apbRelaysIn",
+                name = "APB In",
+                group = BoardSection.APB.group,
+                offset = 0,
+                size = 10,
+                value = "1",
+                gate = "1",
+                editable = true
+            )
+        )
+        val initialOpenable = listOf(0, 1, 3, 4, 5, 6, 7, 8, 9, 10)
+        val resources = GateResourcesRegistry.forGate(gatePhone)
+        val vm = BoardSettingsDraftViewModel()
+        vm.bindGate(gatePhone, listOf(0, 1, 2, 3), capabilities = caps)
+        resources.prefs.adoptSaveAnswer(
+            GatePrefsDto(revision = "p1", tracker = GateTrackerDto(enabled = true, tracker1 = false, tracker2 = true)),
+            "p1"
+        )
+        resources.settings.adoptSaveAnswer(
+            SettingsReply(revision = "s1", fields = fields, openableRelays = initialOpenable),
+            "s1"
+        )
+        withTimeout(2_000L) { vm.state.first { it.hasSettingsBaseline && it.prefsRevision == "p1" } }
+
+        vm.setRelayInCsv("apbRelaysIn", "1", relay = 0, on = true)
+        vm.saveDraft(api, gatePhone, listOf(0, 1, 2, 3), false, 19, emptyMap())
+        assertTrue(awaitOnIo { putStarted.await(5, TimeUnit.SECONDS) })
+
+        vm.setRelayInCsv("apbRelaysIn", "1", relay = 0, on = false)
+        vm.setRelayInCsv("apbRelaysIn", "1", relay = 3, on = true)
+        resources.prefs.adoptSaveAnswer(
+            GatePrefsDto(
+                revision = "p2",
+                tracker = GateTrackerDto(enabled = false, tracker1 = false, tracker2 = false)
+            ),
+            "p2"
+        )
+        withTimeout(2_000L) { vm.state.first { it.prefsRevision == "p2" } }
+        assertEquals(initialOpenable, vm.state.value.replyOpenableRelays)
+        assertEquals("1,3", vm.state.value.settings.edits["apbRelaysIn"])
+
+        releasePut.countDown()
+        withTimeout(2_000L) {
+            vm.state.first { it.replyOpenableRelays == listOf(0, 1, 2) && !it.settings.saving && !it.refreshing }
+        }
+
+        assertEquals(listOf(0, 1, 2), vm.state.value.replyOpenableRelays)
+        assertEquals("1", vm.state.value.settings.edits["apbRelaysIn"])
+        assertEquals("Some edits can no longer be edited and were cleared.", vm.state.value.saveMessage)
+    }
+
+    @Test
+    fun settingsRefreshMidSaveKeepsNewlyOpenableRelayEdit() = runOnMain(mainThread) {
+        val gatePhone = "2145550194"
+        val putStarted = CountDownLatch(1)
+        val releasePut = CountDownLatch(1)
+        val s3Openable = listOf(0, 1, 3, 4, 5, 6, 7, 8, 9, 10)
+        val s3FieldsJson = """[""" +
+            """{"key":"apbRelaysIn","name":"APB In","group":"Anti-Pass Back",""" +
+            """"offset":0,"size":10,"value":"1","gate":"1","editable":true},""" +
+            """{"key":"apbRelaysOut","name":"APB Out","group":"Anti-Pass Back",""" +
+            """"offset":10,"size":10,"value":"0,1","gate":"0,1","editable":true}]"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    request.method == "PUT" && path.endsWith("/settings") -> {
+                        putStarted.countDown()
+                        releasePut.await(5, TimeUnit.SECONDS)
+                        json(200, """{"changedBlocks":[0],"revision":"s2"}""")
+                    }
+
+                    request.method == "GET" && path.endsWith("/prefs") ->
+                        json(
+                            200,
+                            """{"revision":"p2","tracker":{"enabled":true,"tracker1":false,"tracker2":true}}"""
+                        )
+
+                    request.method == "GET" && path.endsWith("/settings") ->
+                        json(
+                            200,
+                            """{"revision":"s3","openableRelays":[0,1,3,4,5,6,7,8,9,10],"fields":$s3FieldsJson}"""
+                        )
+
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val caps = GateCapabilities.EMPTY_RESTRICTED.copy(
+            systemFamily = GateSystemFamilies.SERIES30,
+            maxRelays = 19,
+            supportsRelay0 = true,
+            supportsTracker = true,
+            supportsApb = true
+        )
+        val s1Fields = listOf(
+            GateSettingRowDto(
+                key = "apbRelaysIn",
+                name = "APB In",
+                group = BoardSection.APB.group,
+                offset = 0,
+                size = 10,
+                value = "1",
+                gate = "1",
+                editable = true
+            ),
+            GateSettingRowDto(
+                key = "apbRelaysOut",
+                name = "APB Out",
+                group = BoardSection.APB.group,
+                offset = 10,
+                size = 10,
+                value = "1",
+                gate = "1",
+                editable = true
+            )
+        )
+        val resources = GateResourcesRegistry.forGate(gatePhone)
+        val vm = BoardSettingsDraftViewModel()
+        vm.bindGate(gatePhone, listOf(0, 1, 2, 3), capabilities = caps)
+        resources.prefs.adoptSaveAnswer(
+            GatePrefsDto(
+                revision = "p1",
+                tracker = GateTrackerDto(enabled = false, tracker1 = false, tracker2 = false)
+            ),
+            "p1"
+        )
+        resources.settings.adoptSaveAnswer(
+            SettingsReply(revision = "s1", fields = s1Fields, openableRelays = listOf(0, 1, 2)),
+            "s1"
+        )
+        withTimeout(2_000L) { vm.state.first { it.hasSettingsBaseline && it.prefsRevision == "p1" } }
+
+        vm.setRelayInCsv("apbRelaysOut", "1", relay = 0, on = true)
+        vm.saveDraft(api, gatePhone, listOf(0, 1, 2, 3), false, 19, emptyMap())
+        assertTrue(awaitOnIo { putStarted.await(5, TimeUnit.SECONDS) })
+
+        vm.load(api, gatePhone, listOf(0, 1, 2, 3), initial = false)
+        withTimeout(2_000L) { vm.state.first { it.settings.revision == "s3" } }
+        assertTrue(vm.state.value.settings.saving)
+
+        vm.setRelayInCsv("apbRelaysIn", "1", relay = 3, on = true)
+        assertEquals("1,3", vm.state.value.settings.edits["apbRelaysIn"])
+
+        releasePut.countDown()
+        withTimeout(2_000L) {
+            vm.state.first { !it.settings.saving && !it.refreshing && it.settings.revision == "s3" }
+        }
+
+        assertEquals("1,3", vm.state.value.settings.edits["apbRelaysIn"])
+        assertEquals(s3Openable, vm.state.value.replyOpenableRelays)
+        assertEquals("Saved to working copy (blocks: 0).", vm.state.value.saveMessage)
     }
 }

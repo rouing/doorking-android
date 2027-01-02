@@ -1261,4 +1261,13 @@ class ApiModelsTest {
         assertEquals(2, portalCaps.maxRerollsPerDay)
         assertFalse(portalCaps.showSnapshots)
     }
+
+    @Test
+    fun settingsReplyDecodesOpenableRelaysWhenPresentOrOmitted() {
+        val withRelays = json.decodeFromString<SettingsReply>("""{"openableRelays":[0,1,2]}""")
+        assertEquals(listOf(0, 1, 2), withRelays.openableRelays)
+
+        val omitted = json.decodeFromString<SettingsReply>("""{}""")
+        assertNull(omitted.openableRelays)
+    }
 }

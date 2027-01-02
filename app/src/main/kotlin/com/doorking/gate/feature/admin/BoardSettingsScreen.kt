@@ -82,7 +82,6 @@ import com.doorking.gate.core.network.SERIES1812_RELAY_COUNT
 import com.doorking.gate.core.network.SettingDormancyContext
 import com.doorking.gate.core.network.SettingsReply
 import com.doorking.gate.core.network.SettingsSaveReply
-import com.doorking.gate.core.network.boardAvailableRelays
 import com.doorking.gate.core.network.collectSettingDormancyNotes
 import com.doorking.gate.core.network.relayNameMaxLength
 import com.doorking.gate.core.network.settingDormancy
@@ -124,13 +123,8 @@ internal fun scheduleRowStatusPill(
  * Setting-to-setting dependencies (facility codes, APB fields) are NOT locked: instead,
  * the UI keeps any dependent field with an unsaved edit visible.
  */
-private fun trackerLockedRelayKeys(tracker: GateTrackerDto?): Set<String> {
-    if (tracker == null || !tracker.enabled) return emptySet()
-    val lockedRelays = buildList {
-        if (tracker.tracker1) add(1)
-        if (tracker.tracker2) add(2)
-    }
-    return lockedRelays.flatMap { relay ->
+private fun trackerLockedRelayKeys(tracker: GateTrackerDto?): Set<String> = trackerCommandRelays(tracker)
+    .flatMap { relay ->
         listOf(
             "relay${relay}Time",
             "relay${relay}ToneMomentary",
@@ -142,22 +136,28 @@ private fun trackerLockedRelayKeys(tracker: GateTrackerDto?): Set<String> {
             "relay${relay}Elevators"
         )
     }.toSet()
-}
+
+private const val EDITS_CLEARED_NOTICE = "Some edits can no longer be edited and were cleared."
 
 internal fun lockedKeysForBoardSettings(
     fields: List<GateSettingRowDto>,
     capabilities: GateCapabilities?,
     elevatorsEnabled: Boolean?,
     tracker: GateTrackerDto? = null,
-    availableRelays: Set<Int>? = null
+    availableRelays: Set<Int>? = null,
+    elevatorRelays: Set<Int>? = availableRelays
 ): Set<String> {
     val trackerLocked = trackerLockedRelayKeys(tracker)
     return fields.filter { field ->
         if (!field.editable) return@filter true
         if (field.key in trackerLocked) return@filter true
-        if (availableRelays != null) {
-            val relayNum = RELAY_ELEVATOR_KEY_REGEX.matchEntire(field.key)?.groupValues?.get(1)?.toIntOrNull()
-            if (relayNum != null && relayNum !in availableRelays) return@filter true
+        val holdOpenRelay = HOLD_OPEN_RELAY_KEY_REGEX.matchEntire(field.key)?.groupValues?.get(1)?.toIntOrNull()
+        if (availableRelays != null && holdOpenRelay != null && holdOpenRelay !in availableRelays) {
+            return@filter true
+        }
+        val elevatorRelay = RELAY_ELEVATOR_KEY_REGEX.matchEntire(field.key)?.groupValues?.get(1)?.toIntOrNull()
+        if (elevatorRelays != null && elevatorRelay != null && elevatorRelay !in elevatorRelays) {
+            return@filter true
         }
         if (capabilities == null) return@filter false
         if (!capabilities.supportsRequirement(field.requires)) return@filter true
@@ -188,6 +188,7 @@ internal data class BoardSettingsDraftState(
     val prefsRevision: String? = null,
     val elevatorsEnabled: Boolean? = null,
     val tracker: GateTrackerDto? = null,
+    val replyOpenableRelays: List<Int>? = null,
     val loading: Boolean = true,
     val refreshing: Boolean = false,
     val loadError: String? = null,
@@ -214,7 +215,6 @@ internal class BoardSettingsDraftViewModel : ViewModel() {
     private var boundResources: GateResources? = null
     private var boundNamedRelays: List<Int> = emptyList()
     private var boundCapabilities: GateCapabilities? = null
-    private var boundAvailableRelays: Set<Int>? = null
     private var settingsCollectorJob: kotlinx.coroutines.Job? = null
     private var prefsCollectorJob: kotlinx.coroutines.Job? = null
     private var lastSettingsSeq = -1L
@@ -223,34 +223,57 @@ internal class BoardSettingsDraftViewModel : ViewModel() {
     private var pendingSettingsSubmissionId: Long? = null
     private var pendingPrefsSubmissionId: Long? = null
 
+    private fun lockedKeysFor(
+        fields: List<GateSettingRowDto>,
+        elevatorsEnabled: Boolean?,
+        replyOpenableRelays: List<Int>?,
+        tracker: GateTrackerDto?
+    ): Set<String> {
+        val relays = boundCapabilities?.let { boardRelaysFor(replyOpenableRelays, tracker, it) }
+        return lockedKeysForBoardSettings(
+            fields = fields,
+            capabilities = boundCapabilities,
+            elevatorsEnabled = elevatorsEnabled,
+            tracker = if (relays != null) relays.tracker else tracker,
+            availableRelays = relays?.openable?.toSet(),
+            elevatorRelays = relays?.elevator?.toSet()
+        )
+    }
+
+    /** Consumes the lock notice and restores hidden relays; true when any edit was cleared or changed. */
+    private fun settleLocksAndHiddenRelays(
+        settings: EditLifecycleState<String, String>,
+        replyOpenableRelays: List<Int>?,
+        tracker: GateTrackerDto?
+    ): Pair<EditLifecycleState<String, String>, Boolean> {
+        val (unlocked, droppedLock) = settings.consumeDroppedLockNotice()
+        val relays = boundCapabilities?.let { boardRelaysFor(replyOpenableRelays, tracker, it).openable.toSet() }
+            ?: return unlocked to droppedLock.isNotEmpty()
+        val (reconciled, restored) = reconcileHiddenRelayEdits(unlocked, relays)
+        return reconciled to (droppedLock.isNotEmpty() || restored)
+    }
+
     /** Continuously observes owner `/settings` and `/prefs` snapshots. */
-    fun bindGate(
-        gatePhone: String,
-        allNamedRelays: List<Int>,
-        capabilities: GateCapabilities? = null,
-        availableRelays: Set<Int>? = null
-    ) {
+    fun bindGate(gatePhone: String, allNamedRelays: List<Int>, capabilities: GateCapabilities? = null) {
         boundNamedRelays = allNamedRelays
-        val lockInputsChanged = capabilities != boundCapabilities || availableRelays != boundAvailableRelays
+        val lockInputsChanged = capabilities != boundCapabilities
         boundCapabilities = capabilities
-        boundAvailableRelays = availableRelays
         if (lockInputsChanged && _state.value.fields.isNotEmpty()) {
             val cur = _state.value
-            val locked = lockedKeysForBoardSettings(
+            val locked = lockedKeysFor(
                 fields = cur.fields,
-                capabilities = boundCapabilities,
                 elevatorsEnabled = cur.elevatorsEnabled,
-                tracker = cur.tracker,
-                availableRelays = boundAvailableRelays
+                replyOpenableRelays = cur.replyOpenableRelays,
+                tracker = cur.tracker
             )
-            val (reconciled, droppedLock) = cur.settings.lockFields(locked).consumeDroppedLockNotice()
+            val (reconciled, cleared) = settleLocksAndHiddenRelays(
+                cur.settings.lockFields(locked),
+                cur.replyOpenableRelays,
+                cur.tracker
+            )
             _state.value = cur.copy(
                 settings = reconciled,
-                saveMessage = if (droppedLock.isNotEmpty()) {
-                    "Some edits can no longer be edited and were cleared."
-                } else {
-                    cur.saveMessage
-                }
+                saveMessage = if (cleared) EDITS_CLEARED_NOTICE else cur.saveMessage
             )
         }
         val resources = GateResourcesRegistry.forGate(gatePhone)
@@ -281,7 +304,8 @@ internal class BoardSettingsDraftViewModel : ViewModel() {
                     _state.value = _state.value.copy(
                         fields = data.fields,
                         boardInfo = data.boardInfo,
-                        replySystemFamily = data.systemFamily
+                        replySystemFamily = data.systemFamily,
+                        replyOpenableRelays = data.openableRelays
                     )
                     return@collect
                 }
@@ -330,7 +354,8 @@ internal class BoardSettingsDraftViewModel : ViewModel() {
                 _state.value = _state.value.copy(
                     fields = settingsData.fields,
                     boardInfo = settingsData.boardInfo,
-                    replySystemFamily = settingsData.systemFamily
+                    replySystemFamily = settingsData.systemFamily,
+                    replyOpenableRelays = settingsData.openableRelays
                 )
             } else {
                 applyExternalSettingsSnapshot(settingsData)
@@ -345,12 +370,13 @@ internal class BoardSettingsDraftViewModel : ViewModel() {
             .filterNot { it.secret }
             .associate { it.key to it.value }
         val latestPrefs = boundResources?.prefs?.state?.value?.data
-        val lockedKeys = lockedKeysForBoardSettings(
+        val nextTracker = latestPrefs?.tracker ?: cur.tracker
+        val openableRelays = loadedSettings.openableRelays
+        val lockedKeys = lockedKeysFor(
             fields = loadedSettings.fields,
-            capabilities = boundCapabilities,
             elevatorsEnabled = latestPrefs?.let { it.features?.elevators != false } ?: cur.elevatorsEnabled,
-            tracker = latestPrefs?.tracker ?: cur.tracker,
-            availableRelays = boundAvailableRelays
+            replyOpenableRelays = openableRelays,
+            tracker = nextTracker
         )
         val (afterExternal, dropped) = cur.settings.reloaded(
             newSaved = savedSettings,
@@ -358,19 +384,20 @@ internal class BoardSettingsDraftViewModel : ViewModel() {
             newRevision = loadedSettings.revision,
             newSecretKeys = secretKeys
         ).consumeDroppedNotice()
-        val (reconciled, droppedLock) = afterExternal.consumeDroppedLockNotice()
+        val (reconciled, cleared) = settleLocksAndHiddenRelays(afterExternal, openableRelays, nextTracker)
         val notice = listOfNotNull(
             formatDroppedEditsNotice(
                 droppedKeys = dropped,
                 secretKeys = secretKeys,
                 nonSecretMessage = "Another admin changed some settings; those edits were cleared."
             ),
-            if (droppedLock.isNotEmpty()) "Some edits can no longer be edited and were cleared." else null
+            if (cleared) EDITS_CLEARED_NOTICE else null
         ).joinToString(" ").ifBlank { null }
         _state.value = cur.copy(
             fields = loadedSettings.fields,
             boardInfo = loadedSettings.boardInfo,
             replySystemFamily = loadedSettings.systemFamily,
+            replyOpenableRelays = openableRelays,
             settings = reconciled,
             hasLoadedOnce = true,
             saveMessage = notice ?: cur.saveMessage
@@ -393,19 +420,19 @@ internal class BoardSettingsDraftViewModel : ViewModel() {
                 cur.saveMessage
             }
             val locked = if (cur.fields.isNotEmpty()) {
-                lockedKeysForBoardSettings(cur.fields, boundCapabilities, elevators, tracker, boundAvailableRelays)
+                lockedKeysFor(cur.fields, elevators, cur.replyOpenableRelays, tracker)
             } else {
                 cur.settings.lockedKeys
             }
             val (sAfterExt, sDropped) = cur.settings.lockFields(locked).consumeDroppedNotice()
-            val (sConsumed, sDroppedLock) = sAfterExt.consumeDroppedLockNotice()
+            val (sConsumed, cleared) = settleLocksAndHiddenRelays(sAfterExt, cur.replyOpenableRelays, tracker)
             val settingsNotice = listOfNotNull(
                 formatDroppedEditsNotice(
                     droppedKeys = sDropped,
                     secretKeys = sConsumed.secretKeys,
                     nonSecretMessage = "Another admin changed some settings; those edits were cleared."
                 ),
-                if (sDroppedLock.isNotEmpty()) "Some edits can no longer be edited and were cleared." else null
+                if (cleared) EDITS_CLEARED_NOTICE else null
             ).joinToString(" ").ifBlank { null }
             _state.value = cur
                 .copy(
@@ -447,13 +474,25 @@ internal class BoardSettingsDraftViewModel : ViewModel() {
 
     /** Sets bit [index] to [on] on the CURRENT effective bitstring of [key]. */
     fun setFieldBit(key: String, defaultValue: String, index: Int, length: Int, on: Boolean) {
-        editField(key, defaultValue) { current -> setBitString(current, index, length, on) }
+        editField(key, defaultValue) { current ->
+            if (SECURITY_RELAYS_KEY_REGEX.matches(key) && !isBinaryMask(current)) {
+                current
+            } else {
+                setBitString(current, index, length, on)
+            }
+        }
+    }
+
+    /** Starts an unrecognized stored value over; does nothing once the CURRENT value is readable. */
+    fun replaceRawField(key: String, defaultValue: String, replacement: String) {
+        editField(key, defaultValue) { current -> if (current.startsWith("? (")) replacement else current }
     }
 
     /** Adds or removes [relay] on the CURRENT effective CSV relay list of [key]. */
-    fun setRelayInCsv(key: String, defaultValue: String, relay: Int, on: Boolean, maxCount: Int = 10) {
+    fun setRelayInCsv(key: String, defaultValue: String, relay: Int, on: Boolean, maxCount: Int = MAX_APB_RELAYS) {
         editField(key, defaultValue) { current ->
-            val relays = current.split(",").mapNotNull { it.trim().toIntOrNull() }.toMutableSet()
+            if (current.startsWith("? (")) return@editField current
+            val relays = parseApbRelays(current).toMutableSet()
             if (on) {
                 if (relays.size < maxCount) relays.add(relay)
             } else {
@@ -669,10 +708,13 @@ internal class BoardSettingsDraftViewModel : ViewModel() {
         effectiveMaxRelays: Int,
         relayRangeErrors: Map<Int, String>
     ) {
-        val cur = _state.value
-        val rawSettings = stripMaskedSecretEdits(cur.fields, cur.settings.edits)
+        val start = _state.value
+        val (settled, cleared) = settleLocksAndHiddenRelays(start.settings, start.replyOpenableRelays, start.tracker)
+        val cur = if (cleared) start.copy(settings = settled, saveMessage = EDITS_CLEARED_NOTICE) else start
+        _state.value = cur
         val canSubmitSettings = cur.hasSettingsBaseline
         val canSubmitPrefs = cur.hasPrefsBaseline && !cur.prefsSaving
+        val rawSettings = stripMaskedSecretEdits(cur.fields, cur.settings.edits)
         val filteredSettings = if (canSubmitSettings) rawSettings else emptyMap()
         val dirtyRelayKeys = if (isSeries1812 || !canSubmitPrefs) {
             emptySet()
@@ -745,34 +787,32 @@ internal class BoardSettingsDraftViewModel : ViewModel() {
             if (pendingPrefsSubmissionId == prefsSubId) pendingPrefsSubmissionId = null
             var updated = _state.value
             if (submittedSettingsSnap.isNotEmpty()) {
-                updated = if (result.settingsSaved) {
-                    updated.copy(
-                        settings = updated.settings.saveOk(
-                            confirmedKeys = submittedSettingsSnap.keys,
-                            newRevision = result.settingsRevision
-                        )
+                val ended = if (result.settingsSaved) {
+                    updated.settings.saveOk(
+                        confirmedKeys = submittedSettingsSnap.keys,
+                        newRevision = result.settingsRevision
                     )
                 } else {
-                    val (afterExt, dropped) = updated.settings.saveFailed(submittedSettingsSnap.keys)
-                        .consumeDroppedNotice()
-                    val (restored, droppedLock) = afterExt.consumeDroppedLockNotice()
-                    val notice = listOfNotNull(
-                        formatDroppedEditsNotice(
-                            droppedKeys = dropped,
-                            secretKeys = restored.secretKeys,
-                            nonSecretMessage = "Another admin changed some settings; those edits were cleared."
-                        ),
-                        if (droppedLock.isNotEmpty()) {
-                            "Some edits can no longer be edited and were cleared."
-                        } else {
-                            null
-                        }
-                    ).joinToString(" ").ifBlank { null }
-                    updated.copy(
-                        settings = restored,
-                        saveMessage = notice ?: updated.saveMessage
-                    )
+                    updated.settings.saveFailed(submittedSettingsSnap.keys)
                 }
+                val (afterExternal, dropped) = ended.consumeDroppedNotice()
+                val (settled, cleared) = settleLocksAndHiddenRelays(
+                    afterExternal,
+                    updated.replyOpenableRelays,
+                    updated.tracker
+                )
+                val notice = listOfNotNull(
+                    formatDroppedEditsNotice(
+                        droppedKeys = dropped,
+                        secretKeys = settled.secretKeys,
+                        nonSecretMessage = "Another admin changed some settings; those edits were cleared."
+                    ),
+                    if (cleared) EDITS_CLEARED_NOTICE else null
+                ).joinToString(" ").ifBlank { null }
+                updated = updated.copy(
+                    settings = settled,
+                    saveMessage = notice ?: updated.saveMessage
+                )
             }
             if (submittedRelaysSnap.isNotEmpty() || submittedDevicesList != null) {
                 if (result.prefsSaved) {
@@ -846,26 +886,22 @@ internal class BoardSettingsDraftViewModel : ViewModel() {
                                 val (rConsumed, rDropped) = relays.consumeDroppedNotice()
                                 val (dConsumed, dDropped) = devices.consumeDroppedNotice()
                                 val locked = if (updated.fields.isNotEmpty()) {
-                                    lockedKeysForBoardSettings(
-                                        updated.fields,
-                                        boundCapabilities,
-                                        elevators,
-                                        tracker,
-                                        boundAvailableRelays
-                                    )
+                                    lockedKeysFor(updated.fields, elevators, updated.replyOpenableRelays, tracker)
                                 } else {
                                     updated.settings.lockedKeys
                                 }
                                 val (sAfterExt, sDropped) = updated.settings.lockFields(locked).consumeDroppedNotice()
-                                val (sConsumed, sDroppedLock) = sAfterExt.consumeDroppedLockNotice()
+                                val (sConsumed, cleared) = settleLocksAndHiddenRelays(
+                                    sAfterExt,
+                                    updated.replyOpenableRelays,
+                                    tracker
+                                )
                                 val notices = buildList {
                                     updated.loadError?.takeIf { it.isNotBlank() }?.let(::add)
                                     if (sDropped.isNotEmpty()) {
                                         add("Some edits were cleared because another admin changed those settings.")
                                     }
-                                    if (sDroppedLock.isNotEmpty()) {
-                                        add("Some edits can no longer be edited and were cleared.")
-                                    }
+                                    if (cleared) add(EDITS_CLEARED_NOTICE)
                                     if (rDropped.isNotEmpty()) {
                                         add("Some relay name edits were cleared because another admin changed them.")
                                     }
@@ -1152,16 +1188,21 @@ fun BoardSettingsScreen(
     val visibleFields = remember(fields, capabilities) {
         fields.filter { capabilities.supportsRequirement(it.requires) }
     }
-    val effectiveTracker = draftState.tracker ?: tracker ?: prefs.tracker
-    val availableRelays = remember(capabilities, effectiveTracker) {
-        boardAvailableRelays(capabilities, effectiveTracker)
+    val prefsTracker = if (draftState.hasPrefsBaseline) draftState.tracker else tracker ?: prefs.tracker
+    val boardRelays = remember(draftState.replyOpenableRelays, prefsTracker, capabilities) {
+        boardRelaysFor(draftState.replyOpenableRelays, prefsTracker, capabilities)
     }
+    val effectiveTracker = boardRelays.tracker
+    val availableRelays = boardRelays.openable
+    val elevatorRelays = boardRelays.elevator
+    val commandRelays = trackerCommandRelays(effectiveTracker)
     val availableRelaySet = remember(availableRelays) { availableRelays.toSet() }
-    val allNamedRelays = remember(availableRelays, is1812, effectiveMaxRelays, capabilities) {
+    val elevatorRelaySet = remember(elevatorRelays) { elevatorRelays.toSet() }
+    val allNamedRelays = remember(elevatorRelays, is1812, effectiveMaxRelays, capabilities) {
         val raw = if (is1812) {
             (0 until effectiveMaxRelays).toList()
         } else {
-            (BOARD_RELAYS_BASE + availableRelays).distinct().sorted()
+            (BOARD_RELAYS_BASE + elevatorRelays).distinct().sorted()
         }
         capabilities.filterRelays(raw)
     }
@@ -1237,8 +1278,8 @@ fun BoardSettingsScreen(
         )
     }
 
-    LaunchedEffect(gatePhone, allNamedRelays, capabilities, availableRelaySet) {
-        draftVm.bindGate(gatePhone, allNamedRelays, capabilities, availableRelaySet)
+    LaunchedEffect(gatePhone, allNamedRelays, capabilities) {
+        draftVm.bindGate(gatePhone, allNamedRelays, capabilities)
     }
 
     LaunchedEffect(gatePhone, gateEventRevision) {
@@ -1266,6 +1307,10 @@ fun BoardSettingsScreen(
     fun editResyncSlot(f: GateSettingRowDto, index: Int, device: String) {
         if (controlsReadOnly || !f.editable) return
         draftVm.setResyncSlot(f.key, f.value, index, device)
+    }
+    fun replaceRaw(f: GateSettingRowDto, replacement: String) {
+        if (controlsReadOnly || !f.editable) return
+        draftVm.replaceRawField(f.key, savedValue(f), replacement)
     }
 
     val visibleEntryCodeRelays = remember(visibleFields) {
@@ -1403,7 +1448,8 @@ fun BoardSettingsScreen(
         allSectionGroupKeys,
         visibleApbKeySet,
         securityLevel,
-        availableRelays,
+        availableRelaySet,
+        elevatorRelaySet,
         visibleSections
     ) {
         val liveKeys = liveDormancyKeysForSection(
@@ -1411,7 +1457,7 @@ fun BoardSettingsScreen(
             allFields = fields,
             allSectionGroupKeys = allSectionGroupKeys,
             renderedKeys = byKey.keys,
-            availableRelays = availableRelaySet,
+            availableRelays = if (activeSection == BoardSection.RELAY_ELEVATOR) elevatorRelaySet else availableRelaySet,
             visibleSections = visibleSections.toSet(),
             visibleApbKeySet = visibleApbKeySet,
             securityLevel = securityLevel
@@ -1428,7 +1474,7 @@ fun BoardSettingsScreen(
     fun clearTarget(f: GateSettingRowDto): String? = boardClearTarget(
         section = activeSection,
         field = f,
-        availableRelays = availableRelaySet,
+        availableRelays = if (activeSection == BoardSection.RELAY_ELEVATOR) elevatorRelaySet else availableRelaySet,
         lockedKeys = draftState.settings.lockedKeys,
         facilityEnabled = facilityEnabled
     )
@@ -1677,8 +1723,7 @@ fun BoardSettingsScreen(
                         items(allNamedRelays, key = {
                             "relay-card-$it"
                         }, contentType = { "relay_setting_card" }) { relay ->
-                            val isLocked = effectiveTracker?.enabled == true &&
-                                ((relay == 2 && effectiveTracker.tracker2) || (relay == 1 && effectiveTracker.tracker1))
+                            val isLocked = relay in commandRelays
                             val savedLabel = loadedRelayLabels[relay.toString()].orEmpty()
                             val draftLabel = draftState.relayNames.effectiveValue(relay) ?: savedLabel
                             val labelChanged = relay in draftState.relayNames.edits
@@ -2227,10 +2272,7 @@ fun BoardSettingsScreen(
                                         bits = daysVal,
                                         enabled = !readOnly,
                                         labelPrefix = tzLabel,
-                                        onToggle = { d ->
-                                            val turnOn = daysVal.getOrNull(d) != '1'
-                                            editBit(days, d, 7, turnOn)
-                                        }
+                                        onToggle = { d, on -> editBit(days, d, 7, on) }
                                     )
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(
@@ -2238,34 +2280,48 @@ fun BoardSettingsScreen(
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            availableRelays.forEach { r ->
-                                                val on = relaysBits.getOrNull(r) == '1'
-                                                val rName = relayDisplayName(relayLabels, r)
-                                                FilterChip(
-                                                    selected = on,
-                                                    enabled = !readOnly,
-                                                    onClick = { editBit(relays, r, 19, !on) },
-                                                    label = { Text(rName) },
-                                                    modifier = Modifier.semantics {
-                                                        contentDescription =
-                                                            "$tzLabel $rName"
-                                                    }
+                                        if (!isBinaryMask(relaysBits)) {
+                                            DormantValuesNote(
+                                                message = "This time zone's relays hold unrecognized raw value " +
+                                                    "$relaysBits; it is kept as stored until you replace it.",
+                                                label = "Unrecognized relay mask"
+                                            )
+                                            OutlinedButton(
+                                                onClick = { replaceRaw(relays, "0".repeat(19)) },
+                                                enabled = !readOnly
+                                            ) {
+                                                Text("Replace relays")
+                                            }
+                                        } else {
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                availableRelays.forEach { r ->
+                                                    val on = relaysBits.getOrNull(r) == '1'
+                                                    val rName = relayDisplayName(relayLabels, r)
+                                                    FilterChip(
+                                                        selected = on,
+                                                        enabled = !readOnly,
+                                                        onClick = { editBit(relays, r, 19, !on) },
+                                                        label = { Text(rName) },
+                                                        modifier = Modifier.semantics {
+                                                            contentDescription =
+                                                                "$tzLabel $rName"
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                            val extraRelays = relaysBits.indices.filter { r ->
+                                                relaysBits[r] == '1' && r !in availableRelays
+                                            }
+                                            if (extraRelays.isNotEmpty()) {
+                                                Text(
+                                                    text = "Also stored on relays ${extraRelays.joinToString(", ")}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
-                                        }
-                                        val extraRelays = relaysBits.indices.filter { r ->
-                                            relaysBits[r] == '1' && r !in availableRelays
-                                        }
-                                        if (extraRelays.isNotEmpty()) {
-                                            Text(
-                                                text = "Also stored on relays ${extraRelays.joinToString(", ")}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
                                         }
                                     }
                                 }
@@ -2357,10 +2413,7 @@ fun BoardSettingsScreen(
                                         bits = daysVal,
                                         enabled = !readOnly,
                                         labelPrefix = "Row $lbl",
-                                        onToggle = { d ->
-                                            val turnOn = current(days).getOrNull(d) != '1'
-                                            editBit(days, d, 7, turnOn)
-                                        }
+                                        onToggle = { d, on -> editBit(days, d, 7, on) }
                                     )
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(
@@ -2524,26 +2577,52 @@ fun BoardSettingsScreen(
                                     }
 
                                     "apbRelaysIn", "apbRelaysOut" -> {
-                                        val selectedRelays = cur.split(",").mapNotNull {
-                                            it.trim().toIntOrNull()
-                                        }.toSet()
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            availableRelays.forEach { relay ->
-                                                val on = relay in selectedRelays
-                                                val rName = relayDisplayName(relayLabels, relay)
-                                                FilterChip(
-                                                    selected = on,
-                                                    enabled = !readOnly && (on || selectedRelays.size < 10),
-                                                    onClick = { editRelayCsv(setting, relay, !on) },
-                                                    label = { Text(rName) },
-                                                    modifier = Modifier.semantics {
-                                                        contentDescription =
-                                                            "${setting.name} $rName"
-                                                    }
+                                        if (cur.startsWith("? (")) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                DormantValuesNote(
+                                                    message = "${setting.name} holds unrecognized raw value $cur; " +
+                                                        "it is kept as stored until you replace it.",
+                                                    label = "Unrecognized relay list"
                                                 )
+                                                OutlinedButton(
+                                                    onClick = { replaceRaw(setting, "") },
+                                                    enabled = !readOnly
+                                                ) {
+                                                    Text("Replace relays")
+                                                }
+                                            }
+                                        } else {
+                                            val selectedRelays = parseApbRelays(cur).toSet()
+                                            val extraRelays = selectedRelays.filter { it !in availableRelays }.sorted()
+                                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                FlowRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    availableRelays.forEach { relay ->
+                                                        val on = relay in selectedRelays
+                                                        val rName = relayDisplayName(relayLabels, relay)
+                                                        FilterChip(
+                                                            selected = on,
+                                                            enabled = !readOnly &&
+                                                                (on || selectedRelays.size < MAX_APB_RELAYS),
+                                                            onClick = { editRelayCsv(setting, relay, !on) },
+                                                            label = { Text(rName) },
+                                                            modifier = Modifier.semantics {
+                                                                contentDescription =
+                                                                    "${setting.name} $rName"
+                                                            }
+                                                        )
+                                                    }
+                                                }
+                                                if (extraRelays.isNotEmpty()) {
+                                                    Text(
+                                                        text = "Also stored on relays " +
+                                                            extraRelays.joinToString(", "),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -2598,10 +2677,7 @@ fun BoardSettingsScreen(
                                                     bits = schedDaysVal,
                                                     enabled = !readOnly,
                                                     labelPrefix = "Re-Sync",
-                                                    onToggle = { d ->
-                                                        val turnOn = schedDaysVal.getOrNull(d) != '1'
-                                                        editBit(schedDaysField, d, 7, turnOn)
-                                                    }
+                                                    onToggle = { d, on -> editBit(schedDaysField, d, 7, on) }
                                                 )
                                             }
                                         }
@@ -2753,7 +2829,7 @@ fun BoardSettingsScreen(
                     }
 
                     BoardSection.RELAY_ELEVATOR -> {
-                        items(availableRelays, key = {
+                        items(elevatorRelays, key = {
                             "rel-elev-$it"
                         }, contentType = { "relay_elevator_row" }) { relay ->
                             val elevsField = byKey["relay${relay}Elevators"]

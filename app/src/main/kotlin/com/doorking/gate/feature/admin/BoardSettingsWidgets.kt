@@ -47,7 +47,7 @@ internal fun WeekdayToggleRow(
     bits: String,
     enabled: Boolean,
     labelPrefix: String,
-    onToggle: (Int) -> Unit,
+    onToggle: (day: Int, on: Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -56,9 +56,9 @@ internal fun WeekdayToggleRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         DAY_LETTERS.forEachIndexed { d, letter ->
-            val selected = bits.getOrNull(d) == '1'
+            val selected = isBinaryMask(bits) && bits.getOrNull(d) == '1'
             Surface(
-                onClick = { if (enabled) onToggle(d) },
+                onClick = { if (enabled) onToggle(d, !selected) },
                 enabled = enabled,
                 shape = RoundedCornerShape(10.dp),
                 color = if (selected) {

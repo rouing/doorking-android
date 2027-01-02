@@ -8,9 +8,12 @@ import com.doorking.gate.core.network.ApiClientFactory
 import com.doorking.gate.core.network.DeviceRangeDto
 import com.doorking.gate.core.network.DoorkingApi
 import com.doorking.gate.core.network.DormantNoteDto
+import com.doorking.gate.core.network.GateCapabilities
 import com.doorking.gate.core.network.GatePrefsDto
 import com.doorking.gate.core.network.GateSettingRowDto
+import com.doorking.gate.core.network.GateTrackerDto
 import com.doorking.gate.core.network.SettingDormancyContext
+import com.doorking.gate.core.network.boardAvailableRelays
 import com.doorking.gate.core.network.settingDormancy
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -353,6 +356,119 @@ internal fun unselectedDisplayTabDormantNote(
 
 internal val RELAY_ELEVATOR_KEY_REGEX = Regex("""^relay(\d+)Elevators$""")
 private val DORMANT_SECRET_KEYS = setOf("masterCode", "password", "dslPassword")
+internal val HOLD_OPEN_RELAY_KEY_REGEX = Regex("""^holdOpenRelay(\d+)$""")
+internal val SECURITY_RELAYS_KEY_REGEX = Regex("""^sec\d+tz[1-4]Relays$""")
+private val APB_RELAY_NUMBER_REGEX = Regex("""^\d{1,2}$""")
+internal const val MAX_APB_RELAYS = 10
+
+internal fun isBinaryMask(value: String): Boolean = value.all { it == '0' || it == '1' }
+
+internal fun relayElevatorRelays(openableRelays: List<Int>, capabilities: GateCapabilities): List<Int> =
+    capabilities.filterRelays((openableRelays + listOf(1, 2)).distinct().sorted())
+
+/** Tracker state and relays for the settings page, all from one source. */
+internal data class BoardRelays(val tracker: GateTrackerDto?, val openable: List<Int>, val elevator: List<Int>)
+
+/** Relays that command an active Tracker. */
+internal fun trackerCommandRelays(tracker: GateTrackerDto?): Set<Int> = buildSet {
+    if (tracker?.enabled != true) return@buildSet
+    if (tracker.tracker1) add(1)
+    if (tracker.tracker2) add(2)
+}
+
+/**
+ * Uses the settings reply's relay list when present, because it matches the settings revision and
+ * prefs can be older or newer. Falls back to prefs when the reply has no list.
+ */
+internal fun boardRelaysFor(
+    replyOpenableRelays: List<Int>?,
+    prefsTracker: GateTrackerDto?,
+    capabilities: GateCapabilities
+): BoardRelays {
+    val tracker = when {
+        !capabilities.supportsTracker -> null
+
+        replyOpenableRelays == null -> prefsTracker
+
+        replyOpenableRelays.isEmpty() -> null
+
+        else -> {
+            val tracker1 = 1 < capabilities.maxRelays && 1 !in replyOpenableRelays
+            val tracker2 = 2 < capabilities.maxRelays && 2 !in replyOpenableRelays
+            GateTrackerDto(enabled = tracker1 || tracker2, tracker1 = tracker1, tracker2 = tracker2)
+        }
+    }
+    if (replyOpenableRelays != null) {
+        return BoardRelays(
+            tracker = tracker,
+            openable = capabilities.filterRelays(replyOpenableRelays),
+            elevator = if (replyOpenableRelays.isEmpty()) {
+                emptyList()
+            } else {
+                relayElevatorRelays(replyOpenableRelays, capabilities)
+            }
+        )
+    }
+    val board = boardAvailableRelays(capabilities, tracker)
+    return BoardRelays(tracker, openable = board - trackerCommandRelays(tracker), elevator = board)
+}
+
+internal fun parseApbRelays(value: String): List<Int> {
+    if (value.startsWith("? (")) return emptyList()
+    return value
+        .split(",")
+        .map { it.trim() }
+        .filter { APB_RELAY_NUMBER_REGEX.matches(it) }
+        .map { it.toInt() }
+        .filter { it in 0..18 }
+        .distinct()
+        .sorted()
+}
+
+internal fun restoreHiddenRelays(key: String, draft: String, saved: String, shownRelays: Set<Int>): String {
+    if (draft.startsWith("? (")) return draft
+    if (SECURITY_RELAYS_KEY_REGEX.matches(key) || key == "relayPostalSwitch" || key == "relayRotaryDial9") {
+        if (!isBinaryMask(draft)) return draft
+        val readable = isBinaryMask(saved)
+        val restored = draft.mapIndexed { relay, bit ->
+            if (relay in shownRelays) {
+                bit
+            } else if (readable) {
+                saved.getOrNull(relay) ?: '0'
+            } else {
+                '0'
+            }
+        }.joinToString("")
+        return if (!readable && restored != draft && !restored.contains('1')) saved else restored
+    }
+    if (key == "apbRelaysIn" || key == "apbRelaysOut") {
+        val picked = parseApbRelays(draft)
+        val hiddenSaved = parseApbRelays(saved).filter { it !in shownRelays }
+        if (picked.filter { it !in shownRelays } == hiddenSaved) return draft
+        val restored = (picked.filter { it in shownRelays } + hiddenSaved).sorted()
+        if (restored.size > MAX_APB_RELAYS) return saved
+        if (restored.isEmpty() && saved.startsWith("? (")) return saved
+        return restored.joinToString(",")
+    }
+    return draft
+}
+
+internal fun reconcileHiddenRelayEdits(
+    state: EditLifecycleState<String, String>,
+    shownRelays: Set<Int>
+): Pair<EditLifecycleState<String, String>, Boolean> {
+    var next = state
+    var changed = false
+    for ((key, draftVal) in state.edits) {
+        if (key in state.submitted) continue // reconciled once the save settles
+        val savedVal = state.saved[key] ?: continue
+        val restored = restoreHiddenRelays(key, draftVal, savedVal, shownRelays)
+        if (restored == draftVal) continue
+        next = next.edit(key, restored)
+        changed = true
+    }
+    return next to changed
+}
 
 internal fun buildDormancyDraftValues(
     fields: List<GateSettingRowDto>,

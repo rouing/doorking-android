@@ -1746,7 +1746,16 @@ class StaffGateViewModelTest {
 
         val portalJob = overwriteJob.copy(recovery = CloudRecoveryAction.REPAIR_IN_PORTAL)
         assertFalse(parseJobProgress(portalJob).isOutOfBandConflict)
-        assertTrue(requireNotNull(resolveJobRecovery(portalJob, isAdmin = true)).showPortalLink)
+        val portalRecovery = requireNotNull(resolveJobRecovery(portalJob, isAdmin = true))
+        assertTrue(portalRecovery.showPortalLink)
+        assertEquals(
+            "Fix the problem above, then send again. There is no overwrite option.",
+            portalRecovery.instruction
+        )
+        assertEquals(
+            "Fix the problem before sending again.",
+            parseJobProgress(portalJob.copy(error = null)).statusLabel
+        )
 
         val checkPullJob = overwriteJob.copy(recovery = CloudRecoveryAction.CHECK_PULL)
         assertFalse(parseJobProgress(checkPullJob).isOutOfBandConflict)

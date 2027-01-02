@@ -570,7 +570,7 @@ internal fun resolveJobRecovery(
 
         CloudRecoveryAction.REPAIR_IN_PORTAL -> JobRecoveryView(
             showPortalLink = true,
-            instruction = "Fix this item in DK Cloud, then send again. There is no overwrite option."
+            instruction = "Fix the problem above, then send again. There is no overwrite option."
         )
 
         CloudRecoveryAction.CHECK_PULL -> {
@@ -866,7 +866,7 @@ fun parseJobProgress(job: JobDto): JobProgressInfo {
 
             recovery == CloudRecoveryAction.RETRY -> "The send did not complete. Try sending again."
 
-            recovery == CloudRecoveryAction.REPAIR_IN_PORTAL -> "Fix this in DK Cloud before sending again."
+            recovery == CloudRecoveryAction.REPAIR_IN_PORTAL -> "Fix the problem before sending again."
 
             recovery == CloudRecoveryAction.CHECK_PULL ->
                 "Unable to confirm whether the gate received the change. Pull to check."

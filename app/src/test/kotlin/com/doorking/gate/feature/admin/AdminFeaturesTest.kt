@@ -2371,4 +2371,75 @@ class AdminFeaturesTest {
             )
         )
     }
+
+    @Test
+    fun relayMaskAndApbHelpersHandleRawValuesAndHiddenRelayRestoration() {
+        assertTrue(isBinaryMask(""))
+        assertTrue(isBinaryMask("0101"))
+        assertFalse(isBinaryMask("? (000021)"))
+
+        assertEquals(listOf(0, 2, 18), parseApbRelays("18, 2, bad, 19, -1, 00, 2, 001"))
+        assertEquals(emptyList<Int>(), parseApbRelays("? (ff)"))
+        assertEquals(emptyList<Int>(), parseApbRelays("? (1,2,3)"))
+
+        val trackerOff = setOf(0, 1, 2)
+
+        // Security relay masks restore hidden bits from saved and keep visible edits.
+        val zeroMask = "0".repeat(19)
+        val savedSec = "0001" + "0".repeat(15)
+        val mixedSecDraft = "0100" + "0".repeat(15)
+        assertEquals("0101" + "0".repeat(15), restoreHiddenRelays("sec1tz1Relays", mixedSecDraft, savedSec, trackerOff))
+        val rawSec = "? (000021)"
+        val hiddenOnlyDraft = "0001" + "0".repeat(15)
+        assertEquals(rawSec, restoreHiddenRelays("sec1tz1Relays", rawSec, rawSec, trackerOff))
+        assertEquals(rawSec, restoreHiddenRelays("sec1tz1Relays", hiddenOnlyDraft, rawSec, trackerOff))
+        assertEquals(
+            "01" + "0".repeat(17),
+            restoreHiddenRelays("sec1tz1Relays", "0101" + "0".repeat(15), rawSec, trackerOff)
+        )
+        assertEquals(zeroMask, restoreHiddenRelays("sec1tz1Relays", hiddenOnlyDraft, zeroMask, trackerOff))
+
+        // APB relay lists restore hidden relays, enforce MAX_APB_RELAYS, and preserve raw values when empty.
+        assertEquals("1,2,3", restoreHiddenRelays("apbRelaysIn", "1,2", "1,3", trackerOff))
+        assertEquals("1,2", restoreHiddenRelays("apbRelaysOut", "1,2,3", "1", trackerOff))
+        val tenHidden = (3..12).joinToString(",")
+        assertEquals(tenHidden, restoreHiddenRelays("apbRelaysIn", "1,3", tenHidden, trackerOff))
+        assertEquals(tenHidden, restoreHiddenRelays("apbRelaysOut", "1", tenHidden, trackerOff))
+        assertEquals("? (ff)", restoreHiddenRelays("apbRelaysIn", "3", "? (ff)", trackerOff))
+        assertEquals("1,2", restoreHiddenRelays("apbRelaysIn", "1,2", "? (ff)", trackerOff))
+    }
+
+    @Test
+    fun boardRelaysForDerivesTrackerAndRelaysFromSingleSource() {
+        val caps = GateCapabilities.EMPTY_RESTRICTED.copy(
+            systemFamily = GateSystemFamilies.SERIES30,
+            maxRelays = 19,
+            supportsRelay0 = true,
+            supportsTracker = true
+        )
+        val trackerOff = GateTrackerDto(enabled = false, tracker1 = false, tracker2 = false)
+        val tracker2On = GateTrackerDto(enabled = true, tracker1 = false, tracker2 = true)
+
+        val fromReplyTracker2On = boardRelaysFor(listOf(0, 1) + (3..10).toList(), trackerOff, caps)
+        assertEquals(tracker2On, fromReplyTracker2On.tracker)
+        assertFalse(2 in fromReplyTracker2On.openable)
+        assertTrue(2 in fromReplyTracker2On.elevator)
+
+        val fromReplyTrackerOff = boardRelaysFor(listOf(0, 1, 2), tracker2On, caps)
+        assertEquals(trackerOff, fromReplyTrackerOff.tracker)
+
+        val fromPrefs = boardRelaysFor(null, tracker2On, caps)
+        assertEquals(tracker2On, fromPrefs.tracker)
+        assertFalse(2 in fromPrefs.openable)
+        assertTrue(2 in fromPrefs.elevator)
+
+        val noRelay0 = boardRelaysFor(listOf(0, 1, 2), trackerOff, caps.copy(supportsRelay0 = false))
+        assertFalse(0 in noRelay0.openable)
+        assertFalse(0 in noRelay0.elevator)
+
+        val empty = boardRelaysFor(emptyList(), tracker2On, caps)
+        assertNull(empty.tracker)
+        assertEquals(emptyList<Int>(), empty.openable)
+        assertEquals(emptyList<Int>(), empty.elevator)
+    }
 }

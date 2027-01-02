@@ -438,7 +438,9 @@ internal class GateResources(val gatePhone: String) {
      * Serialized, revision-checked `/settings` save returning [ResourceSaveResult].
      *
      * On success with a new revision, overlays submitted non-secret values onto the current
-     * [SettingsReply] fields so the owner never pairs a new revision with stale field data.
+     * [SettingsReply] fields only while the owner still holds [basedOn]; if a different revision
+     * loaded mid-save, the newer snapshot is kept intact so reconciliation never runs against
+     * stale pre-PUT relay metadata.
      * On `basedOn` mismatch or HTTP 409 `SETTINGS_CHANGED`, returns [ResourceSaveResult.Conflict]
      * with the latest snapshot (reloaded once on 409).
      */
@@ -474,17 +476,20 @@ internal class GateResources(val gatePhone: String) {
                 return ResourceSaveResult.Failed("Session changed while saving.")
             }
             val nextRev = reply.revision
-            if (nextRev != null) {
-                val mergedFields = curData.fields.map { row ->
+            val latest = settings.state.value
+            val latestData = latest.data?.takeIf { latest.revision == basedOn }
+            if (nextRev != null && latestData != null) {
+                val mergedFields = latestData.fields.map { row ->
                     val submitted = payload[row.key]
                     if (!row.secret && submitted != null) row.copy(value = submitted) else row
                 }
                 settings.adoptSaveAnswer(
-                    data = curData.copy(fields = mergedFields, revision = nextRev),
+                    data = latestData.copy(fields = mergedFields, revision = nextRev),
                     revision = nextRev,
                     submissionId = submissionId
                 )
             } else {
+                // No new revision, or a GET already loaded a different one: keep the owner's snapshot.
                 settings.voidPendingReads()
             }
             ResourceSaveResult.Ok(reply, nextRev)

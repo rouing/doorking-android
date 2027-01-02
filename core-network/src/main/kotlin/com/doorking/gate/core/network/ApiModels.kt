@@ -2092,6 +2092,7 @@ data class SettingsReply(
     val fields: List<GateSettingRowDto> = emptyList(),
     val boardInfo: BoardInfoDto? = null,
     val systemFamily: String? = null,
+    val openableRelays: List<Int>? = null,
     val revision: String? = null,
     val notes: List<DormantNoteDto> = emptyList()
 )
