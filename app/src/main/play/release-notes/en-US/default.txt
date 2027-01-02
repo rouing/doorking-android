@@ -1,4 +1,4 @@
-• Safer settings saves when two administrators work at the same time (warns before overwriting newer edits).
-• Clearer results and next steps after a failed send, including preview-change checks.
-• Gate settings now include DK Cloud preparation for Series 30 gates (not yet usable for live sends).
-• Live updates refresh gate connection and capability status automatically.
+• Preserves existing hidden or inactive gate, resident, camera, and connection settings when saving unrelated changes.
+• Shows confirmed DK Cloud send results, including whether an earlier send arrived or nothing was sent.
+• Checks the gate first before retrying an interrupted send, and locks send/pull actions until the shown retry time while a previous send may still be running.
+• Keeps visible directory entries untouched during unrelated edits and improves TalkBack announcements.
