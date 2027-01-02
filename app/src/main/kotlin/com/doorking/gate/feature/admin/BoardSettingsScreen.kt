@@ -117,12 +117,7 @@ internal fun scheduleRowStatusPill(
     else -> "Unused" to PillTone.NEUTRAL
 }
 
-/**
- * Single lock function for board settings.
- * Locks schema-noneditable fields and fields hidden by capabilities or preferences.
- * Setting-to-setting dependencies (facility codes, APB fields) are NOT locked: instead,
- * the UI keeps any dependent field with an unsaved edit visible.
- */
+/** Command-relay settings locked while a Tracker drives relay 1 or 2; relay elevators stay editable (web/API parity). */
 private fun trackerLockedRelayKeys(tracker: GateTrackerDto?): Set<String> = trackerCommandRelays(tracker)
     .flatMap { relay ->
         listOf(
@@ -132,13 +127,18 @@ private fun trackerLockedRelayKeys(tracker: GateTrackerDto?): Set<String> = trac
             "relay${relay}ToneRelease",
             "relay${relay}ToneHold1Hr",
             "relay${relay}EntryCodeRangeFrom",
-            "relay${relay}EntryCodeRangeTo",
-            "relay${relay}Elevators"
+            "relay${relay}EntryCodeRangeTo"
         )
     }.toSet()
 
 private const val EDITS_CLEARED_NOTICE = "Some edits can no longer be edited and were cleared."
 
+/**
+ * Single lock function for board settings.
+ * Locks schema-noneditable fields and fields hidden by capabilities or preferences.
+ * Setting-to-setting dependencies (facility codes, APB fields) are NOT locked: instead,
+ * the UI keeps any dependent field with an unsaved edit visible.
+ */
 internal fun lockedKeysForBoardSettings(
     fields: List<GateSettingRowDto>,
     capabilities: GateCapabilities?,

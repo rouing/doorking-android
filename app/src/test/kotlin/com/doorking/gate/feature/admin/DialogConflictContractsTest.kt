@@ -1830,8 +1830,9 @@ class DialogConflictContractsTest {
     }
 
     @Test
-    fun elevatorMaskForRelay1LocksWhenTracker1TurnsOnWithNotice() {
-        val relay1Elev = com.doorking.gate.core.network.GateSettingRowDto(
+    fun elevatorMasksStayEditableWhenTracker1TurnsOnWhileCommandSettingsLock() = runOnMain(mainThread) {
+        val gatePhone = "2145550195"
+        val relay1Elev = GateSettingRowDto(
             key = "relay1Elevators",
             name = "Relay 1 elevators",
             value = "00000000",
@@ -1843,34 +1844,67 @@ class DialogConflictContractsTest {
             editable = true
         )
         val relay2Elev = relay1Elev.copy(key = "relay2Elevators", name = "Relay 2 elevators", offset = 8)
+        val relay1ToneHold = relay1Elev.copy(
+            key = "relay1ToneHold",
+            name = "Relay 1 tone hold",
+            value = "",
+            gate = "",
+            group = BoardSection.RELAYS.group,
+            kind = "text",
+            offset = 16,
+            size = 1
+        )
         val caps = GateCapabilities.EMPTY_RESTRICTED.copy(
             systemFamily = GateSystemFamilies.SERIES30,
+            maxRelays = 19,
+            supportsRelay0 = true,
+            supportsTracker = true,
             supportsElevators = true
         )
-        val fields = listOf(relay1Elev, relay2Elev)
-        val tracker1On = com.doorking.gate.core.network.GateTrackerDto(enabled = true, tracker1 = true)
-
-        val lc = EditLifecycleState(
-            saved = mapOf("relay1Elevators" to "00000000", "relay2Elevators" to "00000000"),
-            revision = "r1"
-        )
-            .edit("relay1Elevators", "00000001")
-            .edit("relay2Elevators", "00000010")
+        val fields = listOf(relay1Elev, relay2Elev, relay1ToneHold)
+        val tracker1On = GateTrackerDto(enabled = true, tracker1 = true)
+        val tracker1Openable = listOf(0, 2, 11, 12, 13, 14, 15, 16, 17, 18)
 
         val locked = lockedKeysForBoardSettings(
             fields = fields,
             capabilities = caps,
             elevatorsEnabled = true,
             tracker = tracker1On,
-            availableRelays = setOf(1, 2)
+            availableRelays = tracker1Openable.toSet(),
+            elevatorRelays = relayElevatorRelays(tracker1Openable, caps).toSet()
         )
-        assertTrue("relay1Elevators" in locked)
+        assertTrue("relay1ToneHold" in locked)
+        assertFalse("relay1Elevators" in locked)
         assertFalse("relay2Elevators" in locked)
 
-        val (reconciled, dropped) = lc.lockFields(locked).consumeDroppedLockNotice()
-        assertNull(reconciled.edits["relay1Elevators"])
-        assertEquals("00000010", reconciled.edits["relay2Elevators"])
-        assertTrue("relay1Elevators" in dropped)
+        server.enqueue(json(200, """{"changedBlocks":[0],"revision":"s2"}"""))
+        val resources = GateResourcesRegistry.forGate(gatePhone)
+        val vm = BoardSettingsDraftViewModel()
+        vm.bindGate(gatePhone, listOf(0, 1, 2), capabilities = caps)
+        resources.prefs.adoptSaveAnswer(GatePrefsDto(revision = "p1", tracker = tracker1On), "p1")
+        resources.settings.adoptSaveAnswer(
+            SettingsReply(revision = "s1", fields = fields, openableRelays = tracker1Openable),
+            "s1"
+        )
+        withTimeout(2_000L) { vm.state.first { it.hasSettingsBaseline && it.prefsRevision == "p1" } }
+
+        vm.setFieldBit("relay1Elevators", "00000000", index = 0, length = 8, on = true)
+        vm.setFieldBit("relay2Elevators", "00000000", index = 1, length = 8, on = true)
+        vm.editField("relay1ToneHold", "") { "5" }
+        assertEquals("10000000", vm.state.value.settings.edits["relay1Elevators"])
+        assertEquals("01000000", vm.state.value.settings.edits["relay2Elevators"])
+        assertNull(vm.state.value.settings.edits["relay1ToneHold"])
+
+        vm.saveDraft(api, gatePhone, listOf(0, 1, 2), false, 19, emptyMap())
+        withTimeout(2_000L) { vm.state.first { it.settings.revision == "s2" && !it.settings.saving } }
+
+        val putReq = server.takeRequest(1, TimeUnit.SECONDS)
+        assertNotNull(putReq)
+        assertEquals("PUT", putReq?.method)
+        val body = Json.parseToJsonElement(putReq?.body?.readUtf8().orEmpty()).jsonObject
+        assertEquals("10000000", body["relay1Elevators"]?.jsonPrimitive?.content)
+        assertEquals("01000000", body["relay2Elevators"]?.jsonPrimitive?.content)
+        assertFalse("relay1ToneHold" in body)
     }
 
     @Test
